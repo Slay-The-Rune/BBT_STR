@@ -82,6 +82,7 @@ public partial class MainFile : Node
         DanmakuArenaHost.Register();
         DanmakuPatternRegistry.Register();
         DanmakuStrengthenCounter.Register();
+        DanmakuRubyRaiderCount.Register();
         DanmakuBygoneEffigySlashSchedule.Register();
         DanmakuCubexRepeaterSchedule.Register();
         DanmakuCubexExpelSchedule.Register();

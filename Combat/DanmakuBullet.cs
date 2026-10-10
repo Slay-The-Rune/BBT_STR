@@ -12,7 +12,8 @@ internal sealed class DanmakuBullet
 
     internal required Vector2 Position { get; set; }
 
-    internal required Vector2 Velocity { get; init; }
+    /// <summary>场每帧按此积分。pattern 可以改它（巨斧击退）。</summary>
+    internal required Vector2 Velocity { get; set; }
 
     internal required Vector2 VisualSize { get; set; }
 

@@ -6,8 +6,13 @@ namespace BBT_STR.Combat;
 /// <summary>单颗弹幕的框内精灵节点（纯 Godot Control，避免 mod 程序集桥接 JIT 问题）。</summary>
 internal static class DanmakuBulletVisual
 {
-    internal static Control Create(DanmakuBullet data) =>
-        data.TypeId switch
+    internal static Control Create(DanmakuBullet data)
+    {
+        // 劫掠者黄魂靶子自己画外观；伤害体只占判定，避免和靶子叠两层精灵。
+        if (data.TypeId.StartsWith(DanmakuRubySession.HitTypePrefix, StringComparison.Ordinal))
+            return CreateInvisible(data);
+
+        return data.TypeId switch
         {
             DanmakuKnifeFanBullet.TypeId => CreateKnifeFan(data),
             DanmakuShrinkWaveBullet.TypeId => CreateShrinkWave(data),
@@ -33,6 +38,7 @@ internal static class DanmakuBulletVisual
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.CreateVisual(data),
             _ => CreateLegacy(data),
         };
+    }
 
     internal static void SyncFromData(Control node, DanmakuBullet data)
     {
@@ -141,7 +147,8 @@ internal static class DanmakuBulletVisual
 
         if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId
             || data.TypeId == DanmakuCubexLaserBullet.TypeId
-            || data.TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId)
+            || data.TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId
+            || data.TypeId.StartsWith(DanmakuRubySession.HitTypePrefix, StringComparison.Ordinal))
             return;
 
         node.Scale = data.FlipHorizontal ? new Vector2(-1f, 1f) : Vector2.One;
