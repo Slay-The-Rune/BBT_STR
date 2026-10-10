@@ -133,6 +133,9 @@ internal static partial class ArchitectYellowCg
 
         private float _promptAlpha;
 
+        /// <summary>Big Shot 出手之后键只许淡出，不许再被教学循环或收尾淡出拉回来。</summary>
+        private bool _promptRetired;
+
         private int _partShotId = -1;
 
         private readonly List<BoltSlice> _slices = [];
@@ -706,6 +709,20 @@ internal static partial class ArchitectYellowCg
             _keyFlash = Mathf.MoveToward(_keyFlash, 0f, dt * Juice.KeyFlashDecay);
             _impactCooldown = Mathf.Max(0f, _impactCooldown - dt);
 
+            if (_promptRetired)
+            {
+                _prompt.Visible = false;
+                return;
+            }
+
+            // 出手之后不再走出现动画。切开时的淡出归零就 retire，收尾不能再把 alpha 拉回 1。
+            var released = _releaseBurstId >= 0;
+            if (released && _promptAlpha <= 0.001f)
+            {
+                RetirePrompt();
+                return;
+            }
+
             var show = idle || charge || fading || echoing;
             if (!show)
             {
@@ -721,22 +738,30 @@ internal static partial class ArchitectYellowCg
             }
 
             _prompt.Visible = true;
-            if (pressedEdge && !fading)
+            if (pressedEdge && !fading && !released)
             {
                 _cuePressVel = Mathf.Max(_cuePressVel, Juice.KeyTapKick);
                 _cueArrowVel = Mathf.Max(_cueArrowVel, Juice.ArrowTapKick);
                 OnKeyImpact();
             }
 
-            if (fading)
+            if (fading || (released && _partShotId >= 0))
             {
                 _promptAlpha = Mathf.MoveToward(_promptAlpha, 0f, dt * Juice.PromptFadePerSec);
                 _prompt.Modulate = Colors.White with { A = _promptAlpha };
+                if (_promptAlpha <= 0.001f)
+                {
+                    RetirePrompt();
+                    return;
+                }
+
                 PlacePrompt();
                 return;
             }
 
-            _promptAlpha = Mathf.MoveToward(_promptAlpha, 1f, dt * Juice.PromptAppearPerSec);
+            if (!released)
+                _promptAlpha = Mathf.MoveToward(_promptAlpha, 1f, dt * Juice.PromptAppearPerSec);
+
             _prompt.Modulate = Colors.White with { A = _promptAlpha };
             if (charge)
                 TickChargePrompt(dt);
@@ -746,6 +771,17 @@ internal static partial class ArchitectYellowCg
                 TickIdlePrompt(dt);
 
             PlacePrompt();
+        }
+
+        private void RetirePrompt()
+        {
+            _promptRetired = true;
+            _promptAlpha = 0f;
+            if (_prompt == null)
+                return;
+
+            _prompt.Visible = false;
+            _prompt.Modulate = Colors.White with { A = 0f };
         }
 
         private void TickIdlePrompt(float dt)
@@ -897,7 +933,7 @@ internal static partial class ArchitectYellowCg
                     _host.Modulate = color;
                 if (_soul != null && GodotObject.IsInstanceValid(_soul.Node))
                     _soul.Node.Modulate = color;
-                if (_prompt != null)
+                if (_prompt != null && !_promptRetired && _prompt.Visible)
                     _prompt.Modulate = color;
             });
 
@@ -914,13 +950,25 @@ internal static partial class ArchitectYellowCg
 
         private async Task FadePromptAsync()
         {
-            await Run(0.35f, (t, _) =>
+            if (_prompt == null || _promptRetired || !_prompt.Visible)
             {
-                if (_prompt != null)
-                    _prompt.Modulate = Colors.White with { A = 1f - t };
+                RetirePrompt();
+                return;
+            }
+
+            var start = _prompt.Modulate.A;
+            if (start <= 0.001f)
+            {
+                RetirePrompt();
+                return;
+            }
+
+            await Run(0.35f * start, (t, _) =>
+            {
+                if (_prompt != null && !_promptRetired)
+                    _prompt.Modulate = Colors.White with { A = start * (1f - t) };
             });
-            if (_prompt != null)
-                _prompt.Visible = false;
+            RetirePrompt();
         }
 
         private void BuildPrompt()
