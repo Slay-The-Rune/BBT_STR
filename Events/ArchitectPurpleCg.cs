@@ -62,6 +62,72 @@ internal static class ArchitectPurpleCg
 
     private sealed class Performance
     {
+        /// <summary>
+        /// 紫魂 CG 的节奏旋钮。单位是秒，除了写明像素或倍率的几项。
+        /// 冻结之后 Engine.TimeScale 为 0，这些等待都吃未缩放 delta。
+        /// 画面（贴图、颜色、框、丝线形状）不在这里改。
+        /// </summary>
+        private static class Juice
+        {
+            internal const float DescentTravelPx = 520f;
+
+            internal const float ImpactFlickerSec = 0.16f;
+
+            internal const float FrameSec = 0.78f;
+
+            internal const float TightenSec = 0.36f;
+
+            internal const float FrameTightenOverlap = 0.16f;
+
+            internal const float HighlightMidScale = 1.55f;
+
+            internal const float ShineRate = 48f;
+
+            internal const float ShineLimit = 42f;
+
+            internal const float ShineTurnAt = 16f;
+
+            internal const float ShineSettleSpan = 10f;
+
+            internal const float ThreadWindowSec = 0.32f;
+
+            internal const float ThreadThrowSec = 0.14f;
+
+            internal const float StrainSec = 0.62f;
+
+            internal const float StrainPeakSec = 0.08f;
+
+            internal const float RipSec = 0.62f;
+
+            internal const float HangMinSec = 0.48f;
+
+            internal const float HangMaxSec = 2.3f;
+
+            internal const float DepartSec = 0.5f;
+
+            internal const float BeforeLineSec = 0.1f;
+
+            internal const float LineHoldSec = 1.7f;
+
+            internal const float StageFadeSec = 0.55f;
+
+            internal const float ShardSpeedX = 720f;
+
+            internal const float ShardSpeedXRight = 780f;
+
+            internal const float ShardSpeedYLeft = 180f;
+
+            internal const float ShardSpeedYRight = 150f;
+
+            internal const float ShardGravity = 2700f;
+
+            internal const float ShardDrag = 0.12f;
+
+            internal const float ShardSpinLeft = -0.55f;
+
+            internal const float ShardSpinRight = 0.6f;
+        }
+
         private static readonly BoltStep[] Descent =
         [
             new("res://images/vfx/vfx_lightning/vfx_lightning_00_crop.png", new Vector2(-21f, -733f), 0.06f),
@@ -124,6 +190,18 @@ internal static class ArchitectPurpleCg
 
         private Texture2D? _purpleHeart;
 
+        private Texture2D?[] _descentFrames = [];
+
+        private Texture2D? _sparkTexture;
+
+        private Vector2[] _leftGrabs = [];
+
+        private Vector2[] _rightGrabs = [];
+
+        private bool _splitReady;
+
+        private readonly Vector2[] _seamPoints = new Vector2[2];
+
         private Vector2 _boltRest;
 
         private Vector2 _soulLocal;
@@ -165,15 +243,10 @@ internal static class ArchitectPurpleCg
                 if (!Alive())
                     return;
 
-                await ShrinkHighlightAsync(0.42f);
-                if (!Alive())
-                    return;
-
                 await ShineOnceAsync();
                 if (!Alive())
                     return;
 
-                await HoldAsync(0.35f);
                 SpawnThreads();
                 await ExtendThreadsAsync();
                 if (!Alive())
@@ -186,12 +259,11 @@ internal static class ArchitectPurpleCg
                     return;
 
                 await HangAsync();
-                await FadeSoulAsync();
-                await EaseCutoutAsync(0f, 0.45f);
                 ReleaseTime();
-                await HoldAsync(0.2f);
+                await HoldAsync(Juice.BeforeLineSec);
                 SayInteresting(architect);
-                await HoldAsync(1.7f);
+                var lineLead = Mathf.Max(0f, Juice.LineHoldSec - Juice.StageFadeSec);
+                await HoldAsync(lineLead);
                 await FadeStageAsync();
             }
             finally
@@ -220,6 +292,22 @@ internal static class ArchitectPurpleCg
             var held = LoadTexture(Descent[^1].Path);
             if (_redHeart == null || _purpleHeart == null || held == null)
                 return false;
+
+            _descentFrames = new Texture2D[Descent.Length];
+            for (var i = 0; i < Descent.Length; i++)
+            {
+                var frame = i == Descent.Length - 1 ? held : LoadTexture(Descent[i].Path);
+                if (frame == null)
+                    return false;
+
+                _descentFrames[i] = frame;
+            }
+
+            _sparkTexture = LoadTexture(SparkPath);
+            _leftGrabs = PickGrabs(held, left: true);
+            _rightGrabs = PickGrabs(held, left: false);
+            _ = SplitMaterial(true);
+            _ = SplitMaterial(false);
 
             _cutoutMaterial = new ShaderMaterial { Shader = CutoutShader };
             _cutoutMaterial.SetShaderParameter("soul_tex", _redHeart);
@@ -286,45 +374,41 @@ internal static class ArchitectPurpleCg
             _magic.AddChild(_soulRingFast);
             _magic.AddChild(_soulBody);
             HideSoul();
+            PrepareSplit();
             return true;
         }
 
         private async Task DescendAsync()
         {
-            if (_bolt == null)
+            if (_bolt == null || _descentFrames.Length == 0)
                 return;
 
             var stopTip = BoltTipStopY();
-            var tip = stopTip - 520f;
+            var startTip = stopTip - Juice.DescentTravelPx;
+            var total = 0f;
             for (var i = 0; i < Descent.Length; i++)
+                total += Descent[i].HoldSeconds;
+
+            if (total < 0.001f)
+                total = 0.31f;
+
+            var elapsed = 0f;
+            while (elapsed < total)
             {
-                var texture = LoadTexture(Descent[i].Path);
-                if (texture == null)
+                if (!Alive())
                     return;
 
-                var targetTip = i == Descent.Length - 1
-                    ? stopTip
-                    : Mathf.Lerp(stopTip - 520f, stopTip, (i + 1f) / Descent.Length);
-                var from = tip;
-                var held = 0f;
-                var duration = Descent[i].HoldSeconds;
-                while (held < duration)
-                {
-                    if (!Alive())
-                        return;
-
-                    var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-                    held += dt;
-                    _clock += dt;
-                    var t = Mathf.Clamp(held / duration, 0f, 1f);
-                    tip = Mathf.Lerp(from, targetTip, EaseOutCubic(t));
+                var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+                elapsed += dt;
+                _clock += dt;
+                var t = Mathf.Clamp(elapsed / total, 0f, 1f);
+                var tip = Mathf.Lerp(startTip, stopTip, EaseOutCubic(t));
+                var texture = _descentFrames[DescentFrame(elapsed)];
+                if (texture != null)
                     PlaceBolt(texture, tip, showGlow: false);
-                }
-
-                tip = targetTip;
             }
 
-            var heldTexture = LoadTexture(Descent[^1].Path);
+            var heldTexture = _descentFrames[^1];
             if (heldTexture != null)
                 PlaceBolt(heldTexture, stopTip, showGlow: true);
 
@@ -334,7 +418,8 @@ internal static class ArchitectPurpleCg
             NGame.Instance?.ScreenShake(ShakeStrength.VeryWeak, ShakeDuration.Short);
 
             var flicker = 0f;
-            while (flicker < 0.16f)
+            var flickerSec = Juice.ImpactFlickerSec;
+            while (flicker < flickerSec)
             {
                 if (!Alive())
                     return;
@@ -342,11 +427,25 @@ internal static class ArchitectPurpleCg
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
                 flicker += dt;
                 _clock += dt;
-                var pulse = 0.86f + 0.14f * Mathf.Abs(Mathf.Sin(flicker * 36f));
+                var envelope = Mathf.Sin(Mathf.Pi * Mathf.Clamp(flicker / flickerSec, 0f, 1f));
+                var pulse = 1f - 0.14f * envelope * Mathf.Abs(Mathf.Sin(flicker * 36f));
                 _bolt.Modulate = new Color(pulse, pulse, 1f, 1f);
             }
 
             _bolt.Modulate = Colors.White;
+        }
+
+        private int DescentFrame(float elapsed)
+        {
+            var cursor = 0f;
+            for (var i = 0; i < Descent.Length; i++)
+            {
+                cursor += Descent[i].HoldSeconds;
+                if (elapsed < cursor)
+                    return i;
+            }
+
+            return Descent.Length - 1;
         }
 
         /// <summary>闪电尖端停在灵魂上方，不穿进角色。</summary>
@@ -387,23 +486,27 @@ internal static class ArchitectPurpleCg
             var tangent = TangentOuterSize();
             LayoutBattleBox(tangent * 2.35f);
             SyncCutout(0f);
+            PrepareSplit();
 
-            await Run(0.9f, (t, _) =>
+            var frameSec = Juice.FrameSec;
+            var tightenSec = Juice.TightenSec;
+            var overlap = Mathf.Min(Juice.FrameTightenOverlap, frameSec);
+            var total = frameSec + tightenSec - overlap;
+            await Run(total, (t, _) =>
             {
-                var e = EaseOutCubic(t);
+                var time = t * total;
+                var frameT = Mathf.Clamp(time / frameSec, 0f, 1f);
+                var e = EaseOutCubic(frameT);
                 if (_soulBody != null)
                     _soulBody.Modulate = Colors.White with { A = e };
-                PlaceHighlight(Mathf.Lerp(HighlightStartScale, 1.55f, e), e);
+
+                var mid = Mathf.Lerp(HighlightStartScale, Juice.HighlightMidScale, e);
+                var tightenT = Mathf.Clamp((time - (frameSec - overlap)) / tightenSec, 0f, 1f);
+                var highlight = Mathf.Lerp(mid, HighlightEndScale, EaseOutCubic(tightenT));
+                PlaceHighlight(highlight, e);
                 LayoutBattleBox(Mathf.Lerp(tangent * 2.35f, tangent, e));
                 SyncCutout(Mathf.Lerp(0f, CutoutDim, e));
             });
-        }
-
-        private async Task ShrinkHighlightAsync(float seconds)
-        {
-            const float from = 1.55f;
-            await Run(seconds, (t, _) =>
-                PlaceHighlight(Mathf.Lerp(from, HighlightEndScale, EaseInCubic(t)), 1f));
         }
 
         private async Task ShineOnceAsync()
@@ -428,8 +531,8 @@ internal static class ArchitectPurpleCg
             DanmakuTutorialSounds.PlayClosetImpact();
             var turned = false;
             var siner = 0f;
-            const float limit = 42f;
-            const float turnAt = 16f;
+            var limit = Juice.ShineLimit;
+            var turnAt = Juice.ShineTurnAt;
             while (siner < limit)
             {
                 if (!Alive())
@@ -437,7 +540,7 @@ internal static class ArchitectPurpleCg
 
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
                 _clock += dt;
-                siner += 48f * dt;
+                siner += Juice.ShineRate * dt;
                 if (!turned && siner >= turnAt)
                 {
                     turned = true;
@@ -447,6 +550,8 @@ internal static class ArchitectPurpleCg
                 }
 
                 ApplyShine(siner, fadeBody: false);
+                var settle = Mathf.Clamp((siner - (limit - Juice.ShineSettleSpan)) / Juice.ShineSettleSpan, 0f, 1f);
+                _soulBody.Scale = Vector2.One * Mathf.Lerp(SoulScale * 1.06f, SoulScale, EaseOutCubic(settle));
             }
 
             if (_soulRingFast != null)
@@ -494,8 +599,8 @@ internal static class ArchitectPurpleCg
             var topY = bounds.Position.Y;
             var boltX = _bolt.GlobalPosition.X;
             var texture = _bolt.Texture;
-            var leftGrabs = PickGrabs(texture, left: true);
-            var rightGrabs = PickGrabs(texture, left: false);
+            var leftGrabs = _leftGrabs.Length >= 3 ? _leftGrabs : PickGrabs(texture, left: true);
+            var rightGrabs = _rightGrabs.Length >= 3 ? _rightGrabs : PickGrabs(texture, left: false);
             var specs = new (Vector2 Grab, bool Left, float OriginX, float Lift, float Delay, float Width, float Phase)[]
             {
                 (leftGrabs[0], true, boltX - 250f, 24f, 0f, 3.2f, 0.4f),
@@ -523,6 +628,7 @@ internal static class ArchitectPurpleCg
                     Anchor = _bolt,
                     OriginLocal = stage.ToLocal(originGlobal),
                     Points = new Vector2[ThreadPoints],
+                    Draw = new Vector2[2],
                     Glow = CreateLine(glowGradient, 4),
                     Core = CreateLine(coreGradient, 5),
                 };
@@ -620,7 +726,7 @@ internal static class ArchitectPurpleCg
         private async Task ExtendThreadsAsync()
         {
             DanmakuTutorialSounds.PlaySwing();
-            const float window = 0.32f;
+            var window = Juice.ThreadWindowSec;
             await Run(window, (t, _) =>
             {
                 var elapsed = t * window;
@@ -630,8 +736,8 @@ internal static class ArchitectPurpleCg
                     if (silk == null)
                         continue;
 
-                    var local = Mathf.Clamp((elapsed - silk.Delay) / 0.14f, 0f, 1f);
-                    var eased = local * local * local;
+                    var local = Mathf.Clamp((elapsed - silk.Delay) / Juice.ThreadThrowSec, 0f, 1f);
+                    var eased = EaseOutCubic(local);
                     var width = local >= 1f ? 1.65f : Mathf.Lerp(0.2f, 1.2f, eased);
                     WriteThread(silk, eased, 0f, 0f, 0f, width, _clock);
                 }
@@ -642,8 +748,8 @@ internal static class ArchitectPurpleCg
         {
             DanmakuTutorialSounds.PlayImpact();
             DanmakuTutorialSounds.PlaySpearRise(0.9f);
-            await Run(0.82f, (t, _) => HoldStrain(EaseInCubic(t)));
-            await Run(0.22f, (_, _) => HoldStrain(1f));
+            await Run(Juice.StrainSec, (t, _) => HoldStrain(EaseOutCubic(t)));
+            await Run(Juice.StrainPeakSec, (_, _) => HoldStrain(1f));
             DanmakuTutorialSounds.StopSpearRise();
         }
 
@@ -661,41 +767,34 @@ internal static class ArchitectPurpleCg
             WriteAllThreads(1f, 0f, 0f, 0f, Mathf.Lerp(1.2f, 1.68f, pull), 0f);
         }
 
-        private void SplitBolt()
+        private void PrepareSplit()
         {
-            if (_host == null || _bolt == null)
+            if (_splitReady || _host == null)
                 return;
 
-            var texture = _bolt.Texture;
+            var texture = _bolt?.Texture ?? (_descentFrames.Length > 0 ? _descentFrames[^1] : null);
             if (texture == null)
                 return;
-
-            _bolt.Visible = false;
             _leftHalf = CreateHalf(texture, left: true);
             _rightHalf = CreateHalf(texture, left: false);
+            _leftHalf.Modulate = Colors.White with { A = 0f };
+            _rightHalf.Modulate = Colors.White with { A = 0f };
+            _leftHalf.Visible = true;
+            _rightHalf.Visible = true;
             _host.AddChild(_leftHalf);
             _host.AddChild(_rightHalf);
 
-            for (var i = 0; i < _threads.Length; i++)
-            {
-                var silk = _threads[i];
-                if (silk == null)
-                    continue;
-
-                silk.Anchor = silk.Left ? _leftHalf : _rightHalf;
-            }
-
-            var sparkTexture = LoadTexture(SparkPath);
-            if (sparkTexture != null)
+            if (_sparkTexture != null)
             {
                 _spark = new Sprite2D
                 {
-                    Texture = sparkTexture,
+                    Texture = _sparkTexture,
                     Centered = true,
                     Position = _boltRest + new Vector2(6f, 36f),
                     Scale = new Vector2(0.72f, 0.72f),
                     ZIndex = 7,
-                    Modulate = Colors.White,
+                    Visible = false,
+                    Modulate = Colors.White with { A = 0f },
                 };
                 _host.AddChild(_spark);
             }
@@ -709,9 +808,59 @@ internal static class ArchitectPurpleCg
                 Antialiased = true,
                 Width = 16f,
                 ZIndex = 9,
+                Visible = false,
+                Position = _boltRest,
             };
-            _seam.Position = _boltRest;
             _host.AddChild(_seam);
+            _splitReady = true;
+        }
+
+        private void SplitBolt()
+        {
+            if (_host == null || _bolt == null)
+                return;
+
+            if (!_splitReady)
+                PrepareSplit();
+
+            _bolt.Visible = false;
+            if (_leftHalf != null)
+            {
+                _leftHalf.Visible = true;
+                _leftHalf.Modulate = Colors.White;
+                _leftHalf.Rotation = 0f;
+                _leftHalf.Position = _boltRest + new Vector2(-16f, 0f);
+            }
+
+            if (_rightHalf != null)
+            {
+                _rightHalf.Visible = true;
+                _rightHalf.Modulate = Colors.White;
+                _rightHalf.Rotation = 0f;
+                _rightHalf.Position = _boltRest + new Vector2(16f, 0f);
+            }
+
+            for (var i = 0; i < _threads.Length; i++)
+            {
+                var silk = _threads[i];
+                if (silk == null)
+                    continue;
+
+                silk.Anchor = silk.Left ? _leftHalf : _rightHalf;
+            }
+
+            if (_spark != null)
+            {
+                _spark.Visible = true;
+                _spark.Position = _boltRest + new Vector2(6f, 36f);
+                _spark.Modulate = Colors.White;
+            }
+
+            if (_seam != null)
+            {
+                _seam.Visible = true;
+                _seam.Position = _boltRest;
+            }
 
             DanmakuTutorialSounds.PlayBomb();
             DanmakuCombatSounds.PlaySmashBurst();
@@ -721,7 +870,7 @@ internal static class ArchitectPurpleCg
 
         private async Task RipAsync()
         {
-            await Run(0.62f, (t, _) =>
+            await Run(Juice.RipSec, (t, _) =>
             {
                 var travel = EaseOutCubic(t);
                 _effortPull = Mathf.Lerp(18f, 0f, travel);
@@ -757,10 +906,14 @@ internal static class ArchitectPurpleCg
             _effortPull = 0f;
             _effortJitter = 0f;
             if (Stage == null)
+            {
+                ApplyDepart(1f);
+                HideSoul();
                 return;
+            }
 
-            var leftVel = new Vector2(-720f, 180f);
-            var rightVel = new Vector2(780f, 150f);
+            var leftVel = new Vector2(-Juice.ShardSpeedX, Juice.ShardSpeedYLeft);
+            var rightVel = new Vector2(Juice.ShardSpeedXRight, Juice.ShardSpeedYRight);
             var loose = new List<LooseThread>();
             foreach (var silk in _threads)
             {
@@ -774,7 +927,8 @@ internal static class ArchitectPurpleCg
             BeginThreadSwing(loose);
 
             var elapsed = 0f;
-            while (elapsed < 2.3f)
+            var fade = -1f;
+            while (elapsed < Juice.HangMaxSec)
             {
                 if (!Alive())
                     return;
@@ -782,9 +936,25 @@ internal static class ArchitectPurpleCg
                 var dt = Mathf.Min(await DanmakuFrameWait.NextClampedDeltaAsync(), 0.05f);
                 elapsed += dt;
                 _clock += dt;
-                StepShard(_leftHalf, ref leftVel, dt, -0.55f);
-                StepShard(_rightHalf, ref rightVel, dt, 0.6f);
+                StepShard(_leftHalf, ref leftVel, dt, Juice.ShardSpinLeft);
+                StepShard(_rightHalf, ref rightVel, dt, Juice.ShardSpinRight);
+
+                var off = ShardOffscreen(_leftHalf) && ShardOffscreen(_rightHalf);
+                var timeToLeave = elapsed >= Juice.HangMaxSec - Juice.DepartSec;
+                if (fade < 0f && (timeToLeave || (off && elapsed >= Juice.HangMinSec)))
+                    fade = 0f;
+
+                if (fade < 0f)
+                    continue;
+
+                fade += dt;
+                ApplyDepart(Mathf.Clamp(fade / Juice.DepartSec, 0f, 1f));
+                if (fade >= Juice.DepartSec && (off || elapsed >= Juice.HangMaxSec))
+                    break;
             }
+
+            ApplyDepart(1f);
+            HideSoul();
         }
 
         private void BeginThreadSwing(List<LooseThread> loose)
@@ -837,8 +1007,8 @@ internal static class ArchitectPurpleCg
             if (shard == null || !GodotObject.IsInstanceValid(shard))
                 return;
 
-            velocity.Y += 2700f * dt;
-            velocity *= Mathf.Max(0f, 1f - 0.12f * dt);
+            velocity.Y += Juice.ShardGravity * dt;
+            velocity *= Mathf.Max(0f, 1f - Juice.ShardDrag * dt);
             shard.GlobalPosition += velocity * dt;
             shard.Rotation += spin * dt;
         }
@@ -855,48 +1025,42 @@ internal static class ArchitectPurpleCg
                 || pos.X > bounds.End.X + 220f;
         }
 
-        private async Task FadeSoulAsync()
+        private void ApplyDepart(float t)
         {
-            await Run(0.7f, (t, _) =>
+            var e = SmoothStep(t);
+            if (_soulBody != null)
             {
-                var e = EaseInCubic(t);
-                if (_soulBody == null)
-                    return;
-
                 _soulBody.Visible = true;
                 _soulBody.Position = _soulLocal;
                 _soulBody.Scale = Vector2.One * SoulScale;
                 _soulBody.Modulate = Colors.White with { A = 1f - e };
-                if (_box != null)
-                    _box.Modulate = Colors.White with { A = 1f - e };
-                if (_spot != null)
-                    _spot.Modulate = Colors.White with { A = 1f - e };
-                if (_soulRingFast == null)
-                    return;
+            }
 
+            if (_box != null)
+                _box.Modulate = Colors.White with { A = 1f - e };
+
+            if (_spot != null)
+                _spot.Modulate = Colors.White with { A = 1f - e };
+
+            if (_soulRingFast != null)
+            {
                 _soulRingFast.Visible = true;
                 _soulRingFast.Texture = _purpleHeart;
                 _soulRingFast.Position = _soulLocal;
                 _soulRingFast.Scale = Vector2.One * Mathf.Lerp(SoulScale, SoulScale * 1.45f, e);
                 _soulRingFast.Modulate = new Color(0.82f, 0.55f, 1f, 0.4f * (1f - e));
-            });
+            }
 
-            HideSoul();
-        }
-
-        private async Task EaseCutoutAsync(float alpha, float seconds)
-        {
-            var start = _cutoutDim;
-            await Run(seconds, (t, _) => SyncCutout(Mathf.Lerp(start, alpha, EaseOutCubic(t))));
+            SyncCutout(Mathf.Lerp(CutoutDim, 0f, e));
         }
 
         private async Task FadeStageAsync()
         {
             var dimStart = _cutoutDim;
             var flashStart = _flash?.Modulate.A ?? 0f;
-            await Run(0.7f, (t, _) =>
+            await Run(Juice.StageFadeSec, (t, _) =>
             {
-                var e = EaseInCubic(t);
+                var e = SmoothStep(t);
                 if (_host != null)
                     _host.Modulate = Colors.White with { A = 1f - e };
                 if (_magic != null)
@@ -945,8 +1109,10 @@ internal static class ArchitectPurpleCg
             var end = silk.OriginLocal.Lerp(tip, Mathf.Clamp(extend, 0f, 1f));
             if (sagPx <= 0.5f || silk.Points == null || silk.Points.Length < 2)
             {
-                silk.Glow.Points = [silk.OriginLocal, end];
-                silk.Core.Points = [silk.OriginLocal, end];
+                silk.Draw[0] = silk.OriginLocal;
+                silk.Draw[1] = end;
+                silk.Glow.Points = silk.Draw;
+                silk.Core.Points = silk.Draw;
             }
             else
             {
@@ -961,9 +1127,8 @@ internal static class ArchitectPurpleCg
                     silk.Points[i] = p;
                 }
 
-                var drawn = (Vector2[])silk.Points.Clone();
-                silk.Glow.Points = drawn;
-                silk.Core.Points = (Vector2[])drawn.Clone();
+                silk.Glow.Points = silk.Points;
+                silk.Core.Points = silk.Points;
             }
 
             _ = time;
@@ -977,11 +1142,9 @@ internal static class ArchitectPurpleCg
                 return;
 
             var reach = Mathf.Lerp(40f, 210f, 1f - alpha);
-            _seam.Points = new[]
-            {
-                new Vector2(0f, -reach),
-                new Vector2(0f, reach),
-            };
+            _seamPoints[0] = new Vector2(0f, -reach);
+            _seamPoints[1] = new Vector2(0f, reach);
+            _seam.Points = _seamPoints;
             _seam.Width = Mathf.Lerp(4f, 18f, alpha);
             _seam.Modulate = new Color(0.9f, 0.85f, 1f, alpha);
         }
@@ -1359,7 +1522,7 @@ internal static class ArchitectPurpleCg
 
         private static float EaseOutCubic(float t) => 1f - Mathf.Pow(1f - t, 3f);
 
-        private static float EaseInCubic(float t) => t * t * t;
+        private static float SmoothStep(float t) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp(t, 0f, 1f));
 
         private readonly record struct BoltStep(string Path, Vector2 Offset, float HoldSeconds);
 
@@ -1439,7 +1602,7 @@ internal static class ArchitectPurpleCg
                 }
 
                 silk.Glow.Points = _points;
-                silk.Core.Points = (Vector2[])_points.Clone();
+                silk.Core.Points = _points;
                 silk.Core.Width = silk.CoreWidth;
                 silk.Glow.Width = silk.CoreWidth * 3.4f;
             }
@@ -1455,6 +1618,7 @@ internal static class ArchitectPurpleCg
             internal Vector2 OriginLocal;
             internal Sprite2D? Anchor;
             internal Vector2[]? Points;
+            internal Vector2[] Draw = new Vector2[2];
             internal Line2D? Glow;
             internal Line2D? Core;
         }

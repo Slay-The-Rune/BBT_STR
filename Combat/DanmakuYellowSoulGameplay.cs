@@ -217,6 +217,15 @@ internal static class DanmakuYellowSoulGameplay
 
     private static Vector2 Aim => _presentation ? _aim : Vector2.Right;
 
+    /// <summary>
+    /// 当前蓄力 0–1（1 = 松手会打出大招）。建筑师 CG 的充能环只读它，不改射击判定。
+    /// </summary>
+    internal static float Charge01 =>
+        ChargeFullHold <= 0f ? 0f : Mathf.Clamp(_zHold / ChargeFullHold, 0f, 1f);
+
+    /// <summary>射击键是否按住。过场和点射用的是同一套输入。</summary>
+    internal static bool ShootHeld => IsShootHeld();
+
     private static bool IsShootHeld() => DanmakuInput.IsShootHeld();
 
     private static int _lastHeartFrame = -1;
