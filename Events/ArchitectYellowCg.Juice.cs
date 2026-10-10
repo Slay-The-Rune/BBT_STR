@@ -105,9 +105,16 @@ internal static partial class ArchitectYellowCg
 
             internal static readonly float[] KnockShakePx = [5f, 8f, 12f];
 
-            internal static readonly float[] KnockFlashA = [0.2f, 0.32f, 0.46f];
+            /// <summary>点射只在命中点亮一下，不铺满屏。三下略微变大。</summary>
+            internal static readonly float[] KnockGlowAlpha = [0.4f, 0.5f, 0.62f];
 
-            internal static readonly float[] KnockChroma = [0.0035f, 0.006f, 0.009f];
+            internal static readonly float[] KnockGlowStart = [0.22f, 0.28f, 0.34f];
+
+            internal const float KnockGlowExpand = 1.7f;
+
+            internal const float KnockGlowLife = 0.14f;
+
+            internal static readonly float[] KnockSoulFlash = [0.08f, 0.14f, 0.2f];
 
             internal const float BoltSpring = 190f;
 
@@ -129,13 +136,20 @@ internal static partial class ArchitectYellowCg
 
             internal const float ReleaseShakePx = 7f;
 
-            internal const float ReleaseFlashA = 0.72f;
+            internal const float ReleaseFlashA = 0.48f;
 
             internal const float ReleaseChroma = 0.006f;
 
-            internal const float SlashHitstopSec = 0.09f;
+            /// <summary>斩击时间：先缓进近停，再缓进慢放，切开后缓回原速，不要阶跃。</summary>
+            internal const float SlashHitstopFloor = 0.05f;
 
-            internal const float SlashSlowScale = 0.3f;
+            internal const float SlashEaseInSec = 0.08f;
+
+            internal const float SlashEaseToSlowSec = 0.18f;
+
+            internal const float SlashSlowScale = 0.34f;
+
+            internal const float SlashEaseOutSec = 0.45f;
 
             internal const float SlashSlowMaxSec = 1.35f;
 
@@ -147,9 +161,7 @@ internal static partial class ArchitectYellowCg
 
             internal const float SlashShakePx = 16f;
 
-            internal const float SlashFlashA = 0.94f;
-
-            internal const float SlashChroma = 0.009f;
+            internal const float SlashSoulFlash = 0.28f;
 
             internal const float SlashSoulRecoil = 110f;
 
@@ -163,23 +175,41 @@ internal static partial class ArchitectYellowCg
 
             internal const float SlashRingLife = 0.36f;
 
-            internal const float SliceOpenSec = 0.26f;
+            internal const float SlashImpactScale = 0.55f;
 
-            internal const float SliceGapPx = 118f;
+            internal const float SlashImpactAlpha = 0.7f;
 
-            internal const float SlicePeelRadians = 0.42f;
+            internal const float SlashImpactLife = 0.22f;
 
-            internal const float SliceFallPx = 16f;
+            internal const float SliceOpenSec = 0.4f;
 
-            internal const float SliceStretch = 0.14f;
+            internal const float SliceStaggerSec = 0.12f;
 
-            internal const float SliceHotSec = 0.16f;
+            internal const float SliceGapPx = 92f;
 
-            internal const float SliceHotR = 1.35f;
+            internal const float SliceDriftPxPerSec = 34f;
 
-            internal const float SliceHotG = 0.95f;
+            internal const float SlicePeelRadians = 0.5f;
 
-            internal const float SliceHotB = 0.35f;
+            internal const float SliceCruiseSpin = 0.4f;
+
+            internal const float SliceFallPx = 14f;
+
+            internal const float SliceFallDriftPxPerSec = 20f;
+
+            internal const float SliceStretch = 0.1f;
+
+            internal const float SliceFadeDelay = 0.2f;
+
+            internal const float SliceFadeSec = 0.72f;
+
+            internal const float SliceHotSec = 0.18f;
+
+            internal const float SliceHotR = 0.4f;
+
+            internal const float SliceHotG = 0.24f;
+
+            internal const float SliceHotB = 0.06f;
 
             internal const int SliceSparkCount = 8;
 
@@ -193,9 +223,33 @@ internal static partial class ArchitectYellowCg
 
             internal const float SeamRemain = 0.22f;
 
-            internal const float ScarGlowWidth = 18f;
+            internal const float ScarGlowWidth = 26f;
 
-            internal const float ScarCoreWidth = 3.2f;
+            internal const float ScarGlowAlpha = 0.2f;
+
+            internal const float ScarCoreWidth = 1.8f;
+
+            internal const float ScarCoreAlpha = 0.32f;
+
+            internal const float AfterglowLinger = 0.4f;
+
+            internal const float AfterglowSettlePerSec = 1.35f;
+
+            internal const float ArcBowPx = 28f;
+
+            internal const float ArcSwayPx = 7f;
+
+            internal const float ArcSwayTurns = 1.2f;
+
+            internal const float ArcPointSpacing = 8f;
+
+            internal const float ArcGlowWidth = 15f;
+
+            internal const float ArcCoreWidth = 2.1f;
+
+            internal const float CutHeadAlpha = 0.45f;
+
+            internal const float CutHeadScale = 0.4f;
 
             internal const float SparkInterval = 0.028f;
 
@@ -215,7 +269,28 @@ internal static partial class ArchitectYellowCg
 
             internal const float MoteGravity = 70f;
 
+            internal const float SparkVelMin = 0.22f;
+
+            internal const float SparkVelMax = 1.55f;
+
+            internal const float SparkGravityMin = 20f;
+
+            internal const float SparkGravityMax = 240f;
+
+            internal const float SparkLiftChance = 0.32f;
+
+            internal const float SparkSpread = 1.15f;
+
             internal const int MoteCap = 72;
+        }
+
+        private enum SlashClock
+        {
+            None,
+            IntoFreeze,
+            IntoSlow,
+            Hold,
+            EaseOut,
         }
 
         private Vector2 _hostRest;
@@ -240,11 +315,27 @@ internal static partial class ArchitectYellowCg
 
         private float _knockFreeze;
 
-        private float _slashHitstop;
+        private SlashClock _slashClock;
 
-        private float _slashSlow;
+        private float _motionScale = 1f;
 
-        private bool _slashSlowing;
+        private float _motionFrom = 1f;
+
+        private float _motionTo = 1f;
+
+        private float _motionEase;
+
+        private float _motionEaseDur = 0.001f;
+
+        private float _slashHold;
+
+        private float _afterglow = 1f;
+
+        private bool _afterglowSettling;
+
+        private bool _trackingCut;
+
+        private Vector2 _lastPartGlobal;
 
         private float _flashA;
 
@@ -299,6 +390,14 @@ internal static partial class ArchitectYellowCg
         private Line2D? _scarCore;
 
         private Sprite2D? _cutHead;
+
+        private Line2D? _slashArc;
+
+        private Line2D? _slashArcGlow;
+
+        private readonly List<Vector2> _arcPoints = [];
+
+        private float _arcLean = 1f;
 
         private Sprite2D? _chargeGlow;
 
@@ -416,33 +515,66 @@ internal static partial class ArchitectYellowCg
         }
 
         /// <summary>
-        /// 顿帧把子弹 delta 压成 0（输入沿仍会进 gameplay）。斩击命中后先停，再慢放，直到闪电被撕开。
+        /// 点射顿帧仍把子弹 delta 压成 0（输入沿照常记）。
+        /// 斩击则把速度从 1 缓到近停，再缓到慢放，切开后缓回 1，中间不跳变。
         /// </summary>
-        private float ConsumeMotionScale(float dt, out bool frozen)
+        private float ConsumeMotionScale(float dt)
         {
-            frozen = _knockFreeze > 0f || _slashHitstop > 0f;
             if (_knockFreeze > 0f)
             {
                 _knockFreeze = Mathf.Max(0f, _knockFreeze - dt);
-            }
-            else if (_slashHitstop > 0f)
-            {
-                _slashHitstop = Mathf.Max(0f, _slashHitstop - dt);
-            }
-            else if (_slashSlowing)
-            {
-                if (AllSlicesSplit() || _slashSlow <= 0f)
-                {
-                    _slashSlowing = false;
-                }
-                else
-                {
-                    _slashSlow = Mathf.Max(0f, _slashSlow - dt);
-                    return dt * Juice.SlashSlowScale;
-                }
+                return 0f;
             }
 
-            return frozen ? 0f : dt;
+            if (_slashClock == SlashClock.None)
+                return dt;
+
+            if (_slashClock is SlashClock.IntoFreeze or SlashClock.IntoSlow or SlashClock.EaseOut)
+            {
+                _motionEase += dt;
+                var u = _motionEaseDur <= 0.0001f ? 1f : Mathf.Clamp(_motionEase / _motionEaseDur, 0f, 1f);
+                _motionScale = Mathf.Lerp(_motionFrom, _motionTo, Mathf.SmoothStep(0f, 1f, u));
+                if (u >= 1f)
+                    AdvanceSlashClock();
+            }
+            else if (_slashClock == SlashClock.Hold)
+            {
+                _motionScale = Juice.SlashSlowScale;
+                _slashHold -= dt;
+                if (AllSlicesSplit() || _slashHold <= 0f)
+                    BeginSlashEase(_motionScale, 1f, Juice.SlashEaseOutSec, SlashClock.EaseOut);
+            }
+
+            return dt * _motionScale;
+        }
+
+        private void BeginSlashEase(float from, float to, float seconds, SlashClock phase)
+        {
+            _slashClock = phase;
+            _motionFrom = from;
+            _motionTo = to;
+            _motionEase = 0f;
+            _motionEaseDur = Mathf.Max(seconds, 0.001f);
+            _motionScale = from;
+        }
+
+        private void AdvanceSlashClock()
+        {
+            switch (_slashClock)
+            {
+                case SlashClock.IntoFreeze:
+                    BeginSlashEase(_motionScale, Juice.SlashSlowScale, Juice.SlashEaseToSlowSec, SlashClock.IntoSlow);
+                    break;
+                case SlashClock.IntoSlow:
+                    _slashClock = SlashClock.Hold;
+                    _slashHold = Juice.SlashSlowMaxSec;
+                    _motionScale = Juice.SlashSlowScale;
+                    break;
+                case SlashClock.EaseOut:
+                    _slashClock = SlashClock.None;
+                    _motionScale = 1f;
+                    break;
+            }
         }
 
         private void PunchKnock(int knock)
@@ -454,12 +586,18 @@ internal static partial class ArchitectYellowCg
             _soulKickVel.Y += Juice.KnockSoulRecoil * power;
             _knockFreeze = Mathf.Max(_knockFreeze, Juice.KnockHitstopSec[i]);
             _shake = Mathf.Max(_shake, Juice.KnockShakePx[i]);
-            _soulFlash = Mathf.Max(_soulFlash, 0.35f + 0.18f * knock);
-            PunchFlash(Juice.KnockFlashA[i], new Color(1f, 0.97f, 0.75f), Juice.KnockChroma[i]);
+            _soulFlash = Mathf.Max(_soulFlash, Juice.KnockSoulFlash[i]);
             _keyFlash = 1f;
-            var tip = BoltTipLocal();
-            Burst(tip, Juice.KnockSparkCount + knock, Juice.KnockSparkSpeed, horizontal: true, Juice.KnockSparkLife, _host);
-            SpawnRing(_host, tip, 0.22f, 0.65f + 0.28f * knock, 0.22f, new Color(1f, 0.92f, 0.48f, 0.85f));
+            var impact = BoltBottomLocal();
+            SpawnLocalFlash(impact, Juice.KnockGlowStart[i], Juice.KnockGlowAlpha[i], Juice.KnockGlowLife);
+            Burst(impact, Juice.KnockSparkCount + knock, Juice.KnockSparkSpeed, horizontal: true, Juice.KnockSparkLife, _host);
+            SpawnRing(
+                _host,
+                impact,
+                0.16f + 0.04f * knock,
+                0.42f + 0.1f * knock,
+                0.16f,
+                new Color(1f, 0.9f, 0.45f, 0.45f + 0.08f * knock));
         }
 
         private void NoteBigShot(int id)
@@ -483,25 +621,23 @@ internal static partial class ArchitectYellowCg
 
         private void OnChargeLatched()
         {
-            _shake = Mathf.Max(_shake, 6.5f);
-            _soulFlash = Mathf.Max(_soulFlash, 0.5f);
+            _shake = Mathf.Max(_shake, 4f);
             _keyFlash = 1f;
-            PunchFlash(0.22f, new Color(1f, 0.9f, 0.42f), 0.0045f);
         }
 
         private void OnBoltCleaved()
         {
-            _slashHitstop = Juice.SlashHitstopSec;
-            _slashSlow = Juice.SlashSlowMaxSec;
-            _slashSlowing = true;
+            BeginSlashEase(1f, Juice.SlashHitstopFloor, Juice.SlashEaseInSec, SlashClock.IntoFreeze);
+            _afterglow = 1f;
+            _afterglowSettling = false;
             _shake = Mathf.Max(_shake, Juice.SlashShakePx);
             _soulKickVel.Y += Juice.SlashSoulRecoil;
-            _soulFlash = 1f;
-            PunchFlash(Juice.SlashFlashA, Colors.White, Juice.SlashChroma);
+            _soulFlash = Mathf.Max(_soulFlash, Juice.SlashSoulFlash);
             var bottom = BoltBottomLocal();
+            SpawnLocalFlash(bottom, Juice.SlashImpactScale, Juice.SlashImpactAlpha, Juice.SlashImpactLife);
             Burst(bottom, Juice.SlashSparkCount, Juice.SlashSparkSpeed, horizontal: true, Juice.SlashSparkLife, _host);
-            Burst(bottom, 8, Juice.SlashSparkSpeed * 0.55f, horizontal: false, Juice.SlashSparkLife, _host);
-            SpawnRing(_host, bottom, 0.3f, Juice.SlashRingEndScale, Juice.SlashRingLife, new Color(1f, 0.96f, 0.78f, 0.95f));
+            Burst(bottom, 8, Juice.SlashSparkSpeed * 0.45f, horizontal: false, Juice.SlashSparkLife, _host);
+            SpawnRing(_host, bottom, 0.28f, Juice.SlashRingEndScale * 0.7f, Juice.SlashRingLife, new Color(1f, 0.94f, 0.7f, 0.55f));
         }
 
         private void TickRecoil(float dt)
@@ -541,6 +677,12 @@ internal static partial class ArchitectYellowCg
                 _soul.Node.Scale = new Vector2(
                     Mathf.Clamp(1f + squash, 0.78f, 1.28f),
                     Mathf.Clamp(1f - squash, 0.72f, 1.34f));
+
+                if (_slashClock == SlashClock.EaseOut)
+                    _afterglowSettling = true;
+
+                if (_afterglowSettling)
+                    _afterglow = Mathf.MoveToward(_afterglow, Juice.AfterglowLinger, dt * Juice.AfterglowSettlePerSec);
 
                 _soulFlash = Mathf.MoveToward(_soulFlash, 0f, dt * Juice.SoulFlashDecay);
                 var hot = _soulFlash;
@@ -593,17 +735,24 @@ internal static partial class ArchitectYellowCg
             _host.Position = _hostRest + _shakeOffset * _shake;
         }
 
-        private void TickParting(Vector2 shotGlobal, float dt)
+        private void TickParting(Vector2? shotGlobal, float dt)
         {
-            if (_host == null || _slices.Count == 0)
+            if (shotGlobal != null)
+            {
+                _lastPartGlobal = shotGlobal.Value;
+                _trackingCut = true;
+            }
+
+            if (!_trackingCut || _host == null || _slices.Count == 0)
                 return;
 
-            var shotY = _host.ToLocal(shotGlobal).Y;
+            var shotY = _host.ToLocal(_lastPartGlobal).Y;
             foreach (var slice in _slices)
             {
                 if (!slice.Split && shotY <= slice.CenterY)
                 {
                     slice.Split = true;
+                    SeedSlice(slice);
                     DanmakuTutorialSounds.PlayBomb();
                     Burst(
                         new Vector2(_scarX, slice.CenterY),
@@ -614,47 +763,96 @@ internal static partial class ArchitectYellowCg
                         _host);
                 }
 
-                if (!slice.Split || slice.Left == null || slice.Right == null)
+                if (!slice.Split)
                     continue;
 
                 slice.Age += dt;
-                var u = Mathf.Clamp(slice.Age / Juice.SliceOpenSec, 0f, 1f);
-                var open = EaseOutBack(u);
-                var gap = Juice.SliceGapPx * open;
-                var rot = Juice.SlicePeelRadians * Mathf.Min(open, 1.15f);
-                var fall = Juice.SliceFallPx * u;
-                slice.Left.Position = slice.LeftRest + new Vector2(-gap, fall);
-                slice.Right.Position = slice.RightRest + new Vector2(gap, fall);
-                slice.Left.Rotation = -rot;
-                slice.Right.Rotation = rot;
-                var stretch = Mathf.Sin(Mathf.Clamp(u, 0f, 1f) * Mathf.Pi);
-                var scale = new Vector2(1f - 0.07f * stretch, 1f + Juice.SliceStretch * stretch);
-                slice.Left.Scale = scale;
-                slice.Right.Scale = scale;
-                var hot = Mathf.Clamp(1f - slice.Age / Juice.SliceHotSec, 0f, 1f);
-                var flash = new Color(
-                    1f + hot * Juice.SliceHotR,
-                    1f + hot * Juice.SliceHotG,
-                    1f + hot * Juice.SliceHotB,
-                    1f);
-                slice.Left.Modulate = flash;
-                slice.Right.Modulate = flash;
-                var seamA = Mathf.Lerp(1f, Juice.SeamRemain, Mathf.Clamp(slice.Age / Juice.SeamFadeSec, 0f, 1f));
-                TintSeam(slice.LeftSeam, seamA);
-                TintSeam(slice.RightSeam, seamA);
+                PoseHalf(slice.Left, slice.LeftSeam, slice.LeftRest, slice.Age, slice.LeftLag, slice.LeftGapMul, slice.LeftSpin, slice.LeftFallMul, -1);
+                PoseHalf(slice.Right, slice.RightSeam, slice.RightRest, slice.Age, slice.RightLag, slice.RightGapMul, slice.RightSpin, slice.RightFallMul, 1);
             }
 
-            var cutY = Mathf.Clamp(shotY, _scarTop, _scarBottom);
-            AdvanceScar(cutY);
-            if (dt <= 0f)
+            if (shotGlobal != null)
+            {
+                var cutY = Mathf.Clamp(shotY, _scarTop, _scarBottom);
+                AdvanceScar(cutY);
+                if (dt > 0f)
+                {
+                    _sparkTimer -= dt;
+                    if (_sparkTimer <= 0f)
+                    {
+                        _sparkTimer = Juice.SparkInterval;
+                        var head = _arcPoints.Count > 0 ? _arcPoints[^1] : new Vector2(_scarX, cutY);
+                        Burst(head, 2, Juice.TrailSparkSpeed, horizontal: false, Juice.TrailSparkLife, _host);
+                    }
+                }
+            }
+
+            ApplyScarLook(1f);
+        }
+
+        private static void SeedSlice(BoltSlice slice)
+        {
+            var leadLeft = GD.Randf() < 0.5f;
+            slice.LeftLag = leadLeft
+                ? (float)GD.RandRange(0f, 0.02f)
+                : (float)GD.RandRange(0.045f, Juice.SliceStaggerSec);
+            slice.RightLag = leadLeft
+                ? (float)GD.RandRange(0.045f, Juice.SliceStaggerSec)
+                : (float)GD.RandRange(0f, 0.02f);
+            slice.LeftGapMul = (float)GD.RandRange(0.72f, 1.28f);
+            slice.RightGapMul = (float)GD.RandRange(0.72f, 1.28f);
+            slice.LeftSpin = Juice.SlicePeelRadians * (float)GD.RandRange(0.55f, 1.35f);
+            slice.RightSpin = Juice.SlicePeelRadians * (float)GD.RandRange(0.55f, 1.35f);
+            slice.LeftFallMul = (float)GD.RandRange(-0.25f, 1.2f);
+            slice.RightFallMul = (float)GD.RandRange(-0.25f, 1.2f);
+        }
+
+        private static void PoseHalf(
+            Sprite2D? sprite,
+            Line2D? seam,
+            Vector2 rest,
+            float age,
+            float lag,
+            float gapMul,
+            float spin,
+            float fallMul,
+            int side)
+        {
+            if (sprite == null || !GodotObject.IsInstanceValid(sprite))
                 return;
 
-            _sparkTimer -= dt;
-            if (_sparkTimer > 0f)
+            var lived = age - lag;
+            if (lived <= 0f)
+            {
+                sprite.Position = rest;
+                sprite.Rotation = 0f;
+                sprite.Scale = Vector2.One;
+                sprite.Modulate = Colors.White;
+                TintSeam(seam, 1f);
                 return;
+            }
 
-            _sparkTimer = Juice.SparkInterval;
-            Burst(new Vector2(_scarX, cutY), 2, Juice.TrailSparkSpeed, horizontal: true, Juice.TrailSparkLife, _host);
+            var openT = Mathf.Clamp(lived / Juice.SliceOpenSec, 0f, 1f);
+            var open = Mathf.SmoothStep(0f, 1f, openT);
+            var cruise = Mathf.Max(0f, lived - Juice.SliceOpenSec);
+            var gap = (Juice.SliceGapPx * open + Juice.SliceDriftPxPerSec * cruise) * gapMul;
+            var fall = (Juice.SliceFallPx * open + Juice.SliceFallDriftPxPerSec * cruise) * fallMul;
+            var dir = side < 0 ? -1f : 1f;
+            sprite.Position = rest + new Vector2(dir * gap, fall);
+            var rot = spin * open + Juice.SliceCruiseSpin * cruise;
+            sprite.Rotation = dir * rot;
+            var stretch = Mathf.Sin(openT * Mathf.Pi);
+            sprite.Scale = new Vector2(1f - 0.05f * stretch, 1f + Juice.SliceStretch * stretch);
+            var fadeT = Mathf.Clamp((lived - Juice.SliceFadeDelay) / Juice.SliceFadeSec, 0f, 1f);
+            var alpha = 1f - Mathf.SmoothStep(0f, 1f, fadeT);
+            var hot = Mathf.Clamp(1f - lived / Juice.SliceHotSec, 0f, 1f);
+            sprite.Modulate = new Color(
+                1f + hot * Juice.SliceHotR,
+                1f + hot * Juice.SliceHotG,
+                1f + hot * Juice.SliceHotB,
+                alpha);
+            var seamA = alpha * Mathf.Lerp(0.85f, Juice.SeamRemain, Mathf.Clamp(lived / Juice.SeamFadeSec, 0f, 1f));
+            TintSeam(seam, seamA);
         }
 
         private void EnsureScar(float height)
@@ -665,18 +863,14 @@ internal static partial class ArchitectYellowCg
             _scarX = _bolt.Position.X;
             _scarBottom = _bolt.Position.Y + height * 0.5f;
             _scarTop = _bolt.Position.Y - height * 0.5f;
-            _scarGlow = CreateScarLine(
-                "BoltScarGlow",
-                Juice.ScarGlowWidth,
-                new Color(1f, 0.72f, 0.18f, 0.62f),
-                3,
-                additive: true);
-            _scarCore = CreateScarLine(
-                "BoltScarCore",
-                Juice.ScarCoreWidth,
-                new Color(1f, 0.98f, 0.92f, 1f),
-                6,
-                additive: false);
+            _arcPoints.Clear();
+            _arcLean = GD.Randf() < 0.5f ? -1f : 1f;
+            _scarGlow = CreateScarLine("BoltScarGlow", Juice.ScarGlowWidth, Colors.White, 3, additive: true);
+            _scarCore = CreateScarLine("BoltScarCore", Juice.ScarCoreWidth, Colors.White, 4, additive: false);
+            _slashArcGlow = CreateScarLine("BoltSlashArcGlow", Juice.ArcGlowWidth, Colors.White, 5, additive: true);
+            _slashArcGlow.Gradient = ArcGlowGradient();
+            _slashArc = CreateScarLine("BoltSlashArc", Juice.ArcCoreWidth, Colors.White, 6, additive: true);
+            _slashArc.Gradient = ArcCoreGradient();
             _cutHead = new Sprite2D
             {
                 Name = "BoltCutHead",
@@ -688,6 +882,24 @@ internal static partial class ArchitectYellowCg
                 TextureFilter = CanvasItem.TextureFilterEnum.Linear,
             };
             _host.AddChild(_cutHead);
+        }
+
+        private static Gradient ArcGlowGradient()
+        {
+            var gradient = new Gradient();
+            gradient.SetColor(0, new Color(1f, 0.62f, 0.16f, 0f));
+            gradient.SetColor(1, new Color(1f, 0.84f, 0.42f, 0.28f));
+            gradient.AddPoint(0.62f, new Color(1f, 0.74f, 0.24f, 0.1f));
+            return gradient;
+        }
+
+        private static Gradient ArcCoreGradient()
+        {
+            var gradient = new Gradient();
+            gradient.SetColor(0, new Color(1f, 0.7f, 0.22f, 0.02f));
+            gradient.SetColor(1, new Color(1f, 0.98f, 0.9f, 0.9f));
+            gradient.AddPoint(0.78f, new Color(1f, 0.92f, 0.6f, 0.28f));
+            return gradient;
         }
 
         private Line2D CreateScarLine(string name, float width, Color color, int z, bool additive)
@@ -732,44 +944,73 @@ internal static partial class ArchitectYellowCg
 
         private void AdvanceScar(float y)
         {
-            var top = new Vector2(_scarX, y);
+            var span = Mathf.Max(_scarBottom - _scarTop, 1f);
+            var progress = Mathf.Clamp((_scarBottom - y) / span, 0f, 1f);
+            var bow = Mathf.Sin(progress * Mathf.Pi) * Juice.ArcBowPx * _arcLean;
+            var sway = Mathf.Sin(progress * Juice.ArcSwayTurns * Mathf.Tau) * Juice.ArcSwayPx * _arcLean;
+            var point = new Vector2(_scarX + bow + sway, y);
+            if (_arcPoints.Count == 0)
+            {
+                _arcPoints.Add(point);
+                _arcPoints.Add(point);
+            }
+            else
+            {
+                var committed = _arcPoints[^2];
+                _arcPoints[^1] = point;
+                if (Mathf.Abs(committed.Y - point.Y) > Juice.ArcPointSpacing)
+                    _arcPoints.Add(point);
+            }
+
+            var trail = _arcPoints.ToArray();
+            if (_slashArcGlow != null && GodotObject.IsInstanceValid(_slashArcGlow))
+                _slashArcGlow.Points = trail;
+
+            if (_slashArc != null && GodotObject.IsInstanceValid(_slashArc))
+                _slashArc.Points = trail;
+
             var bottom = new Vector2(_scarX, _scarBottom);
+            var columnTop = new Vector2(_scarX, y);
+            if (_scarGlow != null && GodotObject.IsInstanceValid(_scarGlow))
+                _scarGlow.Points = [bottom, columnTop];
+
+            if (_scarCore != null && GodotObject.IsInstanceValid(_scarCore))
+                _scarCore.Points = [bottom, columnTop];
+        }
+
+        private void ApplyAftermathAlpha(float alpha) => ApplyScarLook(alpha);
+
+        private void ApplyScarLook(float fade)
+        {
+            var linger = _afterglow * Mathf.Clamp(fade, 0f, 1f);
             if (_scarGlow != null && GodotObject.IsInstanceValid(_scarGlow))
             {
-                _scarGlow.Points = [bottom, top];
-                _scarGlow.Width = Juice.ScarGlowWidth * (1f + 0.16f * Mathf.Sin(_clock * 42f));
+                _scarGlow.Modulate = new Color(1f, 0.74f, 0.22f, Juice.ScarGlowAlpha * linger);
+                _scarGlow.Width = Juice.ScarGlowWidth * (1f + 0.05f * Mathf.Sin(_clock * 8f));
             }
 
             if (_scarCore != null && GodotObject.IsInstanceValid(_scarCore))
+                _scarCore.Modulate = new Color(1f, 0.96f, 0.88f, Juice.ScarCoreAlpha * linger);
+
+            if (_slashArcGlow != null && GodotObject.IsInstanceValid(_slashArcGlow))
             {
-                _scarCore.Points = [bottom, top];
-                _scarCore.Width = Juice.ScarCoreWidth;
+                _slashArcGlow.Modulate = Colors.White with { A = linger };
+                _slashArcGlow.Width = Juice.ArcGlowWidth * (1f + 0.06f * Mathf.Sin(_clock * 7f));
             }
+
+            if (_slashArc != null && GodotObject.IsInstanceValid(_slashArc))
+                _slashArc.Modulate = Colors.White with { A = linger };
 
             if (_cutHead == null || !GodotObject.IsInstanceValid(_cutHead))
                 return;
 
-            _cutHead.Visible = true;
-            _cutHead.Position = top;
-            var pulse = 0.7f + 0.22f * Mathf.Sin(_clock * 54f);
+            _cutHead.Visible = linger > 0.02f && _arcPoints.Count > 0;
+            if (_arcPoints.Count > 0)
+                _cutHead.Position = _arcPoints[^1];
+
+            var pulse = Juice.CutHeadScale + 0.06f * Mathf.Sin(_clock * 18f);
             _cutHead.Scale = Vector2.One * pulse;
-            _cutHead.Modulate = new Color(1f, 0.95f, 0.7f, 0.9f);
-        }
-
-        private void ApplyAftermathAlpha(float alpha)
-        {
-            var a = Mathf.Clamp(alpha, 0f, 1f);
-            if (_scarGlow != null && GodotObject.IsInstanceValid(_scarGlow))
-                _scarGlow.Modulate = new Color(1f, 0.78f, 0.28f, 0.62f * a);
-
-            if (_scarCore != null && GodotObject.IsInstanceValid(_scarCore))
-                _scarCore.Modulate = Colors.White with { A = a };
-
-            if (_cutHead != null && GodotObject.IsInstanceValid(_cutHead))
-            {
-                _cutHead.Modulate = new Color(1f, 0.95f, 0.7f, 0.9f * a);
-                _cutHead.Visible = a > 0.02f;
-            }
+            _cutHead.Modulate = new Color(1f, 0.95f, 0.72f, Juice.CutHeadAlpha * linger);
         }
 
         private void ClearBursts()
@@ -843,6 +1084,36 @@ internal static partial class ArchitectYellowCg
             }
         }
 
+        private void SpawnLocalFlash(Vector2 localPos, float startScale, float alpha, float life)
+        {
+            if (_host == null)
+                return;
+
+            var tint = new Color(1f, 0.93f, 0.62f, alpha);
+            var end = startScale * Juice.KnockGlowExpand;
+            var sprite = new Sprite2D
+            {
+                Texture = DiscTex(),
+                Centered = true,
+                Position = localPos,
+                Scale = Vector2.One * startScale,
+                Modulate = tint,
+                ZIndex = 7,
+                Material = AdditiveMat(),
+                TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            };
+            _host.AddChild(sprite);
+            _waves.Add(new Wave
+            {
+                Node = sprite,
+                Life = life,
+                Max = Mathf.Max(life, 0.001f),
+                StartScale = startScale,
+                EndScale = end,
+                Tint = tint,
+            });
+        }
+
         private void Burst(Vector2 localPos, int count, float speed, bool horizontal, float life, Node? parent)
         {
             if (parent == null)
@@ -854,20 +1125,31 @@ internal static partial class ArchitectYellowCg
                 if (horizontal)
                 {
                     var side = GD.Randf() < 0.5f ? 0f : Mathf.Pi;
-                    ang = side + (float)GD.RandRange(-0.7, 0.7);
+                    ang = side + (float)GD.RandRange(-Juice.SparkSpread, Juice.SparkSpread);
                 }
                 else
                 {
                     ang = (float)GD.RandRange(0, Mathf.Tau);
                 }
 
-                var spd = speed * (float)GD.RandRange(0.4, 1f);
+                var spd = speed * (float)GD.RandRange(Juice.SparkVelMin, Juice.SparkVelMax);
+                var gravity = (float)GD.RandRange(Juice.SparkGravityMin, Juice.SparkGravityMax);
+                if (GD.Randf() < Juice.SparkLiftChance)
+                    gravity = -Mathf.Abs(gravity) * (float)GD.RandRange(0.15f, 0.7f);
+
                 var tint = new Color(1f, (float)GD.RandRange(0.78, 0.98), (float)GD.RandRange(0.35, 0.75), 0.95f);
-                SpawnMote(parent, localPos, Vector2.FromAngle(ang) * spd, life * (float)GD.RandRange(0.75, 1.1), (float)GD.RandRange(0.35, 0.95), tint);
+                SpawnMote(
+                    parent,
+                    localPos,
+                    Vector2.FromAngle(ang) * spd,
+                    life * (float)GD.RandRange(0.75, 1.1),
+                    (float)GD.RandRange(0.35, 0.95),
+                    tint,
+                    gravity);
             }
         }
 
-        private void SpawnMote(Node parent, Vector2 localPos, Vector2 velocity, float life, float scale, Color tint)
+        private void SpawnMote(Node parent, Vector2 localPos, Vector2 velocity, float life, float scale, Color tint, float gravity = Juice.MoteGravity)
         {
             while (_motes.Count >= Juice.MoteCap)
             {
@@ -898,6 +1180,7 @@ internal static partial class ArchitectYellowCg
                 StartScale = scale,
                 Tint = tint,
                 Spin = (float)GD.RandRange(-7, 7),
+                Gravity = gravity,
             });
         }
 
@@ -949,7 +1232,7 @@ internal static partial class ArchitectYellowCg
                 }
 
                 mote.Vel *= Mathf.Exp(-Juice.MoteDrag * dt);
-                mote.Vel.Y += Juice.MoteGravity * dt;
+                mote.Vel.Y += mote.Gravity * dt;
                 mote.Node.Position += mote.Vel * dt;
                 mote.Node.Rotation += mote.Spin * dt;
                 var u = Mathf.Clamp(mote.Life / mote.Max, 0f, 1f);
@@ -1014,12 +1297,6 @@ internal static partial class ArchitectYellowCg
                 _chromaCopy.Visible = showChroma;
         }
 
-        private Vector2 BoltTipLocal()
-        {
-            var origin = _bolt != null && GodotObject.IsInstanceValid(_bolt) ? _bolt.Position : _boltRest;
-            return origin + new Vector2(0f, -BoltTextureHeight() * 0.5f);
-        }
-
         private Vector2 BoltBottomLocal()
         {
             var origin = _bolt != null && GodotObject.IsInstanceValid(_bolt) ? _bolt.Position : _boltRest;
@@ -1038,13 +1315,6 @@ internal static partial class ArchitectYellowCg
                 return;
 
             seam.Modulate = new Color(1.15f, 1.05f, 0.75f, alpha);
-        }
-
-        private static float EaseOutBack(float t)
-        {
-            const float c1 = 1.70158f;
-            const float c3 = c1 + 1f;
-            return 1f + c3 * Mathf.Pow(t - 1f, 3f) + c1 * Mathf.Pow(t - 1f, 2f);
         }
 
         private static Texture2D DiscTex()
@@ -1131,6 +1401,8 @@ internal static partial class ArchitectYellowCg
             internal float StartScale;
 
             internal float Spin;
+
+            internal float Gravity = Juice.MoteGravity;
 
             internal Color Tint;
         }

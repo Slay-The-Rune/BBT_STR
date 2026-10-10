@@ -457,7 +457,7 @@ internal static partial class ArchitectYellowCg
             {
                 var dt = Mathf.Min(await DanmakuFrameWait.NextClampedDeltaAsync(), 0.05f);
                 _clock += dt;
-                var motionDt = ConsumeMotionScale(dt, out var frozen);
+                var motionDt = ConsumeMotionScale(dt);
 
                 var down = IsZDown();
                 var pressedEdge = down && !_zWasDown;
@@ -534,8 +534,7 @@ internal static partial class ArchitectYellowCg
                     DanmakuYellowShotField.Redirect(shot.Id, RandomRicochet(shot.Velocity));
                 }
 
-                if (partPoint != null)
-                    TickParting(partPoint.Value, frozen ? 0f : dt);
+                TickParting(partPoint, motionDt);
 
                 if (_partShotId >= 0 && (_slices.Count == 0 || AllSlicesSplit()))
                 {
@@ -657,20 +656,36 @@ internal static partial class ArchitectYellowCg
 
         private async Task FadeBoltAsync()
         {
+            var leftColor = new Color[_slices.Count];
+            var rightColor = new Color[_slices.Count];
+            for (var i = 0; i < _slices.Count; i++)
+            {
+                leftColor[i] = _slices[i].Left?.Modulate ?? Colors.White;
+                rightColor[i] = _slices[i].Right?.Modulate ?? Colors.White;
+            }
+
             await Run(Juice.SlashFadeSec, (t, _) =>
             {
-                var color = Colors.White with { A = 1f - t };
+                var fade = 1f - t;
                 if (_bolt != null)
-                    _bolt.Modulate = color;
-                foreach (var slice in _slices)
+                    _bolt.Modulate = Colors.White with { A = fade };
+
+                for (var i = 0; i < _slices.Count; i++)
                 {
-                    if (slice.Left != null)
-                        slice.Left.Modulate = color;
-                    if (slice.Right != null)
-                        slice.Right.Modulate = color;
+                    if (_slices[i].Left != null)
+                    {
+                        var color = leftColor[i];
+                        _slices[i].Left.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
+                    }
+
+                    if (_slices[i].Right != null)
+                    {
+                        var color = rightColor[i];
+                        _slices[i].Right.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
+                    }
                 }
 
-                ApplyAftermathAlpha(1f - t);
+                ApplyAftermathAlpha(fade);
             });
             if (_bolt != null)
                 _bolt.Visible = false;
@@ -1222,6 +1237,22 @@ internal static partial class ArchitectYellowCg
             internal bool Split;
 
             internal float Age;
+
+            internal float LeftLag;
+
+            internal float RightLag;
+
+            internal float LeftGapMul = 1f;
+
+            internal float RightGapMul = 1f;
+
+            internal float LeftSpin = 0.4f;
+
+            internal float RightSpin = 0.4f;
+
+            internal float LeftFallMul = 1f;
+
+            internal float RightFallMul = 1f;
 
             internal Line2D? LeftSeam;
 
