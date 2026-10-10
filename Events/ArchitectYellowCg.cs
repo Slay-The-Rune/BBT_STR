@@ -19,8 +19,9 @@ namespace BBT_STR.Events;
 /// <summary>
 /// 建筑师闪电停在命中前。红魂按 Spamton NEO 开场转两次后闪耀成朝上的黄魂，
 /// 点射击退闪电，大人物沿弹道斩开。建筑师说完后仍走原版通关击杀。
+/// 表现强度集中在 <c>Juice</c>（Z 键挤压、击退顿帧、斩击慢动作），不改点射次数和击退距离。
 /// </summary>
-internal static class ArchitectYellowCg
+internal static partial class ArchitectYellowCg
 {
     private const string LightningEvokeSfx = "event:/sfx/characters/defect/defect_lightning_evoke";
 
@@ -68,7 +69,7 @@ internal static class ArchitectYellowCg
         RunManager.Instance.ActChangeSynchronizer.SetLocalPlayerReady();
     }
 
-    private sealed class Performance
+    private sealed partial class Performance
     {
         private static readonly (string Path, float Hold)[] Descent =
         [
@@ -122,7 +123,7 @@ internal static class ArchitectYellowCg
 
         private Sprite2D? _key;
 
-        private Polygon2D? _arrow;
+        private Node2D? _arrow;
 
         private ColorRect? _ring;
 
@@ -131,8 +132,6 @@ internal static class ArchitectYellowCg
         private ShaderMaterial? _ringMaterial;
 
         private float _promptAlpha;
-
-        private float _chargeLoop;
 
         private int _partShotId = -1;
 
@@ -194,6 +193,9 @@ internal static class ArchitectYellowCg
                 FreeNode(_host);
                 FreeNode(_prompt);
                 FreeNode(_cutout);
+                FreeNode(_flash);
+                FreeNode(_chroma);
+                FreeNode(_chromaCopy);
             }
         }
 
@@ -261,6 +263,7 @@ internal static class ArchitectYellowCg
             LayoutBattleBox(TangentOuter());
 
             BuildPrompt();
+            PrepareJuice();
             return true;
         }
 
@@ -448,13 +451,23 @@ internal static class ArchitectYellowCg
             var showCharge = false;
             var fadingPrompt = false;
             var partHold = 0f;
+            BeginShootJuice();
 
             while (Alive())
             {
                 var dt = Mathf.Min(await DanmakuFrameWait.NextClampedDeltaAsync(), 0.05f);
                 _clock += dt;
+                var motionDt = ConsumeMotionScale(dt, out var frozen);
 
                 var down = IsZDown();
+                var pressedEdge = down && !_zWasDown;
+                _zWasDown = down;
+                if (_promptEcho > 0f)
+                    _promptEcho = Mathf.Max(0f, _promptEcho - dt);
+
+                if (pressedEdge && (_prompt?.Visible ?? false) && !showCharge && _partShotId < 0)
+                    _promptEcho = Juice.KeyPressEchoSec;
+
                 if (down)
                 {
                     idle = 0f;
@@ -465,21 +478,23 @@ internal static class ArchitectYellowCg
                     idle += dt;
                 }
 
-                if (!showCharge && !showIdle && idle > 2.15f && _partShotId < 0)
+                if (!showCharge && !showIdle && idle > Juice.PromptIdleDelaySec && _partShotId < 0)
                     showIdle = true;
 
-                DanmakuYellowSoulGameplay.Tick(_soul, dt);
+                DanmakuYellowSoulGameplay.Tick(_soul, motionDt);
                 DanmakuYellowShotField.CopyActive(shots);
                 Vector2? partPoint = null;
                 foreach (var shot in shots)
                 {
                     if (shot.Big)
                     {
+                        NoteBigShot(shot.Id);
                         if (_partShotId < 0 && HitBolt(shot.GlobalCenter))
                         {
                             _partShotId = shot.Id;
                             fadingPrompt = true;
                             BeginParting();
+                            OnBoltCleaved();
                         }
 
                         if (shot.Id == _partShotId)
@@ -501,29 +516,41 @@ internal static class ArchitectYellowCg
                     if (knock < KnockCap)
                     {
                         knock++;
-                        if (_bolt != null)
-                            _bolt.Position += new Vector2(0f, -36f);
+                        PunchKnock(knock);
                         DanmakuYellowShotField.Remove(shot.Id);
+                        if (knock >= KnockCap)
+                        {
+                            showCharge = true;
+                            OnChargeLatched();
+                        }
+
                         continue;
                     }
+
+                    if (!showCharge)
+                        OnChargeLatched();
 
                     showCharge = true;
                     DanmakuYellowShotField.Redirect(shot.Id, RandomRicochet(shot.Velocity));
                 }
 
                 if (partPoint != null)
-                    TickParting(partPoint.Value, dt);
+                    TickParting(partPoint.Value, frozen ? 0f : dt);
 
                 if (_partShotId >= 0 && (_slices.Count == 0 || AllSlicesSplit()))
                 {
                     partHold += dt;
-                    var hold = _slices.Count == 0 ? 0.28f : 0.42f;
+                    var hold = _slices.Count == 0 ? Juice.SlashMissHoldSec : Juice.SlashLingerSec;
                     if (partHold >= hold)
                         break;
                 }
 
-                TickPrompt(showIdle, showCharge, fadingPrompt, dt);
+                TickRecoil(dt);
+                TickPrompt(showIdle, showCharge, fadingPrompt, dt, pressedEdge, _promptEcho > 0f);
+                SyncCutout(_cutoutDim);
             }
+
+            FinishShootJuice();
 
             await FadeBoltAsync();
             await FadePromptAsync();
@@ -560,6 +587,8 @@ internal static class ArchitectYellowCg
                 right.Position = rightRest;
                 _host.AddChild(left);
                 _host.AddChild(right);
+                var leftSeam = AttachSeam(left, halfW, band, innerOnRight: true);
+                var rightSeam = AttachSeam(right, width - halfW, band, innerOnRight: false);
                 _slices.Add(new BoltSlice
                 {
                     Left = left,
@@ -567,8 +596,13 @@ internal static class ArchitectYellowCg
                     LeftRest = leftRest,
                     RightRest = rightRest,
                     CenterY = (leftRest.Y + rightRest.Y) * 0.5f,
+                    LeftSeam = leftSeam,
+                    RightSeam = rightSeam,
                 });
             }
+
+            if (_slices.Count > 0)
+                EnsureScar(height);
         }
 
         private static Vector2 SliceRest(
@@ -595,35 +629,6 @@ internal static class ArchitectYellowCg
                 ZIndex = 4,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             };
-
-        private void TickParting(Vector2 shotGlobal, float dt)
-        {
-            if (_host == null || _slices.Count == 0)
-                return;
-
-            var shotY = _host.ToLocal(shotGlobal).Y;
-            foreach (var slice in _slices)
-            {
-                if (!slice.Split && shotY <= slice.CenterY)
-                {
-                    slice.Split = true;
-                    DanmakuTutorialSounds.PlayBomb();
-                }
-
-                if (!slice.Split || slice.Left == null || slice.Right == null)
-                    continue;
-
-                slice.Age += dt;
-                var open = EaseOutCubic(Mathf.Clamp(slice.Age / 0.22f, 0f, 1f));
-                var gap = Mathf.Lerp(0f, 52f, open);
-                slice.Left.Position = slice.LeftRest + new Vector2(-gap, 0f);
-                slice.Right.Position = slice.RightRest + new Vector2(gap, 0f);
-                var hot = Mathf.Clamp(1f - slice.Age / 0.12f, 0f, 1f);
-                var flash = new Color(1f + hot * 0.85f, 1f + hot * 0.7f, 1f, 1f);
-                slice.Left.Modulate = flash;
-                slice.Right.Modulate = flash;
-            }
-        }
 
         private bool AllSlicesSplit()
         {
@@ -652,7 +657,7 @@ internal static class ArchitectYellowCg
 
         private async Task FadeBoltAsync()
         {
-            await Run(0.4f, (t, _) =>
+            await Run(Juice.SlashFadeSec, (t, _) =>
             {
                 var color = Colors.White with { A = 1f - t };
                 if (_bolt != null)
@@ -664,6 +669,8 @@ internal static class ArchitectYellowCg
                     if (slice.Right != null)
                         slice.Right.Modulate = color;
                 }
+
+                ApplyAftermathAlpha(1f - t);
             });
             if (_bolt != null)
                 _bolt.Visible = false;
@@ -676,125 +683,186 @@ internal static class ArchitectYellowCg
             }
         }
 
-        private void TickPrompt(bool idle, bool charge, bool fading, float dt)
+        private void TickPrompt(bool idle, bool charge, bool fading, float dt, bool pressedEdge, bool echoing)
         {
             if (_prompt == null || _key == null || _arrow == null)
                 return;
 
-            var show = idle || charge || fading;
+            _keyFlash = Mathf.MoveToward(_keyFlash, 0f, dt * Juice.KeyFlashDecay);
+            _impactCooldown = Mathf.Max(0f, _impactCooldown - dt);
+
+            var show = idle || charge || fading || echoing;
             if (!show)
             {
                 _prompt.Visible = false;
+                _prompt.Scale = Vector2.One;
+                _cuePress = 0f;
+                _cuePressVel = 0f;
+                _cueArrow = 0f;
+                _cueArrowVel = 0f;
+                _cueImpactArmed = true;
+                _promptRumble = 0f;
                 return;
             }
 
             _prompt.Visible = true;
-            PlacePrompt();
+            if (pressedEdge && !fading)
+            {
+                _cuePressVel = Mathf.Max(_cuePressVel, Juice.KeyTapKick);
+                _cueArrowVel = Mathf.Max(_cueArrowVel, Juice.ArrowTapKick);
+                OnKeyImpact();
+            }
+
             if (fading)
             {
-                _promptAlpha = Mathf.MoveToward(_promptAlpha, 0f, dt * 2.4f);
+                _promptAlpha = Mathf.MoveToward(_promptAlpha, 0f, dt * Juice.PromptFadePerSec);
                 _prompt.Modulate = Colors.White with { A = _promptAlpha };
+                PlacePrompt();
                 return;
             }
 
-            _promptAlpha = Mathf.MoveToward(_promptAlpha, 1f, dt * 3f);
+            _promptAlpha = Mathf.MoveToward(_promptAlpha, 1f, dt * Juice.PromptAppearPerSec);
             _prompt.Modulate = Colors.White with { A = _promptAlpha };
             if (charge)
                 TickChargePrompt(dt);
+            else if (echoing)
+                TickEchoPrompt(dt);
             else
-                TickIdlePrompt();
+                TickIdlePrompt(dt);
+
+            PlacePrompt();
         }
 
-        private void TickIdlePrompt()
+        private void TickIdlePrompt(float dt)
         {
             if (_ring != null)
                 _ring.Visible = false;
 
-            var cycle = Mathf.PosMod(_clock * 1.15f, 1f);
-            float arrow;
-            float press;
-            if (cycle < 0.38f)
-            {
-                arrow = EaseOutCubic(cycle / 0.38f);
-                press = 0f;
-            }
-            else if (cycle < 0.5f)
-            {
-                arrow = 1f;
-                press = EaseOutCubic((cycle - 0.38f) / 0.12f);
-            }
-            else if (cycle < 0.7f)
-            {
-                arrow = 1f;
-                press = 1f;
-            }
-            else
-            {
-                var u = (cycle - 0.7f) / 0.3f;
-                arrow = 1f - EaseOutCubic(u);
-                press = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp(u / 0.45f, 0f, 1f));
-            }
+            CueLoopTargets(_clock * Juice.KeyLoopHz, out var pressTarget, out var arrowTarget);
+            SpringCue(pressTarget, arrowTarget, dt);
+            _keyGlow = Mathf.MoveToward(_keyGlow, 0f, dt * 3f);
+            _promptRumble = 0f;
+            PlaceCue(0f, false);
+        }
 
-            PlaceCue(arrow, press, 0f, showRing: false);
+        /// <summary>玩家真的按下时，键先砸下去再弹起，不跟教学循环抢。</summary>
+        private void TickEchoPrompt(float dt)
+        {
+            if (_ring != null)
+                _ring.Visible = false;
+
+            var u = 1f - Mathf.Clamp(_promptEcho / Mathf.Max(Juice.KeyPressEchoSec, 0.001f), 0f, 1f);
+            var pressing = u < Juice.KeyEchoHoldPortion;
+            SpringCue(pressing ? 1f : 0f, pressing ? 1.05f : 0f, dt);
+            _promptRumble = 0f;
+            PlaceCue(0f, false);
         }
 
         private void TickChargePrompt(float dt)
         {
-            _chargeLoop += dt;
-            if (_chargeLoop > 1.4f)
-                _chargeLoop = 0f;
+            var fired = _releaseBurstId >= 0;
+            var held = !fired && DanmakuYellowSoulGameplay.ShootHeld;
+            var charge = DanmakuYellowSoulGameplay.Charge01;
+            if (fired)
+            {
+                SpringCue(0f, 0f, dt);
+                _keyGlow = Mathf.MoveToward(_keyGlow, 0f, dt * 4f);
+                _promptRumble = Mathf.MoveToward(_promptRumble, 0f, dt * Juice.RumbleDecayPxPerSec);
+                PlaceCue(1f, true);
+                return;
+            }
 
-            float arrow;
-            float press;
-            float progress;
-            if (_chargeLoop < 0.14f)
+            if (held)
             {
-                arrow = EaseOutCubic(_chargeLoop / 0.14f);
-                press = 0f;
-                progress = 0f;
+                SpringCue(1f, 1f, dt);
+                var full = charge >= 0.999f;
+                _keyGlow = full
+                    ? 1f + 0.22f * (0.5f + 0.5f * Mathf.Sin(_clock * Juice.ChargeFullPulseHz))
+                    : charge;
+                _promptRumble = full ? Juice.ChargeFullRumblePx : charge * Juice.ChargeRumblePx;
+                PlaceCue(charge, true);
+                return;
             }
-            else if (_chargeLoop < 0.26f)
+
+            CueLoopTargets(_clock * Juice.KeyLoopHz * Juice.ChargeInviteSlow, out var pressTarget, out var arrowTarget);
+            SpringCue(pressTarget, arrowTarget, dt);
+            _keyGlow = 0.12f + 0.08f * Mathf.Sin(_clock * 3.2f);
+            _promptRumble = 0f;
+            PlaceCue(0f, true);
+        }
+
+        private static void CueLoopTargets(float phase, out float pressTarget, out float arrowTarget)
+        {
+            var cycle = Mathf.PosMod(phase, 1f);
+            if (cycle < Juice.KeyLoopApproach)
             {
-                arrow = 1f;
-                press = EaseOutCubic((_chargeLoop - 0.14f) / 0.12f);
-                progress = 0f;
+                pressTarget = 0f;
+                arrowTarget = 1f;
             }
-            else if (_chargeLoop < 1.12f)
+            else if (cycle < Juice.KeyLoopRelease)
             {
-                arrow = 1f;
-                press = 1f;
-                progress = (_chargeLoop - 0.26f) / 0.86f;
+                pressTarget = 1f;
+                arrowTarget = 1f;
             }
             else
             {
-                var u = (_chargeLoop - 1.12f) / 0.28f;
-                arrow = 1f - EaseOutCubic(Mathf.Clamp(u, 0f, 1f));
-                press = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp(u / 0.4f, 0f, 1f));
-                progress = 1f;
+                pressTarget = 0f;
+                arrowTarget = 0f;
             }
-
-            PlaceCue(arrow, press, progress, showRing: true);
         }
 
-        private void PlaceCue(float arrowDown, float press, float progress, bool showRing)
+        private void PlaceCue(float progress, bool showRing)
         {
+            var press = _cuePress;
+            var clampedPress = Mathf.Clamp(press, 0f, 1f);
             var keyH = 95f * KeyScale;
             var travel = 14f * KeyScale;
-            var keyTop = -keyH * 0.5f + travel * press;
+            var keyTop = -keyH * 0.5f + travel * clampedPress;
             if (_arrow != null)
             {
-                var tip = 16f;
-                var above = keyTop - tip - 12f;
-                var onKey = keyTop - tip + 1f;
-                _arrow.Position = new Vector2(0f, Mathf.Lerp(above, onKey, arrowDown));
+                const float tip = 16f;
+                var above = keyTop - tip - 18f;
+                var onKey = keyTop - tip + 2f;
+                var along = Mathf.Clamp(_cueArrow, -0.08f, 1.12f);
+                _arrow.Position = new Vector2(0f, Mathf.Lerp(above, onKey, along));
+                var hit = Mathf.Clamp((along - 0.72f) / 0.28f, 0f, 1.35f);
+                _arrow.Scale = new Vector2(1f + 0.26f * hit, 1f - 0.22f * hit);
+                _arrow.Modulate = new Color(1f, 1f - 0.08f * _keyFlash, 1f - 0.25f * _keyFlash, 1f);
             }
 
-            _keyMaterial?.SetShaderParameter("press", press);
+            var sx = 1f + Juice.KeySquashX * press;
+            var sy = 1f - Juice.KeySquashY * press;
+            if (_cuePressVel < 0f)
+            {
+                var release = Mathf.Clamp(-_cuePressVel * Juice.KeyReleaseStretch, 0f, Juice.KeyReleaseMax);
+                sy += release;
+                sx -= release * 0.5f;
+            }
+
+            sx = Mathf.Clamp(sx, 0.84f, 1.22f);
+            sy = Mathf.Clamp(sy, 0.74f, 1.28f);
+            if (_key != null)
+            {
+                _key.Scale = new Vector2(sx, sy) * KeyScale;
+                _key.Position = new Vector2(0f, Juice.KeyDipPx * clampedPress);
+            }
+
+            _keyMaterial?.SetShaderParameter("press", clampedPress);
+            _keyMaterial?.SetShaderParameter("flash", Mathf.Clamp(_keyFlash, 0f, 1f));
+            _keyMaterial?.SetShaderParameter("glow", Mathf.Clamp(_keyGlow, 0f, 1.6f));
+            if (_prompt != null)
+                _prompt.Scale = Vector2.One * (1f + Juice.PromptPop * _keyFlash);
+
             if (_ring == null)
                 return;
 
             _ring.Visible = showRing;
-            _ringMaterial?.SetShaderParameter("progress", progress);
+            var pulse = progress >= 0.999f
+                ? 1f + Juice.RingFullPulse * Mathf.Sin(_clock * Juice.ChargeFullPulseHz)
+                : 1f;
+            _ring.Scale = Vector2.One * pulse;
+            _ringMaterial?.SetShaderParameter("progress", Mathf.Clamp(progress, 0f, 1f));
+            _ringMaterial?.SetShaderParameter("glow", Mathf.Clamp(_keyGlow, 0f, 1.6f));
         }
 
         private static Vector2 RandomRicochet(Vector2 incoming)
@@ -856,6 +924,8 @@ internal static class ArchitectYellowCg
             _keyMaterial.SetShaderParameter("press", 0f);
             _keyMaterial.SetShaderParameter("cap_end", 32f / 95f);
             _keyMaterial.SetShaderParameter("travel", 14f / 95f);
+            _keyMaterial.SetShaderParameter("flash", 0f);
+            _keyMaterial.SetShaderParameter("glow", 0f);
             _key = new Sprite2D
             {
                 Texture = keyTex,
@@ -866,27 +936,41 @@ internal static class ArchitectYellowCg
             };
             _prompt.AddChild(_key);
 
-            _arrow = new Polygon2D
+            _arrow = new Node2D { Name = "ZArrow", Position = new Vector2(0f, -40f) };
+            _arrow.AddChild(new Polygon2D
             {
                 Color = Colors.White,
-                Polygon = new[]
-                {
+                Polygon =
+                [
+                    new Vector2(-3.2f, -20f),
+                    new Vector2(3.2f, -20f),
+                    new Vector2(3.2f, 1f),
+                    new Vector2(-3.2f, 1f),
+                ],
+            });
+            _arrow.AddChild(new Polygon2D
+            {
+                Color = Colors.White,
+                Polygon =
+                [
                     new Vector2(0f, 16f),
-                    new Vector2(-11f, 0f),
-                    new Vector2(11f, 0f),
-                },
-                Position = new Vector2(0f, -34f),
-            };
+                    new Vector2(-11f, 1f),
+                    new Vector2(11f, 1f),
+                ],
+            });
             _prompt.AddChild(_arrow);
 
             _ringMaterial = new ShaderMaterial { Shader = RingShader };
             _ringMaterial.SetShaderParameter("progress", 0f);
-            _ringMaterial.SetShaderParameter("ring_color", DanmakuArena.FrameGreen);
-            var ringSize = 95f * KeyScale + 22f;
+            _ringMaterial.SetShaderParameter("glow", 0f);
+            _ringMaterial.SetShaderParameter("ring_color", Juice.RingColor);
+            _ringMaterial.SetShaderParameter("track_color", Juice.RingTrackColor);
+            var ringSize = 95f * KeyScale + Juice.RingPadding;
             _ring = new ColorRect
             {
                 Size = new Vector2(ringSize, ringSize),
                 Position = new Vector2(-ringSize, -ringSize) * 0.5f,
+                PivotOffset = new Vector2(ringSize, ringSize) * 0.5f,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Material = _ringMaterial,
                 Visible = false,
@@ -902,7 +986,10 @@ internal static class ArchitectYellowCg
 
             var right = _box.Position.X + _box.Size.X + 52f;
             var mid = _box.Position.Y + _box.Size.Y * 0.5f;
-            _prompt.GlobalPosition = _host.ToGlobal(new Vector2(right, mid));
+            var rumble = _promptRumble > 0.05f
+                ? new Vector2(Mathf.Sin(_clock * 92f), Mathf.Cos(_clock * 77f)) * _promptRumble
+                : Vector2.Zero;
+            _prompt.GlobalPosition = _host.ToGlobal(new Vector2(right, mid)) + rumble;
         }
 
         private static bool IsZDown() =>
@@ -957,7 +1044,7 @@ internal static class ArchitectYellowCg
             if (rect.Size.X < 1f || rect.Size.Y < 1f || _host == null)
                 return;
 
-            var center = _host.ToGlobal(_soulLocal);
+            var center = _host.ToGlobal(_soulLocal + _soulKick);
             var size = _redHeart.GetSize() * SoulScale;
             _cutoutMaterial.SetShaderParameter("soul_center_uv", (center - rect.Position) / rect.Size);
             _cutoutMaterial.SetShaderParameter("soul_size_uv", size / rect.Size);
@@ -1135,6 +1222,10 @@ internal static class ArchitectYellowCg
             internal bool Split;
 
             internal float Age;
+
+            internal Line2D? LeftSeam;
+
+            internal Line2D? RightSeam;
         }
 
         private static Shader CutoutShader { get; } = new()
@@ -1165,6 +1256,8 @@ internal static class ArchitectYellowCg
                 uniform float press = 0.0;
                 uniform float cap_end = 0.337;
                 uniform float travel = 0.147;
+                uniform float flash = 0.0;
+                uniform float glow = 0.0;
                 void fragment() {
                     float t = clamp(press, 0.0, 1.0) * travel;
                     float y = UV.y;
@@ -1181,8 +1274,22 @@ internal static class ArchitectYellowCg
                         uv.y = mix(cap_end, 1.0, (y - cap_bottom) / span);
                     }
                     vec4 tex = texture(TEXTURE, uv);
+                    float pressed = clamp(press, 0.0, 1.0);
                     if (y < cap_bottom)
-                        tex.rgb *= mix(1.0, 0.9, clamp(press, 0.0, 1.0));
+                        tex.rgb *= mix(1.0, 0.72, pressed);
+                    vec2 px = TEXTURE_PIXEL_SIZE * 1.8;
+                    vec2 lo = vec2(0.0);
+                    vec2 hi = vec2(1.0);
+                    float a1 = texture(TEXTURE, clamp(uv + vec2(px.x, 0.0), lo, hi)).a;
+                    float a2 = texture(TEXTURE, clamp(uv - vec2(px.x, 0.0), lo, hi)).a;
+                    float a3 = texture(TEXTURE, clamp(uv + vec2(0.0, px.y), lo, hi)).a;
+                    float a4 = texture(TEXTURE, clamp(uv - vec2(0.0, px.y), lo, hi)).a;
+                    float edge = clamp(tex.a - min(min(a1, a2), min(a3, a4)), 0.0, 1.0);
+                    float g = clamp(glow, 0.0, 1.6);
+                    vec3 rim = vec3(1.0, 0.9, 0.32);
+                    tex.rgb += rim * edge * (0.45 + g * 0.85);
+                    tex.rgb += rim * tex.a * g * 0.16;
+                    tex.rgb = mix(tex.rgb, vec3(1.0), clamp(flash, 0.0, 1.0) * tex.a);
                     COLOR = tex * COLOR;
                 }
                 """,
@@ -1206,16 +1313,31 @@ internal static class ArchitectYellowCg
                 """
                 shader_type canvas_item;
                 uniform float progress = 0.0;
-                uniform vec4 ring_color : source_color = vec4(0.0, 1.0, 0.0, 1.0);
+                uniform float glow = 0.0;
+                uniform vec4 ring_color : source_color = vec4(1.0, 0.86, 0.22, 1.0);
+                uniform vec4 track_color : source_color = vec4(1.0, 0.9, 0.5, 0.38);
                 void fragment() {
                     vec2 p = UV - vec2(0.5);
                     float r = length(p);
-                    float ring = smoothstep(0.34, 0.40, r) * (1.0 - smoothstep(0.46, 0.52, r));
+                    float band = smoothstep(0.30, 0.38, r) * (1.0 - smoothstep(0.48, 0.56, r));
+                    float core = smoothstep(0.39, 0.435, r) * (1.0 - smoothstep(0.435, 0.48, r));
                     float ang = atan(p.x, -p.y);
                     if (ang < 0.0)
                         ang += TAU;
-                    float on = ang <= progress * TAU ? 1.0 : 0.0;
-                    COLOR = vec4(ring_color.rgb, ring * on);
+                    float t = clamp(progress, 0.0, 1.0);
+                    float on = ang <= t * TAU + 0.001 ? 1.0 : 0.0;
+                    float head = 0.0;
+                    if (t > 0.02 && t < 0.992) {
+                        float d = abs(ang - t * TAU);
+                        head = smoothstep(0.16, 0.0, d) * on;
+                    }
+                    float g = clamp(glow, 0.0, 1.6);
+                    vec3 col = mix(track_color.rgb, ring_color.rgb, on);
+                    col += vec3(1.0, 0.96, 0.75) * (head * 0.85 + core * on * 0.45);
+                    col *= 1.0 + g * (0.25 + on * 0.7);
+                    float alpha = band * mix(track_color.a, 1.0, on);
+                    alpha += core * on * (0.35 + g * 0.25);
+                    COLOR = vec4(col, alpha) * COLOR;
                 }
                 """,
         };
