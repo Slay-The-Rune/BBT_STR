@@ -1,0 +1,255 @@
+﻿using Godot;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 通用感叹号预警：双色交替闪烁、可选红框、闪烁期间高频 <c>alert.wav</c>。
+/// </summary>
+internal static class DanmakuExclamationWarning
+{
+    internal const float BlinkIntervalSeconds = 0.1f;
+
+    internal const float AlertSoundIntervalSeconds = 0.1f;
+
+    internal const float RedFrameBorderWidth = 2f;
+
+    private static readonly Color RedFrameColor = Colors.Red;
+
+    private static Texture2D? _texture0;
+
+    private static Texture2D? _texture1;
+
+    private static Vector2? _iconSize;
+
+    /// <summary>单点预警规格：感叹号中心、持续时长、可选红框尺寸（以中心对齐）。</summary>
+    internal readonly record struct Spec(Vector2 Center, float DurationSeconds, Vector2? RedFrameSize = null);
+
+    internal static Spec ForRegion(Rect2 region, float durationSeconds) =>
+        new(region.GetCenter(), durationSeconds, region.Size);
+
+    internal static Rect2 TopRegion(Rect2 bounds, float heightFraction) =>
+        new(bounds.Position, new Vector2(bounds.Size.X, bounds.Size.Y * heightFraction));
+
+    internal static Rect2 BottomRegion(Rect2 bounds, float heightFraction)
+    {
+        var height = bounds.Size.Y * heightFraction;
+        return new Rect2(
+            new Vector2(bounds.Position.X, bounds.Position.Y + bounds.Size.Y - height),
+            new Vector2(bounds.Size.X, height));
+    }
+
+    internal static Task PlayAsync(Control parent, Spec spec) =>
+        PlayAllAsync(parent, [spec]);
+
+    internal static Task PlayInArenaAsync(Spec spec)
+    {
+        var interior = DanmakuArenaHost.Arena?.Interior;
+        return interior == null ? Task.CompletedTask : PlayAsync(interior, spec);
+    }
+
+    internal static async Task PlayAllAsync(Control parent, IReadOnlyList<Spec> specs)
+    {
+        if (specs.Count == 0 || !GodotObject.IsInstanceValid(parent))
+            return;
+
+        if (!TryLoadTextures(out var texture0, out var texture1, out var iconSize))
+            return;
+
+        var active = new List<ActiveWarning>(specs.Count);
+        foreach (var spec in specs)
+        {
+            if (spec.DurationSeconds <= 0f)
+                continue;
+
+            active.Add(CreateActiveWarning(parent, spec, texture0, texture1, iconSize));
+        }
+
+        if (active.Count == 0)
+            return;
+
+        try
+        {
+            while (active.Count > 0)
+            {
+                await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+
+                if (!GodotObject.IsInstanceValid(parent))
+                    return;
+
+                var delta = await parent.AwaitProcessFrame();
+                if (DanmakuDeathPresentationGate.IsBlocking)
+                    continue;
+
+                for (var i = active.Count - 1; i >= 0; i--)
+                {
+                    if (!active[i].Tick(delta))
+                        active.RemoveAt(i);
+                }
+            }
+        }
+        finally
+        {
+            foreach (var warning in active)
+                warning.Dispose();
+        }
+    }
+
+    private static bool TryLoadTextures(out Texture2D texture0, out Texture2D texture1, out Vector2 iconSize)
+    {
+        if (_texture0 != null && _texture1 != null && _iconSize.HasValue)
+        {
+            texture0 = _texture0;
+            texture1 = _texture1;
+            iconSize = _iconSize.Value;
+            return true;
+        }
+
+        if (!ResourceLoader.Exists(DanmakuExclamationWarningAssets.Frame0)
+            || !ResourceLoader.Exists(DanmakuExclamationWarningAssets.Frame1))
+        {
+            texture0 = null!;
+            texture1 = null!;
+            iconSize = Vector2.Zero;
+            MainFile.Logger.Warn("DanmakuExclamationWarning: exclamation textures missing.");
+            return false;
+        }
+
+        _texture0 = GD.Load<Texture2D>(DanmakuExclamationWarningAssets.Frame0);
+        _texture1 = GD.Load<Texture2D>(DanmakuExclamationWarningAssets.Frame1);
+        _iconSize = _texture0.GetSize();
+        texture0 = _texture0;
+        texture1 = _texture1;
+        iconSize = _iconSize.Value;
+        return true;
+    }
+
+    private static ActiveWarning CreateActiveWarning(
+        Control parent,
+        Spec spec,
+        Texture2D texture0,
+        Texture2D texture1,
+        Vector2 iconSize)
+    {
+        var host = new Control
+        {
+            Name = "ExclamationWarning",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 3,
+        };
+        parent.AddChildSafely(host);
+
+        if (spec.RedFrameSize is Vector2 frameSize && frameSize.X > 0f && frameSize.Y > 0f)
+        {
+            var frame = CreateRedFrame(frameSize);
+            frame.Position = spec.Center - frameSize * 0.5f;
+            host.AddChildSafely(frame);
+        }
+
+        var icon = new TextureRect
+        {
+            Name = "Icon",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture0,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Keep,
+            Size = iconSize,
+            Position = spec.Center - iconSize * 0.5f,
+        };
+        host.AddChildSafely(icon);
+
+        DanmakuCombatSounds.PlayAlert();
+        return new ActiveWarning(host, icon, texture0, texture1, spec.DurationSeconds);
+    }
+
+    private static Control CreateRedFrame(Vector2 size)
+    {
+        var frame = new Control
+        {
+            Name = "RedFrame",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = size,
+            Size = size,
+        };
+
+        var width = RedFrameBorderWidth;
+        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, 0f), new Vector2(size.X, width)));
+        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, size.Y - width), new Vector2(size.X, width)));
+        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, 0f), new Vector2(width, size.Y)));
+        frame.AddChildSafely(CreateBorderRect(new Vector2(size.X - width, 0f), new Vector2(width, size.Y)));
+        return frame;
+    }
+
+    private static ColorRect CreateBorderRect(Vector2 position, Vector2 size) =>
+        new()
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Color = RedFrameColor,
+            Position = position,
+            Size = size,
+        };
+
+    private sealed class ActiveWarning
+    {
+        private readonly Control _host;
+        private readonly TextureRect _icon;
+        private readonly Texture2D _texture0;
+        private readonly Texture2D _texture1;
+        private readonly float _durationSeconds;
+
+        private float _elapsed;
+        private float _blinkTimer;
+        private float _soundTimer;
+        private bool _useFrame0 = true;
+
+        internal ActiveWarning(
+            Control host,
+            TextureRect icon,
+            Texture2D texture0,
+            Texture2D texture1,
+            float durationSeconds)
+        {
+            _host = host;
+            _icon = icon;
+            _texture0 = texture0;
+            _texture1 = texture1;
+            _durationSeconds = durationSeconds;
+            _blinkTimer = BlinkIntervalSeconds;
+            _soundTimer = AlertSoundIntervalSeconds;
+        }
+
+        internal bool Tick(float delta)
+        {
+            _elapsed += delta;
+            if (_elapsed >= _durationSeconds)
+            {
+                Dispose();
+                return false;
+            }
+
+            _blinkTimer -= delta;
+            if (_blinkTimer <= 0f)
+            {
+                _useFrame0 = !_useFrame0;
+                _icon.Texture = _useFrame0 ? _texture0 : _texture1;
+                _blinkTimer += BlinkIntervalSeconds;
+            }
+
+            _soundTimer -= delta;
+            if (_soundTimer <= 0f)
+            {
+                DanmakuCombatSounds.PlayAlert();
+                _soundTimer += AlertSoundIntervalSeconds;
+            }
+
+            return true;
+        }
+
+        internal void Dispose()
+        {
+            if (GodotObject.IsInstanceValid(_host))
+                _host.QueueFree();
+        }
+    }
+}

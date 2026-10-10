@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- Override if your game is elsewhere (see important.readme / SlayTheSpire2SteamPath.readme). -->
+    <Sts2Path>D:/SteamLibrary/steamapps/common/Slay the Spire 2</Sts2Path>
+    <!-- Uncomment and set MegaDot/Godot exe if you use Publish / PCK export -->
+    <!-- <GodotPath>C:/megadot/MegaDot_v4.5.1-stable_mono_win64.exe</GodotPath> -->
+  </PropertyGroup>
+</Project>

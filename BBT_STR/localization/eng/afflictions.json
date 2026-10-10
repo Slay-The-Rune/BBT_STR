@@ -1,0 +1,5 @@
+{
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "Oppression",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play.",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "Skills cost {Amount}% TP."
+}

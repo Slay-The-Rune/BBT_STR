@@ -1,0 +1,16 @@
+[remap]
+
+importer="spine.atlas"
+type="SpineAtlasResource"
+uid="uid://ckheo1krv2o8v"
+path="res://.godot/imported/silent.atlas-57be2a00ea1cf080828aa170d34aafa5.spatlas"
+
+[deps]
+
+source_file="res://BBT_STR/spine/silent/silent.atlas"
+dest_files=["res://.godot/imported/silent.atlas-57be2a00ea1cf080828aa170d34aafa5.spatlas"]
+
+[params]
+
+normal_map_prefix="n"
+specular_map_prefix="s"

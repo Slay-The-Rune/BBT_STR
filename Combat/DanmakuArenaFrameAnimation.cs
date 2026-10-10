@@ -1,0 +1,243 @@
+using Godot;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+
+namespace BBT_STR.Combat;
+
+internal sealed partial class DanmakuArena
+{
+    internal const float FrameTransitionDurationSeconds = 0.5f;
+
+    internal const float FrameMinScale = 0.12f;
+
+    internal const float FrameAfterimageSpawnIntervalSeconds = 0.018f;
+
+    internal const float FrameAfterimageFadeSeconds = 0.22f;
+
+    internal const float TransitionStaggerSeconds = 0.02f;
+
+    private readonly List<FrameAfterimageFade> _frameAfterimages = [];
+
+    private float _frameAfterimageSpawnCooldown;
+
+    private bool _isFrameAnimating;
+
+    internal bool IsFrameAnimating => _isFrameAnimating;
+
+    internal void PrepareFrameAppearVisualState()
+    {
+        Node.Modulate = Colors.White;
+        Node.PivotOffset = Node.Size * 0.5f;
+        Node.Scale = Vector2.One * FrameMinScale;
+        Node.Rotation = -Mathf.Tau;
+    }
+
+    internal void ResetFrameVisualState()
+    {
+        Node.PivotOffset = Vector2.Zero;
+        Node.Scale = Vector2.One;
+        Node.Rotation = 0f;
+        Node.Modulate = Colors.White;
+    }
+
+    internal async Task DelayTransitionStaggerAsync()
+    {
+        var elapsed = 0f;
+        while (elapsed < TransitionStaggerSeconds)
+        {
+            var delta = await Node.AwaitProcessFrame();
+            elapsed += delta;
+        }
+    }
+
+    internal async Task PlayFrameAppearAsync()
+    {
+        PrepareFrameAppearVisualState();
+        await PlayFrameTransitionAsync(isAppear: true);
+    }
+
+    internal async Task PlayFrameDisappearAsync()
+    {
+        await PlayFrameTransitionAsync(isAppear: false);
+    }
+
+    private async Task PlayFrameTransitionAsync(bool isAppear)
+    {
+        _isFrameAnimating = true;
+        ClearFrameAfterimages();
+        _frameAfterimageSpawnCooldown = 0f;
+
+        var ghostParent = Node.GetParent();
+        if (ghostParent == null)
+        {
+            ResetFrameVisualState();
+            _isFrameAnimating = false;
+            return;
+        }
+
+        Node.PivotOffset = Node.Size * 0.5f;
+        var startRotation = Node.Rotation;
+
+        var elapsed = 0f;
+        while (elapsed < FrameTransitionDurationSeconds)
+        {
+            var delta = await Node.AwaitProcessFrame();
+            elapsed += delta;
+            var t = Mathf.Clamp(elapsed / FrameTransitionDurationSeconds, 0f, 1f);
+            var eased = isAppear ? EaseOutCubic(t) : EaseInCubic(t);
+
+            if (isAppear)
+            {
+                Node.Scale = Vector2.One * Mathf.Lerp(FrameMinScale, 1f, eased);
+                Node.Rotation = Mathf.Lerp(-Mathf.Tau, 0f, eased);
+            }
+            else
+            {
+                Node.Scale = Vector2.One * (1f - eased);
+                Node.Rotation = startRotation + Mathf.Tau * eased;
+                Node.Modulate = Colors.White with { A = 1f - eased };
+            }
+
+            _frameAfterimageSpawnCooldown -= delta;
+            if (_frameAfterimageSpawnCooldown <= 0f && (isAppear || t < 0.7f))
+            {
+                SpawnFrameAfterimage(ghostParent);
+                _frameAfterimageSpawnCooldown = FrameAfterimageSpawnIntervalSeconds;
+            }
+
+            TickFrameAfterimages(delta);
+        }
+
+        if (isAppear)
+        {
+            ResetFrameVisualState();
+            await DrainFrameAfterimages();
+        }
+        else
+        {
+            Node.Visible = false;
+            ClearFrameAfterimages();
+            ResetFrameVisualState();
+        }
+
+        _isFrameAnimating = false;
+    }
+
+    private void SpawnFrameAfterimage(Node parent)
+    {
+        var ghostNode = new Control
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Modulate = Colors.White with { A = 0.5f },
+            ZIndex = Node.ZIndex - 1,
+        };
+
+        ghostNode.AddChildSafely(CreateFrameAfterimageVisual());
+        parent.AddChildSafely(ghostNode);
+        ghostNode.Position = Node.Position;
+        ghostNode.Size = Node.Size;
+        ghostNode.PivotOffset = Node.PivotOffset;
+        ghostNode.Rotation = Node.Rotation;
+        ghostNode.Scale = Node.Scale;
+        _frameAfterimages.Add(new FrameAfterimageFade(ghostNode, 0.5f));
+    }
+
+    private Control CreateFrameAfterimageVisual()
+    {
+        var container = new Control
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = Node.Size,
+        };
+
+        var borderNode = Node.GetNodeOrNull<Control>("Border");
+        if (borderNode != null)
+        {
+            var borderCopy = borderNode.Duplicate() as Node;
+            if (borderCopy != null)
+                container.AddChildSafely(borderCopy);
+        }
+
+        container.AddChildSafely(new ColorRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Color = InteriorFill,
+            Position = _interior.Position,
+            Size = _interior.Size,
+        });
+
+        var infection = Node.GetNodeOrNull<Control>("PhrogInfectionOverlay");
+        if (infection != null)
+        {
+            var copy = infection.Duplicate() as Node;
+            if (copy != null)
+                container.AddChildSafely(copy);
+        }
+
+        return container;
+    }
+
+    private void TickFrameAfterimages(double delta)
+    {
+        for (var i = _frameAfterimages.Count - 1; i >= 0; i--)
+        {
+            if (_frameAfterimages[i].TickFade((float)delta))
+                _frameAfterimages.RemoveAt(i);
+        }
+    }
+
+    private async Task DrainFrameAfterimages()
+    {
+        while (_frameAfterimages.Count > 0)
+        {
+            var delta = await Node.AwaitProcessFrame();
+            TickFrameAfterimages(delta);
+        }
+    }
+
+    private void ClearFrameAfterimages()
+    {
+        foreach (var ghost in _frameAfterimages)
+        {
+            if (GodotObject.IsInstanceValid(ghost.Node))
+                ghost.Node.QueueFree();
+        }
+
+        _frameAfterimages.Clear();
+        _frameAfterimageSpawnCooldown = 0f;
+    }
+
+    private static float EaseOutCubic(float t) => 1f - Mathf.Pow(1f - t, 3f);
+
+    private static float EaseInCubic(float t) => t * t * t;
+
+    private sealed class FrameAfterimageFade
+    {
+        internal readonly Control Node;
+
+        private readonly float _startAlpha;
+
+        private float _fadeElapsed;
+
+        internal FrameAfterimageFade(Control node, float startAlpha)
+        {
+            Node = node;
+            _startAlpha = startAlpha;
+        }
+
+        internal bool TickFade(float delta)
+        {
+            _fadeElapsed += delta;
+            var t = Mathf.Clamp(_fadeElapsed / FrameAfterimageFadeSeconds, 0f, 1f);
+            Node.Modulate = Node.Modulate with { A = (1f - t) * _startAlpha };
+
+            if (t >= 1f)
+            {
+                Node.QueueFree();
+                return true;
+            }
+
+            return false;
+        }
+    }
+}

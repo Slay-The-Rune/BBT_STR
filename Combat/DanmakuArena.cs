@@ -1,0 +1,732 @@
+using System.Collections.Generic;
+using System.Linq;
+using BBT_STR.Combat.Patterns;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// Deltarune 式战斗框：居中悬浮于战斗场景，<see cref="Control.MouseFilterEnum.Ignore"/> 不挡手牌点击。
+/// </summary>
+internal sealed partial class DanmakuArena
+{
+    internal const string NodeName = "NDanmakuArena";
+
+    internal const string ScenePath = "res://BBT_STR/scenes/NDanmakuArena.tscn";
+
+    /// <summary>默认框体边长（像素）。</summary>
+    internal const float ArenaSize = 360f;
+
+    /// <summary>底部预留给手牌 / 能量球区域的高度。</summary>
+    internal const float HandReservedBottomPx = 300f;
+
+    /// <summary>在自动居中结果上额外下移（像素）；增大 = 框更低。</summary>
+    internal const float VerticalOffsetPx = 120f;
+
+    /// <summary>大框时减少下移，避免底部顶到手牌区。</summary>
+    internal const float LargeArenaVerticalOffsetPx = 36f;
+
+    /// <summary>框内底色 alpha。DR growtangle 为不透明黑；半透明会透过火焰/半框露场景。</summary>
+    internal const float InteriorAlpha = 1f;
+
+    private const float BorderWidth = 12f;
+
+    private const float MinOuterSize = BorderWidth * 2f + 64f;
+
+    private static readonly Color GreenBorder = new("00ff00");
+
+    private static readonly Color InteriorFill = new(0f, 0f, 0f, InteriorAlpha);
+
+    private Control _interior = null!;
+
+    private float _outerWidth = ArenaSize;
+
+    private float _outerHeight = ArenaSize;
+
+    internal Control Node { get; }
+
+    /// <summary>当前外框尺寸（宽×高）。</summary>
+    internal Vector2 OuterSize => new(_outerWidth, _outerHeight);
+
+    private DanmakuArena(Control node) => Node = node;
+
+
+    private readonly Dictionary<ulong, DanmakuSoul> _souls = new();
+
+    private DanmakuBulletField _bulletField = null!;
+
+    /// <summary>相对默认居中布局的累积位移；整场战斗内跨弹幕阶段保留。</summary>
+    internal Vector2 LayoutOffset { get; private set; }
+
+    internal Control Interior => _interior;
+
+    /// <summary>本地玩家判定点；碰撞与输入均以此为准。</summary>
+    internal DanmakuSoul? LocalSoul => TryGetSoulForPlayer(LocalContext.GetMe(CombatManager.Instance?.DebugOnlyGetState()));
+
+    /// <summary>兼容旧调用；等同 <see cref="LocalSoul"/>。</summary>
+    internal DanmakuSoul Soul => LocalSoul!;
+
+    internal IReadOnlyCollection<DanmakuSoul> Souls => _souls.Values;
+
+    internal DanmakuBulletField BulletField => _bulletField;
+
+    /// <summary>
+    /// 弹幕逻辑坐标系：原点在可玩区左上，尺寸同 <see cref="Interior"/>。
+    /// 坐标可小于 0 或大于 Size，表示战斗框（可玩区）外；渲染不裁剪。
+    /// </summary>
+    internal Rect2 BulletCoordinateBounds => new(Vector2.Zero, _interior.Size);
+
+    internal static DanmakuArena Create()
+    {
+        return TryCreateFromScene() ?? CreateProgrammatic();
+    }
+
+    private static DanmakuArena? TryCreateFromScene()
+    {
+        if (!ResourceLoader.Exists(ScenePath))
+            return null;
+
+        var template = GD.Load<PackedScene>(ScenePath).Instantiate<Control>(PackedScene.GenEditState.Disabled);
+        if (template.GetNodeOrNull("%Interior") is not Control interior)
+        {
+            template.QueueFree();
+            return null;
+        }
+
+        var root = new Control
+        {
+            Name = NodeName,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = template.CustomMinimumSize,
+        };
+
+        foreach (var child in template.GetChildren())
+        {
+            template.RemoveChild(child);
+            root.AddChildSafely(child);
+        }
+
+        template.QueueFree();
+        var arena = new DanmakuArena(root);
+        arena.WireInterior(interior);
+        arena.EnsureBulletField();
+        arena.EnsureSouls();
+        arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
+        return arena;
+    }
+
+    private static DanmakuArena CreateProgrammatic()
+    {
+        var root = new Control
+        {
+            Name = NodeName,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = new Vector2(ArenaSize, ArenaSize),
+        };
+        var arena = new DanmakuArena(root);
+
+        var border = new Control
+        {
+            Name = "Border",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = new Vector2(ArenaSize, ArenaSize),
+        };
+        border.AddChildSafely(CreateBorderRect(0f, 0f, ArenaSize, BorderWidth));
+        border.AddChildSafely(CreateBorderRect(0f, ArenaSize - BorderWidth, ArenaSize, BorderWidth));
+        border.AddChildSafely(CreateBorderRect(0f, 0f, BorderWidth, ArenaSize));
+        border.AddChildSafely(CreateBorderRect(ArenaSize - BorderWidth, 0f, BorderWidth, ArenaSize));
+
+        var interior = new ColorRect
+        {
+            Name = "Interior",
+            UniqueNameInOwner = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ClipContents = false,
+            Color = InteriorFill,
+            Position = new Vector2(BorderWidth, BorderWidth),
+            Size = new Vector2(ArenaSize - BorderWidth * 2f, ArenaSize - BorderWidth * 2f),
+        };
+
+        root.AddChildSafely(border);
+        root.AddChildSafely(interior);
+        arena.WireInterior(interior);
+        arena.EnsureBulletField();
+        arena.EnsureSouls();
+        arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
+        return arena;
+    }
+
+    private void WireInterior(Control interior)
+    {
+        _interior = interior;
+        // 可玩区背景不裁剪子节点：弹幕 / 预警需绘制在框外（绽放、掠过等）。
+        _interior.ClipContents = false;
+        if (_interior is ColorRect colorRect)
+            colorRect.Color = InteriorFill;
+    }
+
+    private void EnsureBulletField()
+    {
+        if (_bulletField != null && GodotObject.IsInstanceValid(_bulletField.Node))
+            return;
+
+        _bulletField = DanmakuBulletField.Create();
+        _interior.AddChildSafely(_bulletField.Node);
+        _bulletField.ConfigureBounds(BulletCoordinateBounds);
+    }
+
+    private void EnsureSouls()
+    {
+        var playableBounds = new Rect2(Vector2.Zero, _interior.Size);
+        var aliveNetIds = new HashSet<ulong>();
+
+        foreach (var player in GetAliveCombatPlayers())
+        {
+            aliveNetIds.Add(player.NetId);
+
+            if (!_souls.TryGetValue(player.NetId, out var soul) || !GodotObject.IsInstanceValid(soul.Node))
+            {
+                soul = DanmakuSoul.Create();
+                soul.Node.Name = $"Soul_{player.NetId}";
+                soul.Node.ZIndex = 2;
+                _interior.AddChildSafely(soul.Node);
+                soul.ConfigurePlayableBounds(playableBounds);
+                soul.ResetToCenter();
+                soul.SetInputEnabled(false);
+                soul.SetSoulVisible(false);
+                _souls[player.NetId] = soul;
+            }
+            else
+            {
+                soul.ConfigurePlayableBounds(playableBounds);
+            }
+
+            soul.BindPlayer(player);
+        }
+
+        foreach (var netId in _souls.Keys.ToList())
+        {
+            if (aliveNetIds.Contains(netId))
+                continue;
+
+            var removed = _souls[netId];
+            _souls.Remove(netId);
+            removed.SetInputEnabled(false);
+            if (GodotObject.IsInstanceValid(removed.Node))
+                removed.Node.QueueFree();
+        }
+    }
+
+    internal DanmakuSoul? TryGetSoulForPlayer(Player? player) =>
+        player == null ? null : _souls.GetValueOrDefault(player.NetId);
+
+    internal DanmakuSoul? TryGetSoulForNetId(ulong playerNetId) =>
+        _souls.GetValueOrDefault(playerNetId);
+
+    /// <summary>从判定点容器移除并释放 soul（死亡演出结束后调用）。</summary>
+    internal void RemoveSoul(ulong playerNetId)
+    {
+        if (!_souls.Remove(playerNetId, out var soul))
+            return;
+
+        _bulletField?.DetachSoulIfMatches(soul);
+
+        if (!GodotObject.IsInstanceValid(soul.Node))
+            return;
+
+        soul.SetDanmakuParticipation(false);
+        soul.SetInputEnabled(false);
+        soul.Node.QueueFree();
+    }
+
+    internal Vector2 GetPlayableCenterGlobal()
+    {
+        var center = _interior.Size * 0.5f;
+        return _interior.GetGlobalTransformWithCanvas() * center;
+    }
+
+    /// <summary>判定点过渡动画的父节点：使用不旋转的战斗场景，避免随战斗框旋转。</summary>
+    internal Control GetSoulTransitionParent() => Node.GetParent() as Control ?? Node;
+
+    internal async Task PlaySoulAppearAsync()
+    {
+        BindSoulsToPlayers();
+        DanmakuGreenSoulTurn.OnArenaSoulsReady();
+        if (DanmakuCelesteRoomHost.Active != null)
+        {
+            DanmakuSoulVisibility.ApplyToArena(this);
+            return;
+        }
+
+        var transitionParent = GetSoulTransitionParent();
+        var appearTasks = new List<Task>();
+
+        foreach (var soul in _souls.Values)
+        {
+            soul.SetInputEnabled(false);
+            soul.SetSoulVisible(false);
+
+            if (!DanmakuGreenSoulTurn.ShouldAppear(soul))
+                continue;
+
+            if (DanmakuCelesteMapPattern.InstantSpawn)
+            {
+                soul.FinishAppearInInterior(_interior);
+                soul.SetSoulVisible(false);
+                continue;
+            }
+
+            var startGlobal = TryGetSoulAnchorGlobal(soul);
+            if (startGlobal == null)
+            {
+                soul.FinishAppearInInterior(_interior);
+                soul.SetSoulVisible(true);
+                continue;
+            }
+
+            _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, startGlobal.Value, DanmakuSoul.TransitionZIndex);
+            appearTasks.Add(PlaySoulAppearFromAnchorAsync(soul, transitionParent, startGlobal.Value));
+        }
+
+        if (appearTasks.Count > 0)
+        {
+            await transitionParent.AwaitProcessFrame();
+            await Task.WhenAll(appearTasks);
+        }
+
+        DanmakuSoulVisibility.ApplyToArena(this);
+    }
+
+    internal async Task PlaySoulDisappearAsync()
+    {
+        var transitionParent = GetSoulTransitionParent();
+        var disappearTasks = new List<Task>();
+
+        foreach (var soul in _souls.Values)
+        {
+            soul.SetInputEnabled(false);
+
+            if (!soul.Node.Visible && !soul.ParticipatesInDanmaku)
+            {
+                soul.ResetToCenter();
+                continue;
+            }
+
+            var endGlobal = TryGetSoulAnchorGlobal(soul);
+            if (endGlobal == null)
+            {
+                soul.SetSoulVisible(false);
+                soul.ResetToCenter();
+                continue;
+            }
+
+            soul.PrepareForDisappear(transitionParent);
+            disappearTasks.Add(PlaySoulDisappearToAnchorAsync(soul, transitionParent, endGlobal.Value));
+        }
+
+        if (disappearTasks.Count > 0)
+            await Task.WhenAll(disappearTasks);
+    }
+
+    private Vector2? TryGetSoulAnchorGlobal(DanmakuSoul soul) =>
+        soul.BoundPlayerNetId is ulong netId
+            ? DanmakuPlayerAnchor.TryGetCenterGlobalForNetId(netId)
+            : DanmakuPlayerAnchor.TryGetLocalPlayerCenterGlobal();
+
+    private async Task PlaySoulAppearFromAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 startGlobal)
+    {
+        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal);
+        soul.FinishAppearInInterior(_interior);
+        soul.SetSoulVisible(true);
+    }
+
+    private async Task PlaySoulDisappearToAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 endGlobal)
+    {
+        await soul.PlayDisappearAsync(
+            transitionParent,
+            endGlobal,
+            () => _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex));
+
+        if (!GodotObject.IsInstanceValid(soul.Node))
+            return;
+
+        soul.ReturnToInteriorHidden(_interior);
+    }
+
+    internal Rect2 GetPlayableBounds() =>
+        new(BorderWidth, BorderWidth, _outerWidth - BorderWidth * 2f, _outerHeight - BorderWidth * 2f);
+
+    /// <summary>绿框边宽（半框切开时与默认框一致）。</summary>
+    internal static float FrameBorderWidth => BorderWidth;
+
+    internal static Color FrameGreen => GreenBorder;
+
+    internal static Color FrameInteriorFill => InteriorFill;
+
+    /// <summary>隐藏或恢复默认绿框与可玩区底色（切开半框自行绘制时用）。</summary>
+    internal void SetDefaultChromeVisible(bool visible)
+    {
+        if (Node.GetNodeOrNull<Control>("Border") is { } border)
+            border.Visible = visible;
+
+        if (_interior is ColorRect fill)
+            fill.Color = visible ? InteriorFill : new Color(0f, 0f, 0f, 0f);
+    }
+
+    internal void SetInteriorFill(Color color)
+    {
+        if (_interior is ColorRect fill)
+            fill.Color = color;
+    }
+
+    internal void SetInteriorClip(bool clip)
+    {
+        if (GodotObject.IsInstanceValid(_interior))
+            _interior.ClipContents = clip;
+    }
+
+    /// <summary>恢复默认 360 方框。</summary>
+    internal void ResetOuterSize() => SetOuterSize(ArenaSize, ArenaSize);
+
+    /// <summary>
+    /// 蓝魂测试框：高度接近原「近全屏」方框，宽度几乎拉满视口（左右仅留小边距）。
+    /// </summary>
+    internal Vector2 ComputeBlueSoulTestOuterSize()
+    {
+        var viewport = ResolveViewportSize();
+        const float marginX = 16f;
+        const float marginY = 16f;
+        var maxW = viewport.X - marginX * 2f;
+        var maxH = viewport.Y - HandReservedBottomPx - LargeArenaVerticalOffsetPx - marginY;
+        var height = Mathf.Max(ArenaSize, Mathf.Min(maxW, maxH));
+        var width = Mathf.Max(height, maxW);
+        return new Vector2(width, height);
+    }
+
+    /// <summary>按蔚蓝 320×180 机位与视口选择倍率，并写成蓝魂 <see cref="DanmakuBlueSoulGameplay.WorldScale"/>。</summary>
+    internal Vector2 ComputeCelesteMapOuterSize()
+    {
+        DanmakuCelesteSession.EnsureTestMap();
+        var scale = DanmakuCelesteSession.PickWorldScale(ResolveViewportSize());
+        DanmakuBlueSoulGameplay.SetWorldScale(scale);
+        return DanmakuCelesteSession.ComputeOuterSize(scale);
+    }
+
+    /// <summary>
+    /// 蛮兽撕扯扁框：高度对齐 <c>strike_*</c>（56px）好让爪痕从上扫到下；
+    /// 宽度略长于默认框，至少排下 7 格贴图宽。
+    /// </summary>
+    internal Vector2 ComputeMawlerCorridorOuterSize() =>
+        DanmakuMawlerCorridor.ComputeOuterSize();
+
+    /// <summary>设置正方形外框边长。</summary>
+    internal void SetOuterSize(float outerSize) => SetOuterSize(outerSize, outerSize);
+
+    /// <summary>设置外框宽高，同步边框 / 可玩区 / 灵魂边界 / 弹场坐标，并重新居中布局。</summary>
+    internal void SetOuterSize(float width, float height, bool allowThinHeight = false)
+    {
+        width = Mathf.Max(MinOuterSize, width);
+        var minHeight = allowThinHeight
+            ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
+            : MinOuterSize;
+        height = Mathf.Max(minHeight, height);
+        if (!Mathf.IsEqualApprox(_outerWidth, width) || !Mathf.IsEqualApprox(_outerHeight, height))
+        {
+            _outerWidth = width;
+            _outerHeight = height;
+            ApplyOuterSizeToNodes();
+        }
+
+        var playableBounds = new Rect2(Vector2.Zero, _interior.Size);
+        foreach (var soul in _souls.Values)
+        {
+            if (!GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            soul.ConfigurePlayableBounds(playableBounds);
+        }
+
+        if (_bulletField != null && GodotObject.IsInstanceValid(_bulletField.Node))
+            _bulletField.ConfigureBounds(BulletCoordinateBounds);
+
+        _layoutViewportInitialized = false;
+        SyncLayoutToViewport();
+    }
+
+    /// <summary>设置外框尺寸。</summary>
+    internal void SetOuterSize(Vector2 size, bool allowThinHeight = false) =>
+        SetOuterSize(size.X, size.Y, allowThinHeight);
+
+    private void ApplyOuterSizeToNodes()
+    {
+        var sizeVec = new Vector2(_outerWidth, _outerHeight);
+        Node.CustomMinimumSize = sizeVec;
+        Node.Size = sizeVec;
+
+        if (Node.GetNodeOrNull<Control>("Border") is { } border)
+        {
+            border.CustomMinimumSize = sizeVec;
+            border.Size = sizeVec;
+            ApplyBorderRectSizes(border, _outerWidth, _outerHeight);
+        }
+
+        _interior.Position = new Vector2(BorderWidth, BorderWidth);
+        _interior.Size = new Vector2(_outerWidth - BorderWidth * 2f, _outerHeight - BorderWidth * 2f);
+    }
+
+    private static void ApplyBorderRectSizes(Control border, float width, float height)
+    {
+        if (border.GetNodeOrNull<Control>("Top") is { } top)
+        {
+            top.Position = Vector2.Zero;
+            top.Size = new Vector2(width, BorderWidth);
+        }
+
+        if (border.GetNodeOrNull<Control>("Bottom") is { } bottom)
+        {
+            bottom.Position = new Vector2(0f, height - BorderWidth);
+            bottom.Size = new Vector2(width, BorderWidth);
+        }
+
+        if (border.GetNodeOrNull<Control>("Left") is { } left)
+        {
+            left.Position = Vector2.Zero;
+            left.Size = new Vector2(BorderWidth, height);
+        }
+
+        if (border.GetNodeOrNull<Control>("Right") is { } right)
+        {
+            right.Position = new Vector2(width - BorderWidth, 0f);
+            right.Size = new Vector2(BorderWidth, height);
+        }
+
+        // 程序化创建时子节点无名称：按顺序 Top/Bottom/Left/Right。
+        if (border.GetNodeOrNull("Top") != null)
+            return;
+
+        var children = border.GetChildren();
+        if (children.Count < 4)
+            return;
+
+        if (children[0] is Control t)
+        {
+            t.Position = Vector2.Zero;
+            t.Size = new Vector2(width, BorderWidth);
+        }
+
+        if (children[1] is Control b)
+        {
+            b.Position = new Vector2(0f, height - BorderWidth);
+            b.Size = new Vector2(width, BorderWidth);
+        }
+
+        if (children[2] is Control l)
+        {
+            l.Position = Vector2.Zero;
+            l.Size = new Vector2(BorderWidth, height);
+        }
+
+        if (children[3] is Control r)
+        {
+            r.Position = new Vector2(width - BorderWidth, 0f);
+            r.Size = new Vector2(BorderWidth, height);
+        }
+    }
+
+    internal void ResetSouls()
+    {
+        if (_bulletField != null && GodotObject.IsInstanceValid(_bulletField.Node))
+            _bulletField.EndSimulation();
+
+        EnsureSouls();
+        foreach (var soul in _souls.Values)
+        {
+            soul.ResetArenaScale();
+            soul.ResetToCenter();
+        }
+        BindSoulsToPlayers();
+    }
+
+    internal void BindSoulsToPlayers()
+    {
+        EnsureSouls();
+
+        foreach (var player in GetAliveCombatPlayers())
+        {
+            if (_souls.TryGetValue(player.NetId, out var soul))
+                soul.BindPlayer(player);
+        }
+    }
+
+    internal void SetSoulsInputEnabled(bool enabled)
+    {
+        foreach (var soul in _souls.Values)
+        {
+            soul.SetInputEnabled(enabled && soul.IsBoundToLocalPlayer() && soul.ParticipatesInDanmaku);
+            soul.SetNetworkDisplayEnabled(enabled && !soul.IsBoundToLocalPlayer() && soul.ParticipatesInDanmaku);
+        }
+
+        if (enabled)
+        {
+            DanmakuSoulVisibility.ApplyToArena(this);
+            DanmakuSoulPositionSync.Begin(this);
+            DanmakuSoulVisibility.Begin(this);
+            DanmakuGreenSoulGameplay.OnPhaseEntered();
+        }
+        else
+        {
+            DanmakuSoulPositionSync.End();
+            DanmakuSoulVisibility.End();
+        }
+    }
+
+    internal void SetAllSoulsVisible(bool visible)
+    {
+        foreach (var soul in _souls.Values)
+            soul.SetSoulVisible(visible);
+    }
+
+    internal void PrepareSoulsHidden()
+    {
+        foreach (var soul in _souls.Values)
+        {
+            soul.SetInputEnabled(false);
+            soul.SetNetworkDisplayEnabled(false);
+            soul.SetSoulVisible(false);
+        }
+
+        DanmakuSoulPositionSync.End();
+        DanmakuSoulVisibility.End();
+    }
+
+    internal void SyncLayoutToViewport()
+    {
+        if (!Node.IsInsideTree())
+            return;
+
+        var viewport = ResolveViewportSize();
+
+        if (!_layoutViewportInitialized || _layoutViewportSize != viewport)
+        {
+            Node.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
+            Node.Size = new Vector2(_outerWidth, _outerHeight);
+            _layoutViewportSize = viewport;
+            _layoutViewportInitialized = true;
+        }
+
+        UpdatePositionFromLayoutOffset(viewport);
+    }
+
+    internal void AddLayoutOffset(Vector2 delta) => LayoutOffset += delta;
+
+    internal void ApplyLayoutOffset(Vector2 offset)
+    {
+        LayoutOffset = offset;
+        if (!Node.IsInsideTree())
+            return;
+
+        UpdatePositionFromLayoutOffset(ResolveViewportSize());
+    }
+
+    internal void ResetLayoutOffset()
+    {
+        LayoutOffset = Vector2.Zero;
+        _layoutViewportInitialized = false;
+    }
+
+    private Vector2 _layoutViewportSize;
+
+    private bool _layoutViewportInitialized;
+
+    private void UpdatePositionFromLayoutOffset(Vector2 viewport) =>
+        Node.Position = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight) + LayoutOffset;
+
+    private Vector2 ResolveViewportSize()
+    {
+        if (Node.IsInsideTree())
+        {
+            var viewport = Node.GetViewportRect().Size;
+            if (viewport != Vector2.Zero)
+                return viewport;
+        }
+
+        return NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
+    }
+
+    private static Vector2 ComputeDefaultLayoutPosition(Vector2 viewport, float outerWidth, float outerHeight)
+    {
+        var verticalOffset = outerHeight > ArenaSize + 1f
+            ? LargeArenaVerticalOffsetPx
+            : VerticalOffsetPx;
+        return new(
+            (viewport.X - outerWidth) * 0.5f,
+            Mathf.Max(0f, (viewport.Y - HandReservedBottomPx - outerHeight) * 0.5f) + verticalOffset);
+    }
+
+    /// <summary>把可玩区中心的全局 Y 对齐到目标高度；受手牌区与屏幕顶边夹紧。</summary>
+    internal Vector2 ComputeLayoutOffsetToAlignInteriorCenterY(
+        float globalY,
+        float? handReservedBottomPx = null)
+    {
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        var interiorCenterY = defaultPos.Y + _interior.Position.Y + _interior.Size.Y * 0.5f;
+        var desired = globalY - interiorCenterY;
+        var handReserve = handReservedBottomPx ?? HandReservedBottomPx;
+        var maxDown = viewport.Y - handReserve - 8f - defaultPos.Y - _outerHeight;
+        var maxUp = 8f - defaultPos.Y;
+        if (maxDown < maxUp)
+            return Vector2.Zero;
+
+        return new Vector2(0f, Mathf.Clamp(desired, maxUp, maxDown));
+    }
+
+    internal void ListenForViewportResize()
+    {
+        if (!Node.IsInsideTree())
+            return;
+
+        var viewport = Node.GetViewport();
+        if (viewport == null)
+            return;
+
+        viewport.Connect(Viewport.SignalName.SizeChanged, Callable.From(SyncLayoutToViewport));
+    }
+
+    private static IEnumerable<Player> GetAliveCombatPlayers()
+    {
+        var combatState = CombatManager.Instance?.DebugOnlyGetState();
+        if (combatState == null)
+            yield break;
+
+        foreach (var player in combatState.Players)
+        {
+            if (player.Creature is { IsDead: false })
+                yield return player;
+        }
+    }
+
+    private static ColorRect CreateBorderRect(float x, float y, float width, float height) =>
+        new()
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Color = GreenBorder,
+            Position = new Vector2(x, y),
+            Size = new Vector2(width, height),
+        };
+
+    private void SetMouseFilterRecursive(Node node, Control.MouseFilterEnum filter)
+    {
+        if (node is Control control)
+            control.MouseFilter = filter;
+
+        foreach (var child in node.GetChildren())
+            SetMouseFilterRecursive(child, filter);
+    }
+}

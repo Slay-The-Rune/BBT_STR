@@ -1,0 +1,1239 @@
+using BBT_STR.Monsters;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 战斗框内玩家判定点：方向键 / WASD 移动，位置限制在可玩区域内。
+/// </summary>
+internal sealed class DanmakuSoul
+{
+    internal const string TexturePath = "res://BBT_STR/images/danmaku/soul/red/redheart.png";
+
+    internal const float MoveSpeedPxPerSec = 300f;
+
+    internal const float SlowMoveSpeedMultiplier = 0.5f;
+
+    internal const Key SlowMoveKey = Key.X;
+
+    /// <summary>自机狙回溯窗口（毫秒）。</summary>
+    private const int CenterHistoryWindowMs = 500;
+
+    private float _stackedSpeedMultiplier = 1f;
+
+    private readonly List<(ulong Msec, Vector2 Center)> _centerHistory = [];
+
+    internal const float TransitionDurationSeconds = 0.6f;
+
+    internal const float AfterimageSpawnIntervalSeconds = 0.0024f;
+
+    internal const float AfterimageFadeSeconds = 0.18f;
+
+    /// <summary>挂在战斗场景父节点上时的绘制层级（低于心形描边脉冲）。</summary>
+    internal const int TransitionZIndex = 10;
+
+    /// <summary>排出大激光等世界 VFX 之上，仍低于 TP / 死亡层。</summary>
+    internal const int WorldVfxOverlayZIndex = 90;
+
+    /// <summary>判定点碰撞盒（移动 clamp 用）；与精灵图透明边距无关。</summary>
+    internal static readonly Vector2 HitboxSize = new(16f, 16f);
+
+    /// <summary>站立实体碰撞，对齐 <c>Player.normalHitbox</c>（8×11，脚底在原点）。</summary>
+    internal static readonly Vector2 StandingColliderCeleste = new(8f, 11f);
+
+    /// <summary>蔚蓝 duckHitbox 高 6 / 站立 11。</summary>
+    internal const float DuckHeightRatio = 6f / 11f;
+
+    /// <summary>
+    /// 受伤盒比实体碰撞矮，从脚底向上空出的像素。站立 11→9，下蹲 6→4。
+    /// </summary>
+    internal const float HurtboxFeetInsetCeleste = 2f;
+
+    internal Control Node { get; }
+
+    private Rect2 _playableBounds;
+
+    private Vector2? _circlePlayableCenter;
+
+    private float _circlePlayableRadius;
+
+    private bool _hasRotatedPlayable;
+
+    private Vector2 _rotatedCenter;
+
+    private Vector2 _rotatedHalfExtents;
+
+    private float _rotatedAngleRadians;
+
+    private float? _axisMinCenterX;
+
+    private float? _axisMaxCenterX;
+
+    private Vector2 _visualOffset;
+
+    private Vector2 _visualSize;
+
+    private bool _inputEnabled;
+
+    private Callable? _processFrameCallable;
+
+    private SceneTree? _processFrameTree;
+
+    private ulong _lastSignalTickMsec;
+
+    private ulong? _boundPlayerNetId;
+
+    private bool _debugHitKeyWasDown;
+
+    private const Key DebugSimulateHitKey = Key.F9;
+
+    private DanmakuGrazeAppearVisual _grazeAppear = null!;
+
+    private readonly List<AfterimageGhostFade> _afterimages = [];
+
+    private float _afterimageSpawnCooldown;
+
+    private bool _isTransitioning;
+
+    private bool _drawAboveWorldVfx;
+
+    private int _savedZIndex;
+
+    private bool _savedZAsRelative;
+
+    private bool _participatesInDanmaku = true;
+
+    private bool _networkDisplayEnabled;
+
+    private bool _hasNetworkTarget;
+
+    private Vector2 _networkTargetPosition;
+
+    private Vector2 _networkDisplayPosition;
+
+    private Texture2D? _spriteTexture;
+
+    private TextureRect? _sprite;
+
+    /// <summary>过场把心尖转到指定方向时锁定几何中心，避免脚底对齐在旋转时跳动。</summary>
+    private bool _lockSpriteCenter;
+
+    private float _spriteRotation;
+
+    private float _arenaShrinkFraction;
+
+    private bool _physicsDucking;
+
+    /// <summary>0 = 站立外观，1 = 蹲下外观；可过冲以做出 Q 弹。</summary>
+    private float _duckVisual;
+
+    private float _duckVisualVel;
+
+    /// <summary>横向挤压/拉宽，1 为正常；蹲下瞬间拉宽、起身瞬间收窄。</summary>
+    private float _duckStretchX = 1f;
+
+    internal const float MaxArenaShrinkFraction = 0.60f;
+
+    /// <summary>弹场内已叠加缩小比例（0～0.6 线性，每道光波 +4%）。</summary>
+    internal float ArenaShrinkFraction => _arenaShrinkFraction;
+
+    /// <summary>无敌帧闪烁时与正常状态交替的变暗 Modulate。</summary>
+    private static readonly Color FlashDimModulate = new(0.42f, 0.42f, 0.42f, 1f);
+
+    /// <summary>联机显示用不透明度（0–1）；本地自机通常为 1。</summary>
+    private float _displayOpacity = 1f;
+
+    private DanmakuSoul(Control node) => Node = node;
+
+    internal static DanmakuSoul Create()
+    {
+        var node = new Control
+        {
+            Name = "Soul",
+            UniqueNameInOwner = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+
+        node.CustomMinimumSize = HitboxSize;
+        node.Size = HitboxSize;
+        node.ClipContents = false;
+
+        var soul = new DanmakuSoul(node);
+
+        if (ResourceLoader.Exists(TexturePath))
+        {
+            var texture = GD.Load<Texture2D>(TexturePath);
+            soul._spriteTexture = texture;
+            var textureSize = texture.GetSize();
+            var spriteOffset = HitboxSize * 0.5f - textureSize * 0.5f;
+            var sprite = new TextureRect
+            {
+                Name = "Sprite",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = texture,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Keep,
+                Size = textureSize,
+                Position = spriteOffset,
+            };
+            soul._sprite = sprite;
+            var pivot = textureSize * 0.5f;
+            sprite.PivotOffset = pivot;
+            sprite.Position = HitboxSize * 0.5f - pivot;
+            node.AddChildSafely(sprite);
+            soul._visualOffset = spriteOffset;
+            soul._visualSize = textureSize;
+        }
+        else
+        {
+            const int pixel = 2;
+            var heartSize = new Vector2(7 * pixel, 6 * pixel);
+            soul._visualOffset = HitboxSize * 0.5f - heartSize * 0.5f;
+            soul._visualSize = heartSize;
+            AddFallbackHeartVisual(node, soul._visualOffset);
+        }
+
+        var graze = DanmakuGrazeAppearVisual.Create();
+        soul._grazeAppear = graze;
+        node.AddChildSafely(graze.Node);
+
+        return soul;
+    }
+
+    internal DanmakuGrazeAppearVisual GrazeAppear => _grazeAppear;
+
+    internal void ConfigurePlayableBounds(Rect2 bounds) => _playableBounds = bounds;
+
+    internal void SetCirclePlayable(Vector2 center, float radius)
+    {
+        _circlePlayableCenter = center;
+        _circlePlayableRadius = Mathf.Max(0f, radius);
+        ClampToPlayable();
+    }
+
+    internal void ClearCirclePlayable()
+    {
+        _circlePlayableCenter = null;
+        _circlePlayableRadius = 0f;
+    }
+
+    /// <summary>可玩区为绕中心旋转的矩形（45° 时即菱形）。角度与 Control 一样：正值顺时针。</summary>
+    internal void SetRotatedRectPlayable(Vector2 center, Vector2 halfExtents, float clockwiseRadians)
+    {
+        _hasRotatedPlayable = true;
+        _rotatedCenter = center;
+        _rotatedHalfExtents = new Vector2(Mathf.Max(1f, halfExtents.X), Mathf.Max(1f, halfExtents.Y));
+        _rotatedAngleRadians = clockwiseRadians;
+        ClampToPlayable();
+    }
+
+    internal void ClearRotatedRectPlayable()
+    {
+        _hasRotatedPlayable = false;
+        _rotatedAngleRadians = 0f;
+        _axisMinCenterX = null;
+        _axisMaxCenterX = null;
+    }
+
+    /// <summary>竖切半框时限制灵魂不得跨过中缝（中心点 X）。</summary>
+    internal void SetAxisLimitX(float? minCenterX, float? maxCenterX)
+    {
+        _axisMinCenterX = minCenterX;
+        _axisMaxCenterX = maxCenterX;
+        ClampToPlayable();
+    }
+
+    internal void TranslateBy(Vector2 delta)
+    {
+        if (delta == Vector2.Zero || !GodotObject.IsInstanceValid(Node))
+            return;
+
+        Node.Position += delta;
+        ClampToPlayable();
+    }
+
+    internal void ResetToCenter()
+    {
+        ResetArenaScale();
+        var center = _circlePlayableCenter ?? _playableBounds.GetCenter();
+        Node.Position = center - Node.Size * 0.5f;
+        ClampToPlayable();
+        _participatesInDanmaku = true;
+        _grazeAppear.Reset();
+    }
+
+    /// <summary>绿魂：锁在可玩区中心，不改参战标记。</summary>
+    internal void SnapToPlayableCenter()
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        var center = _circlePlayableCenter ?? _playableBounds.GetCenter();
+        Node.Position = center - Node.Size * 0.5f;
+        ClampToPlayable();
+    }
+
+    internal void ApplyArenaShrinkFraction(float fraction)
+    {
+        if (fraction <= 0f || _arenaShrinkFraction >= MaxArenaShrinkFraction)
+            return;
+
+        _arenaShrinkFraction = Mathf.Min(MaxArenaShrinkFraction, _arenaShrinkFraction + fraction);
+        SyncArenaVisualScale();
+    }
+
+    internal void ResetArenaScale()
+    {
+        _arenaShrinkFraction = 0f;
+        SyncArenaVisualScale();
+    }
+
+    /// <summary>联机展示用：用对方上报的缩小比例覆盖本机上的远端 soul 外观（不参与碰撞）。</summary>
+    internal void SetNetworkDisplayShrinkFraction(float fraction)
+    {
+        var clamped = Mathf.Clamp(fraction, 0f, MaxArenaShrinkFraction);
+        if (Mathf.IsEqualApprox(_arenaShrinkFraction, clamped))
+            return;
+
+        _arenaShrinkFraction = clamped;
+        SyncArenaVisualScale(clampToPlayable: false);
+    }
+
+    private void SyncArenaVisualScale(bool clampToPlayable = true)
+    {
+        ApplySpriteLayout();
+
+        if (clampToPlayable && !_networkDisplayEnabled)
+            ClampToPlayable();
+    }
+
+    internal void SetPhysicsDucking(bool ducking)
+    {
+        if (_physicsDucking == ducking)
+            return;
+
+        _physicsDucking = ducking;
+        if (ducking)
+        {
+            _duckVisualVel = Mathf.Max(_duckVisualVel, 10f);
+            _duckStretchX = 1.32f;
+        }
+        else
+        {
+            _duckVisualVel = Mathf.Min(_duckVisualVel, -10f);
+            _duckStretchX = 0.78f;
+        }
+
+        ApplySpriteLayout();
+    }
+
+    internal void TickDuckVisual(double delta)
+    {
+        if (!DanmakuBlueSoulGameplay.IsActive && _physicsDucking)
+            SetPhysicsDucking(false);
+
+        var dt = (float)Math.Min(0.05, delta);
+        var target = _physicsDucking ? 1f : 0f;
+        const float stiffness = 220f;
+        const float damping = 16f;
+        _duckVisualVel += ((target - _duckVisual) * stiffness - _duckVisualVel * damping) * dt;
+        _duckVisual += _duckVisualVel * dt;
+
+        _duckStretchX = Mathf.Lerp(_duckStretchX, 1f, 1f - Mathf.Exp(-16f * dt));
+
+        ApplySpriteLayout();
+    }
+
+    private void ApplySpriteLayout()
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        var visualScale = 1f - _arenaShrinkFraction;
+        var duck = _duckVisual;
+        var yRatio = Mathf.Lerp(1f, DuckHeightRatio, duck);
+        yRatio = Mathf.Clamp(yRatio, DuckHeightRatio * 0.7f, 1.18f);
+
+        var xScale = visualScale * _duckStretchX;
+        var yScale = visualScale * yRatio;
+
+        var stand = GetStandingMovementBoundsInNode();
+        var feetY = stand.End.Y;
+        var feetX = stand.Position.X + stand.Size.X * 0.5f;
+        var drawnW = _visualSize.X * xScale;
+        var drawnH = _visualSize.Y * yScale;
+        var bottom = HeartVisibleBottomRatio;
+
+        _sprite.Scale = new Vector2(xScale, yScale);
+        _sprite.Rotation = _spriteRotation;
+        if (_lockSpriteCenter)
+        {
+            var pivot = _visualSize * 0.5f;
+            _sprite.PivotOffset = pivot;
+            _sprite.Position = HitboxSize * 0.5f - pivot;
+            _visualOffset = _sprite.Position;
+            return;
+        }
+
+        _sprite.PivotOffset = Vector2.Zero;
+        _sprite.Position = new Vector2(feetX - drawnW * 0.5f, feetY - drawnH * bottom);
+        _visualOffset = _sprite.Position;
+    }
+
+    internal static Rect2 ShrinkFromTop(Rect2 rect, float heightRatio)
+    {
+        var h = rect.Size.Y * heightRatio;
+        return new Rect2(rect.Position.X, rect.End.Y - h, rect.Size.X, h);
+    }
+
+    private Vector2 GetEffectiveHitboxSize()
+    {
+        var visualScale = 1f - _arenaShrinkFraction;
+        return HitboxSize * visualScale;
+    }
+
+    private Vector2 GetHitboxOffsetInNode()
+    {
+        var size = GetEffectiveHitboxSize();
+        return (HitboxSize - size) * 0.5f;
+    }
+
+    /// <summary>40×40 心形贴图四边各 4px 黑边，可见底边在高度的 36/40。</summary>
+    private float HeartVisibleBottomRatio => _visualSize.Y >= 39f ? 36f / 40f : 1f;
+
+    /// <summary>
+    /// 平台碰撞用站立判定（乘当前倍率），脚底对齐可见心形底边。
+    /// 心形贴图更宽，不能拿它当碰撞，否则碎块消失后仍会卡在两侧平台上。
+    /// </summary>
+    internal Rect2 GetStandingMovementBoundsInNode()
+    {
+        var visualScale = 1f - _arenaShrinkFraction;
+        var size = StandingColliderCeleste * DanmakuBlueSoulGameplay.WorldScale * visualScale;
+        var centerX = HitboxSize.X * 0.5f;
+        var textureBottom = HitboxSize.Y * 0.5f + _visualSize.Y * visualScale * 0.5f;
+        var feet = textureBottom - _visualSize.Y * visualScale * (1f - HeartVisibleBottomRatio);
+        return new Rect2(centerX - size.X * 0.5f, feet - size.Y, size);
+    }
+
+    /// <summary>蹲下时的移动包围（自顶缩短，脚底不动）。对齐 <c>duckHitbox</c> 8×6。</summary>
+    internal Rect2 GetDuckingMovementBoundsInNode() =>
+        ShrinkFromTop(GetStandingMovementBoundsInNode(), DuckHeightRatio);
+
+    /// <summary>
+    /// 受伤判定。和实体碰撞同宽、同顶，脚底空出 2 像素。尖刺和弹幕打这只盒子，不打脚底。
+    /// </summary>
+    internal Rect2 GetHurtboxInNode()
+    {
+        var body = GetMovementBoundsInNode();
+        var visualScale = 1f - _arenaShrinkFraction;
+        var inset = HurtboxFeetInsetCeleste * DanmakuBlueSoulGameplay.WorldScale * visualScale;
+        inset = Mathf.Min(inset, body.Size.Y - 1f);
+        return new Rect2(body.Position, new Vector2(body.Size.X, body.Size.Y - inset));
+    }
+
+    internal Rect2 GetHurtboxWorldRect()
+    {
+        var bounds = GetHurtboxInNode();
+        return new Rect2(Node.Position + bounds.Position, bounds.Size);
+    }
+
+    /// <summary>缩放后精灵在节点内的包围盒（移动限制用，保证与框壁相切的是可见心形）。</summary>
+    internal Rect2 GetMovementBoundsInNode() =>
+        _physicsDucking ? GetDuckingMovementBoundsInNode() : GetStandingMovementBoundsInNode();
+
+    /// <summary>可见心形在可玩区内的轴对齐包围盒（平台碰撞用）。</summary>
+    internal Rect2 GetMovementWorldRect()
+    {
+        var bounds = GetMovementBoundsInNode();
+        return new Rect2(Node.Position + bounds.Position, bounds.Size);
+    }
+
+    /// <summary>蓝魂物理：节点 <c>Position</c> 允许的矩形（已扣可见包围）。</summary>
+    internal Rect2 GetAllowedNodePositionRect() =>
+        GetAllowedNodePositionRectFor(GetMovementBoundsInNode());
+
+    internal Rect2 GetAllowedNodePositionRectFor(Rect2 movementInNode)
+    {
+        var min = _playableBounds.Position - movementInNode.Position;
+        var max = _playableBounds.End - movementInNode.End;
+        return new Rect2(min, max - min);
+    }
+
+    /// <summary>把移动判定的脚底放到世界坐标。</summary>
+    internal void SetMovementFeet(Vector2 feetWorld)
+    {
+        var bounds = GetMovementBoundsInNode();
+        var feetInNode = new Vector2(bounds.GetCenter().X, bounds.End.Y);
+        Node.Position = feetWorld - feetInNode;
+    }
+
+    /// <summary>把移动判定中心放到世界坐标。</summary>
+    internal void SetMovementCenter(Vector2 centerWorld) =>
+        Node.Position = centerWorld - GetMovementBoundsInNode().GetCenter();
+
+    /// <summary>
+    /// 摄像机和跟随物的锚点。始终用站立碰撞中心：下蹲只从上方缩短判定，中心不跟着下移。
+    /// </summary>
+    internal Vector2 GetTrailSampleCenter() =>
+        Node.Position + GetStandingMovementBoundsInNode().GetCenter();
+
+    /// <summary>弹幕命中叠乘速度（如酸液 ×0.93）；与 X 键慢走独立。</summary>
+    internal void ApplyStackedSpeedMultiplier(float factor)
+    {
+        if (factor <= 0f)
+            return;
+
+        _stackedSpeedMultiplier *= factor;
+    }
+
+    /// <summary>弹幕回合结束时清零叠乘速度。</summary>
+    internal void ClearStackedSpeedMultiplier() => _stackedSpeedMultiplier = 1f;
+
+    /// <summary>取约 <paramref name="secondsAgo"/> 秒前的判定点中心；样本不足则返回当前中心。</summary>
+    internal Vector2 GetTrailSampleCenterAgo(float secondsAgo)
+    {
+        if (_centerHistory.Count == 0 || secondsAgo <= 0f)
+            return GetTrailSampleCenter();
+
+        var targetMsec = Time.GetTicksMsec() - (ulong)Mathf.RoundToInt(secondsAgo * 1000f);
+        var best = _centerHistory[0];
+        var bestDelta = AbsDelta(best.Msec, targetMsec);
+
+        for (var i = 1; i < _centerHistory.Count; i++)
+        {
+            var sample = _centerHistory[i];
+            var delta = AbsDelta(sample.Msec, targetMsec);
+            if (delta < bestDelta)
+            {
+                best = sample;
+                bestDelta = delta;
+            }
+        }
+
+        return best.Center;
+    }
+
+    /// <summary>
+    /// 用近段位移外推约 <paramref name="secondsAhead"/> 秒后的中心（匀速假设）。
+    /// </summary>
+    internal Vector2 GetTrailSampleCenterAhead(float secondsAhead)
+    {
+        var now = GetTrailSampleCenter();
+        if (secondsAhead <= 0f)
+            return now;
+
+        const float sampleBackSeconds = 0.15f;
+        var past = GetTrailSampleCenterAgo(sampleBackSeconds);
+        var velocity = (now - past) / sampleBackSeconds;
+        return now + velocity * secondsAhead;
+    }
+
+    /// <summary>死者或演出期间设为 false，不参与碰撞 / 擦弹。</summary>
+    internal bool ParticipatesInDanmaku => _participatesInDanmaku;
+
+    internal void SetDanmakuParticipation(bool participates)
+    {
+        _participatesInDanmaku = participates;
+
+        if (!participates)
+            _grazeAppear.Reset();
+    }
+
+    internal bool IsNetworkDisplayEnabled => _networkDisplayEnabled;
+
+    internal void SetNetworkDisplayEnabled(bool enabled)
+    {
+        _networkDisplayEnabled = enabled;
+
+        if (!enabled)
+            _hasNetworkTarget = false;
+    }
+
+    internal void SetNetworkTargetPosition(Vector2 position)
+    {
+        if (!_networkDisplayEnabled)
+            return;
+
+        if (!_hasNetworkTarget)
+        {
+            Node.Position = position;
+            _networkDisplayPosition = Node.Position;
+            _hasNetworkTarget = true;
+        }
+
+        _networkTargetPosition = position;
+    }
+
+    internal void TickRemoteFrame(double delta)
+    {
+        if (!_networkDisplayEnabled)
+            return;
+
+        if (_hasNetworkTarget)
+        {
+            var t = 1f - Mathf.Exp(-DanmakuSoulPositionSync.InterpolationSpeed * (float)delta);
+            _networkDisplayPosition = _networkDisplayPosition.Lerp(_networkTargetPosition, t);
+            Node.Position = _networkDisplayPosition;
+        }
+
+        TickInvulnerabilityFlash(Time.GetTicksMsec());
+    }
+
+    internal void BindPlayer(Player? player)
+    {
+        _boundPlayerNetId = player?.NetId;
+        ApplySoulTexture(player);
+    }
+
+    private void ApplySoulTexture(Player? player)
+    {
+        if (_sprite == null)
+            return;
+
+        _spriteTexture = DanmakuSoulTexture.GetForPlayer(player);
+        _sprite.Texture = _spriteTexture;
+    }
+
+    internal void ApplyExternalSoulTexture(Texture2D texture)
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        _spriteTexture = texture;
+        _sprite.Texture = texture;
+        var textureSize = texture.GetSize();
+        var pivot = textureSize * 0.5f;
+        _sprite.Size = textureSize;
+        _sprite.PivotOffset = pivot;
+        _sprite.Position = HitboxSize * 0.5f - pivot;
+        _visualOffset = _sprite.Position;
+        _visualSize = textureSize;
+        ApplySpriteLayout();
+    }
+
+    /// <summary>
+    /// 绕心形中心旋转。黄魂贴图朝右，朝上为 <c>-PI/2</c>。
+    /// 之后换帧仍保持这个角度。
+    /// </summary>
+    internal void SetSpriteRotation(float radians)
+    {
+        _lockSpriteCenter = true;
+        _spriteRotation = radians;
+        ApplySpriteLayout();
+    }
+
+    internal bool TryGetSpriteTexture(out Texture2D? texture)
+    {
+        texture = _spriteTexture;
+        return texture != null && GodotObject.IsInstanceValid(texture);
+    }
+
+    internal void SetSpriteSelfModulate(Color color)
+    {
+        if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
+            _sprite.SelfModulate = color;
+    }
+
+    internal ulong? BoundPlayerNetId => _boundPlayerNetId;
+
+    internal bool IsBoundToLocalPlayer() =>
+        _boundPlayerNetId is ulong netId && LocalContext.NetId == netId;
+
+    internal Rect2 GetHitbox()
+    {
+        Rect2 local;
+        if (DanmakuBlueSoulGameplay.IsActive || _physicsDucking)
+            local = GetHurtboxInNode();
+        else
+        {
+            var size = GetEffectiveHitboxSize();
+            local = new Rect2(GetHitboxOffsetInNode(), size);
+        }
+
+        return new Rect2(Node.Position + local.Position, local.Size);
+    }
+
+    /// <summary>当前心形的位置和缩放，冲刺残影用来复刻下蹲时的扁形。</summary>
+    internal bool TryGetSpritePose(out Vector2 globalPosition, out Vector2 scale, out Vector2 size)
+    {
+        globalPosition = default;
+        scale = Vector2.One;
+        size = default;
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return false;
+
+        globalPosition = _sprite.GlobalPosition;
+        scale = _sprite.Scale;
+        size = _sprite.Size;
+        return size.X > 0.01f && size.Y > 0.01f;
+    }
+
+    internal Vector2 GetGlobalHitboxCenter() => GetGlobalHitboxCenterInternal();
+
+    internal void SetGlobalHitboxCenter(Vector2 center) => SetGlobalHitboxCenterInternal(center);
+
+    internal bool IsTransitioning => _isTransitioning;
+
+    internal void SetInputEnabled(bool enabled)
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        _inputEnabled = enabled && IsBoundToLocalPlayer();
+        SetFrameSignalConnected(_inputEnabled);
+        _lastSignalTickMsec = 0;
+        _debugHitKeyWasDown = false;
+
+        if (!enabled)
+        {
+            ApplySoulModulate(Time.GetTicksMsec());
+            _grazeAppear.Reset();
+        }
+    }
+
+    internal void SetSoulVisible(bool visible)
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        Node.Visible = visible;
+    }
+
+    /// <summary>显示透明度（联机其他灵魂）；不影响可见性开关，与无敌闪烁共存。</summary>
+    internal void SetDisplayOpacity(float alpha)
+    {
+        _displayOpacity = Mathf.Clamp(alpha, 0f, 1f);
+        if (GodotObject.IsInstanceValid(Node))
+            ApplySoulModulate(Time.GetTicksMsec());
+    }
+
+    /// <summary>从全局锚点飞入框内中心；动画期间挂在 <paramref name="animationParent"/> 上以免被裁剪。</summary>
+    internal async Task PlayAppearAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
+    {
+        await PlayTransitionAsync(animationParent, startGlobal, endGlobalProvider);
+    }
+
+    /// <summary>从当前位置飞回玩家锚点。</summary>
+    internal async Task PlayDisappearAsync(
+        Control animationParent,
+        Vector2 endGlobal,
+        Action? onArrivedAtEnd = null)
+    {
+        var startGlobal = GetGlobalHitboxCenterInternal();
+        await PlayTransitionAsync(animationParent, startGlobal, () => endGlobal);
+
+        onArrivedAtEnd?.Invoke();
+        SetSoulVisible(false);
+    }
+
+    internal void FinishAppearInInterior(Control interior)
+    {
+        var center = _playableBounds.GetCenter();
+        ReparentTo(interior);
+        ApplyInteriorZIndex();
+        Node.Position = center - HitboxSize * 0.5f;
+        ClampToPlayable();
+        _grazeAppear.Reset();
+    }
+
+    internal void ReturnToInteriorHidden(Control interior)
+    {
+        ReparentTo(interior);
+        ApplyInteriorZIndex();
+        ResetToCenter();
+        SetSoulVisible(false);
+    }
+
+    /// <summary>把灵魂提到世界空间大激光之上，避免误入光束后看不见位置。</summary>
+    internal void SetDrawAboveWorldVfx(bool enabled)
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        if (enabled)
+        {
+            if (!_drawAboveWorldVfx)
+            {
+                _savedZIndex = Node.ZIndex;
+                _savedZAsRelative = Node.ZAsRelative;
+                _drawAboveWorldVfx = true;
+            }
+
+            Node.ZAsRelative = false;
+            Node.ZIndex = WorldVfxOverlayZIndex;
+            return;
+        }
+
+        if (!_drawAboveWorldVfx)
+            return;
+
+        Node.ZAsRelative = _savedZAsRelative;
+        Node.ZIndex = _savedZIndex;
+        _drawAboveWorldVfx = false;
+    }
+
+    private void ApplyInteriorZIndex()
+    {
+        if (_drawAboveWorldVfx)
+        {
+            Node.ZAsRelative = false;
+            Node.ZIndex = WorldVfxOverlayZIndex;
+            return;
+        }
+
+        Node.ZIndex = 2;
+    }
+
+    internal void PrepareForDisappear(Control animationParent)
+    {
+        var currentGlobal = GetGlobalHitboxCenterInternal();
+        ReparentForTransition(animationParent, currentGlobal);
+        Node.ZIndex = 3;
+    }
+
+    private async Task PlayTransitionAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
+    {
+        _isTransitioning = true;
+        SetInputEnabled(false);
+        SetSoulVisible(true);
+        ClearAfterimages();
+
+        ReparentForTransition(animationParent, startGlobal);
+        Node.ZIndex = animationParent.Name == "NDanmakuArena" ? 3 : TransitionZIndex;
+        _afterimageSpawnCooldown = 0f;
+
+        var elapsed = 0f;
+        while (elapsed < TransitionDurationSeconds)
+        {
+            var delta = await animationParent.AwaitProcessFrame();
+            elapsed += delta;
+            var t = EaseOutCubic(Mathf.Clamp(elapsed / TransitionDurationSeconds, 0f, 1f));
+            var targetGlobal = startGlobal.Lerp(endGlobalProvider(), t);
+            SetGlobalHitboxCenter(targetGlobal);
+
+            _afterimageSpawnCooldown -= delta;
+            if (_afterimageSpawnCooldown <= 0f)
+            {
+                SpawnAfterimage(animationParent);
+                _afterimageSpawnCooldown = AfterimageSpawnIntervalSeconds;
+            }
+
+            TickAfterimages(delta);
+        }
+
+        SetGlobalHitboxCenter(endGlobalProvider());
+        while (_afterimages.Count > 0)
+        {
+            var delta = await animationParent.AwaitProcessFrame();
+            TickAfterimages(delta);
+        }
+
+        _isTransitioning = false;
+    }
+
+    private void ReparentForTransition(Control newParent, Vector2 globalHitboxCenter)
+    {
+        ReparentTo(newParent);
+        SetGlobalHitboxCenter(globalHitboxCenter);
+    }
+
+    internal void ReparentTo(Control newParent)
+    {
+        var currentParent = Node.GetParent();
+        if (currentParent == newParent)
+            return;
+
+        currentParent?.RemoveChildSafely(Node);
+        newParent.AddChildSafely(Node);
+    }
+
+    private Vector2 GetGlobalHitboxCenterInternal()
+    {
+        var local = GetHitbox();
+        return Node.GetGlobalTransformWithCanvas() * (local.GetCenter() - Node.Position);
+    }
+
+    private void SetGlobalHitboxCenterInternal(Vector2 center)
+    {
+        var offset = GetHitboxOffsetInNode();
+        var size = GetEffectiveHitboxSize();
+        Node.GlobalPosition = center - offset - size * 0.5f;
+    }
+
+    private static float EaseOutCubic(float t) => 1f - Mathf.Pow(1f - t, 3f);
+
+    private void SpawnAfterimage(Control parent)
+    {
+        var ghostNode = new Control
+        {
+            Modulate = Node.Modulate with { A = 0.55f },
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = Node.ZIndex - 1,
+        };
+
+        if (_spriteTexture != null)
+        {
+            ghostNode.AddChildSafely(new TextureRect
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = _spriteTexture,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Keep,
+                Size = _visualSize,
+                Position = _visualOffset,
+            });
+        }
+
+        parent.AddChildSafely(ghostNode);
+        ghostNode.GlobalPosition = Node.GlobalPosition;
+        _afterimages.Add(new AfterimageGhostFade(ghostNode));
+    }
+
+    private void TickAfterimages(double delta)
+    {
+        for (var i = _afterimages.Count - 1; i >= 0; i--)
+        {
+            if (_afterimages[i].TickFade((float)delta))
+                _afterimages.RemoveAt(i);
+        }
+    }
+
+    private void ClearAfterimages()
+    {
+        foreach (var ghost in _afterimages)
+        {
+            if (GodotObject.IsInstanceValid(ghost.Node))
+                ghost.Node.QueueFree();
+        }
+
+        _afterimages.Clear();
+        _afterimageSpawnCooldown = 0f;
+    }
+
+    private static void AddFallbackHeartVisual(Control parent, Vector2 offset)
+    {
+        const int pixel = 2;
+        ReadOnlySpan<Vector2I> heart =
+        [
+            new(1, 0), new(2, 0), new(4, 0), new(5, 0),
+            new(0, 1), new(1, 1), new(2, 1), new(3, 1), new(4, 1), new(5, 1), new(6, 1),
+            new(0, 2), new(1, 2), new(2, 2), new(3, 2), new(4, 2), new(5, 2), new(6, 2),
+            new(1, 3), new(2, 3), new(3, 3), new(4, 3), new(5, 3),
+            new(2, 4), new(3, 4), new(4, 4),
+            new(3, 5),
+        ];
+
+        var container = new Control
+        {
+            Name = "FallbackHeart",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = offset,
+        };
+
+        foreach (var cell in heart)
+        {
+            container.AddChildSafely(new ColorRect
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Position = new Vector2(cell.X * pixel, cell.Y * pixel),
+                Size = new Vector2(pixel, pixel),
+                Color = Colors.Red,
+            });
+        }
+
+        parent.AddChildSafely(container);
+    }
+
+    private sealed class AfterimageGhostFade
+    {
+        internal readonly Control Node;
+
+        private float _fadeElapsed;
+
+        internal AfterimageGhostFade(Control node) => Node = node;
+
+        internal bool TickFade(float delta)
+        {
+            _fadeElapsed += delta;
+            var t = Mathf.Clamp(_fadeElapsed / AfterimageFadeSeconds, 0f, 1f);
+            Node.Modulate = Node.Modulate with { A = (1f - t) * 0.55f };
+
+            if (t >= 1f)
+            {
+                Node.QueueFree();
+                return true;
+            }
+
+            return false;
+        }
+    }
+
+    private void OnProcessFrameSignal()
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+        {
+            _inputEnabled = false;
+            DisconnectProcessFrame();
+            return;
+        }
+
+        if (!_inputEnabled)
+            return;
+
+        var now = Time.GetTicksMsec();
+        var delta = _lastSignalTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastSignalTickMsec) / 1000.0);
+        _lastSignalTickMsec = now;
+        TickInvulnerabilityFlash(now);
+        if (!DanmakuTimeStopController.IsActive)
+        {
+            if (DanmakuGreenSoulGameplay.IsActive)
+                SnapToPlayableCenter();
+            else if (DanmakuBlueSoulGameplay.IsActive)
+            {
+                DanmakuBlueSoulGameplay.Tick(this, delta);
+                DanmakuCelesteRoomHost.Active?.FollowAfterSoulMove(this, (float)delta);
+            }
+            else if (DanmakuCyanSoulGameplay.IsActive)
+                DanmakuCyanSoulGameplay.Tick(this, delta);
+            else
+                TickMovement(delta);
+        }
+
+        TickDuckVisual(delta);
+        RecordCenterHistory(now);
+        _grazeAppear.TickFade(delta);
+        DanmakuYellowSoulGameplay.Tick(this, delta);
+        TryDebugSimulateBulletHit();
+    }
+
+    private void RecordCenterHistory(ulong nowMsec)
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        _centerHistory.Add((nowMsec, GetTrailSampleCenter()));
+        var cutoff = nowMsec > CenterHistoryWindowMs ? nowMsec - (ulong)CenterHistoryWindowMs : 0uL;
+        while (_centerHistory.Count > 0 && _centerHistory[0].Msec < cutoff)
+            _centerHistory.RemoveAt(0);
+    }
+
+    private static ulong AbsDelta(ulong a, ulong b) => a >= b ? a - b : b - a;
+
+    private void TickInvulnerabilityFlash(ulong nowMsec) => ApplySoulModulate(nowMsec);
+
+    private void ApplySoulModulate(ulong nowMsec)
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        Color baseColor;
+        if (_boundPlayerNetId is ulong netId
+            && !DanmakuInvulnerability.ShouldShowNormalSoul(netId, nowMsec))
+            baseColor = FlashDimModulate;
+        else
+            baseColor = Colors.White;
+
+        Node.Modulate = baseColor with { A = baseColor.A * _displayOpacity };
+    }
+
+    private void TryDebugSimulateBulletHit()
+    {
+        var down = Input.IsKeyPressed(DebugSimulateHitKey);
+        if (!down)
+        {
+            _debugHitKeyWasDown = false;
+            return;
+        }
+
+        if (_debugHitKeyWasDown)
+            return;
+
+        _debugHitKeyWasDown = true;
+
+        var combatState = CombatManager.Instance?.DebugOnlyGetState();
+        var localPlayer = LocalContext.GetMe(combatState);
+        var creature = localPlayer?.Creature;
+        if (creature == null || creature.IsDead)
+            return;
+
+        MonsterModel? attacker = null;
+        if (combatState != null)
+        {
+            foreach (var enemy in combatState.HittableEnemies)
+            {
+                if (DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster))
+                {
+                    attacker = enemy.Monster;
+                    break;
+                }
+            }
+        }
+
+        if (attacker == null)
+            return;
+
+        TaskHelper.RunSafely(DanmakuBulletHit.TryApplyHitAsync(creature, attacker, 1));
+    }
+
+    private void TickMovement(double delta)
+    {
+        var direction = ReadMoveDirection();
+        if (direction == Vector2.Zero)
+            return;
+
+        Node.Position += direction.Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta;
+        ClampToPlayable();
+    }
+
+    /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
+    internal void TickMovementDuringTimeStop(double delta) => TickMovement(delta);
+
+    private float GetCurrentMoveSpeedPxPerSec()
+    {
+        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier;
+        if (Input.IsKeyPressed(SlowMoveKey))
+            speed *= SlowMoveSpeedMultiplier;
+        return speed;
+    }
+
+    /// <summary>彩色魂移速：在红魂基础上乘 <paramref name="colorMultiplier"/>（含酸液叠乘与 X 慢走）。</summary>
+    internal float GetColorScaledMoveSpeedPxPerSec(float colorMultiplier)
+    {
+        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier * colorMultiplier;
+        if (Input.IsKeyPressed(SlowMoveKey))
+            speed *= SlowMoveSpeedMultiplier;
+        return speed;
+    }
+
+    private void SetFrameSignalConnected(bool connected)
+    {
+        if (!connected)
+        {
+            DisconnectProcessFrame();
+            return;
+        }
+
+        if (!GodotObject.IsInstanceValid(Node) || !Node.IsInsideTree())
+            return;
+
+        var tree = Node.GetTree();
+        if (tree == null)
+            return;
+
+        _processFrameTree = tree;
+        _processFrameCallable ??= Callable.From(OnProcessFrameSignal);
+
+        if (!tree.IsConnected(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value))
+            tree.Connect(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value);
+    }
+
+    private void DisconnectProcessFrame()
+    {
+        var disconnectTree = _processFrameTree;
+        _processFrameTree = null;
+        if (disconnectTree == null || !_processFrameCallable.HasValue)
+            return;
+
+        if (disconnectTree.IsConnected(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value))
+            disconnectTree.Disconnect(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value);
+    }
+
+    private static Vector2 ReadMoveDirection() => DanmakuInput.ReadMoveDirection();
+
+    private void ClampToPlayable()
+    {
+        ClampPlayableAxes();
+        DanmakuSoulPushSolids.Resolve(this);
+        ClampPlayableAxes();
+    }
+
+    /// <summary>盾等动态实心移动后把灵魂推出去，再夹回可玩区。</summary>
+    internal void ResolvePushSolids()
+    {
+        if (!DanmakuSoulPushSolids.HasSolid)
+            return;
+
+        DanmakuSoulPushSolids.Resolve(this);
+        ClampPlayableAxes();
+    }
+
+    private void ClampPlayableAxes()
+    {
+        var bounds = GetMovementBoundsInNode();
+        if (_hasRotatedPlayable)
+        {
+            ClampToRotatedRect(bounds);
+            ClampAxisLimitX(bounds);
+            return;
+        }
+
+        if (_circlePlayableCenter is Vector2 circleCenter && _circlePlayableRadius > 0f)
+        {
+            var visualCenter = Node.Position + bounds.GetCenter();
+            var halfDiag = bounds.Size.Length() * 0.5f;
+            var maxDist = Mathf.Max(0f, _circlePlayableRadius - halfDiag);
+            var offset = visualCenter - circleCenter;
+            var dist = offset.Length();
+            if (dist <= maxDist)
+                return;
+
+            var dir = dist > 0.001f ? offset / dist : Vector2.Zero;
+            Node.Position += circleCenter + dir * maxDist - visualCenter;
+            return;
+        }
+
+        Node.Position = new Vector2(
+            Mathf.Clamp(
+                Node.Position.X,
+                _playableBounds.Position.X - bounds.Position.X,
+                _playableBounds.End.X - bounds.End.X),
+            Mathf.Clamp(
+                Node.Position.Y,
+                _playableBounds.Position.Y - bounds.Position.Y,
+                _playableBounds.End.Y - bounds.End.Y));
+        ClampAxisLimitX(bounds);
+    }
+
+    private void ClampToRotatedRect(Rect2 movementBounds)
+    {
+        var visualCenter = Node.Position + movementBounds.GetCenter();
+        var half = _rotatedHalfExtents - movementBounds.Size * 0.5f;
+        half = new Vector2(Mathf.Max(0f, half.X), Mathf.Max(0f, half.Y));
+        var local = (visualCenter - _rotatedCenter).Rotated(-_rotatedAngleRadians);
+        local = new Vector2(
+            Mathf.Clamp(local.X, -half.X, half.X),
+            Mathf.Clamp(local.Y, -half.Y, half.Y));
+        var world = _rotatedCenter + local.Rotated(_rotatedAngleRadians);
+        Node.Position += world - visualCenter;
+    }
+
+    private void ClampAxisLimitX(Rect2 movementBounds)
+    {
+        if (_axisMinCenterX == null && _axisMaxCenterX == null)
+            return;
+
+        var visualCenter = Node.Position + movementBounds.GetCenter();
+        var x = visualCenter.X;
+        if (_axisMinCenterX is float min)
+            x = Mathf.Max(x, min);
+        if (_axisMaxCenterX is float max)
+            x = Mathf.Min(x, max);
+        Node.Position += new Vector2(x - visualCenter.X, 0f);
+    }
+
+    /// <summary>战斗框位移后抵消灵魂随父节点平移，再按新边界夹紧（贴边挤压）。</summary>
+    internal void CompensateArenaShift(Vector2 deltaGlobal)
+    {
+        if (deltaGlobal == Vector2.Zero)
+            return;
+
+        Node.GlobalPosition += deltaGlobal;
+        ClampToPlayable();
+    }
+}

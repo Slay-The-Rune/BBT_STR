@@ -1,0 +1,11 @@
+{
+  "BBT_STR_POWER_ACT_POWER.title": "行动",
+  "BBT_STR_POWER_ACT_POWER.description": "每当你的回合开始时，将1张[gold]行动[/gold]加入你的手牌。",
+  "BBT_STR_POWER_ACT_POWER.smartDescription": "每当你的回合开始时，将1张[gold]行动[/gold]加入你的手牌。",
+  "BBT_STR_POWER_BET_POWER.title": "下注",
+  "BBT_STR_POWER_BET_POWER.description": "从敌人的下个回合的弹幕中获得的[orange]TP[/orange]增加15%。\n如果你在敌人的下个回合未受到伤害，则返还24%[orange]TP[/orange]。",
+  "BBT_STR_POWER_BET_POWER.smartDescription": "从敌人的下个回合的弹幕中获得的[orange]TP[/orange]增加15%。\n如果你在敌人的下个回合未受到伤害，则返还24%[orange]TP[/orange]。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "压迫",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。"
+}

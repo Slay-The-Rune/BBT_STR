@@ -1,0 +1,45 @@
+namespace BBT_STR.Combat;
+
+/// <summary>弹幕与判定点交互能力（伤害 / 擦弹 / 缩小）。</summary>
+internal static class DanmakuBulletParticipation
+{
+    internal static bool CanDealDamage(DanmakuBullet bullet) =>
+        bullet.TypeId switch
+        {
+            DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.CanDamage(bullet),
+            DanmakuShrinkWaveBullet.TypeId => false,
+            DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.CanDamage(bullet),
+            DanmakuMaggotBullet.TypeId => true,
+            DanmakuMaggotSurgeBullet.TypeId => false,
+            DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.CanDamage(bullet),
+            DanmakuMaggotXBullet.TypeId => false,
+            DanmakuFlyconidSporeBullet.TypeId => true,
+            DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.IsHitActive(bullet),
+            DanmakuSlimeGoopBullet.TypeId => true,
+            DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CanDamage(bullet),
+            DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CanDamage(bullet),
+            _ => bullet.Damage > 0,
+        };
+
+    internal static bool CanGraze(DanmakuBullet bullet)
+    {
+        if (bullet.GrazePoints <= 0f || bullet.Consumed)
+            return false;
+
+        return bullet.TypeId switch
+        {
+            DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.CanDamage(bullet),
+            DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.CanGraze(bullet),
+            DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.CanGraze(bullet),
+            DanmakuMaggotXBullet.TypeId => DanmakuMaggotXBullet.CanGraze(bullet),
+            DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.IsHitActive(bullet),
+            DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CanDamage(bullet),
+            DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CanGraze(bullet),
+            // 允许 0 伤害擦弹体（缩小光波、旧日雕像小像 / Z 等）。
+            _ => true,
+        };
+    }
+
+    internal static bool CanShrinkSoul(DanmakuBullet bullet) =>
+        bullet.TypeId == DanmakuShrinkWaveBullet.TypeId && DanmakuShrinkWaveBullet.CanApplyShrink(bullet);
+}

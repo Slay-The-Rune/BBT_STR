@@ -1,0 +1,92 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1" InitialTargets="CheckDependencyPaths">
+    <Import Project=".\Sts2PathDiscovery.props" />
+    <PropertyGroup>
+        <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)\.nuget\packages\</NuGetPackageRoot>
+        <GodotSharpDir>$(NuGetPackageRoot)godotsharp\4.5.1\lib\net8.0\</GodotSharpDir>
+        <TargetFramework>net9.0</TargetFramework>
+        <ImplicitUsings>true</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <DefaultItemExcludes>packages/**</DefaultItemExcludes>
+        <AppOutputBase>$(MSBuildProjectDirectory)\</AppOutputBase>
+        <PathMap>$(AppOutputBase)=.\</PathMap>
+        <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
+        <RootNamespace>BBT_STR</RootNamespace>
+        <NoWarn>$(NoWarn);MSB3270</NoWarn>
+        <SteamStagingPath>$(MSBuildProjectDirectory)\..\..\steam_str\</SteamStagingPath>
+    </PropertyGroup>
+
+    <ItemGroup Condition="Exists('$(GodotSharpDir)GodotSharp.dll')">
+        <Reference Include="GodotSharp">
+            <HintPath>$(GodotSharpDir)GodotSharp.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup Condition="Exists('$(Sts2DataDir)')">
+        <Reference Include="0Harmony">
+            <HintPath>$(Sts2DataDir)/0Harmony.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+        <Reference Include="sts2">
+            <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
+            <Private>false</Private>
+        </Reference>
+    </ItemGroup>
+
+    <ItemGroup Condition="false">
+        <Publicize Include="sts2" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
+        <PackageReference Include="STS2.RitsuLib" Version="0.5.0" />
+    </ItemGroup>
+
+    <Target Name="CheckDependencyPaths">
+        <Error Text="Slay the Spire 2 data not found at path '$(Sts2DataDir)'. Edit Directory.Build.props Sts2Path." Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)')" />
+    </Target>
+
+    <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent">
+        <ItemGroup>
+            <ModAudioFiles Include="$(MSBuildProjectDirectory)\BBT_STR\audios\**\*.*" />
+        </ItemGroup>
+
+        <Message Text="Copying .dll and mod_manifest.json to mods folder: $(ModsPath)$(MSBuildProjectName)/" Importance="high" />
+        <MakeDir Directories="$(ModsPath)$(MSBuildProjectName)/" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/" />
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/" />
+        <Copy SourceFiles="@(ModAudioFiles)"
+              DestinationFiles="@(ModAudioFiles->'$(ModsPath)$(MSBuildProjectName)\audios\%(RecursiveDir)%(Filename)%(Extension)')" />
+
+        <Message Text="Copying .dll and mod_manifest.json to steam staging: $(SteamStagingPath)" Importance="high" />
+        <MakeDir Directories="$(SteamStagingPath)" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SteamStagingPath)" />
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" />
+        <Copy SourceFiles="@(ModAudioFiles)"
+              DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')" />
+    </Target>
+
+    <ItemGroup>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\zhs\*.json">
+            <LogicalName>BBT_STR/localization/%(Filename).zhs.json</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\eng\*.json">
+            <LogicalName>BBT_STR/localization/%(Filename).eng.json</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\maps\A.bin">
+            <LogicalName>BBT_STR/maps/A.bin</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\images\ui\KeyZ.png">
+            <LogicalName>BBT_STR/images/ui/KeyZ.png</LogicalName>
+        </EmbeddedResource>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Condition="Exists('Directory.Build.props')" Include="Directory.Build.props" />
+        <None Include="mod_manifest.json" />
+        <None Include="project.godot" />
+        <None Include="Sts2PathDiscovery.props" />
+        <None Include="export_presets.cfg" />
+    </ItemGroup>
+</Project>

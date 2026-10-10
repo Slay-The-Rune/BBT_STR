@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://b680262fjqqd5"]
+
+[node name="NDanmakuArena" type="Control"]
+custom_minimum_size = Vector2(360, 360)
+mouse_filter = 2
+
+[node name="Border" type="Control" parent="."]
+custom_minimum_size = Vector2(360, 360)
+mouse_filter = 2
+
+[node name="Top" type="ColorRect" parent="Border"]
+offset_right = 360.0
+offset_bottom = 12.0
+mouse_filter = 2
+color = Color(0, 1, 0, 1)
+
+[node name="Bottom" type="ColorRect" parent="Border"]
+offset_top = 348.0
+offset_right = 360.0
+offset_bottom = 360.0
+mouse_filter = 2
+color = Color(0, 1, 0, 1)
+
+[node name="Left" type="ColorRect" parent="Border"]
+offset_bottom = 360.0
+offset_right = 12.0
+mouse_filter = 2
+color = Color(0, 1, 0, 1)
+
+[node name="Right" type="ColorRect" parent="Border"]
+offset_left = 348.0
+offset_right = 360.0
+offset_bottom = 360.0
+mouse_filter = 2
+color = Color(0, 1, 0, 1)
+
+[node name="Interior" type="ColorRect" parent="."]
+unique_name_in_owner = true
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 348.0
+offset_bottom = 348.0
+mouse_filter = 2
+clip_contents = false
+color = Color(0, 0, 0, 0.55)

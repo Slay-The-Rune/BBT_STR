@@ -1,0 +1,13 @@
+using Godot;
+
+namespace BBT_STR.Combat;
+
+/// <summary>非弹幕擦弹源（如缩小甲虫头装饰）。</summary>
+internal sealed class DanmakuGrazeTarget
+{
+    internal required Func<Rect2> GetHitbox { get; init; }
+
+    internal required float GrazePoints { get; init; }
+
+    internal bool HasEnteredGrazeMask { get; set; }
+}

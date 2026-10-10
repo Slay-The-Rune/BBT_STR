@@ -1,0 +1,5 @@
+{
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "压迫",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "打出技能牌消耗{Amount}% TP。"
+}

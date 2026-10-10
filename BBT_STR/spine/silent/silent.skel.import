@@ -1,0 +1,14 @@
+[remap]
+
+importer="spine.skel"
+type="SpineSkeletonFileResource"
+uid="uid://fsanrass3r1w"
+path="res://.godot/imported/silent.skel-215ff0d9b188afa37796b6657e5a2d31.spskel"
+
+[deps]
+
+source_file="res://BBT_STR/spine/silent/silent.skel"
+dest_files=["res://.godot/imported/silent.skel-215ff0d9b188afa37796b6657e5a2d31.spskel"]
+
+[params]
+

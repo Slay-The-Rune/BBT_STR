@@ -1,0 +1,11 @@
+{
+  "BBT_STR_POWER_ACT_POWER.title": "ACT",
+  "BBT_STR_POWER_ACT_POWER.description": "At the start of your turn, add 1 [gold]ACT[/gold] to your [gold]Hand[/gold].",
+  "BBT_STR_POWER_ACT_POWER.smartDescription": "At the start of your turn, add 1 [gold]ACT[/gold] to your [gold]Hand[/gold].",
+  "BBT_STR_POWER_BET_POWER.title": "Bet",
+  "BBT_STR_POWER_BET_POWER.description": "Gain 15% more [orange]TP[/orange] from enemy danmaku this turn.\nIf you take no damage this turn, refund 24% [orange]TP[/orange] at the start of your next turn.",
+  "BBT_STR_POWER_BET_POWER.smartDescription": "Gain 15% more [orange]TP[/orange] from enemy danmaku this turn.\nIf you take no damage this turn, refund 24% [orange]TP[/orange] at the start of your next turn.",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "Oppression",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play.",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play."
+}

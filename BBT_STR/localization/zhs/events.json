@@ -1,0 +1,27 @@
+{
+  "BBT_STR_EVENT_MOSS_ROOM.title": "这是一个布满苔藓的房间",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.description": "墙角的苔藓。",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.title": "食用",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.description": "恢复[green]{Heal}[/green]生命。",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.RESTRAIN_MOSS.title": "遏苔",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.RESTRAIN_MOSS.description": "获得[gold]{Gold}[/gold]金币。",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.description": "你的HP苔高到了极藓。",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.options.LEAVE.title": "离开",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.options.LEAVE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.description": "你遏制住了食用苔藓的欲望，心底苔空落落的。",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.title": "离开",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.DONE.description": "",
+
+  "BBT_STR_EVENT_MOSS_EGG_TREE.title": "这里有一棵树",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.description": "好吧，这里有一个男人。他想给你点什么东西。",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.ACCEPT_GIFT.title": "收下",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.ACCEPT_GIFT.description": "",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.DECLINE_GIFT.title": "拒绝",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.DECLINE_GIFT.description": "",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.AFTER_ACCEPT.description": "他把什么东西递给了你。\n\n好吧，这里没有一个男人。",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.AFTER_DECLINE.description": "好吧，这里没有一个男人。",
+
+  "BBT_STR_REST_SEEK.title": "探寻",
+  "BBT_STR_REST_SEEK.description": "获得一件本局绑定的灵魂装备。"
+}

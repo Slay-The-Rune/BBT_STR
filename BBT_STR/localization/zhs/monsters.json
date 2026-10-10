@@ -1,0 +1,7 @@
+{
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2Hint": "按[gold]X键[/gold]时或许可以让[red]灵魂[/red]慢下来...",
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti": "按[gold]X键[/gold]时或许可以让[red]灵魂[/red]慢下来...\n按[gold]H键[/gold]可以切换显示其他人的[red]灵魂[/red]...",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.name": "弹幕测试假人",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.intro.soulDemand": "交出你的[red]灵魂[/red]!",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.moves.PLACEHOLDER_DAMAGE.title": "???"
+}

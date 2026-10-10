@@ -1,0 +1,162 @@
+using Godot;
+using MegaCrit.Sts2.Core.Models;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 单颗弹幕运行时数据。
+/// </summary>
+internal sealed class DanmakuBullet
+{
+    internal required string TypeId { get; init; }
+
+    internal required Vector2 Position { get; set; }
+
+    internal required Vector2 Velocity { get; init; }
+
+    internal required Vector2 VisualSize { get; set; }
+
+    internal required Vector2 HitboxSize { get; set; }
+
+    internal required string TexturePath { get; set; }
+
+    internal bool FlipHorizontal { get; init; }
+
+    /// <summary>擦弹 TP 常量（内部 0～250 刻度；首次进入 + 持续每帧 1/30，不耗尽）。</summary>
+    internal float GrazePoints { get; init; }
+
+    internal bool Indestructible { get; set; }
+
+    internal int Damage { get; set; }
+
+    /// <summary>命中伤害归属；多怪同框并行时按弹区分攻击者。</summary>
+    internal MonsterModel? DamageSource { get; set; }
+
+    /// <summary>本 pattern 内单调递增序号，作多人消弹 / 伤害同步主键。</summary>
+    internal uint SpawnIndex { get; set; }
+
+    internal bool Consumed { get; set; }
+
+    /// <summary>已触发碰撞的玩家（一弹一判；不可消弹时保留）。</summary>
+    internal HashSet<ulong> HitPlayerNetIds { get; } = [];
+
+    /// <summary>该弹是否曾进入 grazemask（首次进入后才开始计擦弹）。</summary>
+    internal bool HasEnteredGrazeMask { get; set; }
+
+    /// <summary>刀扇弹：柄锚点朝向（弧度，0 = 刀刃朝左）。</summary>
+    internal float RotationRadians { get; set; }
+
+    /// <summary>灰色蒙版（发散前保持；刀扇弹可调用 <see cref="DanmakuKnifeFanBullet.ClearGrayMask"/> 移除）。</summary>
+    internal bool GrayMasked { get; set; }
+
+    /// <summary>完全离开可玩区后的渐隐时长（秒）；<c>null</c> 表示立即移除。</summary>
+    internal float? OutOfBoundsFadeSeconds { get; init; }
+
+    /// <summary>框外渐隐已进行秒数；<c>null</c> 表示未开始渐隐。</summary>
+    internal float? FadeOutElapsed { get; set; }
+
+    /// <summary>刀扇弹：二次贝塞尔曲轨；<c>null</c> 时走匀速 <see cref="Velocity"/>。</summary>
+    internal DanmakuKnifeFanCurvedMotion? CurvedMotion { get; set; }
+
+    /// <summary>绽放 pattern 专用运行时；<c>null</c> 时按简单匀速 / 曲轨处理。</summary>
+    internal DanmakuKnifeFanRuntime? KnifeFanRuntime { get; set; }
+
+    /// <summary>缩小甲虫光波专用运行时。</summary>
+    internal DanmakuShrinkWaveRuntime? ShrinkWaveRuntime { get; init; }
+
+    /// <summary>酸液黏球专用运行时（框外飞入）。</summary>
+    internal DanmakuAcidGoopRuntime? AcidGoopRuntime { get; init; }
+
+    /// <summary>小啃兽抓痕横带专用运行时。</summary>
+    internal DanmakuNibbitScratchRuntime? NibbitScratchRuntime { get; init; }
+
+    /// <summary>旧日雕像沉睡 Z 专用运行时。</summary>
+    internal DanmakuEffigyZSleepRuntime? EffigyZSleepRuntime { get; init; }
+
+    /// <summary>旋转斩刀光专用运行时。</summary>
+    internal DanmakuRotatingSlashRuntime? RotatingSlashRuntime { get; init; }
+
+    /// <summary>方柱构装体激光判定专用运行时。</summary>
+    internal DanmakuCubexLaserRuntime? CubexLaserRuntime { get; init; }
+
+    /// <summary>异蛙蛆虫自由落体专用运行时。</summary>
+    internal DanmakuMaggotRuntime? MaggotRuntime { get; init; }
+
+    /// <summary>甩动涌起蛆虫专用运行时。</summary>
+    internal DanmakuMaggotSurgeRuntime? MaggotSurgeRuntime { get; init; }
+
+    /// <summary>甩动蛆虫 X 吸附专用运行时。</summary>
+    internal DanmakuMaggotXRuntime? MaggotXRuntime { get; init; }
+
+    /// <summary>闪光贾克斯果能量球公转专用运行时。</summary>
+    internal DanmakuJaxEnergyBallRuntime? JaxEnergyBallRuntime { get; init; }
+
+    /// <summary>飞蝇菌子孢子专用运行时。</summary>
+    internal DanmakuFlyconidSporeRuntime? FlyconidSporeRuntime { get; init; }
+
+    /// <summary>污秽啃咬缩小扭动虫专用运行时。</summary>
+    internal DanmakuWrigglerWalkerRuntime? WrigglerWalkerRuntime { get; init; }
+
+    /// <summary>蛮兽撕扯爪痕专用运行时。</summary>
+    internal DanmakuMawlerStrikeRuntime? MawlerStrikeRuntime { get; init; }
+
+    /// <summary>墨影幻灵悬停墨点专用运行时。</summary>
+    internal DanmakuVantomInkDotRuntime? VantomInkDotRuntime { get; init; }
+
+    /// <summary>墨影幻灵墨水长枪专用运行时。</summary>
+    internal DanmakuVantomLanceRuntime? VantomLanceRuntime { get; init; }
+
+    /// <summary>骑士竖切齿弹专用运行时。</summary>
+    internal DanmakuKnightToothRuntime? KnightToothRuntime { get; init; }
+
+    /// <summary>小史莱姆冲撞判定专用运行时。</summary>
+    internal DanmakuSlimeTackleRuntime? SlimeTackleRuntime { get; init; }
+
+    /// <summary>叶史莱姆黏液团 / 痕迹专用运行时。</summary>
+    internal DanmakuSlimeGoopRuntime? SlimeGoopRuntime { get; init; }
+
+    internal Rect2 GetHitbox() =>
+        TypeId switch
+        {
+            DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.GetHitbox(this),
+            DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.GetHitbox(this),
+            DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.GetHitbox(this),
+            DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.GetHitbox(this),
+            DanmakuAcidGoopBullet.TypeId => DanmakuAcidGoopBullet.GetHitbox(this),
+            DanmakuEffigyZSleepBullet.TypeId => DanmakuEffigyZSleepBullet.GetHitbox(this),
+            DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.GetHitbox(this),
+            DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.GetHitbox(this),
+            DanmakuJaxEnergyBallBullet.TypeId => DanmakuJaxEnergyBallBullet.GetHitbox(this),
+            DanmakuFlyconidSporeBullet.TypeId => DanmakuFlyconidSporeBullet.GetHitbox(this),
+            DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.GetHitbox(this),
+            DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.GetHitbox(this),
+            DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.GetHitbox(this),
+            DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.GetHitbox(this),
+            DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.GetHitbox(this),
+            DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.GetHitbox(this),
+            _ => new Rect2(Position, HitboxSize),
+        };
+
+    internal void CollectDebugHitboxes(Action<Rect2> add)
+    {
+        if (TypeId == DanmakuShrinkWaveBullet.TypeId)
+        {
+            DanmakuShrinkWaveBullet.CollectDebugHitboxes(this, add);
+            return;
+        }
+
+        if (TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId)
+        {
+            DanmakuMaggotSurgeBullet.CollectDebugHitboxes(this, add);
+            return;
+        }
+
+        if (TypeId == DanmakuMawlerStrikeBullet.TypeId && !DanmakuMawlerStrikeBullet.IsHitActive(this))
+            return;
+
+        if (TypeId == DanmakuSlimeTackleBullet.TypeId && !DanmakuSlimeTackleBullet.IsHitActive(this))
+            return;
+
+        add(GetHitbox());
+    }
+}

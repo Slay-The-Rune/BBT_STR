@@ -1,0 +1,88 @@
+using Godot;
+
+namespace BBT_STR.Combat;
+
+/// <summary>弹幕精灵路径。</summary>
+internal static class DanmakuBulletAssets
+{
+    private const string Root = "res://BBT_STR/images/danmaku/bullet";
+
+    internal const string KnifeFan = Root + "/knifefan.png";
+
+    internal const string ShrinkerHead = Root + "/shrinker/head.png";
+
+    internal const string ShrinkerTrace = Root + "/shrinker/trace.png";
+
+    internal const string ShrinkerEater = Root + "/shrinker/eater.png";
+
+    internal const string FuzzyWurmLoadedAcid = Root + "/fuzzy-wurm/loaded_acid.png";
+
+    internal const string FuzzyWurmAcidWad = Root + "/fuzzy-wurm/acid_wad.png";
+
+    internal const string FuzzyWurmAcidShine = Root + "/fuzzy-wurm/acid_shine.png";
+
+    /// <summary>原版嘴喷雾粒子贴图（拖尾用，不当碰撞体）。</summary>
+    internal const string FuzzyWurmAcidPart = Root + "/fuzzy-wurm/acid_part.png";
+
+    internal static string ColonSprite(int index) => $"{Root}/colon/colon_{index}.png";
+
+    internal const string EffigySleepMini = Root + "/effigy/Effigy_0.png";
+
+    internal const string EffigyWakeMini = Root + "/effigy/Effigy_1.png";
+
+    internal const string EffigyZSleep = Root + "/effigy/z_sleep.png";
+
+    internal const string CubexLaser = Root + "/cubex/laser.png";
+
+    internal const string PhrogMaggot0 = Root + "/parasite/maggot_0.png";
+
+    internal const string PhrogMaggot1 = Root + "/parasite/maggot_1.png";
+
+    internal const string PhrogMaggot2 = Root + "/parasite/maggot_2.png";
+
+    internal const string PhrogMaggot3 = Root + "/parasite/maggot_3.png";
+
+    internal static string PhrogUnderFrame(int index) =>
+        $"{Root}/parasite/anim/under_{index}.png";
+
+    internal const int NibbitStrikeFrameCount = 6;
+
+    internal static string NibbitStrikeHorizontal(int index) =>
+        $"{Root}/nibbit/strike_F_{index}.png";
+
+    internal static string NibbitStrikeVertical(int index) =>
+        $"{Root}/nibbit/strike_u_{index}.png";
+
+    /// <summary>原版贾克斯果 Cast 投射物 blob。</summary>
+    internal const string JaxBlob = "res://images/vfx/monsters/snapping_jaxfruit/snapping_jaxfruit_blob.png";
+
+    internal const string JaxRoundGlow = "res://images/packed/vfx/generic/round_glow.png";
+
+    internal const string JaxTrail = "res://images/packed/vfx/trail2.png";
+
+    internal const string AdditiveCanvasItem = "res://themes/canvas_item_material_additive_shared.tres";
+
+    /// <summary>原版飞蝇菌子孢子粒子贴图（取顶部光斑作弹幕）。</summary>
+    internal const string FlyconidSpore = "res://images/vfx/monsters/spore_particle.png";
+
+    /// <summary>原版史莱姆受击团块图集（3 帧），飞行与落地痕迹共用。</summary>
+    internal const string SlimeClumps = "res://images/vfx/vfx_slime_impact/slime_clumps.png";
+
+    /// <summary>中叶史莱姆 Spine 图集，切 <c>projectile</c> 作伤害团块。</summary>
+    internal const string LeafSlimeMAtlas = "res://animations/monsters/leaf_slime_m/leaf_slime_m.png";
+
+    internal static readonly Rect2 LeafSlimeMProjectileRegion = new(240f, 389f, 112f, 50f);
+
+    /// <summary>中枝史莱姆 Spine 图集，切 <c>projectile</c> 作戳刺团块。</summary>
+    internal const string TwigSlimeMAtlas = "res://animations/monsters/twig_slime_m/twig_slime_m.png";
+
+    internal static readonly Rect2 TwigSlimeMProjectileRegion = new(850f, 2f, 123f, 55f);
+
+    /// <summary>幻灵 Spine 图集：墨点切 <c>head_blob_1</c>。</summary>
+    internal const string VantomAtlas = "res://animations/monsters/vantom/vantom.png";
+
+    internal const int MawlerStrikeFrameCount = 6;
+
+    internal static string MawlerStrike(int index) =>
+        $"{Root}/mawler/strike_{index}.png";
+}

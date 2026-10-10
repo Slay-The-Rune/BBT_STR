@@ -1,0 +1,148 @@
+using BBT_STR.Combat.Patterns;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace BBT_STR.Combat;
+
+/// <summary>主机 <c>sc</c> 的 pending 颜色同步到各端，保证绿魂独战座位环一致。</summary>
+internal struct DanmakuSoulColorPendingMessage : INetMessage, IPacketSerializable
+{
+    internal byte Color;
+
+    public readonly bool ShouldBroadcast => true;
+
+    public readonly bool ShouldBuffer => false;
+
+    public readonly NetTransferMode Mode => NetTransferMode.Reliable;
+
+    public readonly LogLevel LogLevel => LogLevel.Debug;
+
+    public readonly void Serialize(PacketWriter writer) => writer.WriteByte(Color);
+
+    public void Deserialize(PacketReader reader) => Color = reader.ReadByte();
+}
+
+/// <summary>
+/// <c>sc</c> 一次性灵魂颜色覆盖：pending 在下次进入弹幕阶段时生效，阶段结束清除。
+/// </summary>
+internal static class DanmakuSoulColorOverride
+{
+    private static DanmakuSoulColor? _pending;
+
+    private static DanmakuSoulColor? _active;
+
+    private static INetGameService? _registeredNetService;
+
+    internal static bool HasPending => _pending.HasValue;
+
+    internal static bool HasActive => _active.HasValue;
+
+    internal static void Register()
+    {
+        CombatManager.Instance!.CombatEnded += OnCombatEnded;
+        EnsureNetHandlerRegistered();
+    }
+
+    internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
+
+    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
+
+    internal static void TrySet(DanmakuSoulColor color)
+    {
+        _pending = color;
+        BroadcastPending(color);
+    }
+
+    /// <summary>弹幕阶段开始：将 pending 移交为本次阶段生效颜色。</summary>
+    internal static void OnDanmakuPhaseEntering()
+    {
+        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _)
+            && (patternId == DanmakuGreenSoulTestPattern.PatternId
+                || patternId == DanmakuGreenSoulTestPattern.SquarePatternId))
+        {
+            _active = DanmakuSoulColor.Green;
+            return;
+        }
+
+        if (DanmakuDebugOverride.TryPeekConsumed(out patternId, out _)
+            && DanmakuCelesteMapPattern.IsMapPattern(patternId))
+        {
+            _active = DanmakuSoulColor.Blue;
+            return;
+        }
+
+        _active = _pending;
+        _pending = null;
+    }
+
+    internal static bool TryGetActive(out DanmakuSoulColor color)
+    {
+        if (_active is { } active)
+        {
+            color = active;
+            return true;
+        }
+
+        color = default;
+        return false;
+    }
+
+    internal static void ClearActive() => _active = null;
+
+    internal static void Clear()
+    {
+        _pending = null;
+        _active = null;
+    }
+
+    private static void OnCombatEnded(CombatRoom room)
+    {
+        if (!DanmakuCombatGate.WasDanmakuCombat(room))
+            return;
+
+        Clear();
+    }
+
+    private static void BroadcastPending(DanmakuSoulColor color)
+    {
+        if (RunManager.Instance?.NetService.Type.IsMultiplayer() != true)
+            return;
+
+        EnsureNetHandlerRegistered();
+        var netService = RunManager.Instance?.NetService;
+        if (netService is not { IsConnected: true })
+            return;
+
+        netService.SendMessage(new DanmakuSoulColorPendingMessage { Color = (byte)color });
+    }
+
+    private static void OnPendingMessage(DanmakuSoulColorPendingMessage message, ulong senderId)
+    {
+        if (senderId == MegaCrit.Sts2.Core.Context.LocalContext.NetId)
+            return;
+
+        if (message.Color > (byte)DanmakuSoulColor.Yellow)
+            return;
+
+        _pending = (DanmakuSoulColor)message.Color;
+    }
+
+    private static void TryRegisterNetHandler(bool force)
+    {
+        var netService = RunManager.Instance?.NetService;
+        if (netService == null)
+            return;
+
+        if (!force && ReferenceEquals(_registeredNetService, netService))
+            return;
+
+        netService.RegisterMessageHandler<DanmakuSoulColorPendingMessage>(OnPendingMessage);
+        _registeredNetService = netService;
+    }
+}

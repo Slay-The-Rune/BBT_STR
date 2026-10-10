@@ -1,0 +1,7 @@
+{
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2Hint": "Holding [gold]X[/gold] might slow the [red]SOUL[/red] down...",
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti": "Holding [gold]X[/gold] might slow the [red]SOUL[/red] down...\nPress [gold]H[/gold] to toggle other players' [red]SOULs[/red]...",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.name": "Danmaku Test Dummy",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.intro.soulDemand": "Hand over your [red]SOUL[/red]!",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.moves.PLACEHOLDER_DAMAGE.title": "???"
+}

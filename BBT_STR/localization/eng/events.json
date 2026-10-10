@@ -1,0 +1,27 @@
+{
+  "BBT_STR_EVENT_MOSS_ROOM.title": "A Moss-Covered Room",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.description": "Moss in the corner.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.title": "Perpetuate the cycle of existence by consuming the moss.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.description": "Restore [green]{Heal}[/green] HP.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.RESTRAIN_MOSS.title": "Moss-t Hold Back",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.RESTRAIN_MOSS.description": "Gain [gold]{Gold}[/gold] gold.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.description": "Your HP mossed out.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.options.LEAVE.title": "Leave",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_CONSUME.options.LEAVE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.description": "You moss-tered your urges. A hollow moss-ness fills you.",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.title": "Leave",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.pages.DONE.description": "",
+
+  "BBT_STR_EVENT_MOSS_EGG_TREE.title": "There Is a Tree Here",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.description": "Well, there is a man here. He wants to offer you something.",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.ACCEPT_GIFT.title": "YES",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.ACCEPT_GIFT.description": "",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.DECLINE_GIFT.title": "NO",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.options.DECLINE_GIFT.description": "",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.AFTER_ACCEPT.description": "He hands you something.\n\nWell, there is no man here.",
+  "BBT_STR_EVENT_MOSS_EGG_TREE.pages.AFTER_DECLINE.description": "Well, there is no man here.",
+
+  "BBT_STR_REST_SEEK.title": "Seek",
+  "BBT_STR_REST_SEEK.description": "Obtain one soul equipment bound to this run."
+}
