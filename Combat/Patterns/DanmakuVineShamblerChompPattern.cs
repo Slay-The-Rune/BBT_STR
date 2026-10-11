@@ -345,7 +345,11 @@ internal static class DanmakuVineShamblerChompPattern
 
     private static bool TryPlayReverse(Creature creature)
     {
-        var state = NCombatRoom.Instance?.GetCreatureNode(creature)?.SpineAnimation?.GetAnimationState();
+        var creatureNode = NCombatRoom.Instance?.GetCreatureNode(creature);
+        if (creatureNode == null)
+            return false;
+
+        var state = creatureNode.SpineAnimation.GetAnimationState();
         if (state == null)
             return false;
 
