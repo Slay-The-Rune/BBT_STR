@@ -51,17 +51,23 @@ internal sealed class DanmakuTpBarEntangleFx
             uniform float squeeze = 0.0;
             uniform float sway_time = 0.0;
             void fragment() {
-                vec2 uv = UV;
-                float pinch = sin(uv.y * 17.0 + sway_time * 2.4) * squeeze * 0.035;
-                uv.x = mix(uv.x, 0.5, pinch);
+                float along = UV.y;
+                float end_fade = smoothstep(0.0, 0.22, along) * smoothstep(1.0, 0.78, along);
                 float threshold = 1.0 - clamp(grow, 0.0, 1.0);
-                float reveal = smoothstep(threshold - 0.045, threshold + 0.03, UV.y);
+                float n = fract(sin(dot(floor(UV * vec2(18.0, 64.0)), vec2(12.9898, 78.233))) * 43758.5453);
+                float front = along - threshold + (n - 0.5) * 0.07;
+                float grow_mask = smoothstep(-0.01, 0.16, front);
+                float front_pinch = (1.0 - smoothstep(0.0, 0.18, front)) * (1.0 - smoothstep(0.98, 1.0, grow));
+                float pinch = clamp(max(1.0 - end_fade, front_pinch), 0.0, 1.0);
+                vec2 uv = UV;
+                float sway_pinch = sin(along * 17.0 + sway_time * 2.4) * squeeze * 0.035;
+                uv.x = mix(uv.x, 0.5, pinch * 0.82 + sway_pinch);
                 vec4 tex = texture(TEXTURE, clamp(uv, vec2(0.0), vec2(1.0)));
                 float cell = fract(sin(dot(floor(UV * vec2(28.0, 70.0)), vec2(12.9898, 78.233))) * 43758.5453);
                 float dead = smoothstep(wither * 1.2 - 0.18, wither * 1.2 + 0.02, cell);
                 vec3 brown = vec3(0.32, 0.18, 0.08);
                 tex.rgb = mix(tex.rgb, brown, clamp(wither * 1.35, 0.0, 1.0));
-                tex.a *= reveal * (1.0 - dead * clamp(wither, 0.0, 1.0));
+                tex.a *= end_fade * grow_mask * (1.0 - dead * clamp(wither, 0.0, 1.0));
                 tex.rgb = mix(tex.rgb, vec3(1.0, 0.94, 0.62), clamp(flash, 0.0, 1.0) * tex.a);
                 COLOR = tex * COLOR;
             }
@@ -82,15 +88,21 @@ internal sealed class DanmakuTpBarEntangleFx
             uniform vec4 vine_light : source_color = vec4(0.55, 0.78, 0.24, 1.0);
 
             float strand(vec2 uv, float freq, float phase, float amp) {
-                float pulled = amp * (1.0 - squeeze * 0.55);
+                float taper = smoothstep(0.0, 0.2, uv.y) * smoothstep(1.0, 0.8, uv.y);
+                float pulled = amp * (1.0 - squeeze * 0.55) * mix(0.15, 1.0, taper);
                 float x = 0.5 + sin(uv.y * freq + phase + sway_time * 1.35) * pulled;
                 float d = abs(uv.x - x);
-                return smoothstep(0.055, 0.012, d);
+                float half_width = mix(0.01, 0.055, taper);
+                return smoothstep(half_width, half_width * 0.28, d);
             }
 
             void fragment() {
+                float along = UV.y;
+                float end_fade = smoothstep(0.0, 0.16, along) * smoothstep(1.0, 0.84, along);
                 float threshold = 1.0 - clamp(grow, 0.0, 1.0);
-                float reveal = smoothstep(threshold - 0.02, threshold + 0.07, UV.y);
+                float n = fract(sin(dot(floor(UV * vec2(22.0, 70.0)), vec2(12.9898, 78.233))) * 43758.5453);
+                float front = along - threshold + (n - 0.5) * 0.08;
+                float grow_mask = smoothstep(-0.02, 0.14, front);
                 float body = strand(UV, 16.0, 0.4, 0.36);
                 body = max(body, strand(UV, 11.5, 2.1, 0.44));
                 body = max(body, strand(UV, 21.0, 4.0, 0.24));
@@ -100,7 +112,7 @@ internal sealed class DanmakuTpBarEntangleFx
                 float dead = smoothstep(wither * 1.15 - 0.12, wither * 1.15 + 0.08, cell);
                 col = mix(col, vec3(0.30, 0.16, 0.07), clamp(wither * 1.4, 0.0, 1.0));
                 col = mix(col, vec3(1.0, 0.95, 0.7), clamp(flash, 0.0, 1.0));
-                float alpha = body * reveal * (1.0 - dead * clamp(wither, 0.0, 1.0));
+                float alpha = body * end_fade * grow_mask * (1.0 - dead * clamp(wither, 0.0, 1.0));
                 COLOR = vec4(col, alpha) * COLOR;
             }
             """,

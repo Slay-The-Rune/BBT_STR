@@ -1,5 +1,4 @@
 using Godot;
-using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.UI;
@@ -12,7 +11,7 @@ using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 手牌上的缠身 TP 费用。数字跟 <see cref="EntangledTpCost"/> 走，TP 不够时变红。
+/// 手牌上的缠身 TP 费用。用 TP 条同一套像素数字，付得起是金色，不够变红。
 /// </summary>
 internal static class EntangledTpCardBadge
 {
@@ -26,7 +25,14 @@ internal static class EntangledTpCardBadge
 
     private static readonly Color ZeroColor = new("c8c0b0");
 
-    private static readonly Color OutlineColor = new("1a120c");
+    /// <summary>数字和百分号按 2 倍整数缩放，和 TP 条的 UiScale 一致。Logo 原图像素较高，保持 1 倍。</summary>
+    private const int GlyphScale = 2;
+
+    private static readonly Vector2 LogoSize = new(22f, 44f);
+
+    private static readonly Vector2 DigitSize = new(12f, 18f);
+
+    private static readonly Vector2 PercentSize = new(14f, 18f);
 
     private static readonly List<Badge> Live = [];
 
@@ -273,75 +279,93 @@ internal static class EntangledTpCardBadge
             Name = NodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ZIndex = 40,
-            Size = new Vector2(108f, 58f),
-            CustomMinimumSize = new Vector2(108f, 58f),
         };
-
-        var background = new ColorRect
+        var glyphs = new Control
         {
-            Name = "Background",
+            Name = "Glyphs",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = new Color(0.05f, 0.08f, 0.04f, 0.82f),
-            Size = root.Size,
-            Position = Vector2.Zero,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
-        root.AddChildSafely(background);
-
-        var font = ResourceLoader.Exists(DanmakuTpBarAssets.BadgeFont)
-            ? GD.Load<Font>(DanmakuTpBarAssets.BadgeFont)
-            : null;
-
-        var amount = MakeLabel("Amount", font, 32, new Vector2(0f, 0f), new Vector2(108f, 36f));
-        var caption = MakeLabel("Caption", font, 16, new Vector2(0f, 32f), new Vector2(108f, 22f));
-        caption.Text = EntangledTpLoc.BadgeCaption();
-        root.AddChildSafely(amount);
-        root.AddChildSafely(caption);
+        root.AddChildSafely(glyphs);
         card.AddChildSafely(root);
 
-        var badge = new Badge(card, root, amount, caption);
+        var badge = new Badge(card, root, glyphs);
         Live.Add(badge);
         return badge;
     }
 
-    private static Label MakeLabel(string name, Font? font, int fontSize, Vector2 position, Vector2 size)
-    {
-        var label = new Label
-        {
-            Name = name,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Position = position,
-            Size = size,
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-        };
-        if (font != null)
-            label.AddThemeFontOverride(ThemeConstants.Label.Font, font);
-
-        label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, fontSize);
-        label.AddThemeColorOverride(ThemeConstants.Label.FontColor, AffordableColor);
-        label.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, OutlineColor);
-        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, fontSize >= 28 ? 6 : 3);
-        return label;
-    }
-
     private static void Apply(Badge badge, float percent, bool affordable)
     {
-        var shown = Mathf.RoundToInt(percent);
-        var text = EntangledTpLoc.BadgeAmount(shown);
-        if (!string.Equals(badge.Amount.Text, text, StringComparison.Ordinal))
-            badge.Amount.Text = text;
-
-        var caption = EntangledTpLoc.BadgeCaption();
-        if (!string.Equals(badge.Caption.Text, caption, StringComparison.Ordinal))
-            badge.Caption.Text = caption;
+        var shown = Mathf.Max(0, Mathf.RoundToInt(percent));
+        if (badge.SyncedPercent != shown)
+            RebuildGlyphs(badge, shown);
 
         var color = !affordable ? UnaffordableColor : shown <= 0 ? ZeroColor : AffordableColor;
-        badge.Amount.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
-        badge.Caption.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
+        badge.Glyphs.Modulate = color;
         badge.SyncedPercent = shown;
         badge.SyncedAffordable = affordable;
     }
+
+    private static void RebuildGlyphs(Badge badge, int percent)
+    {
+        var glyphs = badge.Glyphs;
+        foreach (var child in glyphs.GetChildren())
+        {
+            glyphs.RemoveChild(child);
+            child.QueueFree();
+        }
+
+        var digitHeight = DigitSize.Y * GlyphScale;
+        var rowHeight = Mathf.Max(LogoSize.Y, digitHeight);
+        var x = 0f;
+        glyphs.AddChildSafely(MakeSprite(
+            DanmakuTpBarAssets.TpLogo,
+            new Vector2(x, Mathf.Round((rowHeight - LogoSize.Y) * 0.5f)),
+            LogoSize));
+        x += LogoSize.X + GlyphScale;
+
+        var digits = percent.ToString();
+        var digitY = Mathf.Round((rowHeight - digitHeight) * 0.5f);
+        foreach (var ch in digits)
+        {
+            if (ch is < '0' or > '9')
+                continue;
+
+            glyphs.AddChildSafely(MakeSprite(
+                DanmakuTpBarAssets.DigitPath(ch - '0'),
+                new Vector2(x, digitY),
+                DigitSize * GlyphScale));
+            x += DigitSize.X * GlyphScale + 1f;
+        }
+
+        if (x > LogoSize.X)
+            x -= 1f;
+
+        x += GlyphScale;
+        glyphs.AddChildSafely(MakeSprite(
+            DanmakuTpBarAssets.PercentSign,
+            new Vector2(x, digitY),
+            PercentSize * GlyphScale));
+        x += PercentSize.X * GlyphScale;
+
+        var size = new Vector2(x, rowHeight);
+        glyphs.Size = size;
+        glyphs.CustomMinimumSize = size;
+        badge.Root.Size = size;
+        badge.Root.CustomMinimumSize = size;
+    }
+
+    private static TextureRect MakeSprite(string path, Vector2 position, Vector2 size) =>
+        new()
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = position,
+            Size = size,
+            Texture = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
 
     private static void Place(NCard card, Control badge)
     {
@@ -426,15 +450,13 @@ internal static class EntangledTpCardBadge
         }
     }
 
-    private sealed class Badge(NCard card, Control root, Label amount, Label caption)
+    private sealed class Badge(NCard card, Control root, Control glyphs)
     {
         internal NCard Card { get; } = card;
 
         internal Control Root { get; } = root;
 
-        internal Label Amount { get; } = amount;
-
-        internal Label Caption { get; } = caption;
+        internal Control Glyphs { get; } = glyphs;
 
         internal CardModel? Model { get; set; }
 

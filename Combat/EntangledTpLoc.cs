@@ -1,11 +1,20 @@
+using System.Reflection;
+using System.Text.Json;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
-using STS2RitsuLib;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
-/// <summary>缠身额外 TP 消耗的文案。只走本模组已有的 zhs / eng 表。</summary>
+/// <summary>
+/// 缠身额外 TP 的文案。游戏从 pck 的
+/// <c>res://BBT_STR/localization/&lt;语言&gt;/afflictions.json</c> 合并进表 <c>afflictions</c>。
+/// 虚拟 I18N 表只认 <c>BBT_STR/localization.&lt;语言&gt;.json</c>，读不到按表拆开的文件。
+/// </summary>
 internal static class EntangledTpLoc
 {
+    internal const string AfflictionTable = "afflictions";
+
     internal const string DescriptionKey = "BBT_STR_ENTANGLED_TP.description";
 
     internal const string ExtraCardTextKey = "BBT_STR_ENTANGLED_TP.extraCardText";
@@ -18,19 +27,35 @@ internal static class EntangledTpLoc
 
     internal const string PreviewKey = "BBT_STR_ENTANGLED_TP.preview";
 
-    internal static LocString Description(string vanilla) =>
-        Compose(DescriptionKey, vanilla, tpPercent: 0);
+    private const string EmbeddedStem = "BBT_STR/localization/afflictions";
 
-    internal static LocString ExtraCardText(string vanilla, int tpPercent) =>
-        Compose(ExtraCardTextKey, vanilla, tpPercent);
+    private static bool _localeHooked;
 
-    internal static LocString PowerDescription(string vanilla) =>
-        Compose(PowerDescriptionKey, vanilla, tpPercent: 0);
+    internal static void Register()
+    {
+        TryMergeIntoAfflictions();
+        if (_localeHooked)
+            return;
 
-    internal static string BadgeAmount(int percent) =>
-        Format(CardBadgeKey, ("Amount", percent.ToString()));
+        try
+        {
+            LocString.SubscribeToLocaleChange(TryMergeIntoAfflictions);
+            _localeHooked = true;
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"BBT_STR entangled loc: locale hook skipped ({ex.Message})");
+        }
+    }
 
-    internal static string BadgeCaption() => Format(CardBadgeCaptionKey);
+    internal static LocString Description(AbstractModel model, string vanilla) =>
+        Compose(DescriptionKey, model, vanilla, tpPercent: 0);
+
+    internal static LocString ExtraCardText(AbstractModel model, string vanilla, int tpPercent) =>
+        Compose(ExtraCardTextKey, model, vanilla, tpPercent);
+
+    internal static LocString PowerDescription(AbstractModel model, string vanilla) =>
+        Compose(PowerDescriptionKey, model, vanilla, tpPercent: 0);
 
     internal static string Preview(int percent) =>
         Format(PreviewKey, ("Amount", percent.ToString()));
@@ -61,9 +86,46 @@ internal static class EntangledTpLoc
         }
     }
 
-    private static LocString Compose(string key, string vanilla, int tpPercent)
+    private static void TryMergeIntoAfflictions()
     {
-        var loc = new LocString(TableId(), key);
+        try
+        {
+            var table = LocManager.Instance?.GetTable(AfflictionTable);
+            var entries = LoadEmbedded(CurrentLanguage());
+            if (table == null || entries == null || entries.Count == 0)
+                return;
+
+            table.MergeWith(entries);
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"BBT_STR entangled loc: merge skipped ({ex.Message})");
+        }
+    }
+
+    private static Dictionary<string, string>? LoadEmbedded(string language)
+    {
+        var name = $"{EmbeddedStem}.{language}.json";
+        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        if (stream == null && language != "eng")
+        {
+            name = $"{EmbeddedStem}.eng.json";
+            stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        }
+
+        if (stream == null)
+            return null;
+
+        using (stream)
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
+    }
+
+    private static string CurrentLanguage() =>
+        Achievements.StrAchievementLoc.IsZhs ? "zhs" : "eng";
+
+    private static LocString Compose(string key, AbstractModel model, string vanilla, int tpPercent)
+    {
+        var loc = new LocString(AfflictionTable, key);
         var prefix = vanilla ?? "";
         if (key == ExtraCardTextKey && prefix.Length > 0)
             prefix = prefix.TrimEnd() + "\n";
@@ -72,7 +134,23 @@ internal static class EntangledTpLoc
         loc.Add("PercentPerEnergy", (int)EntangledTpCost.PercentPerEnergy);
         loc.Add("TpPercent", tpPercent);
         loc.Add("Amount", tpPercent);
+        loc.Add("energyPrefix", EnergyPrefix(model));
         return loc;
+    }
+
+    private static string EnergyPrefix(AbstractModel model)
+    {
+        try
+        {
+            if (model is AfflictionModel affliction && affliction.Card != null)
+                return EnergyIconHelper.GetPrefix(affliction.Card);
+
+            return EnergyIconHelper.GetPrefix(model);
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     private static string Format(string key, params (string Name, string Value)[] vars)
@@ -86,26 +164,19 @@ internal static class EntangledTpLoc
 
     private static string Resolve(string key)
     {
-        var i18N = Achievements.StrAchievementLoc.Source;
-        if (i18N != null && i18N.TryGet(key, out var value) && IsUsable(key, value))
-            return value;
-
         try
         {
-            var raw = new LocString(TableId(), key).GetRawText();
+            var raw = new LocString(AfflictionTable, key).GetRawText();
             if (IsUsable(key, raw))
                 return raw;
         }
         catch
         {
-            // 本地化表还没挂上时用下面的兜底。
+            // 表还没合并时用兜底。
         }
 
         return Fallback(key);
     }
-
-    private static string TableId() =>
-        RitsuLibFramework.GetI18NLocTableId(MainFile.ModId, "afflictions");
 
     private static bool IsUsable(string key, string? value) =>
         !string.IsNullOrWhiteSpace(value)
@@ -118,12 +189,12 @@ internal static class EntangledTpLoc
         return key switch
         {
             DescriptionKey => zhs
-                ? $"打出时，每点能量额外消耗{perEnergy}%TP（不含缠结增加的能量；X费按当前能量）。TP不足则无法打出。"
-                : $"Playing it also costs {perEnergy}% TP per Energy (Entangled's added Energy is not counted; X uses your current Energy). It cannot be played without enough TP.",
+                ? $"打出时，每点能量额外消耗{perEnergy}%TP。攻击牌额外消耗1点能量。"
+                : $"Playing it costs an extra {perEnergy}% TP per Energy. Attacks cost 1 more Energy.",
             ExtraCardTextKey => zhs ? "{TpPercent}%TP" : "{TpPercent}% TP",
             PowerDescriptionKey => zhs
-                ? $"被缠身的攻击牌打出时，每点能量额外消耗{perEnergy}%TP（不含缠结增加的能量）。TP不足则无法打出。"
-                : $"Playing an Entangled Attack also costs {perEnergy}% TP per Energy (Entangled's added Energy is not counted). It cannot be played without enough TP.",
+                ? $"被缠身的攻击牌打出时，每点能量额外消耗{perEnergy}%TP。攻击牌额外消耗1点能量。"
+                : $"Playing an Entangled Attack costs an extra {perEnergy}% TP per Energy. Attacks cost 1 more Energy.",
             CardBadgeKey => "{Amount}%",
             CardBadgeCaptionKey => "TP",
             PreviewKey => "-{Amount}%",

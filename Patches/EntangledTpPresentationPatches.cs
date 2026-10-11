@@ -26,7 +26,7 @@ internal static class EntangledDynamicDescriptionPatch
             return;
 
         var vanilla = EntangledTpLoc.SafeFormatted(__result);
-        __result = EntangledTpLoc.Description(vanilla);
+        __result = EntangledTpLoc.Description(__instance, vanilla);
     }
 }
 
@@ -44,7 +44,7 @@ internal static class EntangledDynamicExtraCardTextPatch
         if (__instance.Card is { } card && EntangledTpCost.TryGetSpendPercent(card, out var spend, out _))
             percent = Mathf.RoundToInt(spend);
 
-        __result = EntangledTpLoc.ExtraCardText(vanilla, percent);
+        __result = EntangledTpLoc.ExtraCardText(__instance, vanilla, percent);
     }
 }
 
@@ -71,7 +71,7 @@ internal static class TangledPowerDescriptionPatch
         if (power is not TangledPower || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        result = EntangledTpLoc.PowerDescription(EntangledTpLoc.SafeFormatted(result));
+        result = EntangledTpLoc.PowerDescription(power, EntangledTpLoc.SafeFormatted(result));
     }
 }
 
@@ -84,7 +84,7 @@ internal static class TangledPowerSmartDescriptionPatch
         if (__instance is not TangledPower || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        __result = EntangledTpLoc.PowerDescription(EntangledTpLoc.SafeFormatted(__result));
+        __result = EntangledTpLoc.PowerDescription(__instance, EntangledTpLoc.SafeFormatted(__result));
     }
 }
 
