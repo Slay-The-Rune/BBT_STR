@@ -49,7 +49,6 @@ internal static class DanmakuVineShamblerChompPattern
                 var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
                 BeginEaten(eaten);
                 host.CommitBite(plan);
-                await host.PullToMouthAsync();
                 NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
                 await DamageEatenAsync(eaten, enemy, damage, ignoreInvulnerability: false);
                 await SpitAsync(arena, host, enemy, eaten, damage);

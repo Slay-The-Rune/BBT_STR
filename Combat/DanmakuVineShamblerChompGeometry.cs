@@ -23,30 +23,23 @@ internal static class DanmakuVineShamblerChompGeometry
     /// 把嘴这一侧连框心一起啃掉，只在远处留一个心形放得下的口袋。
     /// 口袋每口换地方：上一口躲开的人被转框夹到的位置，不在下一只口袋里。
     /// </summary>
-    internal static bool TryPlanBite(
-        Rect2 safe,
-        Rect2 previousSafe,
-        float turnRadians,
-        Vector2 corePoint,
-        int biteIndex,
-        out BitePlan plan)
+    internal static bool TryPlanBite(Rect2 safe, Vector2 corePoint, int biteIndex, out BitePlan plan)
     {
         plan = default;
         var outer = new Box(safe.Position.X, safe.Position.Y, safe.End.X, safe.End.Y);
         if (outer.X1 - outer.X0 < 8f || outer.Y1 - outer.Y0 < 8f)
             return false;
 
-        var noise = new EdgeNoise(GD.Randf() * Mathf.Tau, (float)GD.RandRange(5.0, 13.0));
         var forbidden = biteIndex <= 0
             ? new List<Vector2> { corePoint, corePoint + new Vector2(48f, 0f), corePoint + new Vector2(0f, 36f), corePoint + new Vector2(0f, -36f) }
-            : LandedSurvivors(previousSafe, safe, corePoint, turnRadians);
+            : LandedSurvivors(safe, corePoint);
         if (!TryPickPocket(outer, forbidden, corePoint, biteIndex, out var pocket))
             pocket = FallbackPocket(outer, forbidden, corePoint);
         if (pocket.X1 - pocket.X0 < 36f || pocket.Y1 - pocket.Y0 < 36f)
             return false;
 
-        var kept = PocketPolygon(outer, pocket, noise);
-        var chunk = ChunkPolygon(outer, pocket, noise);
+        var kept = PocketPolygon(outer, pocket, biteIndex);
+        var chunk = ChunkPolygon(outer, pocket, biteIndex);
         if (kept.Length < 3 || chunk.Length < 3)
             return false;
         if (!ContainsPoint(kept, new Vector2((pocket.X0 + pocket.X1) * 0.5f, (pocket.Y0 + pocket.Y1) * 0.5f)))
@@ -85,14 +78,14 @@ internal static class DanmakuVineShamblerChompGeometry
         }
     }
 
-    /// <summary>上一只口袋里的人没有跟着转，被转后的范围夹住后落在这些点上。</summary>
-    private static List<Vector2> LandedSurvivors(Rect2 previous, Rect2 current, Vector2 corePoint, float ccwRadians)
+    /// <summary>上一只口袋里的人没有跟着转，夹进当前范围后落在这些点上。</summary>
+    private static List<Vector2> LandedSurvivors(Rect2 safe, Vector2 corePoint)
     {
         var landed = new List<Vector2>(25);
-        var x0 = previous.Position.X;
-        var y0 = previous.Position.Y;
-        var x1 = previous.End.X;
-        var y1 = previous.End.Y;
+        var x0 = safe.Position.X;
+        var y0 = safe.Position.Y;
+        var x1 = safe.End.X;
+        var y1 = safe.End.Y;
         for (var i = 0; i < 5; i++)
         {
             for (var j = 0; j < 5; j++)
@@ -100,29 +93,12 @@ internal static class DanmakuVineShamblerChompGeometry
                 var sample = new Vector2(
                     Mathf.Lerp(x0, x1, i / 4f),
                     Mathf.Lerp(y0, y1, j / 4f));
-                var stayed = StickInRotatedRect(sample, previous, corePoint, ccwRadians);
-                landed.Add(new Vector2(
-                    Mathf.Clamp(stayed.X, current.Position.X, current.End.X),
-                    Mathf.Clamp(stayed.Y, current.Position.Y, current.End.Y)));
+                var stayed = RotateAround([sample], corePoint, -Mathf.Pi * 0.5f)[0];
+                landed.Add(ClampHeart(safe, stayed));
             }
         }
 
         return landed;
-    }
-
-    /// <summary>人停在原地。还在转后的矩形里就不动，否则贴到最近的边上。</summary>
-    private static Vector2 StickInRotatedRect(Vector2 start, Rect2 oldRect, Vector2 corePoint, float ccwRadians)
-    {
-        var local = RotateAround([start], corePoint, -ccwRadians)[0];
-        var inside = oldRect.Position.X <= local.X && local.X <= oldRect.End.X
-            && oldRect.Position.Y <= local.Y && local.Y <= oldRect.End.Y;
-        if (inside)
-            return start;
-
-        var clamped = new Vector2(
-            Mathf.Clamp(local.X, oldRect.Position.X, oldRect.End.X),
-            Mathf.Clamp(local.Y, oldRect.Position.Y, oldRect.End.Y));
-        return RotateAround([clamped], corePoint, ccwRadians)[0];
     }
 
     private static Vector2 ClampHeart(Rect2 rect, Vector2 point)
@@ -148,15 +124,10 @@ internal static class DanmakuVineShamblerChompGeometry
         var height = outer.Y1 - outer.Y0;
         if (biteIndex <= 0 && width > 200f && height > 200f)
         {
-            var threat = Mathf.Clamp((float)GD.RandRange(48.0, 88.0), 40f, corePoint.X - outer.X0 - DanmakuVineShamblerChompConstants.PocketMinPx);
-            var lane = outer.X0 + Mathf.Min(width - 36f, corePoint.X - outer.X0 - threat);
+            var lane = outer.X0 + Mathf.Min(width - 28f, corePoint.X - outer.X0 - DanmakuVineShamblerChompConstants.CenterThreatPx);
             lane = Mathf.Max(lane, outer.X0 + DanmakuVineShamblerChompConstants.PocketMinPx);
-            var maxTrim = Mathf.Max(0f, height - 140f);
-            var trimTop = (float)GD.RandRange(0.0, maxTrim * 0.55);
-            var trimBottom = (float)GD.RandRange(0.0, maxTrim * 0.55);
-            pocket = new Box(outer.X0, outer.Y0 + trimTop, lane, outer.Y1 - trimBottom);
-            if (!pocket.Contains(corePoint) && pocket.X1 - pocket.X0 >= 48f && pocket.Y1 - pocket.Y0 >= 72f)
-                return true;
+            pocket = new Box(outer.X0, outer.Y0, lane, outer.Y1);
+            return !pocket.Contains(corePoint) && pocket.X1 - pocket.X0 >= 48f;
         }
 
         float[] gaps =
@@ -185,7 +156,7 @@ internal static class DanmakuVineShamblerChompGeometry
         var width = outer.X1 - outer.X0;
         var height = outer.Y1 - outer.Y0;
         var minSize = 72f;
-        var lip = width >= 140f ? (float)GD.RandRange(22.0, 40.0) : (float)GD.RandRange(14.0, 26.0);
+        var lip = width >= 140f ? 28f : 16f;
         if (width - lip < minSize + 8f)
             lip = Mathf.Max(0f, width - (minSize + 8f));
         var right = outer.X1 - lip;
@@ -193,6 +164,7 @@ internal static class DanmakuVineShamblerChompGeometry
         var heights = CandidateLengths(height);
         var found = false;
         var bestArea = 0f;
+        var bestGap = float.NegativeInfinity;
         foreach (var tw in widths)
         {
             if (tw < minSize)
@@ -231,12 +203,12 @@ internal static class DanmakuVineShamblerChompGeometry
                             continue;
 
                         var area = (candidate.X1 - candidate.X0) * (candidate.Y1 - candidate.Y0);
-                        var roll = area * (0.78f + GD.Randf() * 0.22f);
-                        var better = !found || roll > bestArea;
+                        var better = !found || area > bestArea + 0.5f || (area >= bestArea - 0.5f && worst > bestGap);
                         if (!better)
                             continue;
 
-                        bestArea = roll;
+                        bestArea = area;
+                        bestGap = worst;
                         pocket = candidate;
                         found = true;
                     }
@@ -357,17 +329,17 @@ internal static class DanmakuVineShamblerChompGeometry
         return worst;
     }
 
-    private static Vector2[] PocketPolygon(Box outer, Box pocket, EdgeNoise noise)
+    private static Vector2[] PocketPolygon(Box outer, Box pocket, int biteIndex)
     {
         var points = new List<Vector2>();
-        AddEdge(points, new Vector2(pocket.X0, pocket.Y0), new Vector2(pocket.X1, pocket.Y0), pocket, noise, Wave(outer, pocket, horizontal: true, atStart: true), includeStart: true);
-        AddEdge(points, new Vector2(pocket.X1, pocket.Y0), new Vector2(pocket.X1, pocket.Y1), pocket, noise, Wave(outer, pocket, horizontal: false, atStart: false), includeStart: false);
-        AddEdge(points, new Vector2(pocket.X1, pocket.Y1), new Vector2(pocket.X0, pocket.Y1), pocket, noise, Wave(outer, pocket, horizontal: true, atStart: false), includeStart: false);
-        AddEdge(points, new Vector2(pocket.X0, pocket.Y1), new Vector2(pocket.X0, pocket.Y0), pocket, noise, Wave(outer, pocket, horizontal: false, atStart: true), includeStart: false);
+        AddEdge(points, new Vector2(pocket.X0, pocket.Y0), new Vector2(pocket.X1, pocket.Y0), pocket, biteIndex, Wave(outer, pocket, horizontal: true, atStart: true), includeStart: true);
+        AddEdge(points, new Vector2(pocket.X1, pocket.Y0), new Vector2(pocket.X1, pocket.Y1), pocket, biteIndex, Wave(outer, pocket, horizontal: false, atStart: false), includeStart: false);
+        AddEdge(points, new Vector2(pocket.X1, pocket.Y1), new Vector2(pocket.X0, pocket.Y1), pocket, biteIndex, Wave(outer, pocket, horizontal: true, atStart: false), includeStart: false);
+        AddEdge(points, new Vector2(pocket.X0, pocket.Y1), new Vector2(pocket.X0, pocket.Y0), pocket, biteIndex, Wave(outer, pocket, horizontal: false, atStart: true), includeStart: false);
         return Dedupe(points);
     }
 
-    private static Vector2[] ChunkPolygon(Box outer, Box pocket, EdgeNoise noise)
+    private static Vector2[] ChunkPolygon(Box outer, Box pocket, int biteIndex)
     {
         var touchLeft = Mathf.Abs(pocket.X0 - outer.X0) < 1.5f;
         var touchTop = Mathf.Abs(pocket.Y0 - outer.Y0) < 1.5f;
@@ -376,7 +348,7 @@ internal static class DanmakuVineShamblerChompGeometry
         if (touchLeft && touchTop && touchBottom)
         {
             var lane = new List<Vector2>();
-            AddEdge(lane, new Vector2(pocket.X1, outer.Y0), new Vector2(pocket.X1, outer.Y1), pocket, noise, wave: true, includeStart: true);
+            AddEdge(lane, new Vector2(pocket.X1, outer.Y0), new Vector2(pocket.X1, outer.Y1), pocket, biteIndex, wave: true, includeStart: true);
             lane.Add(new Vector2(pocket.X1, outer.Y1));
             lane.Add(new Vector2(outer.X1, outer.Y1));
             lane.Add(new Vector2(outer.X1, outer.Y0));
@@ -394,7 +366,7 @@ internal static class DanmakuVineShamblerChompGeometry
                 new Vector2(outer.X0, pocket.Y1),
                 new Vector2(pocket.X1, pocket.Y1),
             ];
-            return WaveShared(points, pocket, noise);
+            return WaveShared(points, pocket, biteIndex);
         }
 
         if (touchLeft && touchBottom)
@@ -408,7 +380,7 @@ internal static class DanmakuVineShamblerChompGeometry
                 new Vector2(pocket.X1, pocket.Y0),
                 new Vector2(outer.X0, pocket.Y0),
             ];
-            return WaveShared(points, pocket, noise);
+            return WaveShared(points, pocket, biteIndex);
         }
 
         if (touchTop && !touchLeft)
@@ -424,7 +396,7 @@ internal static class DanmakuVineShamblerChompGeometry
                 new Vector2(outer.X1, outer.Y1),
                 new Vector2(outer.X0, outer.Y1),
             ];
-            return WaveShared(points, pocket, noise);
+            return WaveShared(points, pocket, biteIndex);
         }
 
         if (touchBottom && !touchLeft)
@@ -440,7 +412,7 @@ internal static class DanmakuVineShamblerChompGeometry
                 new Vector2(pocket.X0, outer.Y1),
                 new Vector2(outer.X0, outer.Y1),
             ];
-            return WaveShared(points, pocket, noise);
+            return WaveShared(points, pocket, biteIndex);
         }
 
         points =
@@ -454,7 +426,7 @@ internal static class DanmakuVineShamblerChompGeometry
             new Vector2(pocket.X1, pocket.Y0),
             new Vector2(outer.X0, pocket.Y0),
         ];
-        return WaveShared(points, pocket, noise);
+        return WaveShared(points, pocket, biteIndex);
     }
 
     private static bool Wave(Box outer, Box pocket, bool horizontal, bool atStart)
@@ -471,7 +443,7 @@ internal static class DanmakuVineShamblerChompGeometry
         return !onSide;
     }
 
-    private static Vector2[] WaveShared(List<Vector2> ring, Box pocket, EdgeNoise noise)
+    private static Vector2[] WaveShared(List<Vector2> ring, Box pocket, int biteIndex)
     {
         var output = new List<Vector2>();
         for (var i = 0; i < ring.Count; i++)
@@ -480,7 +452,7 @@ internal static class DanmakuVineShamblerChompGeometry
             var to = ring[(i + 1) % ring.Count];
             output.Add(from);
             if (SharesPocketEdge(from, to, pocket))
-                AddEdge(output, from, to, pocket, noise, wave: true, includeStart: false);
+                AddEdge(output, from, to, pocket, biteIndex, wave: true, includeStart: false);
         }
 
         return Dedupe(output);
@@ -505,14 +477,7 @@ internal static class DanmakuVineShamblerChompGeometry
         return (onX && inY) || (onY && inX);
     }
 
-    private readonly struct EdgeNoise(float phase, float amplitude)
-    {
-        internal float Phase { get; } = phase;
-
-        internal float Amplitude { get; } = amplitude;
-    }
-
-    private static void AddEdge(List<Vector2> output, Vector2 from, Vector2 to, Box pocket, EdgeNoise noise, bool wave, bool includeStart)
+    private static void AddEdge(List<Vector2> output, Vector2 from, Vector2 to, Box pocket, int biteIndex, bool wave, bool includeStart)
     {
         if (includeStart)
             output.Add(from);
@@ -529,8 +494,8 @@ internal static class DanmakuVineShamblerChompGeometry
             {
                 var t = i / (float)steps;
                 var at = from.Lerp(to, t);
-                var tooth = (Mathf.Sin(at.Y * 0.05f + noise.Phase) * 0.55f + Mathf.Sin(at.X * 0.04f + noise.Phase * 1.4f) * 0.45f)
-                    * noise.Amplitude;
+                var tooth = (Mathf.Sin(at.Y * 0.05f + biteIndex) * 0.55f + Mathf.Sin(at.X * 0.04f + biteIndex * 1.4f) * 0.45f)
+                    * DanmakuVineShamblerChompConstants.PocketToothPx;
                 output.Add(at + normal * tooth);
             }
         }
