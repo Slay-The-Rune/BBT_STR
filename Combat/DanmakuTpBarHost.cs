@@ -27,7 +27,15 @@ internal static class DanmakuTpBarHost
     /// <summary>因 Capstone / 地图等覆盖层打开而临时隐藏。</summary>
     private static bool _hiddenForOverlay;
 
+    private static bool _entangled;
+
     internal static DanmakuTpBar? TpBar => _tpBar;
+
+    internal static void SetEntangled(bool bound)
+    {
+        _entangled = bound;
+        _tpBar?.SetEntangled(bound);
+    }
 
     internal static void Register()
     {
@@ -85,6 +93,7 @@ internal static class DanmakuTpBarHost
         _tpBar = null;
         _tpBarWantedVisible = false;
         _hiddenForOverlay = false;
+        _entangled = false;
 
         bar.DisposeSubscriptions();
         DanmakuTensionPoints.Reset();
@@ -123,6 +132,7 @@ internal static class DanmakuTpBarHost
             _tpBar.DisposeSubscriptions();
 
         _tpBar = DanmakuTpBar.Create();
+        _tpBar.SetEntangled(_entangled);
         _tpBar.Node.Visible = false;
         _tpBar.Node.TopLevel = true;
         _tpBar.Node.ZAsRelative = false;

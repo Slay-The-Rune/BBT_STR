@@ -83,16 +83,17 @@ internal static class DanmakuMawlerStrikeOps
         [3],
     ];
 
-    internal static Task RunClawAsync(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, RunClawTimelineAsync);
+    internal static Task RunClawAsync(MonsterModel enemy, int damagePerBullet, string attackerAnim = "Attack") =>
+        RunCoreAsync(enemy, damagePerBullet, RunClawTimelineAsync, attackerAnim);
 
     internal static Task RunRipAsync(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, RunRipTimelineAsync);
+        RunCoreAsync(enemy, damagePerBullet, RunRipTimelineAsync, "Attack");
 
     private static async Task RunCoreAsync(
         MonsterModel enemy,
         int damagePerBullet,
-        Func<DanmakuBulletField, Rect2, MonsterModel, int, Task> timeline)
+        Func<DanmakuBulletField, Rect2, MonsterModel, int, Task> timeline,
+        string attackerAnim)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
@@ -106,7 +107,7 @@ internal static class DanmakuMawlerStrikeOps
         try
         {
             if (!enemy.Creature.IsDead)
-                _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.35f);
+                _ = CreatureCmd.TriggerAnim(enemy.Creature, attackerAnim, 0.35f);
 
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
             if (!IsFieldActive(field) || enemy.Creature.IsDead)

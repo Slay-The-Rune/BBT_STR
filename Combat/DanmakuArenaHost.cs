@@ -294,7 +294,8 @@ internal static class DanmakuArenaHost
             }
 
             if (patternId == DanmakuMawlerClawPattern.PatternId
-                || patternId == DanmakuMawlerRipPattern.PatternId)
+                || patternId == DanmakuMawlerRipPattern.PatternId
+                || patternId == DanmakuVineShamblerSwipePattern.PatternId)
             {
                 _arena.SetOuterSize(_arena.ComputeMawlerCorridorOuterSize(), allowThinHeight: true);
                 return;

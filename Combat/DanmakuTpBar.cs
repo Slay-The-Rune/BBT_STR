@@ -98,6 +98,8 @@ internal sealed class DanmakuTpBar
 
     private TextureRect _fillMarker = null!;
 
+    private TextureRect _entangledVines = null!;
+
     private TextureRect _tpLogo = null!;
 
     private Control _visualRoot = null!;
@@ -259,6 +261,12 @@ internal sealed class DanmakuTpBar
         Node.Visible = false;
     }
 
+    internal void SetEntangled(bool bound)
+    {
+        if (GodotObject.IsInstanceValid(_entangledVines))
+            _entangledVines.Visible = bound;
+    }
+
     internal void DisposeSubscriptions()
     {
         DanmakuTensionPoints.Changed -= OnTensionChanged;
@@ -311,6 +319,10 @@ internal sealed class DanmakuTpBar
         _transitionClip.Visible = false;
         _transitionClip.AddChildSafely(_transitionSprite);
         _visualRoot.AddChildSafely(_transitionClip);
+
+        _entangledVines = CreateSprite(DanmakuTpBarAssets.EntangledVines, _barOrigin, BarSize);
+        _entangledVines.Visible = false;
+        _visualRoot.AddChildSafely(_entangledVines);
 
         _markerClip = new Control
         {
