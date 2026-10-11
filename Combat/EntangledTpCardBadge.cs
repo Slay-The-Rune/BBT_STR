@@ -82,6 +82,7 @@ internal static class EntangledTpCardBadge
         badge.Root.Visible = true;
         Apply(badge, percent, affordable);
         Place(card, badge.Root);
+        card.MoveChildSafely(badge.Root, card.GetChildCount() - 1);
     }
 
     /// <summary>缠结刚挂上或拿掉时，把手上已经画出来的牌再刷一遍。</summary>
@@ -294,7 +295,9 @@ internal static class EntangledTpCardBadge
         {
             Name = NodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            ZIndex = 40,
+            // 相对 Z 加到牌上会盖过暂停菜单和顶栏。留在 0，靠放在牌的最后面压过牌面。
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         var glyphs = new Control
         {
