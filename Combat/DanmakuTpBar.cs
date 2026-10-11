@@ -74,11 +74,22 @@ internal sealed class DanmakuTpBar
 
     private static readonly Vector2 MarkerSize = new(19f, 2f);
 
-    /// <summary>条顶向下 taper 结束行（y&lt;此值时左侧内收，与 tensionbar 像素一致）。</summary>
-    private const float BarTopTaperEndY = 22f;
+    /// <summary>控件宽度留出预览读数，滑出时整段一起离开屏幕。</summary>
+    private const float PreviewReadoutReserve = 76f;
 
-    /// <summary>条顶向下 taper 开始行（y≥此值时右侧内收，与 tensionbar 像素一致）。</summary>
-    private const float BarBottomTaperStartY = 175f;
+    /// <summary>
+    /// tensionfilling 的不透明条身（tensionbar 描边与它重合）。画布是 25×196，条身只占其中一块：
+    /// y=5..22 右侧钉在 x=21、左侧从 21 收到 4；y=23..173 为 x=3..21；
+    /// y=174..191 左侧钉在 x=3、右侧收到 3。y=0..4 和 y=192..195 是空边。
+    /// 标记若按整张画布摆，就会落在空边上，从尖端伸出去。
+    /// </summary>
+    private const int BarOpaqueTop = 5;
+
+    private const int BarOpaqueBottom = 191;
+
+    private const int BarOpaqueLeft = 3;
+
+    private const int BarOpaqueRight = 21;
 
     internal Control Node { get; }
 
@@ -98,7 +109,25 @@ internal sealed class DanmakuTpBar
 
     private TextureRect _fillMarker = null!;
 
-    private TextureRect _entangledVines = null!;
+    private DanmakuTpBarEntangleFx _entangleFx = null!;
+
+    private Control _previewClip = null!;
+
+    private TextureRect _previewSprite = null!;
+
+    private Control _previewMarkerClip = null!;
+
+    private TextureRect _previewMarker = null!;
+
+    private Control _previewReadout = null!;
+
+    private int _previewShown = int.MinValue;
+
+    private float? _previewPercent;
+
+    private bool _previewAffordable;
+
+    private float _previewClock;
 
     private TextureRect _tpLogo = null!;
 
@@ -140,6 +169,12 @@ internal sealed class DanmakuTpBar
 
     private bool _viewportResizeHooked;
 
+    private int _slideSerial;
+
+    private bool _sliding;
+
+    internal bool IsSliding => _sliding;
+
     private DanmakuTpBar(Control node) => Node = node;
 
     internal static DanmakuTpBar Create()
@@ -175,10 +210,36 @@ internal sealed class DanmakuTpBar
         Node.Size = widgetSize;
 
         Node.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft);
-        Node.Position = new Vector2(
+        _restPosition = ViewportToLocal(RestViewportPosition(viewport, widgetSize));
+        if (_sliding)
+            return;
+
+        Node.Position = _restPosition;
+    }
+
+    private static Vector2 RestViewportPosition(Vector2 viewport, Vector2 widgetSize) =>
+        new(
             40f,
             Mathf.Round(Mathf.Max(0f, (viewport.Y - DanmakuArena.HandReservedBottomPx - widgetSize.Y) * 0.5f)
                 + DanmakuArena.VerticalOffsetPx));
+
+    private Vector2 ViewportToLocal(Vector2 viewportPosition)
+    {
+        if (Node.GetParent() is not CanvasItem parent || !GodotObject.IsInstanceValid(parent))
+            return viewportPosition;
+
+        return parent.GetGlobalTransform().AffineInverse() * viewportPosition;
+    }
+
+    private Vector2 OffscreenLocalPosition()
+    {
+        var viewport = Node.GetViewportRect().Size;
+        if (viewport == Vector2.Zero)
+            viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
+
+        var width = Node.Size.X > 1f ? Node.Size.X : ComputeWidgetSize().X;
+        var rest = RestViewportPosition(viewport, new Vector2(width, Node.Size.Y > 1f ? Node.Size.Y : ComputeWidgetSize().Y));
+        return ViewportToLocal(new Vector2(-width - 32f, rest.Y));
     }
 
     internal void SetCombatVisible(bool visible)
@@ -206,28 +267,46 @@ internal sealed class DanmakuTpBar
 
     internal async Task PlaySlideInFromLeftAsync()
     {
-        SyncLayoutToViewport();
-        _restPosition = Node.Position;
-
-        var startX = -Node.Size.X - 32f;
-        Node.Position = new Vector2(startX, _restPosition.Y);
-        Node.Visible = true;
-        SetFrameSignalConnected(true);
-        ListenForViewportResize();
-        UpdateVisuals(force: true);
-
-        const float durationSeconds = 0.55f;
-        var elapsed = 0f;
-        while (elapsed < durationSeconds)
+        var serial = ++_slideSerial;
+        _sliding = true;
+        try
         {
-            var delta = await Node.AwaitProcessFrame();
-            elapsed += delta;
-            var t = Mathf.Clamp(elapsed / durationSeconds, 0f, 1f);
-            var eased = 1f - Mathf.Pow(1f - t, 3f);
-            Node.Position = new Vector2(Mathf.Lerp(startX, _restPosition.X, eased), _restPosition.Y);
-        }
+            SyncLayoutToViewport();
+            var start = OffscreenLocalPosition();
+            Node.Position = new Vector2(start.X, _restPosition.Y);
+            Node.Visible = true;
+            Node.Modulate = Colors.White;
+            SetFrameSignalConnected(true);
+            ListenForViewportResize();
+            UpdateVisuals(force: true);
 
-        Node.Position = _restPosition;
+            const float durationSeconds = 0.55f;
+            var elapsed = 0f;
+            while (elapsed < durationSeconds)
+            {
+                if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
+                    return;
+
+                var delta = await Node.AwaitProcessFrame();
+                if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
+                    return;
+
+                elapsed += delta;
+                var t = Mathf.Clamp(elapsed / durationSeconds, 0f, 1f);
+                var eased = 1f - Mathf.Pow(1f - t, 3f);
+                Node.Position = new Vector2(Mathf.Lerp(start.X, _restPosition.X, eased), _restPosition.Y);
+            }
+
+            if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
+                return;
+
+            Node.Position = _restPosition;
+        }
+        finally
+        {
+            if (serial == _slideSerial)
+                _sliding = false;
+        }
     }
 
     /// <summary>向左滑出屏幕（与入场对称的 ease-in）。</summary>
@@ -236,35 +315,59 @@ internal sealed class DanmakuTpBar
         if (!GodotObject.IsInstanceValid(Node) || !Node.Visible)
             return;
 
-        SetFrameSignalConnected(false);
-        var start = Node.Position;
-        var endX = -Node.Size.X - 32f;
-
-        const float durationSeconds = 0.55f;
-        var elapsed = 0f;
-        while (elapsed < durationSeconds)
+        var serial = ++_slideSerial;
+        _sliding = true;
+        try
         {
-            if (!GodotObject.IsInstanceValid(Node))
+            SetFrameSignalConnected(false);
+            var start = Node.Position;
+            var end = OffscreenLocalPosition();
+
+            const float durationSeconds = 0.55f;
+            var elapsed = 0f;
+            while (elapsed < durationSeconds)
+            {
+                if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
+                    return;
+
+                var delta = await Node.AwaitProcessFrame();
+                if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
+                    return;
+
+                elapsed += delta;
+                var t = Mathf.Clamp(elapsed / durationSeconds, 0f, 1f);
+                var eased = Mathf.Pow(t, 3f);
+                Node.Position = new Vector2(Mathf.Lerp(start.X, end.X, eased), start.Y);
+            }
+
+            if (serial != _slideSerial || !GodotObject.IsInstanceValid(Node))
                 return;
 
-            var delta = await Node.AwaitProcessFrame();
-            elapsed += delta;
-            var t = Mathf.Clamp(elapsed / durationSeconds, 0f, 1f);
-            var eased = Mathf.Pow(t, 3f);
-            Node.Position = new Vector2(Mathf.Lerp(start.X, endX, eased), start.Y);
+            Node.Position = new Vector2(end.X, start.Y);
+            Node.Visible = false;
         }
-
-        if (!GodotObject.IsInstanceValid(Node))
-            return;
-
-        Node.Position = new Vector2(endX, start.Y);
-        Node.Visible = false;
+        finally
+        {
+            if (serial == _slideSerial)
+                _sliding = false;
+        }
     }
 
-    internal void SetEntangled(bool bound)
+    internal void SetEntangled(bool bound) => _entangleFx.SetBound(bound);
+
+    internal void PlayEntangleDrain() => _entangleFx.Punch();
+
+    internal void SetEntanglePreview(float percent, bool affordable)
     {
-        if (GodotObject.IsInstanceValid(_entangledVines))
-            _entangledVines.Visible = bound;
+        _previewPercent = percent;
+        _previewAffordable = affordable;
+        _entangleFx.SetPreviewPressure(percent > 0.001f);
+    }
+
+    internal void ClearEntanglePreview()
+    {
+        _previewPercent = null;
+        _entangleFx.SetPreviewPressure(false);
     }
 
     internal void DisposeSubscriptions()
@@ -320,9 +423,13 @@ internal sealed class DanmakuTpBar
         _transitionClip.AddChildSafely(_transitionSprite);
         _visualRoot.AddChildSafely(_transitionClip);
 
-        _entangledVines = CreateSprite(DanmakuTpBarAssets.EntangledVines, _barOrigin, BarSize);
-        _entangledVines.Visible = false;
-        _visualRoot.AddChildSafely(_entangledVines);
+        _previewClip = CreateBarClip(_barOrigin);
+        _previewSprite = CreateBarFillSprite(DanmakuTpBarAssets.FillDecrease);
+        _previewClip.Visible = false;
+        _previewClip.AddChildSafely(_previewSprite);
+        _visualRoot.AddChildSafely(_previewClip);
+
+        _entangleFx = DanmakuTpBarEntangleFx.Create(_visualRoot, _barOrigin, BarSize);
 
         _markerClip = new Control
         {
@@ -332,6 +439,27 @@ internal sealed class DanmakuTpBar
         _fillMarker = CreateSprite(DanmakuTpBarAssets.Marker, Vector2.Zero, MarkerSize);
         _markerClip.AddChildSafely(_fillMarker);
         _visualRoot.AddChildSafely(_markerClip);
+
+        _previewMarkerClip = new Control
+        {
+            Name = "PreviewMarkerClip",
+            ClipContents = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _previewMarker = CreateSprite(DanmakuTpBarAssets.Marker, Vector2.Zero, MarkerSize);
+        _previewMarkerClip.AddChildSafely(_previewMarker);
+        _visualRoot.AddChildSafely(_previewMarkerClip);
+
+        _previewReadout = new Control
+        {
+            Name = "EntanglePreview",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        // 黑边贴图已经按徽章的 2 倍烤好。挂在未缩放的根上，避免再乘一次 UiScale。
+        Node.AddChildSafely(_previewReadout);
     }
 
     private static TextureRect CreateSprite(string path, Vector2 position, Vector2 size)
@@ -385,7 +513,9 @@ internal sealed class DanmakuTpBar
         var percentLabelHeight = LogoSize.Y + LabelStackGap + DigitSize.Y + LabelStackGap + PercentSize.Y;
         var maxLabelHeight = LogoSize.Y + LabelStackGap + maxColumnHeight;
         var labelHeight = LabelColumnOffsetY + Mathf.Max(percentLabelHeight, maxLabelHeight);
-        var baseSize = new Vector2(labelWidth + TextBarGap + BarSize.X, Mathf.Max(labelHeight, BarSize.Y));
+        var baseSize = new Vector2(
+            labelWidth + TextBarGap + BarSize.X + PreviewReadoutReserve,
+            Mathf.Max(labelHeight, BarSize.Y));
         return baseSize * UiScale;
     }
 
@@ -408,6 +538,9 @@ internal sealed class DanmakuTpBar
 
         var delta = (float)Node.GetProcessDeltaTime();
         TickFillAnimation(delta);
+        _entangleFx.Tick(delta);
+        _previewClock += delta;
+        EntangledTpCardBadge.Tick();
         UpdateVisuals();
         TryDebugAdjustTp();
     }
@@ -480,6 +613,7 @@ internal sealed class DanmakuTpBar
             _stableFillClip.Visible = false;
             _transitionClip.Visible = false;
             _markerClip.Visible = false;
+            ApplyEntanglePreview();
             return;
         }
 
@@ -490,6 +624,7 @@ internal sealed class DanmakuTpBar
             _stableFillSprite.Modulate = FullFillModulate;
             _transitionClip.Visible = false;
             _markerClip.Visible = false;
+            ApplyEntanglePreview();
             return;
         }
 
@@ -524,45 +659,237 @@ internal sealed class DanmakuTpBar
             ApplyMarkerClip(markerFraction);
         else
             _markerClip.Visible = false;
+
+        ApplyEntanglePreview();
     }
 
-    /// <summary>按平行四边形条在 marker 高度处的内缘裁剪 marker。</summary>
-    private void ApplyMarkerClip(float markerFraction)
+    /// <summary>悬停缠身攻击牌时，在当前 TP 上标出即将被扣掉的一段。</summary>
+    private void ApplyEntanglePreview()
     {
-        var yFromTop = BarSize.Y * (1f - Mathf.Clamp(markerFraction, 0f, 1f));
-        var (left, chordWidth) = GetBarInteriorChordAtYFromTop(yFromTop);
-        if (chordWidth < 1f)
+        if (_previewPercent is not float percent || percent <= 0.001f)
         {
-            _markerClip.Visible = false;
+            _previewClip.Visible = false;
+            _previewMarkerClip.Visible = false;
+            _previewReadout.Visible = false;
             return;
         }
 
-        _markerClip.Visible = true;
-        _markerClip.Size = new Vector2(chordWidth, MarkerSize.Y);
-        var markerY = _barOrigin.Y + BarSize.Y - markerFraction * BarSize.Y - MarkerSize.Y * 0.5f;
-        _markerClip.Position = new Vector2(_barOrigin.X + left, markerY);
-        _fillMarker.Position = new Vector2((chordWidth - MarkerSize.X) * 0.5f, 0f);
+        var current = Mathf.Clamp(DanmakuTensionPoints.FillFraction, 0f, 1f);
+        var costFraction = Mathf.Clamp(percent / 100f, 0f, 1f);
+        var after = Mathf.Max(0f, current - costFraction);
+        var span = current - after;
+        var pulse = _previewAffordable
+            ? 0.72f
+            : 0.45f + 0.4f * Mathf.Abs(Mathf.Sin(_previewClock * 7f));
+        var tint = _previewAffordable
+            ? new Color(1f, 0.9f, 0.45f, pulse)
+            : new Color(1f, 0.32f, 0.26f, pulse);
+
+        if (span > FractionEpsilon)
+        {
+            ApplyMiddleSegmentClip(_previewClip, _previewSprite, after, span);
+            _previewSprite.Modulate = tint;
+        }
+        else
+        {
+            _previewClip.Visible = false;
+        }
+
+        if (current > FractionEpsilon)
+            PlaceBarMarker(_previewMarkerClip, _previewMarker, after, new Color(tint.R, tint.G, tint.B, 1f));
+        else
+            _previewMarkerClip.Visible = false;
+
+        var shown = Mathf.Max(0, Mathf.RoundToInt(percent));
+        RebuildPreviewReadout(shown);
+        _previewReadout.Visible = true;
+        _previewReadout.Modulate = new Color(tint.R, tint.G, tint.B, 1f);
+        var mid = span > FractionEpsilon ? (current + after) * 0.5f : Mathf.Max(current, 0.04f);
+        var readoutH = PreviewReadoutHeight / UiScale;
+        var y = Mathf.Clamp(
+            _barOrigin.Y + BarSize.Y * (1f - mid) - readoutH * 0.5f,
+            _barOrigin.Y,
+            _barOrigin.Y + BarSize.Y - readoutH);
+        _previewReadout.Position = new Vector2(_barOrigin.X + BarSize.X + 4f, y) * UiScale;
     }
 
-    /// <summary>平行四边形条在距顶部 y 处的内缘水平弦（left, width），按 tensionbar 像素边界推导。</summary>
-    private static (float left, float width) GetBarInteriorChordAtYFromTop(float yFromTop)
+    /// <summary>烤好黑边之后的读数高度（屏幕像素）。数字高 18×2，上下各 2px 黑边。</summary>
+    private static float PreviewReadoutHeight =>
+        DigitSize.Y * TpOutlinedGlyph.Scale + TpOutlinedGlyph.OutlinePx * 2f;
+
+    /// <summary>
+    /// 跟手牌徽章同一套烤黑边的像素图。减号是按数字笔画生成的 8×2 白条。
+    /// 整行乘色，贴图里的黑保持黑色。
+    /// </summary>
+    private void RebuildPreviewReadout(int percent)
     {
-        var width = BarSize.X;
-        yFromTop = Mathf.Clamp(yFromTop, 0f, BarSize.Y - 1f);
+        if (_previewShown == percent && _previewReadout.GetChildCount() > 0)
+            return;
 
-        if (yFromTop < BarTopTaperEndY)
+        _previewShown = percent;
+        foreach (var child in _previewReadout.GetChildren())
         {
-            var left = BarTopTaperEndY - yFromTop;
-            return (left, width - left);
+            _previewReadout.RemoveChild(child);
+            child.QueueFree();
         }
 
-        if (yFromTop >= BarBottomTaperStartY)
+        var pad = (float)TpOutlinedGlyph.OutlinePx;
+        var digitContent = DigitSize * TpOutlinedGlyph.Scale;
+        var percentContent = PercentSize * TpOutlinedGlyph.Scale;
+        var minusContent = TpOutlinedGlyph.MinusSourceSize * TpOutlinedGlyph.Scale;
+        var contentY = pad;
+        var x = pad;
+        AddOutlinedPreviewGlyph(
+            TpOutlinedGlyph.Minus(),
+            null,
+            new Vector2(x, contentY + (digitContent.Y - minusContent.Y) * 0.5f),
+            minusContent);
+        x += minusContent.X + pad;
+
+        foreach (var ch in percent.ToString())
         {
-            var chordWidth = BarBottomTaperStartY + (BarSize.X - 1f) - yFromTop;
-            return (0f, chordWidth);
+            if (ch is < '0' or > '9')
+                continue;
+
+            var path = DanmakuTpBarAssets.DigitPath(ch - '0');
+            AddOutlinedPreviewGlyph(TpOutlinedGlyph.FromPath(path), path, new Vector2(x, contentY), digitContent);
+            x += digitContent.X + pad;
         }
 
-        return (0f, width);
+        AddOutlinedPreviewGlyph(
+            TpOutlinedGlyph.FromPath(DanmakuTpBarAssets.PercentSign),
+            DanmakuTpBarAssets.PercentSign,
+            new Vector2(x, contentY + (digitContent.Y - percentContent.Y) * 0.5f),
+            percentContent);
+        x += percentContent.X + pad;
+
+        var size = new Vector2(x, contentY + digitContent.Y + pad);
+        _previewReadout.CustomMinimumSize = size;
+        _previewReadout.Size = size;
+    }
+
+    /// <summary>黑边已经在贴图里。控件从字形外沿往里收 <see cref="TpOutlinedGlyph.OutlinePx"/>。</summary>
+    private void AddOutlinedPreviewGlyph(Texture2D? texture, string? fallbackPath, Vector2 contentPos, Vector2 contentSize)
+    {
+        var pad = TpOutlinedGlyph.OutlinePx;
+        if (texture != null)
+        {
+            var size = contentSize + new Vector2(pad * 2f, pad * 2f);
+            _previewReadout.AddChildSafely(CreateScaledSprite(texture, contentPos - new Vector2(pad, pad), size));
+            return;
+        }
+
+        if (fallbackPath == null)
+            return;
+
+        _previewReadout.AddChildSafely(CreateScaledSprite(TryLoadTexture(fallbackPath), contentPos, contentSize));
+    }
+
+    private static TextureRect CreateScaledSprite(Texture2D? texture, Vector2 position, Vector2 size) =>
+        new()
+        {
+            Position = position,
+            Size = size,
+            CustomMinimumSize = size,
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+
+    /// <summary>标记按不透明平行四边形裁切，尖端空边和画布外都不许露出来。</summary>
+    private void ApplyMarkerClip(float markerFraction) =>
+        PlaceBarMarker(_markerClip, _fillMarker, markerFraction, Colors.White);
+
+    private void PlaceBarMarker(Control clip, TextureRect marker, float markerFraction, Color tint)
+    {
+        var yFromTop = BarSize.Y * (1f - Mathf.Clamp(markerFraction, 0f, 1f));
+        var markerTop = yFromTop - MarkerSize.Y * 0.5f;
+        var maxTop = BarOpaqueBottom - MarkerSize.Y + 1f;
+        markerTop = Mathf.Clamp(markerTop, BarOpaqueTop, maxTop);
+
+        var topRow = Mathf.Clamp(Mathf.FloorToInt(markerTop), BarOpaqueTop, BarOpaqueBottom);
+        var bottomRow = Mathf.Clamp(
+            Mathf.FloorToInt(markerTop + MarkerSize.Y - 0.001f),
+            BarOpaqueTop,
+            BarOpaqueBottom);
+        if (!TryOpaqueSpan(topRow, bottomRow, out var left, out var chordWidth))
+        {
+            clip.Visible = false;
+            return;
+        }
+
+        var width = Mathf.Min(MarkerSize.X, chordWidth);
+        clip.Visible = true;
+        clip.ClipContents = true;
+        clip.Position = new Vector2(_barOrigin.X + left, _barOrigin.Y + markerTop);
+        clip.Size = new Vector2(width, MarkerSize.Y);
+        marker.Position = Vector2.Zero;
+        marker.Size = new Vector2(width, MarkerSize.Y);
+        marker.StretchMode = TextureRect.StretchModeEnum.Scale;
+        marker.Modulate = tint;
+    }
+
+    /// <summary>y 行上不透明条的闭区间 [left, right]。空边返回 false。</summary>
+    private static bool TryOpaqueChord(int y, out int left, out int right)
+    {
+        if (y < BarOpaqueTop || y > BarOpaqueBottom)
+        {
+            left = 0;
+            right = -1;
+            return false;
+        }
+
+        if (y < 23)
+        {
+            left = 26 - y;
+            right = BarOpaqueRight;
+        }
+        else if (y >= 174)
+        {
+            left = BarOpaqueLeft;
+            right = 194 - y;
+        }
+        else
+        {
+            left = BarOpaqueLeft;
+            right = BarOpaqueRight;
+        }
+
+        return right >= left;
+    }
+
+    /// <summary>标记盖住的每一行的交集。取最窄的那一段，尖端就不会被 19px 的标记撑出去。</summary>
+    private static bool TryOpaqueSpan(int y0, int y1, out int left, out int width)
+    {
+        left = 0;
+        width = 0;
+        if (y1 < y0)
+            (y0, y1) = (y1, y0);
+
+        var spanLeft = int.MinValue;
+        var spanRight = int.MaxValue;
+        var any = false;
+        for (var y = y0; y <= y1; y++)
+        {
+            if (!TryOpaqueChord(y, out var rowLeft, out var rowRight))
+                continue;
+
+            any = true;
+            if (rowLeft > spanLeft)
+                spanLeft = rowLeft;
+
+            if (rowRight < spanRight)
+                spanRight = rowRight;
+        }
+
+        if (!any || spanRight < spanLeft)
+            return false;
+
+        left = spanLeft;
+        width = spanRight - spanLeft + 1;
+        return width >= 1;
     }
 
     /// <summary>自底向上填充 [0, heightFraction]。</summary>
@@ -587,9 +914,30 @@ internal sealed class DanmakuTpBar
         var height = spanFraction * BarSize.Y;
         var top = (baseFraction + spanFraction) * BarSize.Y;
         clip.Visible = true;
+        clip.ClipContents = true;
         clip.Size = new Vector2(BarSize.X, height);
         clip.Position = new Vector2(_barOrigin.X, _barOrigin.Y + BarSize.Y - top);
         sprite.Position = new Vector2(0f, -(BarSize.Y - top));
+        ClampClipInsideBar(clip, sprite);
+    }
+
+    /// <summary>裁剪框不许超出条的 25×196。裁掉上沿时把贴图一起上移，切到的还是原来那一段。</summary>
+    private void ClampClipInsideBar(Control clip, TextureRect sprite)
+    {
+        var top = clip.Position.Y;
+        var bottom = top + clip.Size.Y;
+        var clippedTop = Mathf.Max(top, _barOrigin.Y);
+        var clippedBottom = Mathf.Min(bottom, _barOrigin.Y + BarSize.Y);
+        if (clippedBottom - clippedTop < 0.5f)
+        {
+            clip.Visible = false;
+            return;
+        }
+
+        var trimTop = clippedTop - top;
+        clip.Position = new Vector2(clip.Position.X, clippedTop);
+        clip.Size = new Vector2(Mathf.Min(clip.Size.X, BarSize.X), clippedBottom - clippedTop);
+        sprite.Position = new Vector2(sprite.Position.X, sprite.Position.Y - trimTop);
     }
 
     /// <summary>条顶向下显示空条 [topFraction, topFraction + spanFraction]（fraction 自底计）。</summary>

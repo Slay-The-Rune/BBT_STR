@@ -1,5 +1,10 @@
 {
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "Oppression",
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play.",
-  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "Skills cost {Amount}% TP."
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "Skills cost {Amount}% TP.",
+  "BBT_STR_ENTANGLED_TP.description": "Costs {energyPrefix:energyIcons(1)} more. Playing it also costs [blue]{PercentPerEnergy}[/blue]% [orange]TP[/orange] per {energyPrefix:energyIcons(1)} of its final Energy cost.",
+  "BBT_STR_ENTANGLED_TP.powerDescription": "For {Amount} turns, Attacks cost {energyPrefix:energyIcons(1)} more. An Entangled Attack also costs [blue]{PercentPerEnergy}[/blue]% [orange]TP[/orange] per {energyPrefix:energyIcons(1)} of its final Energy cost.",
+  "BBT_STR_ENTANGLED_TP.cardBadge": "{Amount}%",
+  "BBT_STR_ENTANGLED_TP.cardBadgeCaption": "TP",
+  "BBT_STR_ENTANGLED_TP.preview": "-{Amount}%"
 }
