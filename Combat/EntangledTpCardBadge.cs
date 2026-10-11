@@ -12,6 +12,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 手牌上的缠身 TP 费用。用 TP 条同一套像素数字，付得起是金色，不够变红。
+/// 数字和百分号另画一圈 1px 黑边，黑边不跟金色一起染色。
 /// </summary>
 internal static class EntangledTpCardBadge
 {
@@ -27,6 +28,22 @@ internal static class EntangledTpCardBadge
 
     /// <summary>数字和百分号按 2 倍整数缩放，和 TP 条的 UiScale 一致。Logo 原图像素较高，保持 1 倍。</summary>
     private const int GlyphScale = 2;
+
+    /// <summary>
+    /// 徽章本地坐标上的 1px 黑边。TP 条只给预览文字加字体描边，像素数字本身没有描边。
+    /// </summary>
+    private const int OutlinePx = 1;
+
+    private const string TintNodeName = "Tint";
+
+    private static readonly Color OutlineColor = Colors.Black;
+
+    private static readonly Vector2[] OutlineOffsets =
+    [
+        new(-1f, -1f), new(0f, -1f), new(1f, -1f),
+        new(-1f, 0f), new(1f, 0f),
+        new(-1f, 1f), new(0f, 1f), new(1f, 1f),
+    ];
 
     private static readonly Vector2 LogoSize = new(22f, 44f);
 
@@ -301,7 +318,14 @@ internal static class EntangledTpCardBadge
             RebuildGlyphs(badge, shown);
 
         var color = !affordable ? UnaffordableColor : shown <= 0 ? ZeroColor : AffordableColor;
-        badge.Glyphs.Modulate = color;
+        // 父节点保持白色，黑边才不会被金/灰/红乘掉。只染名为 Tint 的那一层。
+        badge.Glyphs.Modulate = Colors.White;
+        foreach (var child in badge.Glyphs.GetChildren())
+        {
+            if (child.Name.ToString() == TintNodeName && child is CanvasItem tint)
+                tint.Modulate = color;
+        }
+
         badge.SyncedPercent = shown;
         badge.SyncedAffordable = affordable;
     }
@@ -315,44 +339,63 @@ internal static class EntangledTpCardBadge
             child.QueueFree();
         }
 
-        var digitHeight = DigitSize.Y * GlyphScale;
-        var rowHeight = Mathf.Max(LogoSize.Y, digitHeight);
+        var digitDraw = DigitSize * GlyphScale;
+        var percentDraw = PercentSize * GlyphScale;
+        var rowHeight = Mathf.Max(LogoSize.Y, digitDraw.Y);
         var x = 0f;
-        glyphs.AddChildSafely(MakeSprite(
+        var logo = MakeSprite(
             DanmakuTpBarAssets.TpLogo,
             new Vector2(x, Mathf.Round((rowHeight - LogoSize.Y) * 0.5f)),
-            LogoSize));
+            LogoSize);
+        logo.Name = TintNodeName;
+        glyphs.AddChildSafely(logo);
         x += LogoSize.X + GlyphScale;
 
         var digits = percent.ToString();
-        var digitY = Mathf.Round((rowHeight - digitHeight) * 0.5f);
+        var digitY = Mathf.Round((rowHeight - digitDraw.Y) * 0.5f);
+        var drewDigit = false;
         foreach (var ch in digits)
         {
             if (ch is < '0' or > '9')
                 continue;
 
-            glyphs.AddChildSafely(MakeSprite(
-                DanmakuTpBarAssets.DigitPath(ch - '0'),
-                new Vector2(x, digitY),
-                DigitSize * GlyphScale));
-            x += DigitSize.X * GlyphScale + 1f;
+            AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.DigitPath(ch - '0'), new Vector2(x, digitY), digitDraw);
+            x += digitDraw.X + OutlinePx;
+            drewDigit = true;
         }
 
-        if (x > LogoSize.X)
-            x -= 1f;
+        if (drewDigit)
+            x -= OutlinePx;
 
         x += GlyphScale;
-        glyphs.AddChildSafely(MakeSprite(
-            DanmakuTpBarAssets.PercentSign,
-            new Vector2(x, digitY),
-            PercentSize * GlyphScale));
-        x += PercentSize.X * GlyphScale;
+        AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.PercentSign, new Vector2(x, digitY), percentDraw);
+        x += percentDraw.X + OutlinePx;
 
         var size = new Vector2(x, rowHeight);
         glyphs.Size = size;
         glyphs.CustomMinimumSize = size;
         badge.Root.Size = size;
         badge.Root.CustomMinimumSize = size;
+    }
+
+    /// <summary>
+    /// 八个方向各偏 1px 画黑色副本，再把原图像素叠在上面。副本不命名为 Tint，染色不会碰到它。
+    /// </summary>
+    private static void AddOutlinedGlyph(Control parent, string path, Vector2 position, Vector2 size)
+    {
+        foreach (var offset in OutlineOffsets)
+        {
+            var outline = MakeSprite(path, position + offset * (float)OutlinePx, size);
+            outline.Name = "Outline";
+            outline.Modulate = OutlineColor;
+            outline.ZIndex = 0;
+            parent.AddChildSafely(outline);
+        }
+
+        var tint = MakeSprite(path, position, size);
+        tint.Name = TintNodeName;
+        tint.ZIndex = 1;
+        parent.AddChildSafely(tint);
     }
 
     private static TextureRect MakeSprite(string path, Vector2 position, Vector2 size) =>
