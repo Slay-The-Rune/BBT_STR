@@ -6,7 +6,9 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace BBT_STR.Combat;
 
@@ -99,8 +101,9 @@ internal static class EntangledTpCardBadge
         {
             _hoveredCard = null;
             _hoverOwner = null;
-            DanmakuTpBarHost.ClearEntanglePreview();
         }
+
+        PushHoverPreview();
     }
 
     internal static void NotifyHover(Control owner, CardModel? card)
@@ -123,7 +126,8 @@ internal static class EntangledTpCardBadge
 
         _hoverOwner = null;
         _hoveredCard = null;
-        DanmakuTpBarHost.ClearEntanglePreview();
+        // 拖出瞄准箭头时悬停提示会被摘掉。正在打出的牌还在，预览不能跟着悬停一起消失。
+        PushHoverPreview();
     }
 
     internal static void Tick()
@@ -180,18 +184,40 @@ internal static class EntangledTpCardBadge
 
     private static void PushHoverPreview()
     {
-        var card = _hoveredCard;
+        var card = DraggingCard() ?? _hoveredCard;
         if (card?.Owner?.PlayerCombatState == null
             || !EntangledTpCost.TryGetSpendPercent(card, out var percent, out var affordable)
             || percent <= 0.001f)
         {
-            if (_hoveredCard != null || _hoverOwner != null)
-                DanmakuTpBarHost.ClearEntanglePreview();
-
+            DanmakuTpBarHost.ClearEntanglePreview();
             return;
         }
 
         DanmakuTpBarHost.SetEntanglePreview(percent, affordable);
+    }
+
+    /// <summary>
+    /// 拖牌和瞄准箭头期间，牌不在悬停里。手牌把 <see cref="NCardPlay"/> 挂成子节点，
+    /// <see cref="NPlayerHand.InCardPlay"/> 在打出、取消或回到手牌（节点被释放）后变为 false。
+    /// </summary>
+    private static CardModel? DraggingCard()
+    {
+        var hand = NCombatRoom.Instance?.Ui?.Hand;
+        if (hand == null || !GodotObject.IsInstanceValid(hand) || !hand.InCardPlay)
+            return null;
+
+        var count = hand.GetChildCount();
+        for (var i = 0; i < count; i++)
+        {
+            if (hand.GetChild(i) is not NCardPlay play || !GodotObject.IsInstanceValid(play))
+                continue;
+
+            var card = play.Holder?.CardModel;
+            if (card != null)
+                return card;
+        }
+
+        return null;
     }
 
     /// <summary>

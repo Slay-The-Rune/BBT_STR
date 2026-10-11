@@ -101,7 +101,7 @@ internal static class EntangledTpCardBadgeFreePatch
     private static void Postfix(NCard __instance) => EntangledTpCardBadge.OnCardFreed(__instance);
 }
 
-/// <summary>悬停或选中卡牌时，让 TP 条预览即将被缠身扣掉的一段。</summary>
+/// <summary>悬停卡牌时让 TP 条预览即将被缠身扣掉的一段。拖牌和瞄准由手牌上的 NCardPlay 维持。</summary>
 [HarmonyPatch]
 internal static class EntangledTpHoverTipPatch
 {
