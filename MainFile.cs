@@ -37,6 +37,7 @@ public partial class MainFile : Node
             pckFolders: File.Exists(pckPath) ? [pckPath] : null,
             resourceAssembly: assembly);
         StrAchievementLoc.Register(i18N);
+        EntangledTpLoc.Register();
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "cards", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "card_keywords", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "powers", replaceExisting: true);
