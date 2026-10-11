@@ -48,43 +48,17 @@ internal static class EntangledTpLoc
         }
     }
 
-    internal static LocString Description(AbstractModel model, string vanilla) =>
-        Compose(DescriptionKey, model, vanilla, tpPercent: 0);
+    internal static LocString Description(AbstractModel model) =>
+        Compose(DescriptionKey, model, tpPercent: 0);
 
-    internal static LocString ExtraCardText(AbstractModel model, string vanilla, int tpPercent) =>
-        Compose(ExtraCardTextKey, model, vanilla, tpPercent);
+    internal static LocString ExtraCardText(AbstractModel model, int tpPercent) =>
+        Compose(ExtraCardTextKey, model, tpPercent);
 
-    internal static LocString PowerDescription(AbstractModel model, string vanilla) =>
-        Compose(PowerDescriptionKey, model, vanilla, tpPercent: 0);
+    internal static LocString PowerDescription(PowerModel model) =>
+        Compose(PowerDescriptionKey, model, tpPercent: 0, turns: model.Amount);
 
     internal static string Preview(int percent) =>
         Format(PreviewKey, ("Amount", percent.ToString()));
-
-    internal static string SafeFormatted(LocString? loc)
-    {
-        if (loc == null)
-            return "";
-
-        try
-        {
-            var formatted = loc.GetFormattedText();
-            if (!string.IsNullOrWhiteSpace(formatted))
-                return formatted;
-        }
-        catch
-        {
-            // 原版占位符还没填完时退回原文。
-        }
-
-        try
-        {
-            return loc.GetRawText() ?? "";
-        }
-        catch
-        {
-            return "";
-        }
-    }
 
     private static void TryMergeIntoAfflictions()
     {
@@ -123,17 +97,14 @@ internal static class EntangledTpLoc
     private static string CurrentLanguage() =>
         Achievements.StrAchievementLoc.IsZhs ? "zhs" : "eng";
 
-    private static LocString Compose(string key, AbstractModel model, string vanilla, int tpPercent)
+    private static LocString Compose(string key, AbstractModel model, int tpPercent, decimal? turns = null)
     {
         var loc = new LocString(AfflictionTable, key);
-        var prefix = vanilla ?? "";
-        if (key == ExtraCardTextKey && prefix.Length > 0)
-            prefix = prefix.TrimEnd() + "\n";
-
-        loc.Add("Vanilla", prefix);
         loc.Add("PercentPerEnergy", (int)EntangledTpCost.PercentPerEnergy);
         loc.Add("TpPercent", tpPercent);
-        loc.Add("Amount", tpPercent);
+        if (turns != null)
+            loc.Add("Amount", turns.Value);
+
         loc.Add("energyPrefix", EnergyPrefix(model));
         return loc;
     }
@@ -189,12 +160,12 @@ internal static class EntangledTpLoc
         return key switch
         {
             DescriptionKey => zhs
-                ? $"打出时，每点能量额外消耗{perEnergy}%TP。攻击牌额外消耗1点能量。"
-                : $"Playing it costs an extra {perEnergy}% TP per Energy. Attacks cost 1 more Energy.",
+                ? $"费用增加1点能量。打出时按此牌的最终能量费用，每点能量额外消耗{perEnergy}%TP。"
+                : $"Costs 1 more Energy. Playing it also costs {perEnergy}% TP per Energy of its final Energy cost.",
             ExtraCardTextKey => zhs ? "{TpPercent}%TP" : "{TpPercent}% TP",
             PowerDescriptionKey => zhs
-                ? $"被缠身的攻击牌打出时，每点能量额外消耗{perEnergy}%TP。攻击牌额外消耗1点能量。"
-                : $"Playing an Entangled Attack costs an extra {perEnergy}% TP per Energy. Attacks cost 1 more Energy.",
+                ? $"持续数回合，攻击牌的费用增加1点能量。被缠身的攻击牌打出时，按其最终能量费用，每点能量额外消耗{perEnergy}%TP。"
+                : $"For several turns, Attacks cost 1 more Energy. An Entangled Attack also costs {perEnergy}% TP per Energy of its final Energy cost.",
             CardBadgeKey => "{Amount}%",
             CardBadgeCaptionKey => "TP",
             PreviewKey => "-{Amount}%",

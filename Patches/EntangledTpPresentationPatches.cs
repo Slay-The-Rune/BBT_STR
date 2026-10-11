@@ -15,7 +15,7 @@ using MegaCrit.Sts2.Core.Nodes.HoverTips;
 
 namespace BBT_STR.Patches;
 
-/// <summary>缠身说明改成带上「每点能量 8% TP」，卡面数字在刷新时重画。</summary>
+/// <summary>缠结说明改成持续回合、+1 能量图标，以及按最终费用扣 TP。</summary>
 [HarmonyPatch(typeof(AfflictionModel), "DynamicDescription", MethodType.Getter)]
 internal static class EntangledDynamicDescriptionPatch
 {
@@ -25,8 +25,7 @@ internal static class EntangledDynamicDescriptionPatch
         if (__instance is not Entangled || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        var vanilla = EntangledTpLoc.SafeFormatted(__result);
-        __result = EntangledTpLoc.Description(__instance, vanilla);
+        __result = EntangledTpLoc.Description(__instance);
     }
 }
 
@@ -39,12 +38,11 @@ internal static class EntangledDynamicExtraCardTextPatch
         if (__instance is not Entangled || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        var vanilla = EntangledTpLoc.SafeFormatted(__result);
         var percent = 0;
         if (__instance.Card is { } card && EntangledTpCost.TryGetSpendPercent(card, out var spend, out _))
             percent = Mathf.RoundToInt(spend);
 
-        __result = EntangledTpLoc.ExtraCardText(__instance, vanilla, percent);
+        __result = EntangledTpLoc.ExtraCardText(__instance, percent);
     }
 }
 
@@ -71,7 +69,7 @@ internal static class TangledPowerDescriptionPatch
         if (power is not TangledPower || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        result = EntangledTpLoc.PowerDescription(power, EntangledTpLoc.SafeFormatted(result));
+        result = EntangledTpLoc.PowerDescription(power);
     }
 }
 
@@ -84,7 +82,7 @@ internal static class TangledPowerSmartDescriptionPatch
         if (__instance is not TangledPower || !DanmakuTpCardSupport.IsTpBarActive)
             return;
 
-        __result = EntangledTpLoc.PowerDescription(__instance, EntangledTpLoc.SafeFormatted(__result));
+        __result = EntangledTpLoc.PowerDescription(__instance);
     }
 }
 

@@ -2,17 +2,17 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Afflictions;
-using MegaCrit.Sts2.Core.Models.Powers;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 缠身的第二效果：打出攻击牌时，按能量费用扣 TP。缠结本身增加的能量不计入。
-/// 打击 1 费扣 8% TP；X 费扣 (8×X)% TP。0 费不扣。
+/// 缠身的第二效果：打出攻击牌时，按最终能量费用扣 TP。
+/// 含缠结自己的 +1，以及预借时间等其它加减费。打击在缠结后是 2 费，扣 6% TP。
+/// X 费打出前按当前能量预估，扣费时用实际打出的 X。0 费不扣。
 /// </summary>
 internal static class EntangledTpCost
 {
-    internal const float PercentPerEnergy = 8f;
+    internal const float PercentPerEnergy = 3f;
 
     /// <summary>
     /// 这张牌现在打出会扣多少 TP。不适用时返回 false。
@@ -63,7 +63,7 @@ internal static class EntangledTpCost
         if (card.EnergyCost.CostsX)
             return Math.Max(0, card.Owner?.PlayerCombatState?.Energy ?? 0);
 
-        return PrintedEnergyUnits(card);
+        return FinalEnergyUnits(card);
     }
 
     /// <summary>能量已经扣过：X 用实际打出的 X。</summary>
@@ -72,15 +72,10 @@ internal static class EntangledTpCost
         if (card.EnergyCost.CostsX)
             return Math.Max(0, card.ResolveEnergyXValue());
 
-        return PrintedEnergyUnits(card);
+        return FinalEnergyUnits(card);
     }
 
-    private static int PrintedEnergyUnits(CardModel card)
-    {
-        var cost = card.EnergyCost.GetWithModifiers(CostModifiers.All);
-        if (card.Owner?.Creature.GetPower<TangledPower>() is { } tangled)
-            cost = Math.Max(0, cost - (int)tangled.Amount);
-
-        return Math.Max(0, cost);
-    }
+    /// <summary>牌面上的最终能量费用，含缠结 +1 和其它费用修正。</summary>
+    private static int FinalEnergyUnits(CardModel card) =>
+        Math.Max(0, card.EnergyCost.GetWithModifiers(CostModifiers.All));
 }
