@@ -2,9 +2,9 @@
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "压迫",
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "打出技能牌消耗{Amount}% TP。",
-  "BBT_STR_ENTANGLED_TP.description": "{Vanilla}\n打出时，每点能量额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]（不含缠结增加的能量；X费按当前能量）。TP不足则无法打出。",
+  "BBT_STR_ENTANGLED_TP.description": "{Vanilla}\n打出时，每点能量额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]。攻击牌的能量额外消耗1点。",
   "BBT_STR_ENTANGLED_TP.extraCardText": "{Vanilla}{TpPercent}%TP",
-  "BBT_STR_ENTANGLED_TP.powerDescription": "{Vanilla}\n被缠身的攻击牌打出时，每点能量额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]（不含缠结增加的能量；X费按打出时实际消耗的能量）。TP不足则无法打出。",
+  "BBT_STR_ENTANGLED_TP.powerDescription": "{Vanilla}\n被缠身的攻击牌打出时，每点能量额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]。攻击牌的能量额外消耗1点。",
   "BBT_STR_ENTANGLED_TP.cardBadge": "{Amount}%",
   "BBT_STR_ENTANGLED_TP.cardBadgeCaption": "TP",
   "BBT_STR_ENTANGLED_TP.preview": "-{Amount}%"
