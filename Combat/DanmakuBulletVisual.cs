@@ -31,6 +31,7 @@ internal static class DanmakuBulletVisual
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CreateVisual(data),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CreateVisual(data),
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.CreateVisual(data),
+            DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CreateVisual(data),
             _ => CreateLegacy(data),
         };
 
@@ -124,6 +125,12 @@ internal static class DanmakuBulletVisual
         if (data.TypeId == DanmakuGreenSpearBullet.TypeId)
         {
             DanmakuGreenSpearBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
+        {
+            DanmakuVineShamblerGraspingVinesBullet.SyncVisual(node, data);
             return;
         }
 

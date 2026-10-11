@@ -62,12 +62,12 @@ internal static class TangledPowerBindTpBarPatch
     [HarmonyPrefix]
     private static void Prefix(TangledPower __instance)
     {
-        if (IsLocal(__instance.Owner))
+        if (__instance.Owner?.Player is Player player && LocalContext.IsMe(player))
+        {
             DanmakuTpBarHost.SetEntangled(true);
+            EntangledTpCardBadge.Refresh(player);
+        }
     }
-
-    private static bool IsLocal(Creature? owner) =>
-        owner?.Player is Player player && LocalContext.IsMe(player);
 }
 
 [HarmonyPatch(typeof(TangledPower), nameof(TangledPower.AfterRemoved))]
@@ -77,6 +77,9 @@ internal static class TangledPowerUnbindTpBarPatch
     private static void Postfix(Creature oldOwner)
     {
         if (oldOwner.Player is Player player && LocalContext.IsMe(player))
+        {
             DanmakuTpBarHost.SetEntangled(false);
+            EntangledTpCardBadge.Refresh(player);
+        }
     }
 }

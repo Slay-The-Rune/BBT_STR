@@ -90,7 +90,7 @@ internal static class DanmakuVineShamblerChompPattern
             if (soul.BoundPlayerNetId is not ulong netId)
                 continue;
 
-            var center = soul.GetMovementWorldRect().GetCenter();
+            var center = soul.GetPlayableClampWorldRect().GetCenter();
             if (!DanmakuVineShamblerChompGeometry.ContainsPoint(previous, center)
                 || DanmakuVineShamblerChompGeometry.ContainsPoint(next, center))
                 continue;
@@ -283,16 +283,16 @@ internal static class DanmakuVineShamblerChompPattern
 
     private static bool Overlaps(DanmakuSoul soul, Vector2[] polygon)
     {
-        var rect = soul.GetMovementWorldRect();
+        var rect = soul.GetPlayableClampWorldRect();
         return DanmakuVineShamblerChompGeometry.ContainsPoint(polygon, rect.GetCenter())
             || DanmakuVineShamblerChompGeometry.RectOverlapsPolygon(rect, polygon);
     }
 
-    private static Vector2 CenterOf(DanmakuSoul soul) => soul.GetMovementWorldRect().GetCenter();
+    private static Vector2 CenterOf(DanmakuSoul soul) => soul.GetPlayableClampWorldRect().GetCenter();
 
     private static void PlaceCenter(DanmakuSoul soul, Vector2 center)
     {
-        var bounds = soul.GetMovementBoundsInNode();
+        var bounds = soul.GetPlayableClampBoundsInNode();
         soul.Node.Position = center - bounds.GetCenter();
     }
 

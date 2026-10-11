@@ -174,6 +174,37 @@ internal static class DanmakuGreenSoulGameplay
         return DanmakuRotatedHitbox.IntersectsAabb(center, size, rotation, bullet.GetHitbox());
     }
 
+    /// <summary>护盾是否挡住这块区域。紧绕藤蔓按藤段询问，挡住的那一段不判伤，藤本身不消失。</summary>
+    internal static bool ShieldCovers(Rect2 aabb)
+    {
+        if (!IsActive || aabb.Size == Vector2.Zero)
+            return false;
+
+        if (!TryGetShieldObb(out var center, out var size, out var rotation))
+            return false;
+
+        return DanmakuRotatedHitbox.IntersectsAabb(center, size, rotation, aabb);
+    }
+
+    /// <summary>护盾挡住藤段时给一次格挡反馈。调用方保证每根藤只进一次。</summary>
+    internal static void NotifyShieldBlock(float grazePoints)
+    {
+        if (!IsActive)
+            return;
+
+        _justFlash = JustFlashStart;
+        _bump = BumpPx;
+        DanmakuCombatSounds.PlayGreenBlock();
+
+        var netId = DanmakuGreenSoulTurn.SoloNetId ?? LocalContext.NetId;
+        if (grazePoints <= 0f || netId is not ulong id)
+            return;
+
+        DanmakuTensionPoints.AddInternal(
+            BetPower.ApplyGrazeBonus(DanmakuGraze.FirstEntryTp(grazePoints), id),
+            id);
+    }
+
     internal static void CollectDebugHitboxes(Action<Rect2> add)
     {
         if (!IsActive || !TryGetShieldObb(out var center, out var size, out var rotation))
@@ -225,6 +256,7 @@ internal static class DanmakuGreenSoulGameplay
             DanmakuNibbitScratchBullet.TypeId => false,
             DanmakuSlimeTackleBullet.TypeId => false,
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.CanGreenBlock(bullet),
+            DanmakuVineShamblerGraspingVinesBullet.TypeId => false,
             _ => true,
         };
 

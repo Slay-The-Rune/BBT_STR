@@ -1,6 +1,7 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -35,7 +36,16 @@ internal static class DanmakuTpBarHost
     {
         _entangled = bound;
         _tpBar?.SetEntangled(bound);
+        if (!bound)
+            _tpBar?.ClearEntanglePreview();
     }
+
+    internal static void PlayEntangleDrain() => _tpBar?.PlayEntangleDrain();
+
+    internal static void SetEntanglePreview(float percent, bool affordable) =>
+        _tpBar?.SetEntanglePreview(percent, affordable);
+
+    internal static void ClearEntanglePreview() => _tpBar?.ClearEntanglePreview();
 
     internal static void Register()
     {
@@ -50,12 +60,24 @@ internal static class DanmakuTpBarHost
 
         EnsureOverlayHooks();
         EnsureAttached(room.Ui);
-
         _tpBarWantedVisible = true;
-        _hiddenForOverlay = false;
 
-        _tpBar!.SetCombatVisible(true);
-        ApplyWantedVisibilityRespectingOverlay();
+        if (IsOverlayBlocking())
+        {
+            _hiddenForOverlay = true;
+            if (_tpBar!.Node.Visible)
+                TaskHelper.RunSafely(_tpBar.PlaySlideOutToLeftAsync());
+            else
+                ApplyTpBarVisible(false);
+
+            return;
+        }
+
+        _hiddenForOverlay = false;
+        if (_tpBar!.IsSliding || _tpBar.Node.Visible)
+            return;
+
+        TaskHelper.RunSafely(_tpBar.PlaySlideInFromLeftAsync());
     }
 
     internal static async Task RevealWithSlideInAsync()
@@ -72,13 +94,16 @@ internal static class DanmakuTpBarHost
 
         if (IsOverlayBlocking())
         {
-            ApplyTpBarVisible(false);
             _hiddenForOverlay = true;
+            ApplyTpBarVisible(false);
             return;
         }
 
-        await _tpBar!.PlaySlideInFromLeftAsync();
-        ApplyWantedVisibilityRespectingOverlay();
+        _hiddenForOverlay = false;
+        if (_tpBar!.IsSliding || _tpBar.Node.Visible)
+            return;
+
+        await _tpBar.PlaySlideInFromLeftAsync();
     }
 
     internal static void Detach()
@@ -114,6 +139,7 @@ internal static class DanmakuTpBarHost
     {
         try
         {
+            KeepAliveForSlideOut(bar);
             await bar.PlaySlideOutToLeftAsync();
         }
         finally
@@ -121,6 +147,24 @@ internal static class DanmakuTpBarHost
             if (GodotObject.IsInstanceValid(bar.Node))
                 bar.Node.QueueFree();
         }
+    }
+
+    /// <summary>战斗 UI 卸掉时条还要滑出，先挂到游戏根上，并且不要再抬到全局最上层。</summary>
+    private static void KeepAliveForSlideOut(DanmakuTpBar bar)
+    {
+        if (!GodotObject.IsInstanceValid(bar.Node) || NGame.Instance is not Control game)
+            return;
+
+        if (bar.Node.GetParent() == game)
+            return;
+
+        var global = bar.Node.GlobalPosition;
+        bar.Node.GetParent()?.RemoveChild(bar.Node);
+        bar.Node.TopLevel = false;
+        bar.Node.ZAsRelative = true;
+        bar.Node.ZIndex = 0;
+        game.AddChildSafely(bar.Node);
+        bar.Node.GlobalPosition = global;
     }
 
     private static void EnsureAttached(Control parent)
@@ -134,11 +178,28 @@ internal static class DanmakuTpBarHost
         _tpBar = DanmakuTpBar.Create();
         _tpBar.SetEntangled(_entangled);
         _tpBar.Node.Visible = false;
-        _tpBar.Node.TopLevel = true;
-        _tpBar.Node.ZAsRelative = false;
-        _tpBar.Node.ZIndex = 128;
+        // 绝对 Z>0 会盖住 GlobalUi、地图、手牌和暂停菜单。跟战斗框一样留在房间 UI 里。
+        _tpBar.Node.TopLevel = false;
+        _tpBar.Node.ZAsRelative = true;
+        _tpBar.Node.ZIndex = 0;
         parent.AddChildSafely(_tpBar.Node);
-        parent.MoveChildSafely(_tpBar.Node, parent.GetChildCount() - 1);
+        PlaceBehindHand(parent, _tpBar.Node);
+    }
+
+    private static void PlaceBehindHand(Control parent, Control bar)
+    {
+        for (var i = 0; i < parent.GetChildCount(); i++)
+        {
+            var child = parent.GetChild(i);
+            if (child == bar)
+                continue;
+
+            if (child.Name.ToString().Contains("Hand", StringComparison.OrdinalIgnoreCase))
+            {
+                parent.MoveChildSafely(bar, i);
+                return;
+            }
+        }
     }
 
     private static void EnsureOverlayHooks()
@@ -173,23 +234,6 @@ internal static class DanmakuTpBarHost
         NCapstoneContainer.Instance?.InUse == true
         || NMapScreen.Instance?.IsOpen == true;
 
-    private static void ApplyWantedVisibilityRespectingOverlay()
-    {
-        if (_tpBar == null)
-            return;
-
-        if (!IsOverlayBlocking())
-        {
-            ApplyTpBarVisible(true);
-            _hiddenForOverlay = false;
-        }
-        else
-        {
-            ApplyTpBarVisible(false);
-            _hiddenForOverlay = true;
-        }
-    }
-
     private static void SyncOverlayVisibility()
     {
         if (_tpBar == null || !GodotObject.IsInstanceValid(_tpBar.Node))
@@ -199,16 +243,20 @@ internal static class DanmakuTpBarHost
 
         if (blocking)
         {
-            if (_tpBarWantedVisible && (_tpBar.Node.Visible || !_hiddenForOverlay))
+            if (_tpBarWantedVisible && !_hiddenForOverlay)
             {
-                ApplyTpBarVisible(false);
                 _hiddenForOverlay = true;
+                if (_tpBar.Node.Visible)
+                    TaskHelper.RunSafely(_tpBar.PlaySlideOutToLeftAsync());
+                else
+                    ApplyTpBarVisible(false);
             }
         }
         else if (_hiddenForOverlay && _tpBarWantedVisible)
         {
-            ApplyTpBarVisible(true);
             _hiddenForOverlay = false;
+            if (!_tpBar.Node.Visible || _tpBar.IsSliding)
+                TaskHelper.RunSafely(_tpBar.PlaySlideInFromLeftAsync());
         }
     }
 

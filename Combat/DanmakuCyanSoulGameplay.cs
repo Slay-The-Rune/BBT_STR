@@ -161,7 +161,7 @@ internal static class DanmakuCyanSoulGameplay
             return;
         }
 
-        var allowed = soul.GetAllowedNodePositionRect();
+        var allowed = soul.GetAllowedNodePositionRectFor(soul.GetPlayableClampBoundsInNode());
         var pos = soul.Node.Position;
         pos.X = Mathf.Clamp(pos.X, allowed.Position.X, allowed.End.X);
         pos.Y = Mathf.Clamp(pos.Y, allowed.Position.Y, allowed.End.Y);

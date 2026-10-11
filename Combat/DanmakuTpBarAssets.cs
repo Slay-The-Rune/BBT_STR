@@ -18,8 +18,13 @@ internal static class DanmakuTpBarAssets
 
     internal const string Marker = Root + "/bar/tensionmarker.png";
 
+    /// <summary>缠结时绕在 TP 条外侧的藤蔓（191×877）。</summary>
+    internal const string EntangledVinesWrap = "res://BBT_STR/images/overlays/entangled/TP_ent.png";
+
     /// <summary>缠结时盖在 TP 条上的藤蔓，像素尺寸与 <c>tensionbar</c> 相同。</summary>
     internal const string EntangledVines = "res://BBT_STR/images/overlays/entangled/TP_ent_b.png";
+
+    internal const string BadgeFont = "res://BBT_STR/fonts/VonwaonBitmap-16px/VonwaonBitmap-16px.ttf";
 
     internal const string TpLogo = Root + "/bar/tplogo.png";
 

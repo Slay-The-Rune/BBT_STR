@@ -14,7 +14,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 藤蔓蹒跚者意图：挥击改为单次 6(7)，大啃改为 9。紧绕藤蔓原版已是 8(9) + 缠结 1。
+/// 藤蔓蹒跚者意图：挥击改为单次 6(7)，大啃改为 9。紧绕藤蔓保持原版 8(9) + 缠结 1，弹幕 <c>id=49</c>。
 /// </summary>
 internal static class VineShamblerIntents
 {
@@ -22,6 +22,10 @@ internal static class VineShamblerIntents
         AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6);
 
     internal const int ChompDamage = 9;
+
+    /// <summary>紧绕藤蔓原版伤害：普通 8，致命敌人 9。缠结层数仍是 1。</summary>
+    internal static int GraspingVinesDamage =>
+        AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8);
 }
 
 [HarmonyPatch(typeof(VineShambler), "ChompDamage", MethodType.Getter)]
@@ -69,6 +73,26 @@ internal static class VineShamblerSwipeMovePatch
                 __instance,
                 DanmakuVineShamblerSwipePattern.PatternId,
                 VineShamblerIntents.SwipeDamage));
+        return false;
+    }
+}
+
+/// <summary>紧绕藤蔓进入弹幕 <c>id=49</c>。缠结由 pattern 挂上，TP 扣费沿用 <see cref="EntangledTpCost"/>。</summary>
+[HarmonyPatch(typeof(VineShambler), "GraspingVinesMove")]
+internal static class VineShamblerGraspingVinesMovePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(VineShambler __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        _ = targets;
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(
+                __instance,
+                DanmakuVineShamblerGraspingVinesPattern.PatternId,
+                VineShamblerIntents.GraspingVinesDamage));
         return false;
     }
 }

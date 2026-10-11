@@ -41,7 +41,7 @@ internal sealed class DanmakuSoul
     /// <summary>排出大激光等世界 VFX 之上，仍低于 TP / 死亡层。</summary>
     internal const int WorldVfxOverlayZIndex = 90;
 
-    /// <summary>判定点碰撞盒（移动 clamp 用）；与精灵图透明边距无关。</summary>
+    /// <summary>弹幕判定盒（16×16，居中）。框夹紧不用它，否则可见心会吃进框壁。</summary>
     internal static readonly Vector2 HitboxSize = new(16f, 16f);
 
     /// <summary>站立实体碰撞，对齐 <c>Player.normalHitbox</c>（8×11，脚底在原点）。</summary>
@@ -275,7 +275,7 @@ internal sealed class DanmakuSoul
 
         for (var i = 0; i < 4; i++)
         {
-            if (!DanmakuVineShamblerChompGeometry.TryPushRectInside(polygon, GetMovementWorldRect(), out var delta, out _))
+            if (!DanmakuVineShamblerChompGeometry.TryPushRectInside(polygon, GetPlayableClampWorldRect(), out var delta, out _))
                 break;
             if (delta.LengthSquared() < 0.01f)
                 break;
@@ -327,7 +327,7 @@ internal sealed class DanmakuSoul
             }
         }
 
-        if (!onGround && DanmakuVineShamblerChompGeometry.IsRestingOnFloor(polygon, GetMovementWorldRect(), 1.6f))
+        if (!onGround && DanmakuVineShamblerChompGeometry.IsRestingOnFloor(polygon, GetPlayableClampWorldRect(), 1.6f))
         {
             onGround = true;
             if (speedY > 0f)
@@ -340,7 +340,7 @@ internal sealed class DanmakuSoul
         if (_polygonPlayable is not { Length: >= 3 } polygon || direction == 0)
             return false;
 
-        return DanmakuVineShamblerChompGeometry.IsAgainstWall(polygon, GetMovementWorldRect(), direction, distance);
+        return DanmakuVineShamblerChompGeometry.IsAgainstWall(polygon, GetPlayableClampWorldRect(), direction, distance);
     }
 
     /// <summary>竖切半框时限制灵魂不得跨过中缝（中心点 X）。</summary>
@@ -545,18 +545,95 @@ internal sealed class DanmakuSoul
         return new Rect2(Node.Position + bounds.Position, bounds.Size);
     }
 
-    /// <summary>缩放后精灵在节点内的包围盒（移动限制用，保证与框壁相切的是可见心形）。</summary>
+    /// <summary>
+    /// 蓝魂移动 / 平台碰撞盒（站立或蹲下）。蔚蓝手感只认这只盒子。
+    /// 非蓝魂的战斗框夹紧不要用它：它比可见心更窄，贴边时心形外缘会吃进框壁。
+    /// </summary>
     internal Rect2 GetMovementBoundsInNode() =>
         _physicsDucking ? GetDuckingMovementBoundsInNode() : GetStandingMovementBoundsInNode();
 
-    /// <summary>可见心形在可玩区内的轴对齐包围盒（平台碰撞用）。</summary>
+    /// <summary>蓝魂移动碰撞盒的世界坐标（平台碰撞用）。</summary>
     internal Rect2 GetMovementWorldRect()
     {
         var bounds = GetMovementBoundsInNode();
         return new Rect2(Node.Position + bounds.Position, bounds.Size);
     }
 
-    /// <summary>蓝魂物理：节点 <c>Position</c> 允许的矩形（已扣可见包围）。</summary>
+    /// <summary>
+    /// 战斗框夹紧用的节点内包围。蓝魂保持当前移动碰撞盒；其余颜色用整颗绘制出来的心
+    /// （含黑描边，随缩放和旋转），贴边时外缘停在可玩区内侧。
+    /// </summary>
+    internal Rect2 GetPlayableClampBoundsInNode() =>
+        DanmakuBlueSoulGameplay.IsActive ? GetMovementBoundsInNode() : GetVisibleHeartBoundsInNode();
+
+    /// <summary>夹紧包围的世界坐标。蓝魂是蔚蓝碰撞盒，其余颜色是整颗心。</summary>
+    internal Rect2 GetPlayableClampWorldRect()
+    {
+        var bounds = GetPlayableClampBoundsInNode();
+        return new Rect2(Node.Position + bounds.Position, bounds.Size);
+    }
+
+    /// <summary>绘制中的心形在节点内的轴对齐包围（整张贴图，含黑描边）。</summary>
+    private Rect2 GetVisibleHeartBoundsInNode()
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return new Rect2(_visualOffset, _visualSize);
+
+        var content = new Rect2(Vector2.Zero, _sprite.Size);
+        var scale = _sprite.Scale;
+        var pivot = _sprite.PivotOffset;
+        var origin = _sprite.Position;
+        var rotation = _sprite.Rotation;
+        var min = MapHeartTexPoint(content.Position, origin, pivot, scale, rotation);
+        var max = min;
+        IncludeHeartTexPoint(
+            new Vector2(content.End.X, content.Position.Y),
+            origin,
+            pivot,
+            scale,
+            rotation,
+            ref min,
+            ref max);
+        IncludeHeartTexPoint(content.End, origin, pivot, scale, rotation, ref min, ref max);
+        IncludeHeartTexPoint(
+            new Vector2(content.Position.X, content.End.Y),
+            origin,
+            pivot,
+            scale,
+            rotation,
+            ref min,
+            ref max);
+
+        var size = max - min;
+        if (size.X < 1f || size.Y < 1f)
+            return new Rect2(GetHitboxOffsetInNode(), GetEffectiveHitboxSize());
+
+        return new Rect2(min, size);
+    }
+
+    private static Vector2 MapHeartTexPoint(
+        Vector2 texPoint,
+        Vector2 origin,
+        Vector2 pivot,
+        Vector2 scale,
+        float rotation) =>
+        origin + pivot + ((texPoint - pivot) * scale).Rotated(rotation);
+
+    private static void IncludeHeartTexPoint(
+        Vector2 texPoint,
+        Vector2 origin,
+        Vector2 pivot,
+        Vector2 scale,
+        float rotation,
+        ref Vector2 min,
+        ref Vector2 max)
+    {
+        var point = MapHeartTexPoint(texPoint, origin, pivot, scale, rotation);
+        min = new Vector2(Mathf.Min(min.X, point.X), Mathf.Min(min.Y, point.Y));
+        max = new Vector2(Mathf.Max(max.X, point.X), Mathf.Max(max.Y, point.Y));
+    }
+
+    /// <summary>蓝魂物理：节点 <c>Position</c> 允许的矩形（已扣当前移动碰撞盒）。</summary>
     internal Rect2 GetAllowedNodePositionRect() =>
         GetAllowedNodePositionRectFor(GetMovementBoundsInNode());
 
@@ -1290,7 +1367,7 @@ internal sealed class DanmakuSoul
             return;
         }
 
-        var bounds = GetMovementBoundsInNode();
+        var bounds = GetPlayableClampBoundsInNode();
         if (_hasRotatedPlayable)
         {
             ClampToRotatedRect(bounds);
