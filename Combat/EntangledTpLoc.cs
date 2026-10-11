@@ -17,8 +17,6 @@ internal static class EntangledTpLoc
 
     internal const string DescriptionKey = "BBT_STR_ENTANGLED_TP.description";
 
-    internal const string ExtraCardTextKey = "BBT_STR_ENTANGLED_TP.extraCardText";
-
     internal const string PowerDescriptionKey = "BBT_STR_ENTANGLED_TP.powerDescription";
 
     internal const string CardBadgeKey = "BBT_STR_ENTANGLED_TP.cardBadge";
@@ -50,9 +48,6 @@ internal static class EntangledTpLoc
 
     internal static LocString Description(AbstractModel model) =>
         Compose(DescriptionKey, model, tpPercent: 0);
-
-    internal static LocString ExtraCardText(AbstractModel model, int tpPercent) =>
-        Compose(ExtraCardTextKey, model, tpPercent);
 
     internal static LocString PowerDescription(PowerModel model) =>
         Compose(PowerDescriptionKey, model, tpPercent: 0, turns: model.Amount);
@@ -162,7 +157,6 @@ internal static class EntangledTpLoc
             DescriptionKey => zhs
                 ? $"费用增加1点能量。打出时按此牌的最终能量费用，每点能量额外消耗{perEnergy}%TP。"
                 : $"Costs 1 more Energy. Playing it also costs {perEnergy}% TP per Energy of its final Energy cost.",
-            ExtraCardTextKey => zhs ? "{TpPercent}%TP" : "{TpPercent}% TP",
             PowerDescriptionKey => zhs
                 ? $"持续数回合，攻击牌的费用增加1点能量。被缠身的攻击牌打出时，按其最终能量费用，每点能量额外消耗{perEnergy}%TP。"
                 : $"For several turns, Attacks cost 1 more Energy. An Entangled Attack also costs {perEnergy}% TP per Energy of its final Energy cost.",

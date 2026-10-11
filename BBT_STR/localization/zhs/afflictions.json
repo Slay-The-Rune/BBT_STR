@@ -3,7 +3,6 @@
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
   "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "打出技能牌消耗{Amount}% TP。",
   "BBT_STR_ENTANGLED_TP.description": "费用增加{energyPrefix:energyIcons(1)}。打出时按此牌的最终能量费用，每{energyPrefix:energyIcons(1)}额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]。",
-  "BBT_STR_ENTANGLED_TP.extraCardText": "{TpPercent}%TP",
   "BBT_STR_ENTANGLED_TP.powerDescription": "{Amount}回合内，攻击牌的费用增加{energyPrefix:energyIcons(1)}。被缠身的攻击牌打出时，按该牌的最终能量费用，每{energyPrefix:energyIcons(1)}额外消耗[blue]{PercentPerEnergy}[/blue]%[orange]TP[/orange]。",
   "BBT_STR_ENTANGLED_TP.cardBadge": "{Amount}%",
   "BBT_STR_ENTANGLED_TP.cardBadgeCaption": "TP",

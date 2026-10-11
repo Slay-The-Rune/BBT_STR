@@ -29,34 +29,6 @@ internal static class EntangledDynamicDescriptionPatch
     }
 }
 
-[HarmonyPatch(typeof(AfflictionModel), "DynamicExtraCardText", MethodType.Getter)]
-internal static class EntangledDynamicExtraCardTextPatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(AfflictionModel __instance, ref LocString? __result)
-    {
-        if (__instance is not Entangled || !DanmakuTpCardSupport.IsTpBarActive)
-            return;
-
-        var percent = 0;
-        if (__instance.Card is { } card && EntangledTpCost.TryGetSpendPercent(card, out var spend, out _))
-            percent = Mathf.RoundToInt(spend);
-
-        __result = EntangledTpLoc.ExtraCardText(__instance, percent);
-    }
-}
-
-[HarmonyPatch(typeof(AfflictionModel), "HasExtraCardText", MethodType.Getter)]
-internal static class EntangledHasExtraCardTextPatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(AfflictionModel __instance, ref bool __result)
-    {
-        if (__instance is Entangled && DanmakuTpCardSupport.IsTpBarActive)
-            __result = true;
-    }
-}
-
 [HarmonyPatch(typeof(PowerModel), "Description", MethodType.Getter)]
 internal static class TangledPowerDescriptionPatch
 {
