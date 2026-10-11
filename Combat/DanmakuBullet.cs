@@ -115,6 +115,9 @@ internal sealed class DanmakuBullet
     /// <summary>叶史莱姆黏液团 / 痕迹专用运行时。</summary>
     internal DanmakuSlimeGoopRuntime? SlimeGoopRuntime { get; init; }
 
+    /// <summary>藤蔓蹒跚者紧绕藤蔓专用运行时。</summary>
+    internal DanmakuVineShamblerGraspingVinesRuntime? GraspingVinesRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
@@ -134,11 +137,18 @@ internal sealed class DanmakuBullet
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.GetHitbox(this),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.GetHitbox(this),
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.GetHitbox(this),
+            DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.GetHitbox(this),
             _ => new Rect2(Position, HitboxSize),
         };
 
     internal void CollectDebugHitboxes(Action<Rect2> add)
     {
+        if (TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
+        {
+            DanmakuVineShamblerGraspingVinesBullet.CollectDebugHitboxes(this, add);
+            return;
+        }
+
         if (TypeId == DanmakuShrinkWaveBullet.TypeId)
         {
             DanmakuShrinkWaveBullet.CollectDebugHitboxes(this, add);
