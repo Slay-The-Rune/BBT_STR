@@ -10,11 +10,11 @@ internal static class DanmakuVineShamblerGraspingVinesConstants
     internal const int SpineSamples = 28;
 
     /// <summary>相邻两根藤开始出现的间隔。含预瞄，所以实际出招比这个再晚一截。</summary>
-    internal const float StaggerSeconds = 0.8f;
+    internal const float StaggerSeconds = 0.6f;
 
-    internal const float TelegraphSeconds = 0.62f;
+    internal const float TelegraphSeconds = 0.5f;
 
-    internal const float GrowSeconds = 0.46f;
+    internal const float GrowSeconds = 0.38f;
 
     internal const float HoldSeconds = 0.58f;
 
