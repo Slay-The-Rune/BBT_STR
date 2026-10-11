@@ -3,6 +3,7 @@ using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.UI;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
@@ -106,7 +107,7 @@ internal static class EntangledTpCardBadge
         if (_hoverOwner != owner)
             return;
 
-        if (owner.IsHovered() || owner.HasFocus())
+        if (PointerStillOver(owner))
             return;
 
         _hoverOwner = null;
@@ -180,6 +181,21 @@ internal static class EntangledTpCardBadge
         }
 
         DanmakuTpBarHost.SetEntanglePreview(percent, affordable);
+    }
+
+    /// <summary>
+    /// Godot 4.5 的 Control 没有 IsHovered。焦点还在，或鼠标仍落在控件上时，不要清掉预览。
+    /// </summary>
+    private static bool PointerStillOver(Control owner)
+    {
+        if (!GodotObject.IsInstanceValid(owner))
+            return false;
+
+        if (owner.HasFocus())
+            return true;
+
+        return owner.IsInsideTree()
+            && owner.GetGlobalRect().HasPoint(owner.GetGlobalMousePosition());
     }
 
     private static bool ShowsOnPile(PileType pile) =>
