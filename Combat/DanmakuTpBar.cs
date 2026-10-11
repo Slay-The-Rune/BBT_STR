@@ -82,11 +82,19 @@ internal sealed class DanmakuTpBar
     /// <summary>控件宽度留出预览读数，滑出时整段一起离开屏幕。</summary>
     private const float PreviewReadoutReserve = 76f;
 
-    /// <summary>条顶向下 taper 结束行（y&lt;此值时左侧内收，与 tensionbar 像素一致）。</summary>
-    private const float BarTopTaperEndY = 22f;
+    /// <summary>
+    /// tensionfilling 的不透明条身（tensionbar 描边与它重合）。画布是 25×196，条身只占其中一块：
+    /// y=5..22 右侧钉在 x=21、左侧从 21 收到 4；y=23..173 为 x=3..21；
+    /// y=174..191 左侧钉在 x=3、右侧收到 3。y=0..4 和 y=192..195 是空边。
+    /// 标记若按整张画布摆，就会落在空边上，从尖端伸出去。
+    /// </summary>
+    private const int BarOpaqueTop = 5;
 
-    /// <summary>条顶向下 taper 开始行（y≥此值时右侧内收，与 tensionbar 像素一致）。</summary>
-    private const float BarBottomTaperStartY = 175f;
+    private const int BarOpaqueBottom = 191;
+
+    private const int BarOpaqueLeft = 3;
+
+    private const int BarOpaqueRight = 21;
 
     internal Control Node { get; }
 
@@ -754,52 +762,98 @@ internal sealed class DanmakuTpBar
         _previewReadout.Size = size;
     }
 
-    /// <summary>按平行四边形条在 marker 高度处的内缘裁剪 marker，并限制在条的矩形内。</summary>
+    /// <summary>标记按不透明平行四边形裁切，尖端空边和画布外都不许露出来。</summary>
     private void ApplyMarkerClip(float markerFraction) =>
         PlaceBarMarker(_markerClip, _fillMarker, markerFraction, Colors.White);
 
     private void PlaceBarMarker(Control clip, TextureRect marker, float markerFraction, Color tint)
     {
         var yFromTop = BarSize.Y * (1f - Mathf.Clamp(markerFraction, 0f, 1f));
-        var (left, chordWidth) = GetBarInteriorChordAtYFromTop(yFromTop);
-        if (chordWidth < 1f)
+        var markerTop = yFromTop - MarkerSize.Y * 0.5f;
+        var maxTop = BarOpaqueBottom - MarkerSize.Y + 1f;
+        markerTop = Mathf.Clamp(markerTop, BarOpaqueTop, maxTop);
+
+        var topRow = Mathf.Clamp(Mathf.FloorToInt(markerTop), BarOpaqueTop, BarOpaqueBottom);
+        var bottomRow = Mathf.Clamp(
+            Mathf.FloorToInt(markerTop + MarkerSize.Y - 0.001f),
+            BarOpaqueTop,
+            BarOpaqueBottom);
+        if (!TryOpaqueSpan(topRow, bottomRow, out var left, out var chordWidth))
         {
             clip.Visible = false;
             return;
         }
 
         var width = Mathf.Min(MarkerSize.X, chordWidth);
-        var y = _barOrigin.Y + yFromTop - MarkerSize.Y * 0.5f;
-        y = Mathf.Clamp(y, _barOrigin.Y, _barOrigin.Y + BarSize.Y - MarkerSize.Y);
-        var x = _barOrigin.X + left + (chordWidth - width) * 0.5f;
         clip.Visible = true;
         clip.ClipContents = true;
-        clip.Position = new Vector2(x, y);
+        clip.Position = new Vector2(_barOrigin.X + left, _barOrigin.Y + markerTop);
         clip.Size = new Vector2(width, MarkerSize.Y);
         marker.Position = Vector2.Zero;
         marker.Size = new Vector2(width, MarkerSize.Y);
+        marker.StretchMode = TextureRect.StretchModeEnum.Scale;
         marker.Modulate = tint;
     }
 
-    /// <summary>平行四边形条在距顶部 y 处的内缘水平弦（left, width），按 tensionbar 像素边界推导。</summary>
-    private static (float left, float width) GetBarInteriorChordAtYFromTop(float yFromTop)
+    /// <summary>y 行上不透明条的闭区间 [left, right]。空边返回 false。</summary>
+    private static bool TryOpaqueChord(int y, out int left, out int right)
     {
-        var width = BarSize.X;
-        yFromTop = Mathf.Clamp(yFromTop, 0f, BarSize.Y - 1f);
-
-        if (yFromTop < BarTopTaperEndY)
+        if (y < BarOpaqueTop || y > BarOpaqueBottom)
         {
-            var left = BarTopTaperEndY - yFromTop;
-            return (left, width - left);
+            left = 0;
+            right = -1;
+            return false;
         }
 
-        if (yFromTop >= BarBottomTaperStartY)
+        if (y < 23)
         {
-            var chordWidth = BarBottomTaperStartY + (BarSize.X - 1f) - yFromTop;
-            return (0f, chordWidth);
+            left = 26 - y;
+            right = BarOpaqueRight;
+        }
+        else if (y >= 174)
+        {
+            left = BarOpaqueLeft;
+            right = 194 - y;
+        }
+        else
+        {
+            left = BarOpaqueLeft;
+            right = BarOpaqueRight;
         }
 
-        return (0f, width);
+        return right >= left;
+    }
+
+    /// <summary>标记盖住的每一行的交集。取最窄的那一段，尖端就不会被 19px 的标记撑出去。</summary>
+    private static bool TryOpaqueSpan(int y0, int y1, out int left, out int width)
+    {
+        left = 0;
+        width = 0;
+        if (y1 < y0)
+            (y0, y1) = (y1, y0);
+
+        var spanLeft = int.MinValue;
+        var spanRight = int.MaxValue;
+        var any = false;
+        for (var y = y0; y <= y1; y++)
+        {
+            if (!TryOpaqueChord(y, out var rowLeft, out var rowRight))
+                continue;
+
+            any = true;
+            if (rowLeft > spanLeft)
+                spanLeft = rowLeft;
+
+            if (rowRight < spanRight)
+                spanRight = rowRight;
+        }
+
+        if (!any || spanRight < spanLeft)
+            return false;
+
+        left = spanLeft;
+        width = spanRight - spanLeft + 1;
+        return width >= 1;
     }
 
     /// <summary>自底向上填充 [0, heightFraction]。</summary>
