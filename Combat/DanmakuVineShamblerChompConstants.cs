@@ -23,18 +23,28 @@ internal static class DanmakuVineShamblerChompConstants
 
     internal const float AfterBiteSeconds = 0.16f;
 
-    /// <summary>挥击把框逆时针拧过的角度。</summary>
-    internal const float RotateDegrees = 16f;
+    /// <summary>
+    /// 挥击把框逆时针拧到下一条完整的边上。小角度只会露出刚啃过的角，后几口就会缩成一条缝。
+    /// </summary>
+    internal const float RotateDegrees = 90f;
 
-    /// <summary>原版挥击动画的出招时间，框跟着这一下转。</summary>
-    internal const float RotateSeconds = 0.4f;
+    /// <summary>原版 <c>WithAttackerAnim("SwipePower", 0.4f)</c>：这一帧是挥击打中、框转得最快的时候。</summary>
+    internal const float SwipeImpactSeconds = 0.4f;
 
-    /// <summary>沿朝向嘴的轴，咬掉当前跨度的这一比例。要看得出被啃掉一大块。</summary>
-    internal const float BiteDepthRatio = 0.34f;
+    /// <summary>起手。挥击已经开始，框先不动，等蹒跚者抡起来再跟着转。</summary>
+    internal const float SwipeWindupSeconds = 0.16f;
 
-    internal const float BiteDepthMinPx = 96f;
+    /// <summary>
+    /// 框转动的时间，慢—快—慢。中点对准 <see cref="SwipeImpactSeconds"/>：
+    /// 起手 0.16 加上这一段的一半 0.24，正好是 0.40。
+    /// </summary>
+    internal const float SwipeRotateSeconds = 0.48f;
 
-    internal const float BiteDepthMaxPx = 124f;
+    /// <summary>新角度站住。框停的时候挥击也收势，而不是框先转完动画还在挥。</summary>
+    internal const float SwipeSettleSeconds = 0.16f;
+
+    /// <summary>每一口都按这个深度去啃，不跟着剩下的跨度变小。锯齿再被框心挡住。</summary>
+    internal const float BiteDepthPx = 120f;
 
     /// <summary>缺口锯齿的幅度。小于咬深，避免牙齿互相咬穿。</summary>
     internal const float JaggedAmplitudePx = 22f;

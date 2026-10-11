@@ -26,7 +26,6 @@ internal static class DanmakuVineShamblerChompGeometry
         var axis = Vector2.Right;
         var lateral = Vector2.Down;
         var axisMax = float.NegativeInfinity;
-        var axisMin = float.PositiveInfinity;
         var latMin = float.PositiveInfinity;
         var latMax = float.NegativeInfinity;
         for (var i = 0; i < polygon.Count; i++)
@@ -34,16 +33,12 @@ internal static class DanmakuVineShamblerChompGeometry
             var av = AxisOf(polygon[i], origin, axis);
             var lv = LatOf(polygon[i], origin, lateral);
             axisMax = Mathf.Max(axisMax, av);
-            axisMin = Mathf.Min(axisMin, av);
             latMin = Mathf.Min(latMin, lv);
             latMax = Mathf.Max(latMax, lv);
         }
 
-        var extent = axisMax - axisMin;
-        var depth = Mathf.Clamp(
-            extent * DanmakuVineShamblerChompConstants.BiteDepthRatio,
-            DanmakuVineShamblerChompConstants.BiteDepthMinPx,
-            DanmakuVineShamblerChompConstants.BiteDepthMaxPx);
+        // 固定深度。跨度一缩就按比例咬，后几口会变成角上的一小块。
+        var depth = DanmakuVineShamblerChompConstants.BiteDepthPx;
         var centerAxis = AxisOf(corePoint, origin, axis);
         var amp = DanmakuVineShamblerChompConstants.JaggedAmplitudePx;
         var core = DanmakuVineShamblerChompConstants.CoreKeepPx;

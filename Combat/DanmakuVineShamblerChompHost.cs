@@ -1,11 +1,13 @@
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 大啃的框：左边藤蔓把框推到嘴边，锯齿预警，啃掉一块，再被挥击逆时针拧过去。
+/// 大啃的框：左边藤蔓把框推到嘴边，锯齿预警，啃掉一块，挥击再把框拧到下一条边上。
 /// </summary>
 internal sealed class DanmakuVineShamblerChompHost : IDisposable
 {
@@ -105,13 +107,21 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         Tick(0f);
     }
 
+    /// <summary>
+    /// 挥击已经开播。先让框停在起手里，再慢—快—慢地拧到新角度：最快的那一下对着挥击命中，停住时挥击收势。
+    /// </summary>
     internal async Task RotateCcwAsync()
     {
+        await HoldAsync(DanmakuVineShamblerChompConstants.SwipeWindupSeconds);
+        if (_disposed)
+            return;
+
         var from = Copy(_poly);
         var center = Core;
         var radians = Mathf.DegToRad(DanmakuVineShamblerChompConstants.RotateDegrees);
         var elapsed = 0f;
-        var duration = DanmakuVineShamblerChompConstants.RotateSeconds;
+        var duration = DanmakuVineShamblerChompConstants.SwipeRotateSeconds;
+        var shook = false;
         while (elapsed < duration)
         {
             var dt = await StepAsync();
@@ -120,7 +130,14 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
             elapsed += dt;
             Tick(dt);
-            var t = EaseOutCubic(Mathf.Clamp(elapsed / duration, 0f, 1f));
+            var linear = Mathf.Clamp(elapsed / duration, 0f, 1f);
+            if (!shook && linear >= 0.5f)
+            {
+                shook = true;
+                NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
+            }
+
+            var t = EaseInOutCubic(linear);
             _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, center, radians * t);
             SyncShape(_poly, chunk: null);
             ApplyGameplay(_poly);
@@ -130,6 +147,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, center, radians);
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
+        await HoldAsync(DanmakuVineShamblerChompConstants.SwipeSettleSeconds);
     }
 
     internal async Task HoldAsync(float seconds)
@@ -499,4 +517,8 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     }
 
     private static float EaseInOut(float t) => t * t * (3f - 2f * t);
+
+    /// <summary>两头慢、中间最快，用来把挥击的命中帧放在转动的中段。</summary>
+    private static float EaseInOutCubic(float t) =>
+        t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f;
 }

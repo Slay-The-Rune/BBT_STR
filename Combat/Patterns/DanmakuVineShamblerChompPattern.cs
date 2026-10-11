@@ -13,7 +13,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=50</c> <c>d=0</c> 藤蔓蹒跚者大啃。藤蔓把战斗框推到嘴边，啃掉不规则的一块，
-/// 挥击再把框逆时针拧一点。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
+/// 挥击再把框逆时针拧到下一条边上。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
 /// </summary>
 internal static class DanmakuVineShamblerChompPattern
 {
@@ -58,7 +58,6 @@ internal static class DanmakuVineShamblerChompPattern
 
                 await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
                 PlaySwipe(enemy);
-                NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
                 await host.RotateCcwAsync();
             }
 
@@ -343,7 +342,7 @@ internal static class DanmakuVineShamblerChompPattern
         _ = CreatureCmd.TriggerAnim(
             enemy.Creature,
             DanmakuVineShamblerChompConstants.SwipeAnim,
-            DanmakuVineShamblerChompConstants.RotateSeconds);
+            DanmakuVineShamblerChompConstants.SwipeImpactSeconds);
     }
 
     /// <summary>倒放原版 <c>attack_chomp</c>，把吃进去的灵魂吐出来。片段播不上就再放一次正放啃食。</summary>
