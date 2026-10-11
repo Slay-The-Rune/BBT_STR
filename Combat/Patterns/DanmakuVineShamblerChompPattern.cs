@@ -89,8 +89,8 @@ internal static class DanmakuVineShamblerChompPattern
                 continue;
 
             var center = soul.GetPlayableClampWorldRect().GetCenter();
-            if (!DanmakuVineShamblerChompGeometry.ContainsPoint(previous, center)
-                || DanmakuVineShamblerChompGeometry.ContainsPoint(next, center))
+            var towardMouth = center + Vector2.Right * DanmakuVineShamblerChompConstants.MouthEatBiasPx;
+            if (!WasBitten(previous, next, center) && !WasBitten(previous, next, towardMouth))
                 continue;
 
             var creature = combatState?.Players.FirstOrDefault(player => player.NetId == netId)?.Creature;
@@ -102,6 +102,11 @@ internal static class DanmakuVineShamblerChompPattern
 
         return eaten;
     }
+
+    /// <summary>点原先在框里、这一口之后不在了，才算被啃到。探出旧框的点不算。</summary>
+    private static bool WasBitten(Vector2[] previous, Vector2[] next, Vector2 point) =>
+        DanmakuVineShamblerChompGeometry.ContainsPoint(previous, point)
+        && !DanmakuVineShamblerChompGeometry.ContainsPoint(next, point);
 
     private static void BeginEaten(List<Eaten> eaten)
     {

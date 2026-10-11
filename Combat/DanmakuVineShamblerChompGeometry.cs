@@ -4,8 +4,8 @@ using Godot;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 大啃的多边形：只替换朝向嘴的那一段边界，换成不均匀锯齿。
-/// 无限切线会误伤旋转后的凹角，所以只动包含最靠嘴顶点的那一条链。
+/// 大啃的多边形：嘴这一侧连框心一起啃掉，安全区是一块每口都会挪走的口袋。
+/// 口袋尽量大，但站着不动的人、以及贴着嘴的那一缘，都不在里面。
 /// </summary>
 internal static class DanmakuVineShamblerChompGeometry
 {
@@ -14,55 +14,493 @@ internal static class DanmakuVineShamblerChompGeometry
         internal Vector2[] Kept { get; init; }
 
         internal Vector2[] Chunk { get; init; }
+
+        /// <summary>这一口之后还站得住的轴对齐范围。下一转用它，不跟锯齿走。</summary>
+        internal Rect2 Safe { get; init; }
     }
 
-    internal static bool TryPlanBite(IReadOnlyList<Vector2> polygon, Vector2 corePoint, int biteIndex, out BitePlan plan)
+    /// <summary>
+    /// 把嘴这一侧连框心一起啃掉，只在远处留一个心形放得下的口袋。
+    /// 口袋每口换地方：上一口躲开的人被转框夹到的位置，不在下一只口袋里。
+    /// </summary>
+    internal static bool TryPlanBite(Rect2 safe, Vector2 corePoint, int biteIndex, out BitePlan plan)
     {
         plan = default;
-        if (polygon.Count < 3)
+        var outer = (safe.Position.X, safe.Position.Y, safe.End.X, safe.End.Y);
+        if (outer.Item3 - outer.Item1 < 8f || outer.Item4 - outer.Item2 < 8f)
             return false;
 
-        var origin = Vector2.Zero;
-        var axis = Vector2.Right;
-        var lateral = Vector2.Down;
-        var axisMax = float.NegativeInfinity;
-        var latMin = float.PositiveInfinity;
-        var latMax = float.NegativeInfinity;
-        for (var i = 0; i < polygon.Count; i++)
-        {
-            var av = AxisOf(polygon[i], origin, axis);
-            var lv = LatOf(polygon[i], origin, lateral);
-            axisMax = Mathf.Max(axisMax, av);
-            latMin = Mathf.Min(latMin, lv);
-            latMax = Mathf.Max(latMax, lv);
-        }
-
-        // 固定深度。跨度一缩就按比例咬，后几口会变成角上的一小块。
-        var depth = DanmakuVineShamblerChompConstants.BiteDepthPx;
-        var centerAxis = AxisOf(corePoint, origin, axis);
-        var amp = DanmakuVineShamblerChompConstants.JaggedAmplitudePx;
-        var core = DanmakuVineShamblerChompConstants.CoreKeepPx;
-        if (axisMax - depth - amp < centerAxis + core)
-            depth = Mathf.Max(20f, axisMax - amp - (centerAxis + core));
-
-        var pad = (latMax - latMin) * 0.08f + 16f;
-        var samples = BuildSamples(latMin - pad, latMax + pad, axisMax - depth, amp, biteIndex);
-        var deepest = float.PositiveInfinity;
-        for (var i = 0; i < samples.Count; i++)
-            deepest = Mathf.Min(deepest, samples[i].Axis);
-        if (deepest < centerAxis + core)
-        {
-            var shift = centerAxis + core - deepest;
-            for (var i = 0; i < samples.Count; i++)
-                samples[i] = new Sample(samples[i].Lat, samples[i].Axis + shift);
-        }
-
-        var (kept, chunk) = ReplaceMouth(polygon, origin, axis, lateral, samples);
-        if (kept.Length < 3 || chunk.Length < 3 || !ContainsPoint(kept, corePoint))
+        var forbidden = biteIndex <= 0
+            ? new List<Vector2> { corePoint, corePoint + new Vector2(48f, 0f), corePoint + new Vector2(0f, 36f), corePoint + new Vector2(0f, -36f) }
+            : LandedSurvivors(safe, corePoint);
+        if (!TryPickPocket(outer, forbidden, corePoint, biteIndex, out var pocket))
+            pocket = FallbackPocket(outer, forbidden, corePoint);
+        if (pocket.X1 - pocket.X0 < 36f || pocket.Y1 - pocket.Y0 < 36f)
             return false;
 
-        plan = new BitePlan { Kept = kept, Chunk = chunk };
+        var kept = PocketPolygon(outer, pocket, biteIndex);
+        var chunk = ChunkPolygon(outer, pocket, biteIndex);
+        if (kept.Length < 3 || chunk.Length < 3)
+            return false;
+        if (!ContainsPoint(kept, new Vector2((pocket.X0 + pocket.X1) * 0.5f, (pocket.Y0 + pocket.Y1) * 0.5f)))
+            return false;
+
+        plan = new BitePlan
+        {
+            Kept = kept,
+            Chunk = chunk,
+            Safe = new Rect2(pocket.X0, pocket.Y0, pocket.X1 - pocket.X0, pocket.Y1 - pocket.Y0),
+        };
         return true;
+    }
+
+    private readonly struct Box(float x0, float y0, float x1, float y1)
+    {
+        internal float X0 { get; } = x0;
+
+        internal float Y0 { get; } = y0;
+
+        internal float X1 { get; } = x1;
+
+        internal float Y1 { get; } = y1;
+
+        internal bool Contains(Vector2 point, float pad = 0f) =>
+            X0 + pad <= point.X && point.X <= X1 - pad && Y0 + pad <= point.Y && point.Y <= Y1 - pad;
+
+        internal float Gap(Vector2 point)
+        {
+            if (Contains(point))
+                return -1f;
+
+            var x = Mathf.Clamp(point.X, X0, X1);
+            var y = Mathf.Clamp(point.Y, Y0, Y1);
+            return point.DistanceTo(new Vector2(x, y));
+        }
+    }
+
+    /// <summary>上一只口袋里的人没有跟着转，夹进当前范围后落在这些点上。</summary>
+    private static List<Vector2> LandedSurvivors(Rect2 safe, Vector2 corePoint)
+    {
+        var landed = new List<Vector2>(25);
+        var x0 = safe.Position.X;
+        var y0 = safe.Position.Y;
+        var x1 = safe.End.X;
+        var y1 = safe.End.Y;
+        for (var i = 0; i < 5; i++)
+        {
+            for (var j = 0; j < 5; j++)
+            {
+                var sample = new Vector2(
+                    Mathf.Lerp(x0, x1, i / 4f),
+                    Mathf.Lerp(y0, y1, j / 4f));
+                var stayed = RotateAround([sample], corePoint, -Mathf.Pi * 0.5f)[0];
+                landed.Add(ClampHeart(safe, stayed));
+            }
+        }
+
+        return landed;
+    }
+
+    private static Vector2 ClampHeart(Rect2 rect, Vector2 point)
+    {
+        const float heart = 40f;
+        var margin = heart * 0.5f + 4f;
+        var x0 = rect.Position.X;
+        var y0 = rect.Position.Y;
+        var x1 = rect.End.X;
+        var y1 = rect.End.Y;
+        if (x1 - x0 <= heart + 8f || y1 - y0 <= heart + 8f)
+            return rect.GetCenter();
+
+        return new Vector2(
+            Mathf.Clamp(point.X, x0 + margin, x1 - margin),
+            Mathf.Clamp(point.Y, y0 + margin, y1 - margin));
+    }
+
+    private static bool TryPickPocket(Box outer, List<Vector2> forbidden, Vector2 corePoint, int biteIndex, out Box pocket)
+    {
+        pocket = default;
+        var width = outer.X1 - outer.X0;
+        var height = outer.Y1 - outer.Y0;
+        if (biteIndex <= 0 && width > 200f && height > 200f)
+        {
+            var lane = outer.X0 + Mathf.Min(width - 28f, corePoint.X - outer.X0 - DanmakuVineShamblerChompConstants.CenterThreatPx);
+            lane = Mathf.Max(lane, outer.X0 + DanmakuVineShamblerChompConstants.PocketMinPx);
+            pocket = new Box(outer.X0, outer.Y0, lane, outer.Y1);
+            return !pocket.Contains(corePoint) && pocket.X1 - pocket.X0 >= 48f;
+        }
+
+        float[] gaps =
+        [
+            DanmakuVineShamblerChompConstants.PocketClearPx,
+            16f,
+            8f,
+            0f,
+        ];
+        foreach (var minGap in gaps)
+        {
+            if (TrySearchPocket(outer, forbidden, corePoint, minGap, out pocket))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 在还能躲开站住的人、并且嘴边留在缺口里的前提下，挑面积最大的口袋。
+    /// 上下同时贴边又不靠左时，缺口会断成两块，那种形状不要。
+    /// </summary>
+    private static bool TrySearchPocket(Box outer, List<Vector2> forbidden, Vector2 corePoint, float minGap, out Box pocket)
+    {
+        pocket = default;
+        var width = outer.X1 - outer.X0;
+        var height = outer.Y1 - outer.Y0;
+        var minSize = 72f;
+        var lip = width >= 140f ? 28f : 16f;
+        if (width - lip < minSize + 8f)
+            lip = Mathf.Max(0f, width - (minSize + 8f));
+        var right = outer.X1 - lip;
+        var widths = CandidateLengths(right - outer.X0);
+        var heights = CandidateLengths(height);
+        var found = false;
+        var bestArea = 0f;
+        var bestGap = float.NegativeInfinity;
+        foreach (var tw in widths)
+        {
+            if (tw < minSize)
+                continue;
+            foreach (var th in heights)
+            {
+                if (th < minSize || tw > right - outer.X0 + 0.1f || th > height + 0.1f)
+                    continue;
+
+                float[] xs = [outer.X0, Mathf.Max(outer.X0, right - tw)];
+                float[] ys = [outer.Y0, outer.Y1 - th];
+                foreach (var ax in xs)
+                {
+                    foreach (var ay in ys)
+                    {
+                        var candidate = new Box(ax, ay, ax + tw, ay + th);
+                        if (candidate.X1 > right + 0.6f || candidate.Y1 > outer.Y1 + 0.6f || candidate.X0 < outer.X0 - 0.6f || candidate.Y0 < outer.Y0 - 0.6f)
+                            continue;
+
+                        var touchLeft = Mathf.Abs(candidate.X0 - outer.X0) < 1.5f;
+                        var touchTop = Mathf.Abs(candidate.Y0 - outer.Y0) < 1.5f;
+                        var touchBottom = Mathf.Abs(candidate.Y1 - outer.Y1) < 1.5f;
+                        if (!touchLeft && !touchTop && !touchBottom)
+                            continue;
+                        if (touchTop && touchBottom && !touchLeft)
+                            continue;
+                        if (outer.Contains(corePoint) && candidate.Contains(corePoint))
+                            continue;
+
+                        var mouth = new Vector2(outer.X1 - 8f, (outer.Y0 + outer.Y1) * 0.5f);
+                        if (lip >= 12f && candidate.Contains(mouth))
+                            continue;
+
+                        var worst = WorstGap(candidate, forbidden);
+                        if (worst < minGap)
+                            continue;
+
+                        var area = (candidate.X1 - candidate.X0) * (candidate.Y1 - candidate.Y0);
+                        var better = !found || area > bestArea + 0.5f || (area >= bestArea - 0.5f && worst > bestGap);
+                        if (!better)
+                            continue;
+
+                        bestArea = area;
+                        bestGap = worst;
+                        pocket = candidate;
+                        found = true;
+                    }
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private static List<float> CandidateLengths(float available)
+    {
+        var lengths = new List<float>(16);
+        AddLength(lengths, available, available);
+        AddLength(lengths, available - 16f, available);
+        float[] steps = [320f, 300f, 280f, 260f, 240f, 220f, 200f, 180f, 160f, 140f, 120f, 104f, 96f, 88f, 80f, 72f];
+        foreach (var step in steps)
+            AddLength(lengths, step, available);
+        return lengths;
+    }
+
+    private static void AddLength(List<float> lengths, float value, float available)
+    {
+        if (value < 71.9f || value > available + 0.1f)
+            return;
+
+        value = Mathf.Min(value, available);
+        for (var i = 0; i < lengths.Count; i++)
+        {
+            if (Mathf.Abs(lengths[i] - value) <= 0.5f)
+                return;
+        }
+
+        lengths.Add(value);
+    }
+
+    private static Box FallbackPocket(Box outer, List<Vector2> forbidden, Vector2 corePoint)
+    {
+        var width = outer.X1 - outer.X0;
+        var height = outer.Y1 - outer.Y0;
+        var lip = Mathf.Min(28f, Mathf.Max(0f, width - DanmakuVineShamblerChompConstants.PocketMinPx));
+        var right = outer.X1 - lip;
+        var best = new Box(outer.X0, outer.Y0, Mathf.Max(outer.X0 + 48f, right), outer.Y1);
+        var bestScore = float.NegativeInfinity;
+        float[] widths = [120f, 100f, 88f, 80f, 72f];
+        float[] heights = [140f, 120f, 100f, 88f, 80f, 72f];
+        foreach (var tw in widths)
+        {
+            if (tw > right - outer.X0 + 0.1f)
+                continue;
+            foreach (var th in heights)
+            {
+                if (th > height + 0.1f)
+                    continue;
+
+                float[] xs = [outer.X0, Mathf.Max(outer.X0, right - tw)];
+                float[] ys = [outer.Y0, outer.Y1 - th];
+                foreach (var ax in xs)
+                {
+                    foreach (var ay in ys)
+                    {
+                        var candidate = new Box(ax, ay, ax + tw, ay + th);
+                        if (candidate.X1 > right + 0.1f || candidate.Y1 > outer.Y1 + 0.1f)
+                            continue;
+                        var touchLeft = Mathf.Abs(candidate.X0 - outer.X0) < 1.5f;
+                        var touchTop = Mathf.Abs(candidate.Y0 - outer.Y0) < 1.5f;
+                        var touchBottom = Mathf.Abs(candidate.Y1 - outer.Y1) < 1.5f;
+                        if (!touchLeft && !touchTop && !touchBottom)
+                            continue;
+                        if (touchTop && touchBottom && !touchLeft)
+                            continue;
+                        if (outer.Contains(corePoint) && candidate.Contains(corePoint))
+                            continue;
+                        var mouth = new Vector2(outer.X1 - 8f, (outer.Y0 + outer.Y1) * 0.5f);
+                        if (candidate.Contains(mouth) && lip >= 12f)
+                            continue;
+
+                        var score = WorstSigned(candidate, forbidden) + 0.05f * (tw + th);
+                        if (score <= bestScore)
+                            continue;
+
+                        bestScore = score;
+                        best = candidate;
+                    }
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static float WorstGap(Box pocket, List<Vector2> forbidden)
+    {
+        var worst = float.PositiveInfinity;
+        for (var i = 0; i < forbidden.Count; i++)
+            worst = Mathf.Min(worst, pocket.Gap(forbidden[i]));
+        return worst;
+    }
+
+    private static float WorstSigned(Box pocket, List<Vector2> forbidden)
+    {
+        var worst = float.PositiveInfinity;
+        for (var i = 0; i < forbidden.Count; i++)
+        {
+            var point = forbidden[i];
+            var gap = pocket.Gap(point);
+            if (gap >= 0f)
+            {
+                worst = Mathf.Min(worst, gap);
+                continue;
+            }
+
+            var inside = Mathf.Min(point.X - pocket.X0, pocket.X1 - point.X);
+            inside = Mathf.Min(inside, Mathf.Min(point.Y - pocket.Y0, pocket.Y1 - point.Y));
+            worst = Mathf.Min(worst, -Mathf.Max(0f, inside));
+        }
+
+        return worst;
+    }
+
+    private static Vector2[] PocketPolygon(Box outer, Box pocket, int biteIndex)
+    {
+        var points = new List<Vector2>();
+        AddEdge(points, new Vector2(pocket.X0, pocket.Y0), new Vector2(pocket.X1, pocket.Y0), pocket, biteIndex, Wave(outer, pocket, horizontal: true, atStart: true), includeStart: true);
+        AddEdge(points, new Vector2(pocket.X1, pocket.Y0), new Vector2(pocket.X1, pocket.Y1), pocket, biteIndex, Wave(outer, pocket, horizontal: false, atStart: false), includeStart: false);
+        AddEdge(points, new Vector2(pocket.X1, pocket.Y1), new Vector2(pocket.X0, pocket.Y1), pocket, biteIndex, Wave(outer, pocket, horizontal: true, atStart: false), includeStart: false);
+        AddEdge(points, new Vector2(pocket.X0, pocket.Y1), new Vector2(pocket.X0, pocket.Y0), pocket, biteIndex, Wave(outer, pocket, horizontal: false, atStart: true), includeStart: false);
+        return Dedupe(points);
+    }
+
+    private static Vector2[] ChunkPolygon(Box outer, Box pocket, int biteIndex)
+    {
+        var touchLeft = Mathf.Abs(pocket.X0 - outer.X0) < 1.5f;
+        var touchTop = Mathf.Abs(pocket.Y0 - outer.Y0) < 1.5f;
+        var touchBottom = Mathf.Abs(pocket.Y1 - outer.Y1) < 1.5f;
+        List<Vector2> points;
+        if (touchLeft && touchTop && touchBottom)
+        {
+            var lane = new List<Vector2>();
+            AddEdge(lane, new Vector2(pocket.X1, outer.Y0), new Vector2(pocket.X1, outer.Y1), pocket, biteIndex, wave: true, includeStart: true);
+            lane.Add(new Vector2(pocket.X1, outer.Y1));
+            lane.Add(new Vector2(outer.X1, outer.Y1));
+            lane.Add(new Vector2(outer.X1, outer.Y0));
+            return Dedupe(lane);
+        }
+
+        if (touchLeft && touchTop)
+        {
+            points =
+            [
+                new Vector2(pocket.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y1),
+                new Vector2(outer.X0, outer.Y1),
+                new Vector2(outer.X0, pocket.Y1),
+                new Vector2(pocket.X1, pocket.Y1),
+            ];
+            return WaveShared(points, pocket, biteIndex);
+        }
+
+        if (touchLeft && touchBottom)
+        {
+            points =
+            [
+                new Vector2(outer.X0, outer.Y0),
+                new Vector2(outer.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y1),
+                new Vector2(pocket.X1, outer.Y1),
+                new Vector2(pocket.X1, pocket.Y0),
+                new Vector2(outer.X0, pocket.Y0),
+            ];
+            return WaveShared(points, pocket, biteIndex);
+        }
+
+        if (touchTop && !touchLeft)
+        {
+            points =
+            [
+                new Vector2(outer.X0, outer.Y0),
+                new Vector2(pocket.X0, outer.Y0),
+                new Vector2(pocket.X0, pocket.Y1),
+                new Vector2(pocket.X1, pocket.Y1),
+                new Vector2(pocket.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y1),
+                new Vector2(outer.X0, outer.Y1),
+            ];
+            return WaveShared(points, pocket, biteIndex);
+        }
+
+        if (touchBottom && !touchLeft)
+        {
+            points =
+            [
+                new Vector2(outer.X0, outer.Y0),
+                new Vector2(outer.X1, outer.Y0),
+                new Vector2(outer.X1, outer.Y1),
+                new Vector2(pocket.X1, outer.Y1),
+                new Vector2(pocket.X1, pocket.Y0),
+                new Vector2(pocket.X0, pocket.Y0),
+                new Vector2(pocket.X0, outer.Y1),
+                new Vector2(outer.X0, outer.Y1),
+            ];
+            return WaveShared(points, pocket, biteIndex);
+        }
+
+        points =
+        [
+            new Vector2(outer.X0, outer.Y0),
+            new Vector2(outer.X1, outer.Y0),
+            new Vector2(outer.X1, outer.Y1),
+            new Vector2(outer.X0, outer.Y1),
+            new Vector2(outer.X0, pocket.Y1),
+            new Vector2(pocket.X1, pocket.Y1),
+            new Vector2(pocket.X1, pocket.Y0),
+            new Vector2(outer.X0, pocket.Y0),
+        ];
+        return WaveShared(points, pocket, biteIndex);
+    }
+
+    private static bool Wave(Box outer, Box pocket, bool horizontal, bool atStart)
+    {
+        if (horizontal)
+        {
+            var y = atStart ? pocket.Y0 : pocket.Y1;
+            var onOuter = Mathf.Abs(y - outer.Y0) < 1.5f || Mathf.Abs(y - outer.Y1) < 1.5f;
+            return !onOuter;
+        }
+
+        var x = atStart ? pocket.X0 : pocket.X1;
+        var onSide = Mathf.Abs(x - outer.X0) < 1.5f || Mathf.Abs(x - outer.X1) < 1.5f;
+        return !onSide;
+    }
+
+    private static Vector2[] WaveShared(List<Vector2> ring, Box pocket, int biteIndex)
+    {
+        var output = new List<Vector2>();
+        for (var i = 0; i < ring.Count; i++)
+        {
+            var from = ring[i];
+            var to = ring[(i + 1) % ring.Count];
+            output.Add(from);
+            if (SharesPocketEdge(from, to, pocket))
+                AddEdge(output, from, to, pocket, biteIndex, wave: true, includeStart: false);
+        }
+
+        return Dedupe(output);
+    }
+
+    private static bool SharesPocketEdge(Vector2 from, Vector2 to, Box pocket)
+    {
+        var sameX = Mathf.Abs(from.X - to.X) < 1.5f;
+        var sameY = Mathf.Abs(from.Y - to.Y) < 1.5f;
+        if (sameX == sameY)
+            return false;
+
+        return OnPocketEdge(from, pocket) && OnPocketEdge(to, pocket);
+    }
+
+    private static bool OnPocketEdge(Vector2 point, Box pocket)
+    {
+        var onX = Mathf.Abs(point.X - pocket.X0) < 1.5f || Mathf.Abs(point.X - pocket.X1) < 1.5f;
+        var onY = Mathf.Abs(point.Y - pocket.Y0) < 1.5f || Mathf.Abs(point.Y - pocket.Y1) < 1.5f;
+        var inX = point.X >= pocket.X0 - 1.5f && point.X <= pocket.X1 + 1.5f;
+        var inY = point.Y >= pocket.Y0 - 1.5f && point.Y <= pocket.Y1 + 1.5f;
+        return (onX && inY) || (onY && inX);
+    }
+
+    private static void AddEdge(List<Vector2> output, Vector2 from, Vector2 to, Box pocket, int biteIndex, bool wave, bool includeStart)
+    {
+        if (includeStart)
+            output.Add(from);
+        if (wave && from.DistanceSquaredTo(to) >= 24f * 24f)
+        {
+            var tangent = (to - from).Normalized();
+            var normal = new Vector2(-tangent.Y, tangent.X);
+            var inward = new Vector2((pocket.X0 + pocket.X1) * 0.5f, (pocket.Y0 + pocket.Y1) * 0.5f) - (from + to) * 0.5f;
+            if (normal.Dot(inward) < 0f)
+                normal = -normal;
+
+            const int steps = 6;
+            for (var i = 1; i < steps; i++)
+            {
+                var t = i / (float)steps;
+                var at = from.Lerp(to, t);
+                var tooth = (Mathf.Sin(at.Y * 0.05f + biteIndex) * 0.55f + Mathf.Sin(at.X * 0.04f + biteIndex * 1.4f) * 0.45f)
+                    * DanmakuVineShamblerChompConstants.PocketToothPx;
+                output.Add(at + normal * tooth);
+            }
+        }
+
+        output.Add(to);
     }
 
     internal static Vector2[] RotateAround(IReadOnlyList<Vector2> polygon, Vector2 center, float ccwRadians)

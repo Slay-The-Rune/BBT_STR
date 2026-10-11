@@ -15,8 +15,8 @@ internal static class DanmakuVineShamblerChompConstants
 
     internal const float PushSeconds = 0.46f;
 
-    /// <summary>不规则预警单独亮着的时间，够看清缺口再走。</summary>
-    internal const float TelegraphSeconds = 0.68f;
+    /// <summary>预警还能看清缺口，但站着不动来不及走出被啃的区域。</summary>
+    internal const float TelegraphSeconds = 0.42f;
 
     /// <summary>原版 <c>WithAttackerAnim("Chomp", 0.4f)</c>：嘴合上时缺口才消失。</summary>
     internal const float BiteWindupSeconds = 0.4f;
@@ -43,16 +43,25 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>新角度站住。框停的时候挥击也收势，而不是框先转完动画还在挥。</summary>
     internal const float SwipeSettleSeconds = 0.16f;
 
-    /// <summary>每一口都按这个深度去啃，不跟着剩下的跨度变小。锯齿再被框心挡住。</summary>
-    internal const float BiteDepthPx = 120f;
+    /// <summary>第一口停在框心左侧这么远，站在正中或靠嘴的一侧都会进缺口。</summary>
+    internal const float CenterThreatPx = 64f;
+
+    /// <summary>心形中心再往嘴的方向探这一点也算被啃到，贴着缺口站不算躲开。</summary>
+    internal const float MouthEatBiasPx = 16f;
+
+    /// <summary>安全角贴着嘴的那条边往里收的锯齿，避免心形被齿尖切出去。</summary>
+    internal const float PocketToothPx = 8f;
 
     /// <summary>缺口锯齿的幅度。小于咬深，避免牙齿互相咬穿。</summary>
     internal const float JaggedAmplitudePx = 22f;
 
     internal const int JaggedSamples = 12;
 
-    /// <summary>锯齿最深停在框心这一侧，中心和心形都还站得下。</summary>
-    internal const float CoreKeepPx = 40f;
+    /// <summary>安全口袋至少要放下整颗心。更小的话就改啃嘴边，不再缩。</summary>
+    internal const float PocketMinPx = 80f;
+
+    /// <summary>上一口站住的人离新口袋至少这么远。不够就缩小间距，但仍把他们留在缺口里。</summary>
+    internal const float PocketClearPx = 24f;
 
     /// <summary>原版大啃触发，对应骨架 <c>attack_chomp</c>。</summary>
     internal const string ChompAnim = "Chomp";

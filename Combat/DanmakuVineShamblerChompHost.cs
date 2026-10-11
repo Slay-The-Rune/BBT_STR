@@ -19,6 +19,9 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
     private Vector2[] _poly;
 
+    /// <summary>下一口用的轴对齐安全范围。锯齿不参与，转框时整块跟着转。</summary>
+    private Rect2 _safe;
+
     private Polygon2D? _fill;
 
     private Line2D? _border;
@@ -40,6 +43,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         _arena = arena;
         _savedOffset = arena.LayoutOffset;
         _poly = Rectangle();
+        _safe = new Rect2(Vector2.Zero, _arena.Interior.Size);
     }
 
     internal Vector2[] Polygon => _poly;
@@ -78,7 +82,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     }
 
     internal bool TryPlanBite(int biteIndex, out DanmakuVineShamblerChompGeometry.BitePlan plan) =>
-        DanmakuVineShamblerChompGeometry.TryPlanBite(_poly, Core, biteIndex, out plan);
+        DanmakuVineShamblerChompGeometry.TryPlanBite(_safe, Core, biteIndex, out plan);
 
     internal async Task ShowTelegraphAsync(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
@@ -101,6 +105,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     internal void CommitBite(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
         _poly = plan.Kept;
+        _safe = plan.Safe;
         _borderFlash = 1f;
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
@@ -117,6 +122,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             return;
 
         var from = Copy(_poly);
+        var fromSafe = _safe;
         var center = Core;
         var radians = Mathf.DegToRad(DanmakuVineShamblerChompConstants.RotateDegrees);
         var elapsed = 0f;
@@ -145,6 +151,8 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         }
 
         _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, center, radians);
+        _safe = DanmakuVineShamblerChompGeometry.BoundsOf(
+            DanmakuVineShamblerChompGeometry.RotateAround(RectCorners(fromSafe), center, radians));
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
         await HoldAsync(DanmakuVineShamblerChompConstants.SwipeSettleSeconds);
@@ -246,10 +254,11 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
     private void ApplyGameplay(Vector2[] draw)
     {
+        var probe = DanmakuVineShamblerChompGeometry.SafeInteriorPoint(draw, Core);
         var gameplay = DanmakuVineShamblerChompGeometry.GameplayInset(
             draw,
             DanmakuVineShamblerChompConstants.GameplayInsetPx,
-            Core);
+            probe);
         foreach (var soul in _arena.Souls)
         {
             if (!GodotObject.IsInstanceValid(soul.Node) || !soul.ParticipatesInDanmaku)
@@ -496,6 +505,14 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         if (node != null && GodotObject.IsInstanceValid(node))
             node.QueueFree();
     }
+
+    private static Vector2[] RectCorners(Rect2 rect) =>
+    [
+        rect.Position,
+        new Vector2(rect.End.X, rect.Position.Y),
+        rect.End,
+        new Vector2(rect.Position.X, rect.End.Y),
+    ];
 
     private static Vector2[] Copy(Vector2[] polygon)
     {
