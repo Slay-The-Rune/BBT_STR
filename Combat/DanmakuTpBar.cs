@@ -74,11 +74,6 @@ internal sealed class DanmakuTpBar
 
     private static readonly Vector2 MarkerSize = new(19f, 2f);
 
-    /// <summary>预览读数在条右侧，减号用一条 8×2 的像素线，数字和百分号跟主读数同一套图。</summary>
-    private static readonly Vector2 MinusSize = new(8f, 2f);
-
-    private const float PreviewReadoutGap = 2f;
-
     /// <summary>控件宽度留出预览读数，滑出时整段一起离开屏幕。</summary>
     private const float PreviewReadoutReserve = 76f;
 
@@ -463,7 +458,8 @@ internal sealed class DanmakuTpBar
             Visible = false,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
-        _visualRoot.AddChildSafely(_previewReadout);
+        // 黑边贴图已经按徽章的 2 倍烤好。挂在未缩放的根上，避免再乘一次 UiScale。
+        Node.AddChildSafely(_previewReadout);
     }
 
     private static TextureRect CreateSprite(string path, Vector2 position, Vector2 size)
@@ -709,15 +705,22 @@ internal sealed class DanmakuTpBar
         _previewReadout.Visible = true;
         _previewReadout.Modulate = new Color(tint.R, tint.G, tint.B, 1f);
         var mid = span > FractionEpsilon ? (current + after) * 0.5f : Mathf.Max(current, 0.04f);
-        var readoutH = Mathf.Max(DigitSize.Y, PercentSize.Y);
+        var readoutH = PreviewReadoutHeight / UiScale;
         var y = Mathf.Clamp(
             _barOrigin.Y + BarSize.Y * (1f - mid) - readoutH * 0.5f,
             _barOrigin.Y,
             _barOrigin.Y + BarSize.Y - readoutH);
-        _previewReadout.Position = new Vector2(_barOrigin.X + BarSize.X + 4f, y);
+        _previewReadout.Position = new Vector2(_barOrigin.X + BarSize.X + 4f, y) * UiScale;
     }
 
-    /// <summary>跟主 TP 数字同一套像素图。减号是一条白线，染色跟数字一起走。</summary>
+    /// <summary>烤好黑边之后的读数高度（屏幕像素）。数字高 18×2，上下各 2px 黑边。</summary>
+    private static float PreviewReadoutHeight =>
+        DigitSize.Y * TpOutlinedGlyph.Scale + TpOutlinedGlyph.OutlinePx * 2f;
+
+    /// <summary>
+    /// 跟手牌徽章同一套烤黑边的像素图。减号是按数字笔画生成的 8×2 白条。
+    /// 整行乘色，贴图里的黑保持黑色。
+    /// </summary>
     private void RebuildPreviewReadout(int percent)
     {
         if (_previewShown == percent && _previewReadout.GetChildCount() > 0)
@@ -730,37 +733,70 @@ internal sealed class DanmakuTpBar
             child.QueueFree();
         }
 
-        var x = 0f;
-        _previewReadout.AddChildSafely(new ColorRect
-        {
-            Color = Colors.White,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = new Vector2(0f, Mathf.Round((DigitSize.Y - MinusSize.Y) * 0.5f)),
-            Size = MinusSize,
-        });
-        x += MinusSize.X + PreviewReadoutGap;
+        var pad = (float)TpOutlinedGlyph.OutlinePx;
+        var digitContent = DigitSize * TpOutlinedGlyph.Scale;
+        var percentContent = PercentSize * TpOutlinedGlyph.Scale;
+        var minusContent = TpOutlinedGlyph.MinusSourceSize * TpOutlinedGlyph.Scale;
+        var contentY = pad;
+        var x = pad;
+        AddOutlinedPreviewGlyph(
+            TpOutlinedGlyph.Minus(),
+            null,
+            new Vector2(x, contentY + (digitContent.Y - minusContent.Y) * 0.5f),
+            minusContent);
+        x += minusContent.X + pad;
 
         foreach (var ch in percent.ToString())
         {
             if (ch is < '0' or > '9')
                 continue;
 
-            var sprite = CreateSprite(DanmakuTpBarAssets.DigitPath(ch - '0'), new Vector2(x, 0f), DigitSize);
-            _previewReadout.AddChildSafely(sprite);
-            x += DigitSize.X + DigitGap;
+            var path = DanmakuTpBarAssets.DigitPath(ch - '0');
+            AddOutlinedPreviewGlyph(TpOutlinedGlyph.FromPath(path), path, new Vector2(x, contentY), digitContent);
+            x += digitContent.X + pad;
         }
 
-        if (x > MinusSize.X + PreviewReadoutGap)
-            x -= DigitGap;
+        AddOutlinedPreviewGlyph(
+            TpOutlinedGlyph.FromPath(DanmakuTpBarAssets.PercentSign),
+            DanmakuTpBarAssets.PercentSign,
+            new Vector2(x, contentY + (digitContent.Y - percentContent.Y) * 0.5f),
+            percentContent);
+        x += percentContent.X + pad;
 
-        x += PreviewReadoutGap;
-        _previewReadout.AddChildSafely(CreateSprite(DanmakuTpBarAssets.PercentSign, new Vector2(x, 0f), PercentSize));
-        x += PercentSize.X;
-
-        var size = new Vector2(x, Mathf.Max(DigitSize.Y, PercentSize.Y));
+        var size = new Vector2(x, contentY + digitContent.Y + pad);
         _previewReadout.CustomMinimumSize = size;
         _previewReadout.Size = size;
     }
+
+    /// <summary>黑边已经在贴图里。控件从字形外沿往里收 <see cref="TpOutlinedGlyph.OutlinePx"/>。</summary>
+    private void AddOutlinedPreviewGlyph(Texture2D? texture, string? fallbackPath, Vector2 contentPos, Vector2 contentSize)
+    {
+        var pad = TpOutlinedGlyph.OutlinePx;
+        if (texture != null)
+        {
+            var size = contentSize + new Vector2(pad * 2f, pad * 2f);
+            _previewReadout.AddChildSafely(CreateScaledSprite(texture, contentPos - new Vector2(pad, pad), size));
+            return;
+        }
+
+        if (fallbackPath == null)
+            return;
+
+        _previewReadout.AddChildSafely(CreateScaledSprite(TryLoadTexture(fallbackPath), contentPos, contentSize));
+    }
+
+    private static TextureRect CreateScaledSprite(Texture2D? texture, Vector2 position, Vector2 size) =>
+        new()
+        {
+            Position = position,
+            Size = size,
+            CustomMinimumSize = size,
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
 
     /// <summary>标记按不透明平行四边形裁切，尖端空边和画布外都不许露出来。</summary>
     private void ApplyMarkerClip(float markerFraction) =>

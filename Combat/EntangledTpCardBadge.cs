@@ -26,23 +26,11 @@ internal static class EntangledTpCardBadge
 
     private static readonly Color ZeroColor = new("c8c0b0");
 
-    /// <summary>数字和百分号按 2 倍整数缩放，和 TP 条的 UiScale 一致。Logo 原图像素较高，保持 1 倍。</summary>
-    private const int GlyphScale = 2;
+    /// <summary>数字和百分号按 <see cref="TpOutlinedGlyph.Scale"/> 倍整数缩放。Logo 原图像素较高，保持 1 倍。</summary>
+    private const int GlyphScale = TpOutlinedGlyph.Scale;
 
-    /// <summary>
-    /// 放大之后的贴图上，黑边厚度。tplogo.png 的黑圈就是 2px，单独偏 1px 的副本在牌上看不见。
-    /// </summary>
-    private const int DisplayOutlinePx = 2;
-
-    /// <summary>八方向扩张。数字和百分号的黑边只从这里长出来。</summary>
-    private static readonly (int X, int Y)[] OutlineOffsets =
-    [
-        (-1, -1), (0, -1), (1, -1),
-        (-1, 0),           (1, 0),
-        (-1, 1),  (0, 1),  (1, 1),
-    ];
-
-    private static readonly Dictionary<string, Texture2D> OutlinedTextures = new();
+    /// <summary>放大之后的贴图上，黑边厚度。和 <see cref="TpOutlinedGlyph.OutlinePx"/> 是同一个数。</summary>
+    private const int DisplayOutlinePx = TpOutlinedGlyph.OutlinePx;
 
     private static readonly Vector2 LogoSize = new(22f, 44f);
 
@@ -386,135 +374,7 @@ internal static class EntangledTpCardBadge
             : MakeSprite(path, new Vector2(contentX, contentY), contentSize));
     }
 
-    private static Texture2D? OutlinedTexture(string path)
-    {
-        if (OutlinedTextures.TryGetValue(path, out var cached) && GodotObject.IsInstanceValid(cached))
-            return cached;
-
-        if (!ResourceLoader.Exists(path))
-            return null;
-
-        var source = GD.Load<Texture2D>(path)?.GetImage();
-        if (source == null)
-            return null;
-
-        var image = ComposeOutlinedImage(source, GlyphScale, DisplayOutlinePx);
-        if (!HasBakedOutline(image))
-        {
-            GD.PushError($"BBT_STR entangled TP badge outline missing for {path}");
-            return null;
-        }
-
-        var texture = ImageTexture.CreateFromImage(image);
-        OutlinedTextures[path] = texture;
-        return texture;
-    }
-
-    /// <summary>
-    /// 先最近邻放大，再按 <see cref="OutlineOffsets"/> 扩 <paramref name="outlinePx"/> 层。
-    /// 字形留白，新长出来的像素是纯黑。这和 tplogo 的黑圈是同一种像素，不是另外染色的节点。
-    /// </summary>
-    private static Image ComposeOutlinedImage(Image source, int scale, int outlinePx)
-    {
-        var src = (Image)source.Duplicate();
-        if (src.IsCompressed())
-            src.Decompress();
-
-        src.Convert(Image.Format.Rgba8);
-        var scaledW = src.GetWidth() * scale;
-        var scaledH = src.GetHeight() * scale;
-        var width = scaledW + outlinePx * 2;
-        var height = scaledH + outlinePx * 2;
-        var glyph = new bool[width * height];
-        for (var y = 0; y < scaledH; y++)
-        {
-            var sy = y / scale;
-            for (var x = 0; x < scaledW; x++)
-            {
-                var sx = x / scale;
-                if (src.GetPixel(sx, sy).A > 0.5f)
-                    glyph[(y + outlinePx) * width + (x + outlinePx)] = true;
-            }
-        }
-
-        var outlined = (bool[])glyph.Clone();
-        for (var step = 0; step < outlinePx; step++)
-        {
-            var next = (bool[])outlined.Clone();
-            for (var y = 0; y < height; y++)
-            {
-                for (var x = 0; x < width; x++)
-                {
-                    if (!outlined[y * width + x])
-                        continue;
-
-                    foreach (var (ox, oy) in OutlineOffsets)
-                    {
-                        var nx = x + ox;
-                        var ny = y + oy;
-                        if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
-                            continue;
-
-                        next[ny * width + nx] = true;
-                    }
-                }
-            }
-
-            outlined = next;
-        }
-
-        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        for (var i = 0; i < outlined.Length; i++)
-        {
-            if (!outlined[i])
-                continue;
-
-            image.SetPixel(i % width, i / width, glyph[i] ? Colors.White : Colors.Black);
-        }
-
-        return image;
-    }
-
-    /// <summary>白字边上必须有黑像素。没有的话说明八方向扩张没写进这张图。</summary>
-    private static bool HasBakedOutline(Image image)
-    {
-        var width = image.GetWidth();
-        var height = image.GetHeight();
-        var black = 0;
-        var whiteTouchingBlack = 0;
-        for (var y = 0; y < height; y++)
-        {
-            for (var x = 0; x < width; x++)
-            {
-                var pixel = image.GetPixel(x, y);
-                if (pixel.A < 0.5f)
-                    continue;
-
-                if (pixel.R + pixel.G + pixel.B < 0.2f)
-                {
-                    black++;
-                    continue;
-                }
-
-                foreach (var (ox, oy) in OutlineOffsets)
-                {
-                    var nx = x + ox;
-                    var ny = y + oy;
-                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
-                        continue;
-
-                    var neighbor = image.GetPixel(nx, ny);
-                    if (neighbor.A > 0.5f && neighbor.R + neighbor.G + neighbor.B < 0.2f)
-                    {
-                        whiteTouchingBlack++;
-                        break;
-                    }
-                }
-            }
-        }
-
-        return black > 0 && whiteTouchingBlack > 0;
-    }
+    private static Texture2D? OutlinedTexture(string path) => TpOutlinedGlyph.FromPath(path);
 
     private static TextureRect MakeSprite(string path, Vector2 position, Vector2 size) =>
         MakeSprite(ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null, position, size);
