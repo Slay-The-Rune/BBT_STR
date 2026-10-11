@@ -18,30 +18,44 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>不规则预警单独亮着的时间，够看清缺口再走。</summary>
     internal const float TelegraphSeconds = 0.68f;
 
-    /// <summary>啃食动画咬合前的短窗口，预警仍在。</summary>
-    internal const float BiteWindupSeconds = 0.22f;
+    /// <summary>原版 <c>WithAttackerAnim("Chomp", 0.4f)</c>：嘴合上时缺口才消失。</summary>
+    internal const float BiteWindupSeconds = 0.4f;
 
-    internal const float AfterBiteSeconds = 0.06f;
+    internal const float AfterBiteSeconds = 0.16f;
 
     /// <summary>挥击把框逆时针拧过的角度。</summary>
     internal const float RotateDegrees = 16f;
 
-    internal const float RotateSeconds = 0.32f;
+    /// <summary>原版挥击动画的出招时间，框跟着这一下转。</summary>
+    internal const float RotateSeconds = 0.4f;
 
-    /// <summary>沿朝向嘴的轴，咬掉当前跨度的这一比例。</summary>
-    internal const float BiteDepthRatio = 0.16f;
+    /// <summary>沿朝向嘴的轴，咬掉当前跨度的这一比例。要看得出被啃掉一大块。</summary>
+    internal const float BiteDepthRatio = 0.34f;
 
-    internal const float BiteDepthMinPx = 32f;
+    internal const float BiteDepthMinPx = 96f;
 
-    internal const float BiteDepthMaxPx = 58f;
+    internal const float BiteDepthMaxPx = 124f;
 
     /// <summary>缺口锯齿的幅度。小于咬深，避免牙齿互相咬穿。</summary>
-    internal const float JaggedAmplitudePx = 12f;
+    internal const float JaggedAmplitudePx = 22f;
 
     internal const int JaggedSamples = 12;
 
-    /// <summary>锯齿最深也不越过框心这一侧，中心始终还能站人。</summary>
-    internal const float CoreKeepPx = 70f;
+    /// <summary>锯齿最深停在框心这一侧，中心和心形都还站得下。</summary>
+    internal const float CoreKeepPx = 40f;
+
+    /// <summary>原版大啃触发，对应骨架 <c>attack_chomp</c>。</summary>
+    internal const string ChompAnim = "Chomp";
+
+    /// <summary>原版挥击触发，对应骨架 <c>attack_swipe</c>。</summary>
+    internal const string SwipeAnim = "SwipePower";
+
+    /// <summary>吐灵魂时倒放的原版啃食片段。</summary>
+    internal const string ChompSpine = "attack_chomp";
+
+    internal const string ChompSfx = "event:/sfx/enemy/enemy_attacks/vine_shambler/vine_shambler_chomp";
+
+    internal const string SwipeSfx = "event:/sfx/enemy/enemy_attacks/vine_shambler/vine_shambler_defensive_swipe";
 
     /// <summary>灵魂比描边再收进一圈，心形不会卡在绿边上。</summary>
     internal const float GameplayInsetPx = 6f;

@@ -43,8 +43,7 @@ internal static class DanmakuVineShamblerChompPattern
                 if (enemy.Creature.IsDead)
                     break;
 
-                PlayAttack(enemy.Creature, reverse: false);
-                PlayAttackSfx(enemy);
+                PlayChomp(enemy);
                 await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
 
                 var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
@@ -58,7 +57,7 @@ internal static class DanmakuVineShamblerChompPattern
                     break;
 
                 await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
-                PlayAttack(enemy.Creature, reverse: false);
+                PlaySwipe(enemy);
                 NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
                 await host.RotateCcwAsync();
             }
@@ -150,7 +149,7 @@ internal static class DanmakuVineShamblerChompPattern
         if (eaten.Count == 0 || enemy.Creature.IsDead)
             return;
 
-        PlayAttack(enemy.Creature, reverse: true);
+        PlaySpit(enemy.Creature);
         await host.HoldAsync(DanmakuVineShamblerChompConstants.SpitWindupSeconds);
         if (!GodotObject.IsInstanceValid(arena.Node))
             return;
@@ -323,24 +322,40 @@ internal static class DanmakuVineShamblerChompPattern
         }
     }
 
-    private static void PlayAttack(Creature creature, bool reverse)
-    {
-        if (creature.IsDead)
-            return;
-
-        if (reverse && TryPlayReverse(creature))
-            return;
-
-        _ = CreatureCmd.TriggerAnim(creature, "Attack", 0.05f);
-    }
-
-    private static void PlayAttackSfx(MonsterModel enemy)
+    private static void PlayChomp(MonsterModel enemy)
     {
         if (enemy.Creature.IsDead)
             return;
 
-        var entry = enemy.Id.Entry.ToLowerInvariant();
-        SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_attack");
+        SfxCmd.Play(DanmakuVineShamblerChompConstants.ChompSfx);
+        _ = CreatureCmd.TriggerAnim(
+            enemy.Creature,
+            DanmakuVineShamblerChompConstants.ChompAnim,
+            DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+    }
+
+    private static void PlaySwipe(MonsterModel enemy)
+    {
+        if (enemy.Creature.IsDead)
+            return;
+
+        SfxCmd.Play(DanmakuVineShamblerChompConstants.SwipeSfx);
+        _ = CreatureCmd.TriggerAnim(
+            enemy.Creature,
+            DanmakuVineShamblerChompConstants.SwipeAnim,
+            DanmakuVineShamblerChompConstants.RotateSeconds);
+    }
+
+    /// <summary>倒放原版 <c>attack_chomp</c>，把吃进去的灵魂吐出来。片段播不上就再放一次正放啃食。</summary>
+    private static void PlaySpit(Creature creature)
+    {
+        if (creature.IsDead)
+            return;
+
+        if (TryPlayReverse(creature))
+            return;
+
+        _ = CreatureCmd.TriggerAnim(creature, DanmakuVineShamblerChompConstants.ChompAnim, 0.05f);
     }
 
     private static bool TryPlayReverse(Creature creature)
@@ -353,15 +368,7 @@ internal static class DanmakuVineShamblerChompPattern
         if (state == null)
             return false;
 
-        object? entry = null;
-        foreach (var name in new[] { "attack", "Attack", "chomp", "bite", "_tracks/attack" })
-        {
-            entry = InvokeSetAnimation(state, name);
-            if (entry != null)
-                break;
-        }
-
-        entry ??= InvokeGetCurrent(state);
+        var entry = InvokeSetAnimation(state, DanmakuVineShamblerChompConstants.ChompSpine);
         if (entry == null)
             return false;
 
@@ -423,22 +430,9 @@ internal static class DanmakuVineShamblerChompPattern
             }
             catch (TargetInvocationException)
             {
-                // 这个动画名在当前骨架上不存在，换下一个。
+                return null;
             }
         }
-
-        return null;
-    }
-
-    private static object? InvokeGetCurrent(object state)
-    {
-        var method = state.GetType().GetMethod("GetCurrent", BindingFlags.Instance | BindingFlags.Public);
-        if (method == null)
-            return null;
-
-        var parameters = method.GetParameters();
-        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(int))
-            return method.Invoke(state, [0]);
 
         return null;
     }
