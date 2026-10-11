@@ -124,7 +124,9 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         var from = Copy(_poly);
         var fromSafe = _safe;
         var center = Core;
-        var radians = Mathf.DegToRad(DanmakuVineShamblerChompConstants.RotateDegrees);
+        var degrees = DanmakuVineShamblerChompConstants.RotateDegrees
+            + (float)GD.RandRange(-DanmakuVineShamblerChompConstants.RotateJitterDegrees, DanmakuVineShamblerChompConstants.RotateJitterDegrees);
+        var radians = Mathf.DegToRad(degrees);
         var elapsed = 0f;
         var duration = DanmakuVineShamblerChompConstants.SwipeRotateSeconds;
         var shook = false;
@@ -241,15 +243,31 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         var rightLocal = new Vector2(node.Size.X, node.Size.Y * 0.5f);
         var rightGlobal = node.GetGlobalTransformWithCanvas() * rightLocal;
         var mouth = DanmakuMonsterAnchor.TryGetSpitMouthGlobal(enemy);
-        var desired = DanmakuVineShamblerChompConstants.MinPushPx;
-        if (mouth is { } mouthPosition)
-            desired = Mathf.Max(desired, mouthPosition.X - DanmakuVineShamblerChompConstants.MouthGapPx - rightGlobal.X);
+        var desiredX = DanmakuVineShamblerChompConstants.MinPushPx;
+        var desiredY = 0f;
+        if (mouth is { } rawMouth)
+        {
+            var mouthPos = rawMouth + new Vector2(
+                DanmakuVineShamblerChompConstants.ShamblerMouthOffsetX,
+                DanmakuVineShamblerChompConstants.ShamblerMouthOffsetY);
+
+            desiredX = Mathf.Max(desiredX, mouthPos.X - DanmakuVineShamblerChompConstants.MouthGapPx - rightGlobal.X);
+            desiredY = mouthPos.Y - rightGlobal.Y;
+        }
 
         var viewport = node.GetViewportRect().Size;
-        var maxDx = viewport.X - 24f - (rightGlobal.X);
-        if (desired > maxDx)
-            desired = Mathf.Max(24f, maxDx);
-        return new Vector2(desired, 0f);
+        var maxDx = viewport.X - 24f - rightGlobal.X;
+        if (desiredX > maxDx)
+            desiredX = Mathf.Max(24f, maxDx);
+
+        var maxDown = viewport.Y - DanmakuArena.HandReservedBottomPx - 16f - (rightGlobal.Y + node.Size.Y * 0.5f);
+        var maxUp = 16f - (rightGlobal.Y - node.Size.Y * 0.5f);
+        if (maxDown >= maxUp)
+            desiredY = Mathf.Clamp(desiredY, maxUp, maxDown);
+        else
+            desiredY = 0f;
+
+        return new Vector2(desiredX, desiredY);
     }
 
     private void ApplyGameplay(Vector2[] draw)
@@ -407,8 +425,13 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             var rootGlobal = new Vector2(16f, _arena.Node.GetGlobalTransformWithCanvas().Origin.Y + _arena.Node.Size.Y * yFrac);
             var root = toLocal * rootGlobal;
             var tipLocal = interior.Position + LeftPointAtY(_poly, interior.Size.Y * yFrac);
-            var sway = Mathf.Sin(_time * 2.6f + i * 0.9f) * 16f;
-            var mid = (root + tipLocal) * 0.5f + new Vector2(-18f, sway);
+
+            // 柔和自然的藤蔓摆动：主频缓慢摆动，带有垂直垂坠与次级波动
+            var swayPrimary = Mathf.Sin(_time * 2.2f + i * 1.1f) * 14f;
+            var swaySecondary = Mathf.Cos(_time * 3.4f + i * 1.7f) * 6f;
+            var sag = 12f + Mathf.Sin(_time * 1.8f + i * 0.8f) * 5f;
+            var mid = (root + tipLocal) * 0.5f + new Vector2(-16f + swaySecondary, sag + swayPrimary);
+
             var count = 12;
             var visible = Mathf.Max(2, Mathf.RoundToInt(count * Mathf.Lerp(0.2f, 1f, growT)));
             var points = new Vector2[visible];

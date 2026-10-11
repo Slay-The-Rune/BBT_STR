@@ -8,7 +8,13 @@ internal static class DanmakuVineShamblerChompConstants
     internal const int BiteCount = 4;
 
     /// <summary>嘴和框右缘之间留出的空隙，避免框埋进身体里。</summary>
-    internal const float MouthGapPx = 72f;
+    internal const float MouthGapPx = 36f;
+
+    /// <summary>回退嘴部位置相对于身体中心的 X 偏移（藤蔓蹒跚者面朝左，嘴在中心左侧约 160px）。</summary>
+    internal const float ShamblerMouthOffsetX = -160f;
+
+    /// <summary>回退嘴部位置相对于身体中心的 Y 偏移（嘴比中心偏上约 18px）。</summary>
+    internal const float ShamblerMouthOffsetY = -18f;
 
     /// <summary>即使已经贴着嘴，也至少被藤蔓推这么远，动作才读得出来。</summary>
     internal const float MinPushPx = 96f;
@@ -24,9 +30,12 @@ internal static class DanmakuVineShamblerChompConstants
     internal const float AfterBiteSeconds = 0.16f;
 
     /// <summary>
-    /// 挥击把框逆时针拧到下一条完整的边上。小角度只会露出刚啃过的角，后几口就会缩成一条缝。
+    /// 挥击把框逆时针拧到下一条完整的边上。引入小幅随机摆动（如 82°~98°），不再机械地每次恰好 90°。
     /// </summary>
     internal const float RotateDegrees = 90f;
+
+    /// <summary>挥击旋转角度随机偏移最大值（度）。</summary>
+    internal const float RotateJitterDegrees = 8f;
 
     /// <summary>原版 <c>WithAttackerAnim("SwipePower", 0.4f)</c>：这一帧是挥击打中、框转得最快的时候。</summary>
     internal const float SwipeImpactSeconds = 0.4f;

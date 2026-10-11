@@ -139,7 +139,7 @@ internal static class DanmakuVineShamblerChompGeometry
         ];
         foreach (var minGap in gaps)
         {
-            if (TrySearchPocket(outer, forbidden, corePoint, minGap, out pocket))
+            if (TrySearchPocket(outer, forbidden, corePoint, minGap, biteIndex, out pocket))
                 return true;
         }
 
@@ -150,13 +150,14 @@ internal static class DanmakuVineShamblerChompGeometry
     /// 在还能躲开站住的人、并且嘴边留在缺口里的前提下，挑面积最大的口袋。
     /// 上下同时贴边又不靠左时，缺口会断成两块，那种形状不要。
     /// </summary>
-    private static bool TrySearchPocket(Box outer, List<Vector2> forbidden, Vector2 corePoint, float minGap, out Box pocket)
+    private static bool TrySearchPocket(Box outer, List<Vector2> forbidden, Vector2 corePoint, float minGap, int biteIndex, out Box pocket)
     {
         pocket = default;
         var width = outer.X1 - outer.X0;
         var height = outer.Y1 - outer.Y0;
         var minSize = 72f;
-        var lip = width >= 140f ? 28f : 16f;
+        var lipVariation = Mathf.Sin(biteIndex * 2.3f) * 6f;
+        var lip = (width >= 140f ? 28f : 16f) + lipVariation;
         if (width - lip < minSize + 8f)
             lip = Mathf.Max(0f, width - (minSize + 8f));
         var right = outer.X1 - lip;
@@ -494,8 +495,8 @@ internal static class DanmakuVineShamblerChompGeometry
             {
                 var t = i / (float)steps;
                 var at = from.Lerp(to, t);
-                var tooth = (Mathf.Sin(at.Y * 0.05f + biteIndex) * 0.55f + Mathf.Sin(at.X * 0.04f + biteIndex * 1.4f) * 0.45f)
-                    * DanmakuVineShamblerChompConstants.PocketToothPx;
+                var tooth = (Mathf.Sin(at.Y * 0.05f + biteIndex * 1.6f) * 0.55f + Mathf.Sin(at.X * 0.04f + biteIndex * 2.3f) * 0.45f)
+                    * (DanmakuVineShamblerChompConstants.PocketToothPx + Mathf.Sin(biteIndex * 3.7f + i) * 2.5f);
                 output.Add(at + normal * tooth);
             }
         }
@@ -939,11 +940,12 @@ internal static class DanmakuVineShamblerChompGeometry
         {
             var t = i / (float)(count - 1);
             var lat = Mathf.Lerp(latMin, latMax, t);
-            var wave = Mathf.Sin(t * Mathf.Pi * 3f + biteIndex) * 0.45f
-                + Mathf.Sin(t * Mathf.Pi * 7f + biteIndex * 1.7f) * 0.35f
-                + Mathf.Sin(t * Mathf.Pi * 11f + biteIndex * 0.4f) * 0.2f;
+            var wave = Mathf.Sin(t * Mathf.Pi * 3f + biteIndex * 1.5f) * 0.45f
+                + Mathf.Sin(t * Mathf.Pi * 7f + biteIndex * 2.1f) * 0.35f
+                + Mathf.Sin(t * Mathf.Pi * 11f + biteIndex * 0.8f) * 0.2f;
             var tooth = (((biteIndex * 17 + i * 13) % 7) / 6f - 0.5f) * 2f;
-            samples.Add(new Sample(lat, baseAxis + (wave * 0.65f + tooth * 0.35f) * amplitude));
+            var mildJitter = Mathf.Sin(biteIndex * 5.3f + i * 2.7f) * 0.18f;
+            samples.Add(new Sample(lat, baseAxis + (wave * 0.65f + tooth * 0.35f + mildJitter) * amplitude));
         }
 
         return samples;
