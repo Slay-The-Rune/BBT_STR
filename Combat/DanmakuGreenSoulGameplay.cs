@@ -248,6 +248,9 @@ internal static class DanmakuGreenSoulGameplay
         if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
+        if (soul.ScriptedMotion)
+            return;
+
         soul.SnapToPlayableCenter();
         ApplyHeartTexture(soul);
 

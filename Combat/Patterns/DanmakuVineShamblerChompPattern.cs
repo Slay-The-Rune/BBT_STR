@@ -1,0 +1,454 @@
+using System.Collections.Generic;
+using System.Reflection;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+
+namespace BBT_STR.Combat.Patterns;
+
+/// <summary>
+/// <c>id=50</c> <c>d=0</c> 藤蔓蹒跚者大啃。藤蔓把战斗框推到嘴边，啃掉不规则的一块，
+/// 挥击再把框逆时针拧一点。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
+/// </summary>
+internal static class DanmakuVineShamblerChompPattern
+{
+    internal const int PatternId = 50;
+
+    internal static async Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet)
+    {
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return;
+
+        var damage = Math.Max(1, damagePerBullet);
+        arena.SetOuterSize(DanmakuArena.ArenaSize);
+        var host = new DanmakuVineShamblerChompHost(arena);
+        try
+        {
+            await host.PushTowardMouthAsync(enemy);
+            for (var bite = 0; bite < DanmakuVineShamblerChompConstants.BiteCount; bite++)
+            {
+                if (enemy.Creature.IsDead || !GodotObject.IsInstanceValid(arena.Node))
+                    break;
+
+                if (!host.TryPlanBite(bite, out var plan))
+                    break;
+
+                await host.ShowTelegraphAsync(plan);
+                if (enemy.Creature.IsDead)
+                    break;
+
+                PlayAttack(enemy.Creature, reverse: false);
+                PlayAttackSfx(enemy);
+                await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+
+                var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
+                BeginEaten(eaten);
+                host.CommitBite(plan);
+                NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
+                await DamageEatenAsync(eaten, enemy, damage, ignoreInvulnerability: false);
+                await SpitAsync(arena, host, enemy, eaten, damage);
+
+                if (bite >= DanmakuVineShamblerChompConstants.BiteCount - 1)
+                    break;
+
+                await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
+                PlayAttack(enemy.Creature, reverse: false);
+                NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
+                await host.RotateCcwAsync();
+            }
+
+            await host.HoldAsync(DanmakuVineShamblerChompConstants.PauseBeforeRestoreSeconds);
+        }
+        finally
+        {
+            ReleaseScripted(arena);
+            try
+            {
+                await host.RestoreAsync();
+            }
+            finally
+            {
+                host.Dispose();
+            }
+        }
+    }
+
+    private static List<Eaten> CaptureEaten(DanmakuArena arena, Vector2[] previous, Vector2[] next)
+    {
+        var eaten = new List<Eaten>();
+        var combatState = CombatManager.Instance?.DebugOnlyGetState();
+        foreach (var soul in arena.Souls)
+        {
+            if (!soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
+                continue;
+            if (soul.BoundPlayerNetId is not ulong netId)
+                continue;
+
+            var center = soul.GetMovementWorldRect().GetCenter();
+            if (!DanmakuVineShamblerChompGeometry.ContainsPoint(previous, center)
+                || DanmakuVineShamblerChompGeometry.ContainsPoint(next, center))
+                continue;
+
+            var creature = combatState?.Players.FirstOrDefault(player => player.NetId == netId)?.Creature;
+            if (creature == null || creature.IsDead)
+                continue;
+
+            eaten.Add(new Eaten(soul, creature));
+        }
+
+        return eaten;
+    }
+
+    private static void BeginEaten(List<Eaten> eaten)
+    {
+        foreach (var hit in eaten)
+        {
+            if (!GodotObject.IsInstanceValid(hit.Soul.Node))
+                continue;
+
+            hit.Soul.ScriptedMotion = true;
+            hit.Soul.SetInputEnabled(false);
+            hit.Soul.SetSoulVisible(false);
+            HaltLocalMotion(hit.Soul);
+        }
+    }
+
+    private static async Task DamageEatenAsync(List<Eaten> eaten, MonsterModel enemy, int damage, bool ignoreInvulnerability)
+    {
+        foreach (var hit in eaten)
+        {
+            if (hit.Creature.IsDead)
+                continue;
+
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            if (GodotObject.IsInstanceValid(hit.Soul.Node))
+                hit.Soul.SetSoulVisible(true);
+
+            hit.Landed |= await DanmakuBulletHit.TryApplyHitAsync(
+                hit.Creature,
+                enemy,
+                damage,
+                ignoreInvulnerability: ignoreInvulnerability);
+            if (!hit.Creature.IsDead && GodotObject.IsInstanceValid(hit.Soul.Node))
+                hit.Soul.SetSoulVisible(false);
+        }
+    }
+
+    private static async Task SpitAsync(
+        DanmakuArena arena,
+        DanmakuVineShamblerChompHost host,
+        MonsterModel enemy,
+        List<Eaten> eaten,
+        int damage)
+    {
+        if (eaten.Count == 0 || enemy.Creature.IsDead)
+            return;
+
+        PlayAttack(enemy.Creature, reverse: true);
+        await host.HoldAsync(DanmakuVineShamblerChompConstants.SpitWindupSeconds);
+        if (!GodotObject.IsInstanceValid(arena.Node))
+            return;
+
+        var polygon = host.Polygon;
+        var interior = DanmakuVineShamblerChompGeometry.SafeInteriorPoint(polygon, host.Core);
+        foreach (var hit in eaten)
+        {
+            if (hit.Creature.IsDead || !GodotObject.IsInstanceValid(hit.Soul.Node))
+            {
+                hit.Done = true;
+                continue;
+            }
+
+            var spawn = SpawnOutside(polygon, interior, Vector2.Right);
+            PlaceCenter(hit.Soul, spawn);
+            for (var step = 0; step < 24 && Overlaps(hit.Soul, polygon); step++)
+                PlaceCenter(hit.Soul, CenterOf(hit.Soul) + Vector2.Right * 8f);
+
+            var direction = interior - CenterOf(hit.Soul);
+            if (direction.LengthSquared() < 1f)
+                direction = Vector2.Left;
+            hit.Velocity = direction.Normalized() * DanmakuVineShamblerChompConstants.SpitSpeedPxPerSec;
+            hit.Soul.SetSoulVisible(true);
+        }
+
+        var elapsed = 0f;
+        while (elapsed < DanmakuVineShamblerChompConstants.SpitMaxSeconds && eaten.Exists(hit => !hit.Done))
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+            elapsed += dt;
+            host.TickVines(dt);
+            foreach (var hit in eaten)
+            {
+                if (hit.Done || !GodotObject.IsInstanceValid(hit.Soul.Node))
+                {
+                    hit.Done = true;
+                    continue;
+                }
+
+                if (StepFlight(hit, polygon, dt))
+                    await LandSpitAsync(hit, enemy, damage);
+            }
+        }
+
+        foreach (var hit in eaten)
+        {
+            if (hit.Done)
+                continue;
+
+            if (GodotObject.IsInstanceValid(hit.Soul.Node))
+                PlaceCenter(hit.Soul, interior);
+            await LandSpitAsync(hit, enemy, damage);
+        }
+    }
+
+    private static bool StepFlight(Eaten hit, Vector2[] polygon, float delta)
+    {
+        var travel = hit.Velocity * delta;
+        var distance = travel.Length();
+        var steps = Math.Max(1, Mathf.CeilToInt(distance / 6f));
+        var step = travel / steps;
+        for (var i = 0; i < steps; i++)
+        {
+            hit.Soul.Node.Position += step;
+            if (!Overlaps(hit.Soul, polygon))
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static async Task LandSpitAsync(Eaten hit, MonsterModel enemy, int damage)
+    {
+        hit.Done = true;
+        if (!GodotObject.IsInstanceValid(hit.Soul.Node))
+            return;
+
+        hit.Soul.ScriptedMotion = false;
+        hit.Soul.ClampPolygonPlayable();
+        hit.Soul.ScriptedMotion = true;
+        NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
+        if (!hit.Creature.IsDead)
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            if (hit.Landed)
+            {
+                await DanmakuBulletHit.TryApplyHitAsync(
+                    hit.Creature,
+                    enemy,
+                    damage,
+                    ignoreInvulnerability: true);
+            }
+            else
+            {
+                await DanmakuBulletHit.TryApplyHitAsync(hit.Creature, enemy, damage);
+            }
+        }
+
+        if (!GodotObject.IsInstanceValid(hit.Soul.Node) || hit.Creature.IsDead)
+        {
+            if (GodotObject.IsInstanceValid(hit.Soul.Node))
+                hit.Soul.ScriptedMotion = false;
+            return;
+        }
+
+        HaltLocalMotion(hit.Soul);
+        hit.Soul.ScriptedMotion = false;
+        hit.Soul.ClampPolygonPlayable();
+        hit.Soul.SetSoulVisible(true);
+        if (hit.Soul.IsBoundToLocalPlayer())
+            hit.Soul.SetInputEnabled(true);
+    }
+
+    private static Vector2 SpawnOutside(Vector2[] polygon, Vector2 interior, Vector2 axis)
+    {
+        var point = interior;
+        for (var i = 0; i < 48; i++)
+        {
+            point += axis * 10f;
+            if (!DanmakuVineShamblerChompGeometry.ContainsPoint(polygon, point))
+                break;
+        }
+
+        return point + axis * DanmakuVineShamblerChompConstants.SpitStartGapPx;
+    }
+
+    private static bool Overlaps(DanmakuSoul soul, Vector2[] polygon)
+    {
+        var rect = soul.GetMovementWorldRect();
+        return DanmakuVineShamblerChompGeometry.ContainsPoint(polygon, rect.GetCenter())
+            || DanmakuVineShamblerChompGeometry.RectOverlapsPolygon(rect, polygon);
+    }
+
+    private static Vector2 CenterOf(DanmakuSoul soul) => soul.GetMovementWorldRect().GetCenter();
+
+    private static void PlaceCenter(DanmakuSoul soul, Vector2 center)
+    {
+        var bounds = soul.GetMovementBoundsInNode();
+        soul.Node.Position = center - bounds.GetCenter();
+    }
+
+    private static void HaltLocalMotion(DanmakuSoul soul)
+    {
+        soul.SetPhysicsDucking(false);
+        if (soul.IsBoundToLocalPlayer())
+            DanmakuBlueSoulGameplay.HaltScripted();
+    }
+
+    private static void ReleaseScripted(DanmakuArena arena)
+    {
+        foreach (var soul in arena.Souls)
+        {
+            if (!GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            var wasScripted = soul.ScriptedMotion;
+            soul.ScriptedMotion = false;
+            if (!wasScripted || !soul.ParticipatesInDanmaku)
+                continue;
+
+            HaltLocalMotion(soul);
+            soul.ClampPolygonPlayable();
+            soul.SetSoulVisible(true);
+            if (soul.IsBoundToLocalPlayer())
+                soul.SetInputEnabled(true);
+        }
+    }
+
+    private static void PlayAttack(Creature creature, bool reverse)
+    {
+        if (creature.IsDead)
+            return;
+
+        if (reverse && TryPlayReverse(creature))
+            return;
+
+        _ = CreatureCmd.TriggerAnim(creature, "Attack", 0.05f);
+    }
+
+    private static void PlayAttackSfx(MonsterModel enemy)
+    {
+        if (enemy.Creature.IsDead)
+            return;
+
+        var entry = enemy.Id.Entry.ToLowerInvariant();
+        SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_attack");
+    }
+
+    private static bool TryPlayReverse(Creature creature)
+    {
+        var state = NCombatRoom.Instance?.GetCreatureNode(creature)?.SpineAnimation?.GetAnimationState();
+        if (state == null)
+            return false;
+
+        object? entry = null;
+        foreach (var name in new[] { "attack", "Attack", "chomp", "bite", "_tracks/attack" })
+        {
+            entry = InvokeSetAnimation(state, name);
+            if (entry != null)
+                break;
+        }
+
+        entry ??= InvokeGetCurrent(state);
+        if (entry == null)
+            return false;
+
+        var wrote = false;
+        var type = entry.GetType();
+        var reverse = type.GetProperty("Reverse");
+        if (reverse is { CanWrite: true } && reverse.PropertyType == typeof(bool))
+        {
+            reverse.SetValue(entry, true);
+            wrote = true;
+        }
+
+        var timeScale = type.GetProperty("TimeScale");
+        if (timeScale is { CanWrite: true })
+        {
+            if (timeScale.PropertyType == typeof(float))
+                timeScale.SetValue(entry, -1f);
+            else if (timeScale.PropertyType == typeof(double))
+                timeScale.SetValue(entry, -1d);
+            wrote = true;
+        }
+
+        var trackTime = type.GetProperty("TrackTime");
+        var end = type.GetProperty("AnimationEnd") ?? type.GetProperty("AnimationTime");
+        if (trackTime is { CanWrite: true } && end?.GetValue(entry) is { } endValue)
+        {
+            if (endValue is float seconds)
+                trackTime.SetValue(entry, seconds);
+            else if (endValue is double secondsDouble && trackTime.PropertyType == typeof(float))
+                trackTime.SetValue(entry, (float)secondsDouble);
+            else if (endValue is double secondsAsDouble)
+                trackTime.SetValue(entry, secondsAsDouble);
+        }
+
+        return wrote;
+    }
+
+    private static object? InvokeSetAnimation(object state, string animation)
+    {
+        foreach (var method in state.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public))
+        {
+            if (method.Name != "SetAnimation")
+                continue;
+
+            var parameters = method.GetParameters();
+            try
+            {
+                if (parameters.Length == 3
+                    && parameters[0].ParameterType == typeof(string)
+                    && parameters[1].ParameterType == typeof(bool)
+                    && parameters[2].ParameterType == typeof(int))
+                    return method.Invoke(state, [animation, false, 0]);
+
+                if (parameters.Length == 3
+                    && parameters[0].ParameterType == typeof(int)
+                    && parameters[1].ParameterType == typeof(string)
+                    && parameters[2].ParameterType == typeof(bool))
+                    return method.Invoke(state, [0, animation, false]);
+            }
+            catch (TargetInvocationException)
+            {
+                // 这个动画名在当前骨架上不存在，换下一个。
+            }
+        }
+
+        return null;
+    }
+
+    private static object? InvokeGetCurrent(object state)
+    {
+        var method = state.GetType().GetMethod("GetCurrent", BindingFlags.Instance | BindingFlags.Public);
+        if (method == null)
+            return null;
+
+        var parameters = method.GetParameters();
+        if (parameters.Length == 1 && parameters[0].ParameterType == typeof(int))
+            return method.Invoke(state, [0]);
+
+        return null;
+    }
+
+    private sealed class Eaten(DanmakuSoul soul, Creature creature)
+    {
+        internal DanmakuSoul Soul { get; } = soul;
+
+        internal Creature Creature { get; } = creature;
+
+        internal bool Landed { get; set; }
+
+        internal bool Done { get; set; }
+
+        internal Vector2 Velocity { get; set; }
+    }
+}

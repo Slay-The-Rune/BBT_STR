@@ -155,6 +155,12 @@ internal static class DanmakuCyanSoulGameplay
 
     private static void ClampSoul(DanmakuSoul soul)
     {
+        if (soul.HasPolygonPlayable)
+        {
+            soul.ClampPolygonPlayable();
+            return;
+        }
+
         var allowed = soul.GetAllowedNodePositionRect();
         var pos = soul.Node.Position;
         pos.X = Mathf.Clamp(pos.X, allowed.Position.X, allowed.End.X);

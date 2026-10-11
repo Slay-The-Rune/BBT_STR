@@ -72,3 +72,23 @@ internal static class VineShamblerSwipeMovePatch
         return false;
     }
 }
+
+/// <summary>大啃进入弹幕 <c>id=50</c>。伤害沿用 <see cref="VineShamblerIntents.ChompDamage"/>。</summary>
+[HarmonyPatch(typeof(VineShambler), "ChompMove")]
+internal static class VineShamblerChompMovePatch
+{
+    [HarmonyPrefix]
+    private static bool Prefix(VineShambler __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        _ = targets;
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(
+                __instance,
+                DanmakuVineShamblerChompPattern.PatternId,
+                VineShamblerIntents.ChompDamage));
+        return false;
+    }
+}

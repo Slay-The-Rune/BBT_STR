@@ -310,6 +310,28 @@ internal static class DanmakuBlueSoulGameplay
         RefillDash();
     }
 
+    /// <summary>被啃食脚本接管时清掉残留速度，冲刺次数和耐力保留。</summary>
+    internal static void HaltScripted()
+    {
+        _speed = Vector2.Zero;
+        _state = State.Normal;
+        _dashTimer = 0f;
+        _dashTrailTimer = 0f;
+        _dashFreezeTimer = 0f;
+        _dashAttackTimer = 0f;
+        _dashDir = Vector2.Zero;
+        _varJumpTimer = 0f;
+        _forceMoveX = 0;
+        _forceMoveXTimer = 0f;
+        _hopWaitX = 0;
+        _hopWaitXSpeed = 0f;
+        _ducking = false;
+        _onGround = false;
+        _againstLeftWall = false;
+        _againstRightWall = false;
+        _againstCeiling = false;
+    }
+
     internal static void Reset()
     {
         _speed = Vector2.Zero;
@@ -542,7 +564,12 @@ internal static class DanmakuBlueSoulGameplay
 
         var wallDist = S(WallJumpCheckDist);
         var pos = soul.Node.Position;
-        if (!IgnoreArenaBounds)
+        if (soul.HasPolygonPlayable)
+        {
+            if (soul.IsAgainstPolygonWall(dir, wallDist))
+                return true;
+        }
+        else if (!IgnoreArenaBounds)
         {
             if (dir > 0)
             {
@@ -1352,7 +1379,20 @@ internal static class DanmakuBlueSoulGameplay
 
         var next = new Vector2(nextX, nextY);
 
-        if (!_onGround && speedY >= 0f && !IgnoreArenaBounds && allowed.End.Y - next.Y <= 0.5f)
+        if (soul.HasPolygonPlayable)
+        {
+            soul.Node.Position = next;
+            soul.ResolvePolygonCollision(
+                ref speedX,
+                ref speedY,
+                ref _onGround,
+                ref _againstLeftWall,
+                ref _againstRightWall,
+                ref _againstCeiling);
+            next = soul.Node.Position;
+        }
+
+        if (!soul.HasPolygonPlayable && !_onGround && speedY >= 0f && !IgnoreArenaBounds && allowed.End.Y - next.Y <= 0.5f)
         {
             next.Y = allowed.End.Y;
             speedY = 0f;
@@ -1372,7 +1412,7 @@ internal static class DanmakuBlueSoulGameplay
                 TryConvertDashSlide(ref speedX, ref speedY);
         }
 
-        if (!IgnoreArenaBounds)
+        if (!soul.HasPolygonPlayable && !IgnoreArenaBounds)
         {
             if (next.X - allowed.Position.X <= wallDist)
                 _againstLeftWall = true;
