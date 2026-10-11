@@ -26,8 +26,8 @@ internal static class DanmakuVineShamblerChompGeometry
     internal static bool TryPlanBite(Rect2 safe, Vector2 corePoint, int biteIndex, out BitePlan plan)
     {
         plan = default;
-        var outer = (safe.Position.X, safe.Position.Y, safe.End.X, safe.End.Y);
-        if (outer.Item3 - outer.Item1 < 8f || outer.Item4 - outer.Item2 < 8f)
+        var outer = new Box(safe.Position.X, safe.Position.Y, safe.End.X, safe.End.Y);
+        if (outer.X1 - outer.X0 < 8f || outer.Y1 - outer.Y0 < 8f)
             return false;
 
         var forbidden = biteIndex <= 0
