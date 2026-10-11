@@ -509,6 +509,18 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
+            {
+                if (DanmakuVineShamblerGraspingVinesBullet.TickMotion(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.TypeId == DanmakuVantomInkDotBullet.TypeId)
             {
                 DanmakuVantomInkDotBullet.TickMotion(data, deltaF);
@@ -607,6 +619,11 @@ internal sealed class DanmakuBulletField
                 if (!DanmakuMaggotSurgeBullet.TouchesSoul(data, soulHitbox))
                     continue;
             }
+            else if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
+            {
+                if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
+                    continue;
+            }
             else if (!DanmakuBulletCollision.Intersects(data, soulHitbox))
             {
                 continue;
@@ -703,6 +720,7 @@ internal sealed class DanmakuBulletField
                 DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, maskHitbox),
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
+                DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
             };
 
