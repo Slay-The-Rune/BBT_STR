@@ -12,7 +12,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 手牌上的缠身 TP 费用。用 TP 条同一套像素数字，付得起是金色，不够变红。
-/// 数字和百分号另画一圈 1px 黑边，黑边不跟金色一起染色。
+/// 数字和百分号把黑边烤进贴图，和 tplogo 一样：染色只乘颜色，黑边保持黑色。
 /// </summary>
 internal static class EntangledTpCardBadge
 {
@@ -30,20 +30,19 @@ internal static class EntangledTpCardBadge
     private const int GlyphScale = 2;
 
     /// <summary>
-    /// 徽章本地坐标上的 1px 黑边。TP 条只给预览文字加字体描边，像素数字本身没有描边。
+    /// 放大之后的贴图上，黑边厚度。tplogo.png 的黑圈就是 2px，单独偏 1px 的副本在牌上看不见。
     /// </summary>
-    private const int OutlinePx = 1;
+    private const int DisplayOutlinePx = 2;
 
-    private const string TintNodeName = "Tint";
-
-    private static readonly Color OutlineColor = Colors.Black;
-
-    private static readonly Vector2[] OutlineOffsets =
+    /// <summary>八方向扩张。数字和百分号的黑边只从这里长出来。</summary>
+    private static readonly (int X, int Y)[] OutlineOffsets =
     [
-        new(-1f, -1f), new(0f, -1f), new(1f, -1f),
-        new(-1f, 0f), new(1f, 0f),
-        new(-1f, 1f), new(0f, 1f), new(1f, 1f),
+        (-1, -1), (0, -1), (1, -1),
+        (-1, 0),           (1, 0),
+        (-1, 1),  (0, 1),  (1, 1),
     ];
+
+    private static readonly Dictionary<string, Texture2D> OutlinedTextures = new();
 
     private static readonly Vector2 LogoSize = new(22f, 44f);
 
@@ -302,7 +301,9 @@ internal static class EntangledTpCardBadge
             Name = "Glyphs",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            ClipContents = false,
         };
+        root.ClipContents = false;
         root.AddChildSafely(glyphs);
         card.AddChildSafely(root);
 
@@ -317,15 +318,9 @@ internal static class EntangledTpCardBadge
         if (badge.SyncedPercent != shown)
             RebuildGlyphs(badge, shown);
 
-        var color = !affordable ? UnaffordableColor : shown <= 0 ? ZeroColor : AffordableColor;
-        // 父节点保持白色，黑边才不会被金/灰/红乘掉。只染名为 Tint 的那一层。
-        badge.Glyphs.Modulate = Colors.White;
-        foreach (var child in badge.Glyphs.GetChildren())
-        {
-            if (child.Name.ToString() == TintNodeName && child is CanvasItem tint)
-                tint.Modulate = color;
-        }
-
+        // 整行一起乘色。贴图里的黑边是 (0,0,0)，乘金/灰/红之后仍是黑；白字变成对应颜色。
+        // 不要把数字贴图的不透明像素改成纯色，否则黑边会被染掉。
+        badge.Glyphs.Modulate = !affordable ? UnaffordableColor : shown <= 0 ? ZeroColor : AffordableColor;
         badge.SyncedPercent = shown;
         badge.SyncedAffordable = affordable;
     }
@@ -339,39 +334,35 @@ internal static class EntangledTpCardBadge
             child.QueueFree();
         }
 
-        var digitDraw = DigitSize * GlyphScale;
-        var percentDraw = PercentSize * GlyphScale;
-        var rowHeight = Mathf.Max(LogoSize.Y, digitDraw.Y);
-        var x = 0f;
-        var logo = MakeSprite(
-            DanmakuTpBarAssets.TpLogo,
-            new Vector2(x, Mathf.Round((rowHeight - LogoSize.Y) * 0.5f)),
-            LogoSize);
-        logo.Name = TintNodeName;
-        glyphs.AddChildSafely(logo);
-        x += LogoSize.X + GlyphScale;
+        var digitContent = DigitSize * GlyphScale;
+        var percentContent = PercentSize * GlyphScale;
+        var pad = (float)DisplayOutlinePx;
+        var rowHeight = Mathf.Max(LogoSize.Y, digitContent.Y);
+        var contentY = Mathf.Round((rowHeight - digitContent.Y) * 0.5f);
+        var shift = Mathf.Max(0f, pad - contentY);
+        contentY += shift;
+        var logoY = Mathf.Round((rowHeight - LogoSize.Y) * 0.5f) + shift;
+        glyphs.AddChildSafely(MakeSprite(DanmakuTpBarAssets.TpLogo, new Vector2(0f, logoY), LogoSize));
 
-        var digits = percent.ToString();
-        var digitY = Mathf.Round((rowHeight - digitDraw.Y) * 0.5f);
-        var drewDigit = false;
-        foreach (var ch in digits)
+        var contentX = LogoSize.X + GlyphScale;
+        foreach (var ch in percent.ToString())
         {
             if (ch is < '0' or > '9')
                 continue;
 
-            AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.DigitPath(ch - '0'), new Vector2(x, digitY), digitDraw);
-            x += digitDraw.X + OutlinePx;
-            drewDigit = true;
+            AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.DigitPath(ch - '0'), contentX, contentY, digitContent);
+            contentX += digitContent.X + pad;
         }
 
-        if (drewDigit)
-            x -= OutlinePx;
+        if (contentX > LogoSize.X + GlyphScale)
+            contentX -= pad;
 
-        x += GlyphScale;
-        AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.PercentSign, new Vector2(x, digitY), percentDraw);
-        x += percentDraw.X + OutlinePx;
+        contentX += GlyphScale;
+        AddOutlinedGlyph(glyphs, DanmakuTpBarAssets.PercentSign, contentX, contentY, percentContent);
+        contentX += percentContent.X + pad;
 
-        var size = new Vector2(x, rowHeight);
+        var height = Mathf.Max(rowHeight + shift, contentY + digitContent.Y + pad);
+        var size = new Vector2(contentX, height);
         glyphs.Size = size;
         glyphs.CustomMinimumSize = size;
         badge.Root.Size = size;
@@ -379,32 +370,160 @@ internal static class EntangledTpCardBadge
     }
 
     /// <summary>
-    /// 八个方向各偏 1px 画黑色副本，再把原图像素叠在上面。副本不命名为 Tint，染色不会碰到它。
+    /// 数字和百分号走这里。黑边已经在贴图里，控件本身不再叠一层会被染色盖住的副本。
     /// </summary>
-    private static void AddOutlinedGlyph(Control parent, string path, Vector2 position, Vector2 size)
+    private static void AddOutlinedGlyph(Control parent, string path, float contentX, float contentY, Vector2 contentSize)
     {
-        foreach (var offset in OutlineOffsets)
+        var pad = DisplayOutlinePx;
+        var texture = OutlinedTexture(path);
+        var position = new Vector2(contentX - pad, contentY - pad);
+        var size = contentSize + new Vector2(pad * 2f, pad * 2f);
+        parent.AddChildSafely(texture != null
+            ? MakeSprite(texture, position, size)
+            : MakeSprite(path, new Vector2(contentX, contentY), contentSize));
+    }
+
+    private static Texture2D? OutlinedTexture(string path)
+    {
+        if (OutlinedTextures.TryGetValue(path, out var cached) && GodotObject.IsInstanceValid(cached))
+            return cached;
+
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        var source = GD.Load<Texture2D>(path)?.GetImage();
+        if (source == null)
+            return null;
+
+        var image = ComposeOutlinedImage(source, GlyphScale, DisplayOutlinePx);
+        if (!HasBakedOutline(image))
         {
-            var outline = MakeSprite(path, position + offset * (float)OutlinePx, size);
-            outline.Name = "Outline";
-            outline.Modulate = OutlineColor;
-            outline.ZIndex = 0;
-            parent.AddChildSafely(outline);
+            GD.PushError($"BBT_STR entangled TP badge outline missing for {path}");
+            return null;
         }
 
-        var tint = MakeSprite(path, position, size);
-        tint.Name = TintNodeName;
-        tint.ZIndex = 1;
-        parent.AddChildSafely(tint);
+        var texture = ImageTexture.CreateFromImage(image);
+        OutlinedTextures[path] = texture;
+        return texture;
+    }
+
+    /// <summary>
+    /// 先最近邻放大，再按 <see cref="OutlineOffsets"/> 扩 <paramref name="outlinePx"/> 层。
+    /// 字形留白，新长出来的像素是纯黑。这和 tplogo 的黑圈是同一种像素，不是另外染色的节点。
+    /// </summary>
+    private static Image ComposeOutlinedImage(Image source, int scale, int outlinePx)
+    {
+        var src = (Image)source.Duplicate();
+        if (src.IsCompressed())
+            src.Decompress();
+
+        src.Convert(Image.Format.Rgba8);
+        var scaledW = src.GetWidth() * scale;
+        var scaledH = src.GetHeight() * scale;
+        var width = scaledW + outlinePx * 2;
+        var height = scaledH + outlinePx * 2;
+        var glyph = new bool[width * height];
+        for (var y = 0; y < scaledH; y++)
+        {
+            var sy = y / scale;
+            for (var x = 0; x < scaledW; x++)
+            {
+                var sx = x / scale;
+                if (src.GetPixel(sx, sy).A > 0.5f)
+                    glyph[(y + outlinePx) * width + (x + outlinePx)] = true;
+            }
+        }
+
+        var outlined = (bool[])glyph.Clone();
+        for (var step = 0; step < outlinePx; step++)
+        {
+            var next = (bool[])outlined.Clone();
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    if (!outlined[y * width + x])
+                        continue;
+
+                    foreach (var (ox, oy) in OutlineOffsets)
+                    {
+                        var nx = x + ox;
+                        var ny = y + oy;
+                        if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
+                            continue;
+
+                        next[ny * width + nx] = true;
+                    }
+                }
+            }
+
+            outlined = next;
+        }
+
+        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        for (var i = 0; i < outlined.Length; i++)
+        {
+            if (!outlined[i])
+                continue;
+
+            image.SetPixel(i % width, i / width, glyph[i] ? Colors.White : Colors.Black);
+        }
+
+        return image;
+    }
+
+    /// <summary>白字边上必须有黑像素。没有的话说明八方向扩张没写进这张图。</summary>
+    private static bool HasBakedOutline(Image image)
+    {
+        var width = image.GetWidth();
+        var height = image.GetHeight();
+        var black = 0;
+        var whiteTouchingBlack = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var pixel = image.GetPixel(x, y);
+                if (pixel.A < 0.5f)
+                    continue;
+
+                if (pixel.R + pixel.G + pixel.B < 0.2f)
+                {
+                    black++;
+                    continue;
+                }
+
+                foreach (var (ox, oy) in OutlineOffsets)
+                {
+                    var nx = x + ox;
+                    var ny = y + oy;
+                    if ((uint)nx >= (uint)width || (uint)ny >= (uint)height)
+                        continue;
+
+                    var neighbor = image.GetPixel(nx, ny);
+                    if (neighbor.A > 0.5f && neighbor.R + neighbor.G + neighbor.B < 0.2f)
+                    {
+                        whiteTouchingBlack++;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return black > 0 && whiteTouchingBlack > 0;
     }
 
     private static TextureRect MakeSprite(string path, Vector2 position, Vector2 size) =>
+        MakeSprite(ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null, position, size);
+
+    private static TextureRect MakeSprite(Texture2D? texture, Vector2 position, Vector2 size) =>
         new()
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = position,
             Size = size,
-            Texture = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null,
+            CustomMinimumSize = size,
+            Texture = texture,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
