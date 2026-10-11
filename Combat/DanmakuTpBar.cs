@@ -1,4 +1,5 @@
 using Godot;
+using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
@@ -98,7 +99,21 @@ internal sealed class DanmakuTpBar
 
     private TextureRect _fillMarker = null!;
 
-    private TextureRect _entangledVines = null!;
+    private DanmakuTpBarEntangleFx _entangleFx = null!;
+
+    private Control _previewClip = null!;
+
+    private TextureRect _previewSprite = null!;
+
+    private TextureRect _previewMarker = null!;
+
+    private Label _previewLabel = null!;
+
+    private float? _previewPercent;
+
+    private bool _previewAffordable;
+
+    private float _previewClock;
 
     private TextureRect _tpLogo = null!;
 
@@ -261,10 +276,21 @@ internal sealed class DanmakuTpBar
         Node.Visible = false;
     }
 
-    internal void SetEntangled(bool bound)
+    internal void SetEntangled(bool bound) => _entangleFx.SetBound(bound);
+
+    internal void PlayEntangleDrain() => _entangleFx.Punch();
+
+    internal void SetEntanglePreview(float percent, bool affordable)
     {
-        if (GodotObject.IsInstanceValid(_entangledVines))
-            _entangledVines.Visible = bound;
+        _previewPercent = percent;
+        _previewAffordable = affordable;
+        _entangleFx.SetPreviewPressure(percent > 0.001f);
+    }
+
+    internal void ClearEntanglePreview()
+    {
+        _previewPercent = null;
+        _entangleFx.SetPreviewPressure(false);
     }
 
     internal void DisposeSubscriptions()
@@ -320,18 +346,50 @@ internal sealed class DanmakuTpBar
         _transitionClip.AddChildSafely(_transitionSprite);
         _visualRoot.AddChildSafely(_transitionClip);
 
-        _entangledVines = CreateSprite(DanmakuTpBarAssets.EntangledVines, _barOrigin, BarSize);
-        _entangledVines.Visible = false;
-        _visualRoot.AddChildSafely(_entangledVines);
+        _previewClip = CreateBarClip(_barOrigin);
+        _previewSprite = CreateBarFillSprite(DanmakuTpBarAssets.FillDecrease);
+        _previewClip.Visible = false;
+        _previewClip.ZIndex = 3;
+        _previewClip.AddChildSafely(_previewSprite);
+        _visualRoot.AddChildSafely(_previewClip);
+
+        _entangleFx = DanmakuTpBarEntangleFx.Create(_visualRoot, _barOrigin, BarSize);
 
         _markerClip = new Control
         {
             ClipContents = true,
             MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 5,
         };
         _fillMarker = CreateSprite(DanmakuTpBarAssets.Marker, Vector2.Zero, MarkerSize);
         _markerClip.AddChildSafely(_fillMarker);
         _visualRoot.AddChildSafely(_markerClip);
+
+        _previewMarker = CreateSprite(DanmakuTpBarAssets.Marker, Vector2.Zero, MarkerSize);
+        _previewMarker.Visible = false;
+        _previewMarker.ZIndex = 6;
+        _visualRoot.AddChildSafely(_previewMarker);
+
+        _previewLabel = new Label
+        {
+            Name = "EntanglePreview",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+            ZIndex = 7,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            Size = new Vector2(72f, 18f),
+        };
+        if (ResourceLoader.Exists(DanmakuTpBarAssets.BadgeFont))
+            _previewLabel.AddThemeFontOverride(
+                ThemeConstants.Label.Font,
+                GD.Load<Font>(DanmakuTpBarAssets.BadgeFont));
+
+        _previewLabel.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, 16);
+        _previewLabel.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, new Color("1a120c"));
+        _previewLabel.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, 3);
+        _visualRoot.AddChildSafely(_previewLabel);
     }
 
     private static TextureRect CreateSprite(string path, Vector2 position, Vector2 size)
@@ -408,6 +466,9 @@ internal sealed class DanmakuTpBar
 
         var delta = (float)Node.GetProcessDeltaTime();
         TickFillAnimation(delta);
+        _entangleFx.Tick(delta);
+        _previewClock += delta;
+        EntangledTpCardBadge.Tick();
         UpdateVisuals();
         TryDebugAdjustTp();
     }
@@ -480,6 +541,7 @@ internal sealed class DanmakuTpBar
             _stableFillClip.Visible = false;
             _transitionClip.Visible = false;
             _markerClip.Visible = false;
+            ApplyEntanglePreview();
             return;
         }
 
@@ -490,6 +552,7 @@ internal sealed class DanmakuTpBar
             _stableFillSprite.Modulate = FullFillModulate;
             _transitionClip.Visible = false;
             _markerClip.Visible = false;
+            ApplyEntanglePreview();
             return;
         }
 
@@ -524,6 +587,74 @@ internal sealed class DanmakuTpBar
             ApplyMarkerClip(markerFraction);
         else
             _markerClip.Visible = false;
+
+        ApplyEntanglePreview();
+    }
+
+    /// <summary>悬停缠身攻击牌时，在当前 TP 上标出即将被扣掉的一段。</summary>
+    private void ApplyEntanglePreview()
+    {
+        if (_previewPercent is not float percent || percent <= 0.001f)
+        {
+            _previewClip.Visible = false;
+            _previewMarker.Visible = false;
+            _previewLabel.Visible = false;
+            return;
+        }
+
+        var current = Mathf.Clamp(DanmakuTensionPoints.FillFraction, 0f, 1f);
+        var costFraction = Mathf.Clamp(percent / 100f, 0f, 1f);
+        var after = Mathf.Max(0f, current - costFraction);
+        var span = current - after;
+        var pulse = _previewAffordable
+            ? 0.72f
+            : 0.45f + 0.4f * Mathf.Abs(Mathf.Sin(_previewClock * 7f));
+        var tint = _previewAffordable
+            ? new Color(1f, 0.9f, 0.45f, pulse)
+            : new Color(1f, 0.32f, 0.26f, pulse);
+
+        if (span > FractionEpsilon)
+        {
+            ApplyMiddleSegmentClip(_previewClip, _previewSprite, after, span);
+            _previewSprite.Modulate = tint;
+        }
+        else
+        {
+            _previewClip.Visible = false;
+        }
+
+        if (current > FractionEpsilon)
+            ApplyPreviewMarker(after, tint);
+        else
+            _previewMarker.Visible = false;
+
+        var shown = Mathf.RoundToInt(percent);
+        var text = EntangledTpLoc.Preview(shown);
+        if (!string.Equals(_previewLabel.Text, text, StringComparison.Ordinal))
+            _previewLabel.Text = text;
+
+        _previewLabel.Visible = true;
+        _previewLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, new Color(tint.R, tint.G, tint.B, 1f));
+        var mid = span > FractionEpsilon ? (current + after) * 0.5f : Mathf.Max(current, 0.04f);
+        var y = _barOrigin.Y + BarSize.Y * (1f - mid) - 9f;
+        _previewLabel.Position = new Vector2(_barOrigin.X + BarSize.X + 3f, y);
+    }
+
+    private void ApplyPreviewMarker(float markerFraction, Color tint)
+    {
+        var yFromTop = BarSize.Y * (1f - Mathf.Clamp(markerFraction, 0f, 1f));
+        var (left, chordWidth) = GetBarInteriorChordAtYFromTop(yFromTop);
+        if (chordWidth < 1f)
+        {
+            _previewMarker.Visible = false;
+            return;
+        }
+
+        _previewMarker.Visible = true;
+        _previewMarker.Modulate = new Color(tint.R, tint.G, tint.B, 1f);
+        _previewMarker.Size = MarkerSize;
+        var markerY = _barOrigin.Y + BarSize.Y - markerFraction * BarSize.Y - MarkerSize.Y * 0.5f;
+        _previewMarker.Position = new Vector2(_barOrigin.X + left + (chordWidth - MarkerSize.X) * 0.5f, markerY);
     }
 
     /// <summary>按平行四边形条在 marker 高度处的内缘裁剪 marker。</summary>

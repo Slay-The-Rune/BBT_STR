@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Afflictions;
@@ -6,23 +7,35 @@ using MegaCrit.Sts2.Core.Models.Powers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 缠身的第二效果：打出攻击牌时，按能量费用扣 TP。缠结本身的 +1 费不计入。
-/// 打击 1 费扣 8% TP；X 费扣 (8×X)% TP。
+/// 缠身的第二效果：打出攻击牌时，按能量费用扣 TP。缠结本身增加的能量不计入。
+/// 打击 1 费扣 8% TP；X 费扣 (8×X)% TP。0 费不扣。
 /// </summary>
 internal static class EntangledTpCost
 {
     internal const float PercentPerEnergy = 8f;
 
+    /// <summary>
+    /// 这张牌现在打出会扣多少 TP。不适用时返回 false。
+    /// X 费用按当前能量预估，和 <see cref="HasEnoughTp"/> 同一套规则。
+    /// </summary>
+    internal static bool TryGetSpendPercent(CardModel card, out float percent, out bool affordable)
+    {
+        percent = 0f;
+        affordable = true;
+        if (!Applies(card))
+            return false;
+
+        percent = PreviewEnergyUnits(card) * PercentPerEnergy;
+        affordable = percent <= 0.001f || DanmakuTpCardSupport.HasEnoughTp(percent, card.Owner);
+        return true;
+    }
+
     internal static bool HasEnoughTp(CardModel card)
     {
-        if (!Applies(card))
+        if (!TryGetSpendPercent(card, out _, out var affordable))
             return true;
 
-        var energy = PreviewEnergyUnits(card);
-        if (energy <= 0)
-            return true;
-
-        return DanmakuTpCardSupport.HasEnoughTp(energy * PercentPerEnergy, card.Owner);
+        return affordable;
     }
 
     internal static void TrySpend(CardModel card)
@@ -35,6 +48,8 @@ internal static class EntangledTpCost
             return;
 
         DanmakuTpCardSupport.SpendTpPercent(energy * PercentPerEnergy, card.Owner);
+        if (card.Owner != null && LocalContext.IsMe(card.Owner))
+            DanmakuTpBarHost.PlayEntangleDrain();
     }
 
     private static bool Applies(CardModel card) =>

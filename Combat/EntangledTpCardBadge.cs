@@ -1,0 +1,431 @@
+using Godot;
+using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.UI;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 手牌上的缠身 TP 费用。数字跟 <see cref="EntangledTpCost"/> 走，TP 不够时变红。
+/// </summary>
+internal static class EntangledTpCardBadge
+{
+    private const string NodeName = "EntangledTpCostBadge";
+
+    private const string HoverMeta = "bbt_str_entangle_hover";
+
+    private static readonly Color AffordableColor = new("ffe38a");
+
+    private static readonly Color UnaffordableColor = new("ff5a4a");
+
+    private static readonly Color ZeroColor = new("c8c0b0");
+
+    private static readonly Color OutlineColor = new("1a120c");
+
+    private static readonly List<Badge> Live = [];
+
+    private static Control? _hoverOwner;
+
+    private static CardModel? _hoveredCard;
+
+    private static int _visualDepth;
+
+    internal static void OnCardVisualsUpdated(NCard card, PileType pileType)
+    {
+        if (!GodotObject.IsInstanceValid(card))
+            return;
+
+        EnsureHoverHook(card);
+        var badge = Find(card);
+        var model = card.Model;
+        if (model == null
+            || !ShowsOnPile(pileType)
+            || !EntangledTpCost.TryGetSpendPercent(model, out var percent, out var affordable))
+        {
+            if (badge != null)
+                badge.Root.Visible = false;
+
+            return;
+        }
+
+        badge ??= Create(card);
+        badge.Model = model;
+        badge.Pile = pileType;
+        badge.Root.Visible = true;
+        Apply(badge, percent, affordable);
+        Place(card, badge.Root);
+    }
+
+    /// <summary>缠结刚挂上或拿掉时，把手上已经画出来的牌再刷一遍。</summary>
+    internal static void Refresh(Player? player)
+    {
+        var cards = player?.PlayerCombatState?.AllCards;
+        if (cards == null)
+            return;
+
+        foreach (var card in cards)
+        {
+            if (card.Pile == null)
+                continue;
+
+            NCard.FindOnTable(card)?.UpdateVisuals(card.Pile.Type, CardPreviewMode.Normal);
+        }
+    }
+
+    internal static void OnCardFreed(NCard card)
+    {
+        var badge = Find(card);
+        if (badge != null)
+            badge.Root.Visible = false;
+
+        if (_hoveredCard != null && card.Model == _hoveredCard)
+        {
+            _hoveredCard = null;
+            _hoverOwner = null;
+            DanmakuTpBarHost.ClearEntanglePreview();
+        }
+    }
+
+    internal static void NotifyHover(Control owner, CardModel? card)
+    {
+        if (card == null)
+            return;
+
+        _hoverOwner = owner;
+        _hoveredCard = card;
+        PushHoverPreview();
+    }
+
+    internal static void NotifyUnhover(Control owner)
+    {
+        if (_hoverOwner != owner)
+            return;
+
+        if (owner.IsHovered() || owner.HasFocus())
+            return;
+
+        _hoverOwner = null;
+        _hoveredCard = null;
+        DanmakuTpBarHost.ClearEntanglePreview();
+    }
+
+    internal static void Tick()
+    {
+        if (_visualDepth > 0)
+        {
+            PushHoverPreview();
+            return;
+        }
+
+        for (var i = Live.Count - 1; i >= 0; i--)
+        {
+            var badge = Live[i];
+            if (!GodotObject.IsInstanceValid(badge.Root) || !GodotObject.IsInstanceValid(badge.Card))
+            {
+                Live.RemoveAt(i);
+                continue;
+            }
+
+            var model = badge.Card.Model ?? badge.Model;
+            if (model == null
+                || !badge.Root.Visible
+                || !EntangledTpCost.TryGetSpendPercent(model, out var percent, out var affordable))
+                continue;
+
+            var shown = Mathf.RoundToInt(percent);
+            if (badge.SyncedPercent == shown && badge.SyncedAffordable == affordable)
+            {
+                Apply(badge, percent, affordable);
+                continue;
+            }
+
+            badge.SyncedPercent = shown;
+            badge.SyncedAffordable = affordable;
+            if (!badge.Card.IsInsideTree())
+            {
+                Apply(badge, percent, affordable);
+                continue;
+            }
+
+            _visualDepth++;
+            try
+            {
+                badge.Card.UpdateVisuals(badge.Pile, CardPreviewMode.Normal);
+            }
+            finally
+            {
+                _visualDepth--;
+            }
+        }
+
+        PushHoverPreview();
+    }
+
+    private static void PushHoverPreview()
+    {
+        var card = _hoveredCard;
+        if (card?.Owner?.PlayerCombatState == null
+            || !EntangledTpCost.TryGetSpendPercent(card, out var percent, out var affordable)
+            || percent <= 0.001f)
+        {
+            if (_hoveredCard != null || _hoverOwner != null)
+                DanmakuTpBarHost.ClearEntanglePreview();
+
+            return;
+        }
+
+        DanmakuTpBarHost.SetEntanglePreview(percent, affordable);
+    }
+
+    private static bool ShowsOnPile(PileType pile) =>
+        pile is PileType.Hand or PileType.Play or PileType.None;
+
+    private static void EnsureHoverHook(NCard card)
+    {
+        var target = FindHolder(card) ?? (Control)card;
+        if (!GodotObject.IsInstanceValid(target) || target.HasMeta(HoverMeta))
+            return;
+
+        target.SetMeta(HoverMeta, true);
+        var owner = target;
+        owner.Connect(Control.SignalName.MouseEntered, Callable.From(() => NotifyHover(owner, ResolveCard(owner))));
+        owner.Connect(Control.SignalName.MouseExited, Callable.From(() => NotifyUnhover(owner)));
+        owner.Connect(Control.SignalName.FocusEntered, Callable.From(() => NotifyHover(owner, ResolveCard(owner))));
+        owner.Connect(Control.SignalName.FocusExited, Callable.From(() => NotifyUnhover(owner)));
+    }
+
+    private static NCardHolder? FindHolder(Node node)
+    {
+        for (var current = node; current != null; current = current.GetParent())
+        {
+            if (current is NCardHolder holder)
+                return holder;
+        }
+
+        return null;
+    }
+
+    private static CardModel? ResolveCard(Control owner)
+    {
+        if (owner is NCard direct)
+            return direct.Model;
+
+        if (owner is NCardHolder holder)
+        {
+            if (holder.CardModel != null)
+                return holder.CardModel;
+
+            foreach (var child in holder.GetChildren())
+            {
+                if (child is NCard card)
+                    return card.Model;
+            }
+        }
+
+        for (var current = owner.GetParent(); current != null; current = current.GetParent())
+        {
+            if (current is NCard card)
+                return card.Model;
+
+            if (current is NCardHolder parentHolder)
+                return parentHolder.CardModel;
+        }
+
+        return null;
+    }
+
+    private static Badge? Find(NCard card)
+    {
+        foreach (var badge in Live)
+        {
+            if (badge.Card == card && GodotObject.IsInstanceValid(badge.Root))
+                return badge;
+        }
+
+        return null;
+    }
+
+    private static Badge Create(NCard card)
+    {
+        var root = new Control
+        {
+            Name = NodeName,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZIndex = 40,
+            Size = new Vector2(108f, 58f),
+            CustomMinimumSize = new Vector2(108f, 58f),
+        };
+
+        var background = new ColorRect
+        {
+            Name = "Background",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Color = new Color(0.05f, 0.08f, 0.04f, 0.82f),
+            Size = root.Size,
+            Position = Vector2.Zero,
+        };
+        root.AddChildSafely(background);
+
+        var font = ResourceLoader.Exists(DanmakuTpBarAssets.BadgeFont)
+            ? GD.Load<Font>(DanmakuTpBarAssets.BadgeFont)
+            : null;
+
+        var amount = MakeLabel("Amount", font, 32, new Vector2(0f, 0f), new Vector2(108f, 36f));
+        var caption = MakeLabel("Caption", font, 16, new Vector2(0f, 32f), new Vector2(108f, 22f));
+        caption.Text = EntangledTpLoc.BadgeCaption();
+        root.AddChildSafely(amount);
+        root.AddChildSafely(caption);
+        card.AddChildSafely(root);
+
+        var badge = new Badge(card, root, amount, caption);
+        Live.Add(badge);
+        return badge;
+    }
+
+    private static Label MakeLabel(string name, Font? font, int fontSize, Vector2 position, Vector2 size)
+    {
+        var label = new Label
+        {
+            Name = name,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Position = position,
+            Size = size,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        if (font != null)
+            label.AddThemeFontOverride(ThemeConstants.Label.Font, font);
+
+        label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, fontSize);
+        label.AddThemeColorOverride(ThemeConstants.Label.FontColor, AffordableColor);
+        label.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, OutlineColor);
+        label.AddThemeConstantOverride(ThemeConstants.Label.OutlineSize, fontSize >= 28 ? 6 : 3);
+        return label;
+    }
+
+    private static void Apply(Badge badge, float percent, bool affordable)
+    {
+        var shown = Mathf.RoundToInt(percent);
+        var text = EntangledTpLoc.BadgeAmount(shown);
+        if (!string.Equals(badge.Amount.Text, text, StringComparison.Ordinal))
+            badge.Amount.Text = text;
+
+        var caption = EntangledTpLoc.BadgeCaption();
+        if (!string.Equals(badge.Caption.Text, caption, StringComparison.Ordinal))
+            badge.Caption.Text = caption;
+
+        var color = !affordable ? UnaffordableColor : shown <= 0 ? ZeroColor : AffordableColor;
+        badge.Amount.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
+        badge.Caption.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
+        badge.SyncedPercent = shown;
+        badge.SyncedAffordable = affordable;
+    }
+
+    private static void Place(NCard card, Control badge)
+    {
+        var anchor = FindCostAnchor(card);
+        if (anchor == null)
+        {
+            badge.Position = new Vector2(16f, 92f);
+            return;
+        }
+
+        var cardTransform = card.GetGlobalTransform();
+        var anchorTransform = anchor.GetGlobalTransform();
+        var localOrigin = cardTransform.AffineInverse() * anchorTransform.Origin;
+        var relativeScale = anchorTransform.Scale / cardTransform.Scale;
+        var anchorSize = anchor.Size * relativeScale;
+        if (anchorSize.X < 4f || anchorSize.Y < 4f)
+        {
+            badge.Position = new Vector2(16f, 92f);
+            return;
+        }
+
+        var below = localOrigin + new Vector2(0f, anchorSize.Y + 2f);
+        var beside = localOrigin + new Vector2(anchorSize.X + 4f, 0f);
+        badge.Position = OverlapsStar(card, below, badge.Size) ? beside : below;
+    }
+
+    private static bool OverlapsStar(NCard card, Vector2 position, Vector2 size)
+    {
+        var badgeRect = new Rect2(position, size);
+        foreach (var node in Enumerate(card))
+        {
+            if (node is not Control control || control.Name.ToString().Contains("Star", StringComparison.OrdinalIgnoreCase) == false)
+                continue;
+
+            var origin = card.GetGlobalTransform().AffineInverse() * control.GetGlobalTransform().Origin;
+            var starRect = new Rect2(origin, control.Size);
+            if (badgeRect.Intersects(starRect))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static Control? FindCostAnchor(NCard card)
+    {
+        Control? best = null;
+        var bestArea = float.MaxValue;
+        foreach (var node in Enumerate(card))
+        {
+            if (node is not Control control || control == card)
+                continue;
+
+            var name = control.Name.ToString();
+            if (!name.Contains("Energy", StringComparison.OrdinalIgnoreCase)
+                && !name.Contains("Cost", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (name.Contains("EntangledTp", StringComparison.Ordinal))
+                continue;
+
+            var area = control.Size.X * control.Size.Y;
+            if (area < 64f || area > 18000f || area >= bestArea)
+                continue;
+
+            best = control;
+            bestArea = area;
+        }
+
+        return best;
+    }
+
+    private static IEnumerable<Node> Enumerate(Node root)
+    {
+        var stack = new Stack<Node>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            yield return node;
+            foreach (var child in node.GetChildren())
+                stack.Push(child);
+        }
+    }
+
+    private sealed class Badge(NCard card, Control root, Label amount, Label caption)
+    {
+        internal NCard Card { get; } = card;
+
+        internal Control Root { get; } = root;
+
+        internal Label Amount { get; } = amount;
+
+        internal Label Caption { get; } = caption;
+
+        internal CardModel? Model { get; set; }
+
+        internal PileType Pile { get; set; } = PileType.Hand;
+
+        internal int SyncedPercent { get; set; } = int.MinValue;
+
+        internal bool SyncedAffordable { get; set; } = true;
+    }
+}

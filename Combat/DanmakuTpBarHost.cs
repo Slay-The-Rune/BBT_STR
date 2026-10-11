@@ -35,7 +35,16 @@ internal static class DanmakuTpBarHost
     {
         _entangled = bound;
         _tpBar?.SetEntangled(bound);
+        if (!bound)
+            _tpBar?.ClearEntanglePreview();
     }
+
+    internal static void PlayEntangleDrain() => _tpBar?.PlayEntangleDrain();
+
+    internal static void SetEntanglePreview(float percent, bool affordable) =>
+        _tpBar?.SetEntanglePreview(percent, affordable);
+
+    internal static void ClearEntanglePreview() => _tpBar?.ClearEntanglePreview();
 
     internal static void Register()
     {
