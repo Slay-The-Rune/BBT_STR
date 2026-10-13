@@ -48,13 +48,13 @@ internal static class DanmakuInkletColumns
 {
     internal static readonly int[] CountingPatternIds = [30, 31, 32];
 
-    private static readonly List<Claim> Claims = [];
+    private static readonly List<ColumnClaim> Claims = [];
 
     internal static void Claim(MonsterModel monster, int patternId)
     {
         ArgumentNullException.ThrowIfNull(monster);
         Release(monster);
-        Claims.Add(new Claim(monster, patternId));
+        Claims.Add(new ColumnClaim(monster, patternId));
     }
 
     internal static void Release(MonsterModel monster)
@@ -231,7 +231,7 @@ internal static class DanmakuInkletColumns
         return 0f;
     }
 
-    private readonly struct Claim(MonsterModel monster, int patternId)
+    private readonly struct ColumnClaim(MonsterModel monster, int patternId)
     {
         internal MonsterModel Monster { get; } = monster;
 
