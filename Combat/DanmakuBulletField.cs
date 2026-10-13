@@ -631,6 +631,11 @@ internal sealed class DanmakuBulletField
                 if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
                     continue;
             }
+            else if (data.TypeId == DanmakuInkletBallBullet.TypeId && DanmakuInkletRain.UsesPreciseHit(data))
+            {
+                if (!DanmakuInkletRain.Touches(data, soulHitbox))
+                    continue;
+            }
             else if (!DanmakuBulletCollision.Intersects(data, soulHitbox))
             {
                 continue;
@@ -728,6 +733,7 @@ internal sealed class DanmakuBulletField
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
+                DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
             };
 

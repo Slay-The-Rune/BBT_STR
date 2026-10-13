@@ -6,8 +6,8 @@ namespace BBT_STR.Combat;
 
 internal enum DanmakuInkletBallKind
 {
-    Drift,
-    Source,
+    Rainball,
+    Raindrop,
     Billiard,
     Body,
 }
@@ -46,25 +46,16 @@ internal sealed class DanmakuInkletRuntime
 
     internal bool Sunk { get; set; }
 
-    internal float LaneY { get; set; }
-
-    internal float DriftT { get; set; }
-
-    internal int Dir { get; set; } = 1;
+    /// <summary>饮水机雨。台球和俯冲不用。</summary>
+    internal DanmakuInkletRainState? Rain { get; init; }
 }
 
-/// <summary>墨宝弹体：水平漂移墨滴、三菱合成后的墨球、台球墨宝、俯冲本体判定。</summary>
+/// <summary>墨宝弹体：饮水机雨、台球墨宝、俯冲本体判定。</summary>
 internal static class DanmakuInkletBallBullet
 {
     internal const string TypeId = "inklet_ball";
 
     internal const float GrazePoints = 1f;
-
-    internal const float DriftSpeedPxPerSec = 270f;
-
-    internal const float DriftAmpPx = 16f;
-
-    internal const float DriftOmega = 5.5f;
 
     internal const float BallRadiusPx = 9f;
 
@@ -100,43 +91,31 @@ internal static class DanmakuInkletBallBullet
         Pockets = [];
         WorldBounds = default;
         LiveBalls.Clear();
+        DanmakuInkletRain.Clear();
     }
 
-    internal static DanmakuBullet SpawnDrift(
+    internal static DanmakuBullet? TrySpawn(
         DanmakuBulletField field,
-        Vector2 origin,
-        float laneY,
-        int direction,
+        DanmakuInkletRuntime runtime,
+        Vector2 size,
         int damage,
         MonsterModel source)
     {
-        var radius = 8f;
-        var size = new Vector2(radius * 2f, radius * 2f);
-        var runtime = new DanmakuInkletRuntime
+        var bullet = new DanmakuBullet
         {
-            Kind = DanmakuInkletBallKind.Drift,
-            Center = origin,
-            Spawn = origin,
-            Radius = radius,
-            LaneY = laneY,
-            Dir = direction < 0 ? -1 : 1,
-            Armed = true,
+            TypeId = TypeId,
+            Position = runtime.Center - size * 0.5f,
+            Velocity = Vector2.Zero,
+            VisualSize = size,
+            HitboxSize = size,
+            TexturePath = string.Empty,
+            GrazePoints = GrazePoints,
+            Indestructible = runtime.Kind != DanmakuInkletBallKind.Raindrop,
+            Damage = damage,
+            DamageSource = source,
+            InkletRuntime = runtime,
         };
-        return Spawn(field, runtime, size, damage, source);
-    }
-
-    internal static DanmakuBullet SpawnSource(DanmakuBulletField field, Vector2 center, MonsterModel source)
-    {
-        var radius = 26f;
-        var size = new Vector2(radius * 2f, radius * 2f);
-        var runtime = new DanmakuInkletRuntime
-        {
-            Kind = DanmakuInkletBallKind.Source,
-            Center = center,
-            Radius = radius,
-            Armed = false,
-        };
-        return Spawn(field, runtime, size, 0, source);
+        return field.Spawn(bullet, source);
     }
 
     internal static DanmakuBullet SpawnBilliard(
@@ -197,11 +176,8 @@ internal static class DanmakuInkletBallBullet
 
             switch (runtime.Kind)
             {
-                case DanmakuInkletBallKind.Drift:
-                    TickDrift(bullet, runtime, delta);
-                    break;
-                case DanmakuInkletBallKind.Source:
-                    TickSource(bullet, runtime, delta);
+                case DanmakuInkletBallKind.Rainball:
+                case DanmakuInkletBallKind.Raindrop:
                     break;
                 case DanmakuInkletBallKind.Billiard:
                     TickBilliard(bullet, runtime, delta);
@@ -211,6 +187,8 @@ internal static class DanmakuInkletBallBullet
                     break;
             }
         }
+
+        DanmakuInkletRain.Tick(field, delta);
 
         if (PhysicsActive && LiveBalls.Count > 0)
             StepBilliards(delta);
@@ -233,6 +211,9 @@ internal static class DanmakuInkletBallBullet
     internal static Control CreateVisual(DanmakuBullet data)
     {
         var runtime = data.InkletRuntime;
+        if (runtime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop)
+            return DanmakuInkletRain.CreateVisual(data);
+
         if (runtime?.Kind == DanmakuInkletBallKind.Body)
         {
             return new Control
@@ -251,7 +232,7 @@ internal static class DanmakuInkletBallBullet
             CustomMinimumSize = size,
             Size = size,
             Position = data.Position,
-            ZIndex = runtime?.Cue == true || runtime?.Kind == DanmakuInkletBallKind.Source ? 2 : 1,
+            ZIndex = runtime?.Cue == true ? 2 : 1,
         };
 
         if (runtime?.Cue == true)
@@ -271,9 +252,7 @@ internal static class DanmakuInkletBallBullet
             });
         }
 
-        var tint = runtime?.Kind == DanmakuInkletBallKind.Drift
-            ? new Color(0.06f, 0.06f, 0.08f)
-            : new Color(0.02f, 0.02f, 0.03f);
+        var tint = new Color(0.02f, 0.02f, 0.03f);
         node.AddChildSafely(new TextureRect
         {
             Name = "Sprite",
@@ -284,22 +263,6 @@ internal static class DanmakuInkletBallBullet
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = size,
         });
-
-        if (runtime?.Kind == DanmakuInkletBallKind.Source)
-        {
-            var glint = size * 0.28f;
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Glint",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = CircleTexture(),
-                Modulate = new Color(1f, 1f, 1f, 0.8f),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = glint,
-                Position = size * new Vector2(0.22f, 0.16f),
-            });
-        }
 
         if (runtime is { Number: > 0 })
         {
@@ -327,6 +290,12 @@ internal static class DanmakuInkletBallBullet
         if (!GodotObject.IsInstanceValid(node))
             return;
 
+        if (data.InkletRuntime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop)
+        {
+            DanmakuInkletRain.SyncVisual(node, data);
+            return;
+        }
+
         node.Position = data.Position;
         if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
             return;
@@ -350,43 +319,14 @@ internal static class DanmakuInkletBallBullet
             VisualSize = size,
             HitboxSize = size,
             TexturePath = string.Empty,
-            GrazePoints = runtime.Kind == DanmakuInkletBallKind.Source ? 0f : GrazePoints,
-            Indestructible = runtime.Kind != DanmakuInkletBallKind.Drift,
+            GrazePoints = GrazePoints,
+            Indestructible = runtime.Kind != DanmakuInkletBallKind.Raindrop,
             Damage = damage,
             DamageSource = source,
             InkletRuntime = runtime,
         };
         field.Spawn(bullet, source);
         return bullet;
-    }
-
-    private static void TickDrift(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
-    {
-        runtime.DriftT += delta;
-        var settle = Mathf.Clamp(runtime.DriftT / 0.28f, 0f, 1f);
-        var eased = 1f - Mathf.Pow(1f - settle, 2f);
-        var baseY = Mathf.Lerp(runtime.Spawn.Y, runtime.LaneY, eased);
-        runtime.Center = new Vector2(
-            runtime.Center.X + runtime.Dir * DriftSpeedPxPerSec * delta,
-            baseY + Mathf.Sin(runtime.DriftT * DriftOmega + runtime.LaneY * 0.07f) * DriftAmpPx);
-        ApplyCenter(bullet, runtime);
-
-        var bounds = WorldBounds;
-        var margin = 48f;
-        if (runtime.Center.X < bounds.Position.X - margin
-            || runtime.Center.X > bounds.End.X + margin
-            || runtime.Center.Y < bounds.Position.Y - margin
-            || runtime.Center.Y > bounds.End.Y + margin)
-        {
-            bullet.Consumed = true;
-        }
-    }
-
-    private static void TickSource(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
-    {
-        runtime.DriftT += delta;
-        var bob = Mathf.Sin(runtime.DriftT * 2.4f) * 3f;
-        bullet.Position = runtime.Center + new Vector2(0f, bob) - bullet.VisualSize * 0.5f;
     }
 
     private static void TickBilliard(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)

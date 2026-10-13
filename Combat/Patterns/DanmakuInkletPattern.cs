@@ -7,7 +7,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=74</c> 刺击与 <c>id=75</c> 旋风共用这一场。
-/// 按存活墨宝数分支：三只合成墨球打水平漂移，两只打台球，一只俯冲并留滑溜轨迹。
+/// 按存活墨宝数分支：三只合成后打饮水机雨 special 1，两只打台球，一只俯冲并留滑溜轨迹。
 /// 同一敌人回合里多只一起进攻时只跑一场。
 /// </summary>
 internal static class DanmakuInkletPattern
@@ -167,45 +167,28 @@ internal static class DanmakuInkletPattern
         if (!await FlashWhiteAsync(field, bounds, actors))
             return;
 
-        var source = DanmakuInkletBallBullet.SpawnSource(field, center, striker.Monster);
-        _ = source;
-        if (!await RunHorizontalDriftAsync(field, bounds, center, striker))
+        if (!DanmakuInkletRain.Begin(field, center, striker.Damage, striker.Monster))
+            return;
+
+        if (!await RunRainAsync(field))
             return;
 
         await ReturnHomeAsync(actors, center);
     }
 
-    /// <summary>
-    /// 饮水机第 2 招「水平漂移」的替代实现。私有文档仓库克隆失败，GML 没法逐行搬。
-    /// 墨球是源：墨滴从球心水平飞出，贴上泳道后再正弦起伏，每波留一条移动的空道。
-    /// </summary>
-    private static async Task<bool> RunHorizontalDriftAsync(
-        DanmakuBulletField field,
-        Rect2 bounds,
-        Vector2 origin,
-        Fighter striker)
+    /// <summary>等饮水机雨跑满 300 个 30fps 帧。模拟停掉时最多再等 20 秒，避免软锁。</summary>
+    private static async Task<bool> RunRainAsync(DanmakuBulletField field)
     {
-        const int lanes = 8;
-        const int waves = 14;
-        var gap = 0;
-        for (var wave = 0; wave < waves; wave++)
+        var guard = 0f;
+        while (!DanmakuInkletRain.IsFinished && guard < 20f)
         {
-            var direction = wave % 2 == 0 ? 1 : -1;
-            for (var lane = 0; lane < lanes; lane++)
-            {
-                if (lane == gap)
-                    continue;
-
-                var y = Mathf.Lerp(18f, bounds.Size.Y - 18f, lane / (float)(lanes - 1));
-                DanmakuInkletBallBullet.SpawnDrift(field, origin, y, direction, striker.Damage, striker.Monster);
-            }
-
-            gap = (gap + 1) % lanes;
-            if (!await WaitAsync(field, 0.32f, slip: false))
+            if (!await StepAsync(field, slip: false, out var delta))
                 return false;
+
+            guard += delta;
         }
 
-        return await WaitAsync(field, 1.2f, slip: false);
+        return IsFieldActive(field);
     }
 
     private static async Task<bool> FlyIntoDiamondAsync(
