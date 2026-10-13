@@ -1276,6 +1276,9 @@ internal sealed class DanmakuSoul
 
     private void TickMovement(double delta)
     {
+        if (DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta))
+            return;
+
         var direction = ReadMoveDirection();
         if (direction == Vector2.Zero)
             return;

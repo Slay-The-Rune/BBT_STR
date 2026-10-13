@@ -316,6 +316,7 @@ internal sealed class DanmakuBulletField
     {
         var fieldBounds = PlayableBounds;
         var deltaF = (float)delta;
+        DanmakuInkletBallBullet.TickAll(this, deltaF);
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
@@ -323,6 +324,12 @@ internal sealed class DanmakuBulletField
             if (data.Consumed)
             {
                 RemoveAt(i, bulletNode);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuInkletBallBullet.TypeId)
+            {
+                DanmakuInkletBallBullet.SyncVisual(bulletNode, data);
                 continue;
             }
 

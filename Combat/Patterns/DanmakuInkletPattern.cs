@@ -1,0 +1,1037 @@
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+
+namespace BBT_STR.Combat.Patterns;
+
+/// <summary>
+/// <c>id=74</c> 刺击与 <c>id=75</c> 旋风共用这一场。
+/// 按存活墨宝数分支：三只合成墨球打水平漂移，两只打台球，一只俯冲并留滑溜轨迹。
+/// 同一敌人回合里多只一起进攻时只跑一场。
+/// </summary>
+internal static class DanmakuInkletPattern
+{
+    internal const int JabPatternId = 74;
+
+    internal const int WhirlwindPatternId = 75;
+
+    private const float DiveAngleRadians = 32f * Mathf.Pi / 180f;
+
+    private const int DiveBounces = 10;
+
+    private const float DiveSpeedPxPerSec = 400f;
+
+    private static readonly object Gate = new();
+
+    private static SharedRun? _open;
+
+    internal static Task RunAsync(MonsterModel enemy, int damagePerBullet) =>
+        JoinAsync(enemy, damagePerBullet);
+
+    private static Task JoinAsync(MonsterModel enemy, int damagePerBullet)
+    {
+        SharedRun run;
+        var leader = false;
+        lock (Gate)
+        {
+            if (_open == null || _open.Done.Task.IsCompleted)
+            {
+                _open = new SharedRun();
+                leader = true;
+            }
+
+            run = _open;
+        }
+
+        lock (run.Gate)
+        {
+            for (var i = run.Participants.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(run.Participants[i].Monster, enemy))
+                    run.Participants.RemoveAt(i);
+            }
+
+            run.Participants.Add(new Fighter(enemy, damagePerBullet));
+        }
+
+        return leader ? LeadAsync(run) : run.Done.Task;
+    }
+
+    private static async Task LeadAsync(SharedRun run)
+    {
+        try
+        {
+            await GatherAsync(run);
+            List<Fighter> snapshot;
+            lock (run.Gate)
+                snapshot = [.. run.Participants];
+
+            await RunCoreAsync(snapshot);
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Error($"Inklet pattern failed: {ex}");
+        }
+        finally
+        {
+            lock (Gate)
+            {
+                if (ReferenceEquals(_open, run))
+                    _open = null;
+            }
+
+            run.Done.TrySetResult();
+        }
+    }
+
+    private static async Task GatherAsync(SharedRun run)
+    {
+        var stable = 0;
+        var last = -1;
+        var elapsed = 0f;
+        while (elapsed < 0.22f)
+        {
+            int count;
+            lock (run.Gate)
+                count = run.Participants.Count;
+
+            if (count == last)
+                stable++;
+            else
+            {
+                last = count;
+                stable = 0;
+            }
+
+            if (stable >= 2 && elapsed >= 0.05f)
+                break;
+
+            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+        }
+    }
+
+    private static async Task RunCoreAsync(IReadOnlyList<Fighter> fighters)
+    {
+        if (fighters.Count == 0)
+            return;
+
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return;
+
+        var actors = DanmakuInkletActor.CaptureAlive();
+        var alive = CountAlive();
+        var striker = PickStriker(fighters, actors);
+        var field = arena.BulletField;
+        var simulating = false;
+        try
+        {
+            var bounds = arena.BulletCoordinateBounds;
+            field.ConfigureBounds(bounds);
+            DanmakuInkletBallBullet.WorldBounds = bounds;
+            field.BeginSimulation(striker.Monster, arena.LocalSoul);
+            simulating = true;
+
+            if (alive >= 3)
+                await RunMergeAsync(arena, field, actors, striker);
+            else if (alive == 2)
+                await RunBilliardsAsync(arena, field, actors, fighters, striker);
+            else
+                await RunDiveAsync(arena, field, actors, striker);
+        }
+        finally
+        {
+            DanmakuInkletSlip.Clear();
+            DanmakuInkletBallBullet.ClearWorld();
+            if (simulating && IsFieldActive(field))
+                field.EndSimulation();
+
+            foreach (var actor in actors)
+                actor.RestoreImmediate();
+        }
+    }
+
+    private static async Task RunMergeAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        List<DanmakuInkletActor> actors,
+        Fighter striker)
+    {
+        var bounds = arena.BulletCoordinateBounds;
+        DanmakuInkletBallBullet.WorldBounds = bounds;
+        var center = bounds.GetCenter();
+        if (!await FlyIntoDiamondAsync(field, actors, center))
+            return;
+
+        if (!await FlashWhiteAsync(field, bounds, actors))
+            return;
+
+        var source = DanmakuInkletBallBullet.SpawnSource(field, center, striker.Monster);
+        _ = source;
+        if (!await RunHorizontalDriftAsync(field, bounds, center, striker))
+            return;
+
+        await ReturnHomeAsync(actors, center);
+    }
+
+    /// <summary>
+    /// 饮水机第 2 招「水平漂移」的替代实现。私有文档仓库克隆失败，GML 没法逐行搬。
+    /// 墨球是源：墨滴从球心水平飞出，贴上泳道后再正弦起伏，每波留一条移动的空道。
+    /// </summary>
+    private static async Task<bool> RunHorizontalDriftAsync(
+        DanmakuBulletField field,
+        Rect2 bounds,
+        Vector2 origin,
+        Fighter striker)
+    {
+        const int lanes = 8;
+        const int waves = 14;
+        var gap = 0;
+        for (var wave = 0; wave < waves; wave++)
+        {
+            var direction = wave % 2 == 0 ? 1 : -1;
+            for (var lane = 0; lane < lanes; lane++)
+            {
+                if (lane == gap)
+                    continue;
+
+                var y = Mathf.Lerp(18f, bounds.Size.Y - 18f, lane / (float)(lanes - 1));
+                DanmakuInkletBallBullet.SpawnDrift(field, origin, y, direction, striker.Damage, striker.Monster);
+            }
+
+            gap = (gap + 1) % lanes;
+            if (!await WaitAsync(field, 0.32f, slip: false))
+                return false;
+        }
+
+        return await WaitAsync(field, 1.2f, slip: false);
+    }
+
+    private static async Task<bool> FlyIntoDiamondAsync(
+        DanmakuBulletField field,
+        List<DanmakuInkletActor> actors,
+        Vector2 center)
+    {
+        if (actors.Count == 0)
+            return await WaitAsync(field, 0.05f, slip: false);
+
+        var flights = new List<Task>();
+        for (var i = 0; i < actors.Count; i++)
+        {
+            var actor = actors[i];
+            actor.Lift();
+            var angle = actors.Count == 3
+                ? DiamondAngle(i)
+                : -Mathf.Pi * 0.5f + i * Mathf.Tau / actors.Count;
+            var offset = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 64f;
+            var head = (-offset).Normalized();
+            var rotation = head.Angle() + Mathf.Pi * 0.5f;
+            var global = DanmakuCoordBridge.TryBulletFieldToGlobal(center + offset);
+            if (global is not { } destination)
+                continue;
+
+            flights.Add(actor.TweenTo(
+                destination,
+                actor.ScaleFor(100f),
+                rotation,
+                0.32f,
+                Tween.EaseType.Out,
+                Tween.TransitionType.Expo));
+        }
+
+        if (flights.Count > 0)
+            await Task.WhenAll(flights);
+
+        return IsFieldActive(field);
+    }
+
+    private static float DiamondAngle(int index) => index switch
+    {
+        0 => -Mathf.Pi * 0.5f,
+        1 => Mathf.Pi / 6f,
+        _ => 5f * Mathf.Pi / 6f,
+    };
+
+    private static async Task<bool> FlashWhiteAsync(
+        DanmakuBulletField field,
+        Rect2 bounds,
+        List<DanmakuInkletActor> actors)
+    {
+        var flash = new ColorRect
+        {
+            Name = "InkletFlash",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Color = Colors.White,
+            Size = bounds.Size,
+            Modulate = new Color(1f, 1f, 1f, 0f),
+            ZAsRelative = false,
+            ZIndex = 60,
+        };
+        field.Node.AddChildSafely(flash);
+        foreach (var actor in actors)
+        {
+            if (GodotObject.IsInstanceValid(actor.Body))
+                actor.Body.Modulate = new Color(3f, 3f, 3f, 1f);
+        }
+
+        const float up = 0.06f;
+        const float down = 0.1f;
+        var elapsed = 0f;
+        while (elapsed < up + down)
+        {
+            if (!await StepAsync(field, slip: false, out var delta))
+            {
+                if (GodotObject.IsInstanceValid(flash))
+                    flash.QueueFree();
+                return false;
+            }
+
+            elapsed += delta;
+            var alpha = elapsed <= up ? elapsed / up : 1f - (elapsed - up) / down;
+            flash.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+        }
+
+        if (GodotObject.IsInstanceValid(flash))
+            flash.QueueFree();
+
+        foreach (var actor in actors)
+        {
+            if (!GodotObject.IsInstanceValid(actor.Body))
+                continue;
+
+            actor.Body.Visible = false;
+            actor.Body.Modulate = actor.HomeModulate;
+        }
+
+        return true;
+    }
+
+    private static async Task ReturnHomeAsync(List<DanmakuInkletActor> actors, Vector2 center)
+    {
+        var flights = new List<Task>();
+        foreach (var actor in actors)
+        {
+            if (!GodotObject.IsInstanceValid(actor.Body))
+                continue;
+
+            actor.Body.Visible = true;
+            actor.Body.Modulate = actor.HomeModulate;
+            actor.Place(center, actor.HomeRotation, actor.ScaleFor(72f));
+            flights.Add(actor.TweenTo(
+                actor.HomeGlobal,
+                actor.HomeScale,
+                actor.HomeRotation,
+                0.36f,
+                Tween.EaseType.InOut,
+                Tween.TransitionType.Cubic));
+        }
+
+        if (flights.Count > 0)
+            await Task.WhenAll(flights);
+    }
+
+    private static async Task RunBilliardsAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        List<DanmakuInkletActor> actors,
+        IReadOnlyList<Fighter> fighters,
+        Fighter striker)
+    {
+        DanmakuInkletTable? table = null;
+        try
+        {
+            var outer = ComputeBilliardOuter(arena);
+            arena.SetOuterSize(outer);
+            foreach (var soul in arena.Souls)
+            {
+                if (GodotObject.IsInstanceValid(soul.Node))
+                    soul.SnapToPlayableCenter();
+            }
+
+            var bounds = arena.BulletCoordinateBounds;
+            field.ConfigureBounds(bounds);
+            DanmakuInkletBallBullet.WorldBounds = bounds;
+            DanmakuInkletBallBullet.PhysicsActive = false;
+            table = new DanmakuInkletTable(field, bounds);
+
+            var strikerActor = FindActor(actors, striker.Monster);
+            var donor = PickDonor(actors, fighters, striker.Monster);
+            var cueTarget = new Vector2(bounds.Size.X * 0.5f, bounds.Size.Y - 64f);
+            var entrance = new Task[]
+            {
+                FlyDonorOffAsync(donor),
+                MoveStrikerToRimAsync(strikerActor, new Vector2(cueTarget.X, bounds.Size.Y + 28f)),
+            };
+            await Task.WhenAll(entrance);
+            if (!IsFieldActive(field))
+                return;
+
+            var balls = SpawnRack(field, bounds, cueTarget, striker);
+            var fell = 0f;
+            while (fell < 1.4f && !RackRested(balls))
+            {
+                if (!await StepAsync(field, slip: false, out var delta))
+                    return;
+                fell += delta;
+            }
+
+            var strikerHurt = DanmakuInkletBallBullet.SpawnBody(field, 34f, striker.Damage, striker.Monster);
+            var aim = await AimAsync(field, bounds, table, strikerActor, cueTarget, strikerHurt);
+            if (!aim.Ok)
+                return;
+
+            if (!await ChargeAndStrikeAsync(field, strikerActor, balls, aim, strikerHurt))
+                return;
+
+            if (strikerHurt.InkletRuntime is { } hurtRuntime)
+                hurtRuntime.Armed = false;
+
+            table.SetAim(null, null, null);
+            await SimBilliardsAsync(field, balls);
+            await Task.WhenAll(
+                ReturnStrikerAsync(strikerActor),
+                DropDonorAsync(field, donor));
+        }
+        finally
+        {
+            table?.Dispose();
+            DanmakuInkletBallBullet.PhysicsActive = false;
+        }
+    }
+
+    private static List<DanmakuBullet> SpawnRack(
+        DanmakuBulletField field,
+        Rect2 bounds,
+        Vector2 cueTarget,
+        Fighter striker)
+    {
+        var forward = Vector2.Up;
+        var side = Vector2.Right;
+        const float gap = 24f;
+        var lead = cueTarget + forward * 86f;
+        Vector2[] slots =
+        [
+            lead,
+            lead + forward * gap + side * (gap * 0.55f),
+            lead + forward * gap - side * (gap * 0.55f),
+            lead + forward * (gap * 2f) + side * (gap * 1.05f),
+            lead + forward * (gap * 2f) - side * (gap * 1.05f),
+        ];
+
+        var balls = new List<DanmakuBullet>(6);
+        var mouth = new Vector2(bounds.Size.X * 0.5f, -30f);
+        balls.Add(DanmakuInkletBallBullet.SpawnBilliard(
+            field,
+            mouth + new Vector2(-8f, -8f),
+            cueTarget,
+            cue: true,
+            number: 0,
+            striker.Damage,
+            striker.Monster));
+        for (var i = 0; i < slots.Length; i++)
+        {
+            var spawn = mouth + new Vector2((i - 2f) * 7f, -16f - i * 12f);
+            balls.Add(DanmakuInkletBallBullet.SpawnBilliard(
+                field,
+                spawn,
+                slots[i],
+                cue: false,
+                number: i + 1,
+                striker.Damage,
+                striker.Monster));
+        }
+
+        return balls;
+    }
+
+    private static async Task<AimShot> AimAsync(
+        DanmakuBulletField field,
+        Rect2 bounds,
+        DanmakuInkletTable table,
+        DanmakuInkletActor? striker,
+        Vector2 cue,
+        DanmakuBullet strikerHurt)
+    {
+        var shown = new Vector2(cue.X, bounds.Size.Y + 28f);
+        Vector2 lockedStriker = shown;
+        Vector2 lockedDir = Vector2.Up;
+        var elapsed = 0f;
+        while (elapsed < 0.9f)
+        {
+            if (!await StepAsync(field, slip: false, out var delta))
+                return default;
+
+            elapsed += delta;
+            var soul = AimSoulCenter(DanmakuArenaHost.Arena);
+            if (!TryAim(bounds, cue, soul, out var target, out var dir))
+                continue;
+
+            var blend = 1f - Mathf.Exp(-12f * delta);
+            shown = shown.Lerp(target, blend);
+            lockedStriker = shown;
+            lockedDir = dir;
+            table.SetAim(shown, cue, soul);
+            PlaceStriker(striker, shown, dir, strikerHurt, armed: false);
+        }
+
+        return new AimShot(true, lockedStriker, lockedDir, cue);
+    }
+
+    private static async Task<bool> ChargeAndStrikeAsync(
+        DanmakuBulletField field,
+        DanmakuInkletActor? striker,
+        List<DanmakuBullet> balls,
+        AimShot aim,
+        DanmakuBullet strikerHurt)
+    {
+        striker?.PlayJab(0.32f, restart: true);
+        var windup = aim.Striker + aim.Direction * 36f;
+        if (!await SlideStrikerAsync(field, striker, aim.Striker, windup, aim.Direction, 0.48f, strikerHurt, armed: false))
+            return false;
+
+        striker?.PlayJab(2.6f, restart: false);
+        var contact = aim.Striker - aim.Direction * 10f;
+        if (!await SlideStrikerAsync(field, striker, windup, contact, aim.Direction, 0.11f, strikerHurt, armed: true))
+            return false;
+
+        var shot = -aim.Direction;
+        if (shot.LengthSquared() < 0.01f)
+            shot = Vector2.Up;
+        shot = shot.Normalized();
+        foreach (var ball in balls)
+        {
+            var runtime = ball.InkletRuntime;
+            if (runtime == null || runtime.Sunk)
+                continue;
+
+            runtime.Phase = DanmakuInkletBallPhase.Live;
+            runtime.Armed = true;
+            if (runtime.Cue)
+                runtime.Velocity = shot * DanmakuInkletBallBullet.CueSpeedPxPerSec;
+        }
+
+        DanmakuInkletBallBullet.PhysicsActive = true;
+        return true;
+    }
+
+    private static async Task SimBilliardsAsync(DanmakuBulletField field, List<DanmakuBullet> balls)
+    {
+        var elapsed = 0f;
+        var slow = 0f;
+        while (elapsed < 8.5f)
+        {
+            if (!await StepAsync(field, slip: false, out var delta))
+                return;
+
+            elapsed += delta;
+            var any = false;
+            var moving = false;
+            foreach (var ball in balls)
+            {
+                var runtime = ball.InkletRuntime;
+                if (runtime == null || ball.Consumed || runtime.Sunk)
+                    continue;
+
+                any = true;
+                if (runtime.Velocity.LengthSquared() > 45f * 45f)
+                    moving = true;
+            }
+
+            if (!any)
+                return;
+
+            if (!moving && elapsed > 3.2f)
+            {
+                slow += delta;
+                if (slow > 0.75f)
+                    return;
+            }
+            else
+            {
+                slow = 0f;
+            }
+        }
+    }
+
+    private static async Task RunDiveAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        List<DanmakuInkletActor> actors,
+        Fighter striker)
+    {
+        var actor = FindActor(actors, striker.Monster) ?? (actors.Count > 0 ? actors[0] : null);
+        if (actor == null)
+            return;
+
+        var bounds = arena.BulletCoordinateBounds;
+        DanmakuInkletBallBullet.WorldBounds = bounds;
+        DanmakuInkletSlip.Begin(field.Node);
+        actor.Lift();
+
+        var direction = new Vector2(Mathf.Cos(DiveAngleRadians), Mathf.Sin(DiveAngleRadians));
+        var impact = new Vector2(bounds.Size.X * 0.3f, 6f);
+        var center = impact - direction * 180f;
+        var velocity = direction * DiveSpeedPxPerSec;
+        var scale = actor.ScaleFor(120f);
+        var inner = new Rect2(bounds.Position + new Vector2(24f, 24f), bounds.Size - new Vector2(48f, 48f));
+        var body = DanmakuInkletBallBullet.SpawnBody(field, 32f, striker.Damage, striker.Monster);
+        var runtime = body.InkletRuntime;
+        var bounces = 0;
+        var entered = false;
+        var bouncing = false;
+        var time = 0f;
+        PoseDiver(actor, center, velocity, scale, runtime, armed: false);
+
+        while (bounces < DiveBounces && time < 12f)
+        {
+            if (!await StepAsync(field, slip: true, out var delta))
+                return;
+
+            time += delta;
+            var next = center + velocity * delta;
+            if (!bouncing)
+            {
+                center = next;
+                entered = bounds.HasPoint(center);
+                bouncing = inner.HasPoint(center);
+                if (entered)
+                    DanmakuInkletSlip.AddPoint(center);
+            }
+            else
+            {
+                entered = true;
+                var bounced = false;
+                if (next.X < inner.Position.X || next.X > inner.End.X)
+                {
+                    velocity.X = -velocity.X;
+                    next.X = Mathf.Clamp(next.X, inner.Position.X, inner.End.X);
+                    bounced = true;
+                }
+
+                if (next.Y < inner.Position.Y || next.Y > inner.End.Y)
+                {
+                    velocity.Y = -velocity.Y;
+                    next.Y = Mathf.Clamp(next.Y, inner.Position.Y, inner.End.Y);
+                    bounced = true;
+                }
+
+                if (bounced)
+                    bounces++;
+
+                center = next;
+                if (bounds.HasPoint(center))
+                    DanmakuInkletSlip.AddPoint(center);
+            }
+
+            PoseDiver(actor, center, velocity, scale, runtime, entered);
+        }
+
+        var flown = 0f;
+        while (flown < 1.15f)
+        {
+            if (!await StepAsync(field, slip: true, out var delta))
+                return;
+
+            flown += delta;
+            center += velocity * delta;
+            if (bounds.Grow(8f).HasPoint(center))
+                DanmakuInkletSlip.AddPoint(center);
+
+            PoseDiver(actor, center, velocity, scale, runtime, bounds.HasPoint(center));
+            if (!bounds.Grow(220f).HasPoint(center))
+                break;
+        }
+
+        if (runtime != null)
+        {
+            runtime.Armed = false;
+            runtime.Center = new Vector2(-800f, -800f);
+        }
+
+        await DropFromSkyAsync(field, actor);
+        var remain = DanmakuInkletSlip.SecondsUntilClear();
+        if (remain > 0f)
+            await WaitAsync(field, remain, slip: true);
+    }
+
+    private static void PoseDiver(
+        DanmakuInkletActor actor,
+        Vector2 center,
+        Vector2 velocity,
+        Vector2 scale,
+        DanmakuInkletRuntime? runtime,
+        bool armed)
+    {
+        var rotation = velocity.LengthSquared() > 1f
+            ? velocity.Angle() + Mathf.Pi * 0.5f
+            : GodotObject.IsInstanceValid(actor.Body) ? actor.Body.Rotation : 0f;
+        actor.Place(center, rotation, scale);
+        if (runtime == null)
+            return;
+
+        runtime.Center = center;
+        runtime.Armed = armed;
+    }
+
+    private static async Task DropFromSkyAsync(DanmakuBulletField field, DanmakuInkletActor actor)
+    {
+        if (!GodotObject.IsInstanceValid(actor.Body))
+            return;
+
+        actor.Body.Visible = true;
+        actor.Body.Modulate = actor.HomeModulate;
+        actor.Body.Rotation = actor.HomeRotation;
+        actor.Body.Scale = actor.HomeScale;
+        var sky = actor.HomeGlobal + new Vector2(0f, -380f);
+        actor.Body.GlobalPosition = sky;
+        var elapsed = 0f;
+        const float duration = 0.45f;
+        while (elapsed < duration)
+        {
+            if (!await StepAsync(field, slip: true, out var delta))
+                return;
+
+            elapsed += delta;
+            var u = Mathf.Clamp(elapsed / duration, 0f, 1f);
+            if (GodotObject.IsInstanceValid(actor.Body))
+                actor.Body.GlobalPosition = sky.Lerp(actor.HomeGlobal, u * u);
+        }
+
+        if (GodotObject.IsInstanceValid(actor.Body))
+        {
+            actor.Body.GlobalPosition = actor.HomeGlobal;
+            actor.Body.Scale = actor.HomeScale;
+            actor.Body.Rotation = actor.HomeRotation;
+        }
+    }
+
+    private static async Task FlyDonorOffAsync(DanmakuInkletActor? donor)
+    {
+        if (donor == null || !GodotObject.IsInstanceValid(donor.Body))
+            return;
+
+        donor.Lift();
+        var off = new Vector2(donor.HomeGlobal.X, -140f);
+        await donor.TweenTo(
+            off,
+            donor.ScaleFor(DanmakuSoul.HitboxSize.X),
+            donor.HomeRotation,
+            0.32f,
+            Tween.EaseType.In,
+            Tween.TransitionType.Cubic);
+        if (GodotObject.IsInstanceValid(donor.Body))
+            donor.Body.Visible = false;
+    }
+
+    private static async Task MoveStrikerToRimAsync(DanmakuInkletActor? striker, Vector2 fieldPoint)
+    {
+        if (striker == null)
+            return;
+
+        striker.Lift();
+        var global = DanmakuCoordBridge.TryBulletFieldToGlobal(fieldPoint);
+        if (global is not { } destination)
+            return;
+
+        await striker.TweenTo(
+            destination,
+            striker.ScaleFor(120f),
+            HeadRotation(Vector2.Up),
+            0.32f,
+            Tween.EaseType.Out,
+            Tween.TransitionType.Cubic);
+    }
+
+    private static async Task<bool> SlideStrikerAsync(
+        DanmakuBulletField field,
+        DanmakuInkletActor? striker,
+        Vector2 from,
+        Vector2 to,
+        Vector2 direction,
+        float seconds,
+        DanmakuBullet strikerHurt,
+        bool armed)
+    {
+        var elapsed = 0f;
+        while (elapsed < seconds)
+        {
+            if (!await StepAsync(field, slip: false, out var delta))
+                return false;
+
+            elapsed += delta;
+            var u = Mathf.Clamp(elapsed / Mathf.Max(0.01f, seconds), 0f, 1f);
+            PlaceStriker(striker, from.Lerp(to, u), direction, strikerHurt, armed);
+        }
+
+        PlaceStriker(striker, to, direction, strikerHurt, armed);
+        return true;
+    }
+
+    private static void PlaceStriker(
+        DanmakuInkletActor? striker,
+        Vector2 fieldPoint,
+        Vector2 awayFromSoul,
+        DanmakuBullet? strikerHurt,
+        bool armed)
+    {
+        var head = awayFromSoul.LengthSquared() > 0.01f ? -awayFromSoul.Normalized() : Vector2.Up;
+        if (striker != null)
+            striker.Place(fieldPoint, HeadRotation(head), striker.ScaleFor(120f));
+
+        if (strikerHurt?.InkletRuntime is { } runtime)
+        {
+            runtime.Center = fieldPoint;
+            runtime.Armed = armed;
+        }
+    }
+
+    private static async Task ReturnStrikerAsync(DanmakuInkletActor? striker)
+    {
+        if (striker == null || !GodotObject.IsInstanceValid(striker.Body))
+            return;
+
+        striker.Body.Visible = true;
+        await striker.TweenTo(
+            striker.HomeGlobal,
+            striker.HomeScale,
+            striker.HomeRotation,
+            0.35f,
+            Tween.EaseType.InOut,
+            Tween.TransitionType.Cubic);
+    }
+
+    private static async Task DropDonorAsync(DanmakuBulletField field, DanmakuInkletActor? donor)
+    {
+        if (donor == null)
+            return;
+
+        await DropFromSkyAsync(field, donor);
+    }
+
+    private static bool TryAim(Rect2 bounds, Vector2 cue, Vector2 soul, out Vector2 striker, out Vector2 direction)
+    {
+        var away = cue - soul;
+        direction = away.LengthSquared() < 16f ? Vector2.Down : away.Normalized();
+        if (!RayExit(bounds, cue, direction, out var hit))
+            hit = cue + direction * 48f;
+
+        striker = hit + direction * 32f;
+        return true;
+    }
+
+    private static bool RayExit(Rect2 rect, Vector2 origin, Vector2 direction, out Vector2 hit)
+    {
+        hit = origin;
+        var best = float.PositiveInfinity;
+        var found = false;
+
+        void Consider(float t, Vector2 point)
+        {
+            if (t <= 0.001f || t >= best)
+                return;
+            if (point.X < rect.Position.X - 1f || point.X > rect.End.X + 1f)
+                return;
+            if (point.Y < rect.Position.Y - 1f || point.Y > rect.End.Y + 1f)
+                return;
+
+            best = t;
+            hit = point;
+            found = true;
+        }
+
+        if (Mathf.Abs(direction.X) > 0.0001f)
+        {
+            var tRight = (rect.End.X - origin.X) / direction.X;
+            Consider(tRight, new Vector2(rect.End.X, origin.Y + direction.Y * tRight));
+            var tLeft = (rect.Position.X - origin.X) / direction.X;
+            Consider(tLeft, new Vector2(rect.Position.X, origin.Y + direction.Y * tLeft));
+        }
+
+        if (Mathf.Abs(direction.Y) > 0.0001f)
+        {
+            var tBottom = (rect.End.Y - origin.Y) / direction.Y;
+            Consider(tBottom, new Vector2(origin.X + direction.X * tBottom, rect.End.Y));
+            var tTop = (rect.Position.Y - origin.Y) / direction.Y;
+            Consider(tTop, new Vector2(origin.X + direction.X * tTop, rect.Position.Y));
+        }
+
+        return found;
+    }
+
+    private static Vector2 AimSoulCenter(DanmakuArena? arena)
+    {
+        if (arena == null)
+            return Vector2.Zero;
+
+        DanmakuSoul? chosen = null;
+        var bestId = ulong.MaxValue;
+        foreach (var soul in arena.Souls)
+        {
+            if (!GodotObject.IsInstanceValid(soul.Node) || !soul.ParticipatesInDanmaku)
+                continue;
+
+            var id = soul.BoundPlayerNetId ?? ulong.MaxValue;
+            if (chosen != null && id >= bestId)
+                continue;
+
+            chosen = soul;
+            bestId = id;
+        }
+
+        chosen ??= arena.LocalSoul;
+        if (chosen == null || !GodotObject.IsInstanceValid(chosen.Node))
+            return arena.BulletCoordinateBounds.GetCenter();
+
+        return chosen.GetHitbox().GetCenter();
+    }
+
+    private static Vector2 ComputeBilliardOuter(DanmakuArena arena)
+    {
+        var viewport = arena.Node.IsInsideTree()
+            ? arena.Node.GetViewportRect().Size
+            : Vector2.Zero;
+        if (viewport.X < 64f || viewport.Y < 64f)
+            viewport = new Vector2(1920f, 1080f);
+
+        var availH = Mathf.Max(420f, viewport.Y - DanmakuArena.HandReservedBottomPx - 20f);
+        var availW = Mathf.Max(360f, viewport.X - 40f);
+        var height = Mathf.Min(660f, availH);
+        var width = Mathf.Min(availW, Mathf.Max(380f, height * 0.64f));
+        if (width > height - 48f)
+            width = Mathf.Max(320f, height - 48f);
+
+        return new Vector2(width, height);
+    }
+
+    private static Fighter PickStriker(IReadOnlyList<Fighter> fighters, List<DanmakuInkletActor> actors)
+    {
+        var best = fighters[0];
+        var bestX = ActorX(actors, best.Monster);
+        for (var i = 1; i < fighters.Count; i++)
+        {
+            var candidate = fighters[i];
+            var x = ActorX(actors, candidate.Monster);
+            if (candidate.Damage > best.Damage || (candidate.Damage == best.Damage && x < bestX))
+            {
+                best = candidate;
+                bestX = x;
+            }
+        }
+
+        return best;
+    }
+
+    private static DanmakuInkletActor? PickDonor(
+        List<DanmakuInkletActor> actors,
+        IReadOnlyList<Fighter> fighters,
+        MonsterModel striker)
+    {
+        DanmakuInkletActor? fallback = null;
+        foreach (var actor in actors)
+        {
+            if (ReferenceEquals(actor.Monster, striker))
+                continue;
+
+            var participating = false;
+            foreach (var fighter in fighters)
+            {
+                if (ReferenceEquals(fighter.Monster, actor.Monster))
+                    participating = true;
+            }
+
+            if (!participating)
+                return actor;
+
+            fallback ??= actor;
+        }
+
+        return fallback;
+    }
+
+    private static DanmakuInkletActor? FindActor(List<DanmakuInkletActor> actors, MonsterModel monster)
+    {
+        foreach (var actor in actors)
+        {
+            if (ReferenceEquals(actor.Monster, monster))
+                return actor;
+        }
+
+        return null;
+    }
+
+    private static float ActorX(List<DanmakuInkletActor> actors, MonsterModel monster) =>
+        FindActor(actors, monster)?.HomeGlobal.X ?? 0f;
+
+    private static int CountAlive()
+    {
+        var combat = CombatManager.Instance?.DebugOnlyGetState();
+        if (combat == null)
+            return 0;
+
+        var count = 0;
+        foreach (var enemy in combat.Enemies)
+        {
+            if (enemy.IsAlive && DanmakuMonsterKinds.IsInklet(enemy.Monster))
+                count++;
+        }
+
+        return count;
+    }
+
+    private static bool RackRested(List<DanmakuBullet> balls)
+    {
+        foreach (var ball in balls)
+        {
+            if (ball.InkletRuntime is { Phase: DanmakuInkletBallPhase.Fall, Sunk: false })
+                return false;
+        }
+
+        return true;
+    }
+
+    private static float HeadRotation(Vector2 headDirection) =>
+        headDirection.Angle() + Mathf.Pi * 0.5f;
+
+    private static async Task<bool> WaitAsync(DanmakuBulletField field, float seconds, bool slip)
+    {
+        var elapsed = 0f;
+        while (elapsed < seconds)
+        {
+            if (!await StepAsync(field, slip, out var delta))
+                return false;
+            elapsed += delta;
+        }
+
+        return IsFieldActive(field);
+    }
+
+    private static async Task<bool> StepAsync(DanmakuBulletField field, bool slip, out float delta)
+    {
+        delta = 0f;
+        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+        if (!IsFieldActive(field))
+            return false;
+
+        delta = await DanmakuFrameWait.NextClampedDeltaAsync();
+        if (slip)
+            DanmakuInkletSlip.Tick(delta);
+        return IsFieldActive(field);
+    }
+
+    private static bool IsFieldActive(DanmakuBulletField field) =>
+        DanmakuArenaHost.Arena?.BulletField == field;
+
+    private sealed class SharedRun
+    {
+        internal object Gate { get; } = new();
+
+        internal List<Fighter> Participants { get; } = [];
+
+        internal TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private readonly record struct Fighter(MonsterModel Monster, int Damage);
+
+    private readonly record struct AimShot(bool Ok, Vector2 Striker, Vector2 Direction, Vector2 Cue);
+}
