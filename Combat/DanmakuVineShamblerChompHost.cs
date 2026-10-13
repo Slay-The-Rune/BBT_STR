@@ -114,6 +114,11 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     internal bool TryPlanBite(int biteIndex, out DanmakuVineShamblerChompGeometry.BitePlan plan) =>
         DanmakuVineShamblerChompGeometry.TryPlanBite(_poly, Vector2.Right, biteIndex, out plan);
 
+    internal bool TryPlanSimpleBite(int biteIndex, out DanmakuVineShamblerChompGeometry.BitePlan plan) =>
+        DanmakuVineShamblerChompGeometry.TryPlanSimpleBite(_poly, Vector2.Right, biteIndex, out plan);
+
+    internal void HideChunk() => SyncShape(_poly, chunk: null);
+
     internal async Task ShowTelegraphAsync(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
         SyncShape(_poly, plan.Chunk);

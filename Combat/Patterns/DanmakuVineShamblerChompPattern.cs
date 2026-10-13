@@ -36,56 +36,82 @@ internal static class DanmakuVineShamblerChompPattern
         {
             await host.PushTowardMouthAsync(enemy);
             await host.RetractVinesAsync();
-            field.BeginSimulation(enemy, arena.LocalSoul);
             simulating = true;
+            try
+            {
+                field.BeginSimulation(enemy, arena.LocalSoul);
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"[Chomp] bullet field failed: {ex}");
+            }
+
             for (var bite = 0; bite < DanmakuVineShamblerChompConstants.BiteCount; bite++)
             {
                 if (enemy.Creature.IsDead || !GodotObject.IsInstanceValid(arena.Node))
                     break;
 
-                if (!host.TryPlanBite(bite, out var plan))
-                    break;
-
-                await host.ShowTelegraphAsync(plan);
-                if (enemy.Creature.IsDead)
-                    break;
-
-                PlayChomp(enemy);
-                var vines = bite >= DanmakuVineShamblerChompConstants.BiteCount - 1
-                    ? DanmakuVineShamblerChompConstants.ChewVinesFinalBite
-                    : DanmakuVineShamblerChompConstants.ChewVinesPerBite;
-                SpawnChewVine(field, enemy, bite, 0, vineDamage);
-                if (vines > 1)
+                if (!TryResolveBite(host, bite, out var plan))
                 {
-                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.45f);
-                    if (!enemy.Creature.IsDead)
-                        SpawnChewVine(field, enemy, bite, 1, vineDamage);
-                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.55f);
-                }
-                else
-                {
-                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+                    GD.PrintErr($"[Chomp] bite {bite} skipped");
+                    continue;
                 }
 
-                if (enemy.Creature.IsDead)
-                    break;
+                try
+                {
+                    await host.ShowTelegraphAsync(plan);
+                    if (enemy.Creature.IsDead)
+                        break;
 
-                var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
-                BeginEaten(eaten);
-                host.CommitBite(plan);
-                NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
-                await DamageEatenAsync(eaten, enemy, damage, ignoreInvulnerability: false);
-                await SpitAsync(arena, host, enemy, eaten, damage);
+                    PlayChomp(enemy);
+                    var vines = bite >= DanmakuVineShamblerChompConstants.BiteCount - 1
+                        ? DanmakuVineShamblerChompConstants.ChewVinesFinalBite
+                        : DanmakuVineShamblerChompConstants.ChewVinesPerBite;
+                    TrySpawnChewVine(field, enemy, bite, 0, vineDamage);
+                    if (vines > 1)
+                    {
+                        await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.45f);
+                        if (!enemy.Creature.IsDead)
+                            TrySpawnChewVine(field, enemy, bite, 1, vineDamage);
+                        await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.55f);
+                    }
+                    else
+                    {
+                        await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+                    }
 
-                if (bite >= DanmakuVineShamblerChompConstants.BiteCount - 1)
-                    break;
+                    if (enemy.Creature.IsDead)
+                        break;
 
-                await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
-                PlaySwipe(enemy);
-                await host.RotateFromBiteAsync(plan);
+                    var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
+                    BeginEaten(eaten);
+                    host.CommitBite(plan);
+                    NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
+                    await DamageEatenAsync(eaten, enemy, damage, ignoreInvulnerability: false);
+                    await SpitAsync(arena, host, enemy, eaten, damage);
+
+                    if (bite >= DanmakuVineShamblerChompConstants.BiteCount - 1)
+                        break;
+
+                    await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
+                    PlaySwipe(enemy);
+                    await host.RotateFromBiteAsync(plan);
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"[Chomp] bite {bite} aborted: {ex}");
+                    host.HideChunk();
+                }
             }
 
-            await DanmakuVineShamblerGraspingVinesPattern.WaitWhileHotAsync(field, 0.75f);
+            try
+            {
+                await DanmakuVineShamblerGraspingVinesPattern.WaitWhileHotAsync(field, 0.75f);
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"[Chomp] vine wait failed: {ex}");
+            }
             await host.HoldAsync(DanmakuVineShamblerChompConstants.PauseBeforeRestoreSeconds);
         }
         finally
@@ -102,6 +128,32 @@ internal static class DanmakuVineShamblerChompPattern
             {
                 host.Dispose();
             }
+        }
+    }
+
+    /// <summary>精细切口失败或抛错时改用直缺口，避免整段啃咬被跳过。</summary>
+    private static bool TryResolveBite(DanmakuVineShamblerChompHost host, int bite, out DanmakuVineShamblerChompGeometry.BitePlan plan)
+    {
+        try
+        {
+            if (host.TryPlanBite(bite, out plan))
+                return true;
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[Chomp] bite {bite} planner threw: {ex}");
+        }
+
+        GD.PrintErr($"[Chomp] bite {bite} using simple notch");
+        try
+        {
+            return host.TryPlanSimpleBite(bite, out plan);
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[Chomp] bite {bite} simple notch threw: {ex}");
+            plan = default;
+            return false;
         }
     }
 
@@ -132,6 +184,18 @@ internal static class DanmakuVineShamblerChompPattern
         }
 
         DanmakuVineShamblerGraspingVinesPattern.SpawnAimed(field, enemy, slot.Side, slot.Along, damage);
+    }
+
+    private static void TrySpawnChewVine(DanmakuBulletField field, MonsterModel enemy, int bite, int ordinal, int damage)
+    {
+        try
+        {
+            SpawnChewVine(field, enemy, bite, ordinal, damage);
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[Chomp] chew vine {bite}.{ordinal} failed: {ex}");
+        }
     }
 
     private static List<Eaten> CaptureEaten(DanmakuArena arena, Vector2[] previous, Vector2[] next)

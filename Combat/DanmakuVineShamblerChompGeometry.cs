@@ -26,16 +26,44 @@ internal static class DanmakuVineShamblerChompGeometry
     {
         plan = default;
         if (polygon.Count < 3)
+        {
+            GD.PrintErr("[Chomp] notch planner failed: polygon");
             return false;
+        }
 
         var axis = mouthAxis.LengthSquared() < 0.0001f ? Vector2.Right : mouthAxis.Normalized();
         var lateral = new Vector2(-axis.Y, axis.X);
         for (var attempt = 0; attempt < 8; attempt++)
         {
-            if (TryPlanBiteAttempt(polygon, axis, lateral, biteIndex, attempt, out plan))
+            if (TryPlanBiteAttempt(polygon, axis, lateral, biteIndex, attempt, simple: false, out plan))
                 return true;
         }
 
+        GD.PrintErr($"[Chomp] notch planner failed: {_rejectReason}");
+        return false;
+    }
+
+    /// <summary>
+    /// 精细切口失败时用的直缺口。没有分数次幂，端点不会变成 NaN。
+    /// </summary>
+    internal static bool TryPlanSimpleBite(IReadOnlyList<Vector2> polygon, Vector2 mouthAxis, int biteIndex, out BitePlan plan)
+    {
+        plan = default;
+        if (polygon.Count < 3)
+        {
+            GD.PrintErr("[Chomp] simple notch failed: polygon");
+            return false;
+        }
+
+        var axis = mouthAxis.LengthSquared() < 0.0001f ? Vector2.Right : mouthAxis.Normalized();
+        var lateral = new Vector2(-axis.Y, axis.X);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (TryPlanBiteAttempt(polygon, axis, lateral, biteIndex, attempt, simple: true, out plan))
+                return true;
+        }
+
+        GD.PrintErr($"[Chomp] simple notch failed: {_rejectReason}");
         return false;
     }
 
@@ -63,12 +91,21 @@ internal static class DanmakuVineShamblerChompGeometry
         return new Vector2((float)(cx / (3 * area)), (float)(cy / (3 * area)));
     }
 
+    private static string _rejectReason = "";
+
+    private static bool Fail(string why)
+    {
+        _rejectReason = why;
+        return false;
+    }
+
     private static bool TryPlanBiteAttempt(
         IReadOnlyList<Vector2> source,
         Vector2 axis,
         Vector2 lateral,
         int biteIndex,
         int attempt,
+        bool simple,
         out BitePlan plan)
     {
         plan = default;
@@ -145,13 +182,13 @@ internal static class DanmakuVineShamblerChompGeometry
         }
 
         if (silhouette.Count < 4)
-            return false;
+            return Fail("silhouette");
 
         var maxAxis = float.NegativeInfinity;
         for (var i = 0; i < silhouette.Count; i++)
             maxAxis = Mathf.Max(maxAxis, silhouette[i].Mouth);
 
-        var band = attempt < 5 ? 36f : 70f;
+        var band = simple || attempt >= 5 ? 70f : 36f;
         var facing = new List<(float Lat, float Mouth, float Back)>();
         for (var i = 0; i < silhouette.Count; i++)
         {
@@ -165,18 +202,33 @@ internal static class DanmakuVineShamblerChompGeometry
         var face0 = facing[0].Lat;
         var face1 = facing[^1].Lat;
         var faceSpan = face1 - face0;
-        if (faceSpan < 48f)
-            return false;
+        if (faceSpan < (simple ? 32f : 48f))
+            return Fail("facespan");
 
-        var spanFrac = attempt >= 6
-            ? 0.40f
-            : Mathf.Lerp(
-                DanmakuVineShamblerChompConstants.BiteSpanMin,
-                DanmakuVineShamblerChompConstants.BiteSpanMax,
-                GD.Randf());
-        var center = 0.5f + (biteIndex % 2 == 0 ? -0.06f : 0.06f) + (float)GD.RandRange(-0.14, 0.14);
-        if (attempt >= 6)
-            center = 0.5f;
+        float spanFrac;
+        float center;
+        if (simple)
+        {
+            spanFrac = attempt == 0 ? 0.46f : 0.36f;
+            center = attempt switch
+            {
+                0 => 0.5f,
+                1 => 0.38f,
+                _ => 0.62f,
+            };
+        }
+        else
+        {
+            spanFrac = attempt >= 6
+                ? 0.40f
+                : Mathf.Lerp(
+                    DanmakuVineShamblerChompConstants.BiteSpanMin,
+                    DanmakuVineShamblerChompConstants.BiteSpanMax,
+                    GD.Randf());
+            center = 0.5f + (biteIndex % 2 == 0 ? -0.06f : 0.06f) + (float)GD.RandRange(-0.14, 0.14);
+            if (attempt >= 6)
+                center = 0.5f;
+        }
 
         var half = spanFrac * 0.5f;
         var u0 = Mathf.Clamp(center - half, 0.03f, 0.97f - spanFrac);
@@ -186,30 +238,59 @@ internal static class DanmakuVineShamblerChompGeometry
         var midLat = (notch0 + notch1) * 0.5f;
         var midVals = IntersectionsAt(midLat);
         if (midVals.Count < 2)
-            return false;
+            return Fail("thickness");
 
         var thick = MaxOf(midVals) - MinOf(midVals);
-        var depth = (float)GD.RandRange(
-            DanmakuVineShamblerChompConstants.BiteDepthMinPx,
-            DanmakuVineShamblerChompConstants.BiteDepthMaxPx);
-        depth = Mathf.Min(depth, thick * DanmakuVineShamblerChompConstants.BiteDepthFraction);
-        depth = Mathf.Min(depth, Mathf.Max(0f, thick - DanmakuVineShamblerChompConstants.BiteKeepMinPx));
-        if (attempt >= 5)
-            depth = Mathf.Min(depth > 0f ? depth : 40f, thick * 0.2f);
-        if (depth < 20f)
-            return false;
+        float depth;
+        if (simple)
+        {
+            depth = Mathf.Min(56f, thick * 0.22f);
+            depth = Mathf.Min(depth, Mathf.Max(0f, thick - 100f));
+            if (attempt > 0)
+                depth = Mathf.Min(depth, thick * 0.16f);
+        }
+        else
+        {
+            depth = (float)GD.RandRange(
+                DanmakuVineShamblerChompConstants.BiteDepthMinPx,
+                DanmakuVineShamblerChompConstants.BiteDepthMaxPx);
+            depth = Mathf.Min(depth, thick * DanmakuVineShamblerChompConstants.BiteDepthFraction);
+            depth = Mathf.Min(depth, Mathf.Max(0f, thick - DanmakuVineShamblerChompConstants.BiteKeepMinPx));
+            if (attempt >= 5)
+                depth = Mathf.Min(depth > 0f ? depth : 40f, thick * 0.2f);
+        }
 
-        var phase = (float)GD.RandRange(0, Mathf.Tau);
-        var tooth = DanmakuVineShamblerChompConstants.BiteToothPx;
+        if (depth < 20f)
+        {
+            if (!simple)
+                return Fail("depth");
+
+            depth = Mathf.Min(28f, thick * 0.15f);
+            if (depth < 12f)
+                return Fail("depth");
+        }
+
+        var phase = simple ? 0f : (float)GD.RandRange(0, Mathf.Tau);
+        var tooth = simple ? 0f : DanmakuVineShamblerChompConstants.BiteToothPx;
 
         float CurveAxis(float lat)
         {
             lat = Mathf.Clamp(lat, notch0, notch1);
             var span = notch1 - notch0;
             var u = span < 0.001f ? 0f : (lat - notch0) / span;
-            var window = Mathf.Pow(Mathf.Sin(Mathf.Pi * Mathf.Clamp(u, 0f, 1f)), 0.8f);
+            // float32 的 sin(π) 是很小的负数。直接做 x^0.8 会得到 NaN，整口切口被拒，啃咬直接结束。
+            var sine = Mathf.Sin(Mathf.Pi * Mathf.Clamp(u, 0f, 1f));
+            float window;
+            if (sine <= 0.0001f || float.IsNaN(sine))
+                window = 0f;
+            else
+                window = simple ? sine : Mathf.Pow(sine, 0.8f);
+            if (float.IsNaN(window) || window < 0f)
+                window = 0f;
             var teeth = Mathf.Sin(u * Mathf.Pi * 3f + phase) * tooth * window;
             var cut = Mathf.Clamp(depth * window + teeth, 0f, depth + tooth);
+            if (float.IsNaN(cut))
+                cut = 0f;
             var vals = IntersectionsAt(lat);
             if (vals.Count == 0)
                 return float.NaN;
@@ -235,8 +316,14 @@ internal static class DanmakuVineShamblerChompGeometry
         {
             var lat = Mathf.Lerp(notch0, notch1, i / 17f);
             var axisValue = CurveAxis(lat);
-            if (float.IsNaN(axisValue))
-                return false;
+            if (float.IsNaN(axisValue) || float.IsInfinity(axisValue))
+            {
+                var fallback = IntersectionsAt(lat);
+                if (fallback.Count == 0)
+                    return Fail("curve");
+
+                axisValue = MaxOf(fallback);
+            }
 
             samples.Add(From(axisValue, lat));
         }
@@ -252,7 +339,7 @@ internal static class DanmakuVineShamblerChompGeometry
         }
 
         if (start < 0)
-            return false;
+            return Fail("inside");
 
         var poly = new List<Vector2>(source.Count);
         for (var i = 0; i < source.Count; i++)
@@ -383,24 +470,24 @@ internal static class DanmakuVineShamblerChompGeometry
         if (current != null)
             runs.Add(current);
         if (hitCount != 2 || runs.Count != 1 || runs[0].Count < 2)
-            return false;
+            return Fail($"hits {hitCount} runs {runs.Count}");
 
         var chunkPts = new List<Vector2>(runs[0]);
         AppendCurve(chunkPts, runs[0][^1], runs[0][0]);
         var keptPoly = Dedupe(keptPts);
         var chunkPoly = Dedupe(chunkPts);
         if (keptPoly.Length < 4 || chunkPoly.Length < 4)
-            return false;
+            return Fail("short");
 
         var mouth = MaxOf(midVals);
         var back = MinOf(midVals);
         var cutAtMid = CurveAxis(midLat);
         if (float.IsNaN(cutAtMid))
-            return false;
+            return Fail("mid");
 
         var probe = From((mouth + cutAtMid) * 0.5f, midLat);
         if (!ContainsPoint(source, probe) || ContainsPoint(keptPoly, probe) || !ContainsPoint(chunkPoly, probe))
-            return false;
+            return Fail("probe");
 
         for (var i = 0; i < chunkPoly.Length; i++)
         {
@@ -408,19 +495,20 @@ internal static class DanmakuVineShamblerChompGeometry
             if (ContainsPoint(source, point))
                 continue;
             if (DistanceToPolygon(source, point) > 1.6f)
-                return false;
+                return Fail("outside");
         }
 
         var chunkArea = Mathf.Abs(SignedArea(chunkPoly));
         var polyArea = Mathf.Abs(SignedArea(source));
+        var minChunk = simple ? 180f : 500f;
         if (polyArea < 1f
-            || chunkArea < 500f
+            || chunkArea < minChunk
             || chunkArea > polyArea * DanmakuVineShamblerChompConstants.BiteMaxAreaFraction)
-            return false;
+            return Fail("area");
 
         var interior = From(back + Mathf.Min(30f, (mouth - back) * 0.25f), midLat);
         if (!ContainsPoint(keptPoly, interior))
-            return false;
+            return Fail("interior");
 
         var shared = 0;
         for (var i = 1; i < samples.Count - 1; i++)
@@ -429,12 +517,17 @@ internal static class DanmakuVineShamblerChompGeometry
                 shared++;
         }
 
-        if (shared < samples.Count - 4)
-            return false;
+        if (shared < (simple ? 4 : samples.Count - 4))
+            return Fail($"shared {shared}");
 
         var biteCentroid = AreaCentroid(chunkPoly);
         if (!ContainsPoint(chunkPoly, biteCentroid) || !ContainsPoint(source, biteCentroid))
-            return false;
+        {
+            if (!simple)
+                return Fail("centroid");
+
+            biteCentroid = probe;
+        }
 
         plan = new BitePlan
         {
