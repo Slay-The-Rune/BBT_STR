@@ -187,7 +187,10 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
     }
 
     /// <summary>预瞄、伸出、停留都结束才返回，不等碎片落地。伤害仍只在伸出和停留。</summary>
-    internal static async Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds)
+    internal static Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds) =>
+        WaitWhileHotAsync(field, maxSeconds, null);
+
+    internal static async Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds, Action<float>? onFrame)
     {
         var elapsed = 0f;
         while (elapsed < maxSeconds)
@@ -206,7 +209,9 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
             if (!playing)
                 return;
 
-            elapsed += await DanmakuFrameWait.NextDeltaAsync();
+            var dt = await DanmakuFrameWait.NextDeltaAsync();
+            onFrame?.Invoke(dt);
+            elapsed += dt;
         }
     }
 

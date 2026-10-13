@@ -894,6 +894,19 @@ internal static class DanmakuVineShamblerChompGeometry
         return true;
     }
 
+    /// <summary>边上离 <paramref name="point"/> 最近的点，以及朝外的法线。藤根被咬掉之后靠这个贴回去。</summary>
+    internal static bool TryProjectToEdge(IReadOnlyList<Vector2> polygon, Vector2 point, out Vector2 closest, out Vector2 outward)
+    {
+        if (!TryClosestBoundary(polygon, point, out closest, out var inward))
+        {
+            outward = Vector2.Zero;
+            return false;
+        }
+
+        outward = inward.LengthSquared() > 0.0001f ? -inward : Vector2.Zero;
+        return true;
+    }
+
     private static bool TryClosestBoundary(IReadOnlyList<Vector2> polygon, Vector2 point, out Vector2 closest, out Vector2 inward)
     {
         closest = point;

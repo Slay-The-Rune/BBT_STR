@@ -107,14 +107,75 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             runtime.Aim = SpinPoint(pose.Aim, pivot, ccwRadians);
             var inward = pose.Inward.Rotated(-ccwRadians);
             runtime.Inward = inward.LengthSquared() > 0.0001f ? inward.Normalized() : pose.Inward;
-            bullet.Position = runtime.Anchor;
-            FillBase(runtime);
-            RebuildDrawn(runtime);
-            if (runtime.Visual is { Root: { } root } visual && GodotObject.IsInstanceValid(root))
+            RefreshDrawn(bullet, runtime);
+        }
+    }
+
+    /// <summary>
+    /// 根若还离着当前轮廓一截，就整根滑到最近的边上。被咬掉的那段边不能再挂着藤。
+    /// 已经贴在边上的（含探出框外那一点）不动。
+    /// </summary>
+    internal static void SnapRootsToEdge(DanmakuBulletField field, IReadOnlyList<Vector2> polygon)
+    {
+        if (polygon.Count < 3)
+            return;
+
+        var outside = DanmakuVineShamblerGraspingVinesConstants.AnchorOutsidePx;
+        var keep = (outside + 6f) * (outside + 6f);
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.TypeId != TypeId || bullet.Consumed || bullet.GraspingVinesRuntime is not { } runtime)
+                return;
+            if (!DanmakuVineShamblerChompGeometry.TryProjectToEdge(polygon, runtime.Anchor, out var edge, out var outward))
+                return;
+            if (runtime.Anchor.DistanceSquaredTo(edge) <= keep)
+                return;
+
+            var seated = outward.LengthSquared() > 0.0001f ? edge + outward * outside : edge;
+            var delta = seated - runtime.Anchor;
+            if (delta.LengthSquared() < 1f)
+                return;
+
+            runtime.Anchor = seated;
+            runtime.ControlA += delta;
+            runtime.ControlB += delta;
+            runtime.Aim += delta;
+            SlideSpinSnapshot(bullet, delta);
+            RefreshDrawn(bullet, runtime);
+        });
+    }
+
+    private static void SlideSpinSnapshot(DanmakuBullet bullet, Vector2 delta)
+    {
+        if (_boxSpin == null)
+            return;
+
+        for (var i = 0; i < _boxSpin.Count; i++)
+        {
+            if (_boxSpin[i].Bullet != bullet)
+                continue;
+
+            var pose = _boxSpin[i];
+            _boxSpin[i] = pose with
             {
-                visual.Telegraph.Points = (Vector2[])runtime.Base.Clone();
-                SyncVisual(root, bullet);
-            }
+                Anchor = pose.Anchor + delta,
+                ControlA = pose.ControlA + delta,
+                ControlB = pose.ControlB + delta,
+                Aim = pose.Aim + delta,
+            };
+            return;
+        }
+    }
+
+    private static void RefreshDrawn(DanmakuBullet bullet, DanmakuVineShamblerGraspingVinesRuntime runtime)
+    {
+        bullet.Position = runtime.Anchor;
+        FillBase(runtime);
+        RebuildDrawn(runtime);
+        if (runtime.Visual is { Root: { } root } visual && GodotObject.IsInstanceValid(root))
+        {
+            visual.Telegraph.Points = (Vector2[])runtime.Base.Clone();
+            SyncVisual(root, bullet);
         }
     }
 

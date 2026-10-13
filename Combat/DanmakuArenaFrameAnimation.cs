@@ -204,6 +204,23 @@ internal sealed partial class DanmakuArena
 
         fillCopy.Position = _interior.Position + fill.Position;
         borderCopy.Position = _interior.Position + border.Position;
+        if (fillCopy is Polygon2D fillPoly)
+        {
+            fillPoly.Polygon = fill.Polygon;
+            fillPoly.VertexColors = [];
+            fillPoly.Color = DanmakuArena.FrameInteriorFill;
+            fillPoly.Modulate = Colors.White;
+        }
+
+        if (borderCopy is Line2D borderLine)
+        {
+            borderLine.DefaultColor = DanmakuArena.FrameGreen;
+            borderLine.Points = border.Points;
+            borderLine.Width = border.Width;
+            borderLine.Closed = true;
+            borderLine.Modulate = Colors.White;
+        }
+
         container.AddChildSafely(fillCopy);
         container.AddChildSafely(borderCopy);
         return true;

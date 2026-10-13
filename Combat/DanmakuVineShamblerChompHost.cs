@@ -8,7 +8,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 大啃的框：左边藤蔓把框推向嘴边。框还要往下让时，上边再压几根。推完都收回。
-/// 朝嘴的一边被咬下一块，挥击再按咬点把框拧过去。藤和框绕同一个重心转。
+/// 朝嘴的一边被咬下一块，挥击再把框只往逆时针拧。藤和框绕同一个重心转，根贴着当前的边。
 /// 这一击结束并要离场时，啃过的多边形留到框消失之后再还原成矩形。
 /// </summary>
 internal sealed class DanmakuVineShamblerChompHost : IDisposable
@@ -161,11 +161,13 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
         Tick(0f);
+        DanmakuVineShamblerGraspingVinesBullet.SnapRootsToEdge(_arena.BulletField, _poly);
     }
 
     /// <summary>
-    /// 挥击已经开播。框先停一停，再顺着这一口的力矩拧过去：起手慢，冲过落点，再阻尼收回。
-    /// 咬在重心下方就顺时针，咬在上方就逆时针；正中的一口才两边都可能。
+    /// 挥击已经开播。框先停一停，再只朝逆时针拧：起手慢，冲过落点。
+    /// 弹簧往回荡的那一段是顺时针，不跟着走，停在逆时针最远的角度。
+    /// 咬点离重心越远转得越多，方向不变。
     /// </summary>
     internal async Task RotateFromBiteAsync(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
@@ -176,20 +178,15 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         var from = Copy(_poly);
         var pivot = DanmakuVineShamblerChompGeometry.AreaCentroid(from);
         var field = _arena.BulletField;
-        var offset = plan.BiteCentroid - pivot;
-        // 嘴从右边往里推，力朝左。咬点在重心下方时框顺时针转。
-        var torque = offset.Y;
-        var bias = torque > 8f ? -1f : torque < -8f ? 1f : GD.Randf() < 0.5f ? -1f : 1f;
-        if (Mathf.Abs(torque) >= 8f && GD.Randf() < 0.16f)
-            bias = -bias;
-
+        var torque = Mathf.Abs((plan.BiteCentroid - pivot).Y);
         var magnitude = (float)GD.RandRange(
             DanmakuVineShamblerChompConstants.RotateMinDegrees,
             DanmakuVineShamblerChompConstants.RotateMaxDegrees);
-        magnitude += Mathf.Clamp(Mathf.Abs(torque) / 90f, 0f, 1f) * DanmakuVineShamblerChompConstants.RotateTorqueDegrees;
-        var rest = Mathf.DegToRad(bias * magnitude);
+        magnitude += Mathf.Clamp(torque / 90f, 0f, 1f) * DanmakuVineShamblerChompConstants.RotateTorqueDegrees;
+        var rest = Mathf.DegToRad(magnitude);
         DanmakuVineShamblerGraspingVinesBullet.BeginBoxSpin(field);
         BeginPushSpin(pivot);
+        var applied = 0f;
         try
         {
             var elapsed = 0f;
@@ -205,8 +202,11 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
                 elapsed += dt;
                 Tick(dt);
-                var angle = rest * Spring01(elapsed);
-                var speed = Mathf.Abs(angle - previous) / Mathf.Max(dt, 0.001f);
+                var desired = rest * Spring01(elapsed);
+                if (desired > applied)
+                    applied = desired;
+
+                var speed = Mathf.Abs(applied - previous) / Mathf.Max(dt, 0.001f);
                 if (!shook && elapsed > 0.08f && speed + 0.02f < previousSpeed)
                 {
                     shook = true;
@@ -214,21 +214,21 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
                 }
 
                 previousSpeed = speed;
-                previous = angle;
-                _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, angle);
+                previous = applied;
+                _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, applied);
                 SyncShape(_poly, chunk: null);
                 ApplyGameplay(_poly);
-                DanmakuVineShamblerGraspingVinesBullet.ApplyBoxSpin(field, pivot, angle);
-                ApplyPushSpin(angle);
+                DanmakuVineShamblerGraspingVinesBullet.ApplyBoxSpin(field, pivot, applied);
+                ApplyPushSpin(applied);
                 if (!_pushSpinning)
                     SyncVines(1f, retract: 0f);
             }
 
-            _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, rest);
+            _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, applied);
             SyncShape(_poly, chunk: null);
             ApplyGameplay(_poly);
-            DanmakuVineShamblerGraspingVinesBullet.ApplyBoxSpin(field, pivot, rest);
-            ApplyPushSpin(rest);
+            DanmakuVineShamblerGraspingVinesBullet.ApplyBoxSpin(field, pivot, applied);
+            ApplyPushSpin(applied);
         }
         finally
         {
@@ -236,6 +236,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             EndPushSpin();
         }
 
+        DanmakuVineShamblerGraspingVinesBullet.SnapRootsToEdge(field, _poly);
         await HoldAsync(DanmakuVineShamblerChompConstants.SwipeSettleSeconds);
     }
 
@@ -269,15 +270,19 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             return;
 
         KeptForExit = true;
+        SettleFrameColors();
         ReleasePolygonClamp();
         DanmakuArenaHost.RunAfterFrameHidden(FinishAfterExit);
     }
+
+    internal void Pump(float delta) => Tick(delta);
 
     internal async Task RestoreAsync()
     {
         if (_disposed || !GodotObject.IsInstanceValid(_arena.Node))
             return;
 
+        SettleFrameColors();
         var from = Copy(_poly);
         var rect = Rectangle();
         var fromOffset = _arena.LayoutOffset;
@@ -565,6 +570,16 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
         _borderFlash = Mathf.Max(0f, _borderFlash - delta * 9f);
         _border.DefaultColor = DanmakuArena.FrameGreen.Lerp(Colors.White, _borderFlash);
+    }
+
+    /// <summary>咬中会把描边闪白。离场前收回绿边和黑底，残影才不会跟着发白。</summary>
+    private void SettleFrameColors()
+    {
+        _borderFlash = 0f;
+        if (_border != null && GodotObject.IsInstanceValid(_border))
+            _border.DefaultColor = DanmakuArena.FrameGreen;
+        if (_fill != null && GodotObject.IsInstanceValid(_fill))
+            _fill.Color = DanmakuArena.FrameInteriorFill;
     }
 
     /// <param name="tension">0 松、下垂；1 绷直，只留一点弧和抖动。</param>

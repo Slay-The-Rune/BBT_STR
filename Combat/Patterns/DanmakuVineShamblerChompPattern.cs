@@ -111,7 +111,8 @@ internal static class DanmakuVineShamblerChompPattern
                     field,
                     DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds
                         + DanmakuVineShamblerGraspingVinesConstants.GrowSeconds
-                        + DanmakuVineShamblerGraspingVinesConstants.HoldSeconds);
+                        + DanmakuVineShamblerGraspingVinesConstants.HoldSeconds,
+                    host.Pump);
             }
             catch (Exception ex)
             {
