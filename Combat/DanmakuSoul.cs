@@ -1276,6 +1276,9 @@ internal sealed class DanmakuSoul
 
     private void TickMovement(double delta)
     {
+        if (DanmakuInkSlip.TryIntegrate(this, (float)delta))
+            return;
+
         var direction = ReadMoveDirection();
         if (direction == Vector2.Zero)
             return;
@@ -1283,6 +1286,9 @@ internal sealed class DanmakuSoul
         Node.Position += direction.Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta;
         ClampToPlayable();
     }
+
+    /// <summary>红魂平面移速（含酸液叠乘和 X 减速）。墨渍打滑用它当目标速度。</summary>
+    internal float GetPlanarMoveSpeedPxPerSec() => GetCurrentMoveSpeedPxPerSec();
 
     /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
     internal void TickMovementDuringTimeStop(double delta) => TickMovement(delta);

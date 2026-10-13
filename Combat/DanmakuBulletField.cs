@@ -236,6 +236,10 @@ internal sealed class DanmakuBulletField
     internal bool TryGetDamageBySpawnIndex(uint spawnIndex, out int damage) =>
         _damageBySpawnIndex.TryGetValue(spawnIndex, out damage);
 
+    /// <summary>结算组改写了本发伤害后，同步多人回放用的伤害表。</summary>
+    internal void RememberDamage(DanmakuBullet bullet) =>
+        _damageBySpawnIndex[bullet.SpawnIndex] = bullet.Damage;
+
     internal bool HasResolvedHit(uint spawnIndex, ulong playerNetId) =>
         _resolvedHits.Contains((spawnIndex, playerNetId));
 
@@ -521,6 +525,25 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuInkletDropBullet.TypeId)
+            {
+                DanmakuInkletDropBullet.TickMotion(data, deltaF);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuInkletPetalBullet.TypeId)
+            {
+                if (DanmakuInkletPetalBullet.TickLifetime(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.TypeId == DanmakuVantomInkDotBullet.TypeId)
             {
                 DanmakuVantomInkDotBullet.TickMotion(data, deltaF);
@@ -624,6 +647,11 @@ internal sealed class DanmakuBulletField
                 if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
                     continue;
             }
+            else if (data.TypeId == DanmakuInkletDropBullet.TypeId)
+            {
+                if (!DanmakuInkletDropBullet.Touches(data, soulHitbox))
+                    continue;
+            }
             else if (!DanmakuBulletCollision.Intersects(data, soulHitbox))
             {
                 continue;
@@ -721,6 +749,7 @@ internal sealed class DanmakuBulletField
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
+                DanmakuInkletDropBullet.TypeId => DanmakuInkletDropBullet.Touches(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
             };
 

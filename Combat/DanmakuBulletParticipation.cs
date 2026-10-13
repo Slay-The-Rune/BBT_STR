@@ -19,6 +19,7 @@ internal static class DanmakuBulletParticipation
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CanDamage(bullet),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CanDamage(bullet),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CanDamage(bullet),
+            DanmakuInkletPetalBullet.TypeId => false,
             _ => bullet.Damage > 0,
         };
 

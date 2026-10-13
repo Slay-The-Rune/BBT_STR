@@ -38,6 +38,9 @@ internal static class DanmakuBulletResolveAction
         if (bullet.HitPlayerNetIds.Contains(playerNetId))
             return;
 
+        if (bullet.SettlementGroup != null && !TryCommitSettlementDamage(bullet, target))
+            return;
+
         BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
 
         if (UsesActionQueue)
@@ -296,6 +299,27 @@ internal static class DanmakuBulletResolveAction
         {
             field?.NotifyResolveCompleted(spawnIndex, applyDamage);
         }
+    }
+
+    /// <summary>
+    /// 无敌帧内不算命中（不记 <see cref="DanmakuBullet.HitPlayerNetIds"/>，子弹还能再打）。
+    /// 真正打中才翻转结算组，并把本发伤害写回子弹。
+    /// </summary>
+    private static bool TryCommitSettlementDamage(DanmakuBullet bullet, Creature target)
+    {
+        if (bullet.SettlementGroup is not { } group)
+            return true;
+
+        if (DanmakuInvulnerability.IsInvulnerable(target))
+            return false;
+
+        var damage = group.GroupHit ? group.FollowHitDamage : group.FirstHitDamage;
+        if (damage <= 0)
+            return false;
+
+        bullet.Damage = group.ConsumeHit();
+        DanmakuArenaHost.Arena?.BulletField.RememberDamage(bullet);
+        return bullet.Damage > 0;
     }
 
     private static void ApplyImmediate(

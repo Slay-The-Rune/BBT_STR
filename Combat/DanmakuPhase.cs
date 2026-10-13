@@ -65,6 +65,7 @@ internal static class DanmakuPhase
             {
                 if (Interlocked.Decrement(ref _activeCount) == 0)
                 {
+                    DanmakuInkletColumns.Clear();
                     DanmakuCombatPerformance.ClearIntroArena();
                     ClearSoulSpeedMultipliers();
                     DanmakuYellowSoulGameplay.Reset();

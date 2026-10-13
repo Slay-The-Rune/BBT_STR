@@ -126,6 +126,10 @@ internal static class DanmakuArenaHost
         if (_arena.BulletField != null && GodotObject.IsInstanceValid(_arena.BulletField.Node))
             _arena.BulletField.ForceEndSimulation();
 
+        // 上一场留下的墨渍在新弹场出现前清掉。本场进行中的墨渍不受这次 Show 影响
+        // （并行招式只有最先开框的那次会走到这里）。
+        DanmakuInkSlip.ClearForNewPattern();
+
         if (!IsOverlayBlocking())
         {
             if (prepareFrameAppear)
@@ -354,6 +358,8 @@ internal static class DanmakuArenaHost
         _arena.SetSoulsInputEnabled(false);
         DanmakuInvulnerability.Clear();
         DanmakuSoulVisibility.End();
+        DanmakuInkSlip.ClearForNewPattern();
+        DanmakuInkletColumns.Clear();
 
         if (GodotObject.IsInstanceValid(_arena.Node))
         {

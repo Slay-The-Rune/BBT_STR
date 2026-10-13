@@ -118,6 +118,18 @@ internal sealed class DanmakuBullet
     /// <summary>藤蔓蹒跚者紧绕藤蔓专用运行时。</summary>
     internal DanmakuVineShamblerGraspingVinesRuntime? GraspingVinesRuntime { get; init; }
 
+    /// <summary>
+    /// 结算组。有组时命中伤害改走首次 / 后续，不用 <see cref="Damage"/> 的默认「每发同伤」。
+    /// 无敌帧内的重叠不消耗这一发。
+    /// </summary>
+    internal DanmakuSettlementGroup? SettlementGroup { get; set; }
+
+    /// <summary>墨宝刺击大墨滴。</summary>
+    internal DanmakuInkletDropRuntime? InkletDropRuntime { get; init; }
+
+    /// <summary>墨宝刺击花瓣点（无判定）。</summary>
+    internal DanmakuInkletPetalRuntime? InkletPetalRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
@@ -138,6 +150,8 @@ internal sealed class DanmakuBullet
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.GetHitbox(this),
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.GetHitbox(this),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.GetHitbox(this),
+            DanmakuInkletDropBullet.TypeId => DanmakuInkletDropBullet.GetHitbox(this),
+            DanmakuInkletPetalBullet.TypeId => DanmakuInkletPetalBullet.GetHitbox(this),
             _ => new Rect2(Position, HitboxSize),
         };
 
