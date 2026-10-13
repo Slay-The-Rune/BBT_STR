@@ -164,6 +164,53 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
         }
     }
 
+    /// <summary>大啃咀嚼时借一根藤。不挂缠结，瞄准和子弹仍走紧绕藤蔓。</summary>
+    internal static void SpawnAimed(
+        DanmakuBulletField field,
+        MonsterModel enemy,
+        DanmakuVineSide side,
+        float along,
+        int damage)
+    {
+        if (!IsFieldActive(field) || enemy.Creature.IsDead)
+            return;
+
+        var bounds = DanmakuArenaHost.Arena?.BulletCoordinateBounds ?? field.PlayableBounds;
+        DanmakuCombatSounds.PlayAlert();
+        field.Spawn(
+            DanmakuVineShamblerGraspingVinesBullet.Create(
+                bounds,
+                side,
+                along,
+                ResolveAim(bounds),
+                Math.Max(0, damage)),
+            enemy);
+    }
+
+    /// <summary>危险段（预瞄、伸出、停留）结束就返回，不等碎片落地。</summary>
+    internal static async Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds)
+    {
+        var elapsed = 0f;
+        while (elapsed < maxSeconds)
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            if (!IsFieldActive(field))
+                return;
+
+            var hot = false;
+            field.ForEachUnconsumed(bullet =>
+            {
+                if (bullet.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId
+                    && DanmakuVineShamblerGraspingVinesBullet.IsHot(bullet))
+                    hot = true;
+            });
+            if (!hot)
+                return;
+
+            elapsed += await DanmakuFrameWait.NextDeltaAsync();
+        }
+    }
+
     private static async Task WaitSecondsAsync(DanmakuBulletField field, float seconds)
     {
         var elapsed = 0f;

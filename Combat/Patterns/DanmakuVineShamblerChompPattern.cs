@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using Godot;
+using BBT_STR.Patches;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -12,8 +13,8 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=50</c> <c>d=0</c> 藤蔓蹒跚者大啃。藤蔓把战斗框推到嘴边，啃掉不规则的一块，
-/// 挥击再把框逆时针拧到下一条边上。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
+/// <c>id=50</c> <c>d=0</c> 藤蔓蹒跚者大啃。藤蔓把战斗框推到嘴边后收回，朝嘴的一边被咬下一块，
+/// 咀嚼时穿插紧绕藤蔓。挥击再按咬点把框拧过去。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
 /// </summary>
 internal static class DanmakuVineShamblerChompPattern
 {
@@ -26,11 +27,17 @@ internal static class DanmakuVineShamblerChompPattern
             return;
 
         var damage = Math.Max(1, damagePerBullet);
+        var vineDamage = VineShamblerIntents.GraspingVinesDamage;
         arena.SetOuterSize(DanmakuArena.ArenaSize);
         var host = new DanmakuVineShamblerChompHost(arena);
+        var field = arena.BulletField;
+        var simulating = false;
         try
         {
             await host.PushTowardMouthAsync(enemy);
+            await host.RetractVinesAsync();
+            field.BeginSimulation(enemy, arena.LocalSoul);
+            simulating = true;
             for (var bite = 0; bite < DanmakuVineShamblerChompConstants.BiteCount; bite++)
             {
                 if (enemy.Creature.IsDead || !GodotObject.IsInstanceValid(arena.Node))
@@ -44,7 +51,24 @@ internal static class DanmakuVineShamblerChompPattern
                     break;
 
                 PlayChomp(enemy);
-                await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+                var vines = bite >= DanmakuVineShamblerChompConstants.BiteCount - 1
+                    ? DanmakuVineShamblerChompConstants.ChewVinesFinalBite
+                    : DanmakuVineShamblerChompConstants.ChewVinesPerBite;
+                SpawnChewVine(field, enemy, bite, 0, vineDamage);
+                if (vines > 1)
+                {
+                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.45f);
+                    if (!enemy.Creature.IsDead)
+                        SpawnChewVine(field, enemy, bite, 1, vineDamage);
+                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.55f);
+                }
+                else
+                {
+                    await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds);
+                }
+
+                if (enemy.Creature.IsDead)
+                    break;
 
                 var eaten = CaptureEaten(arena, host.Polygon, plan.Kept);
                 BeginEaten(eaten);
@@ -58,13 +82,17 @@ internal static class DanmakuVineShamblerChompPattern
 
                 await host.HoldAsync(DanmakuVineShamblerChompConstants.AfterBiteSeconds);
                 PlaySwipe(enemy);
-                await host.RotateCcwAsync();
+                await host.RotateFromBiteAsync(plan);
             }
 
+            await DanmakuVineShamblerGraspingVinesPattern.WaitWhileHotAsync(field, 0.75f);
             await host.HoldAsync(DanmakuVineShamblerChompConstants.PauseBeforeRestoreSeconds);
         }
         finally
         {
+            if (simulating)
+                field.EndSimulation();
+
             ReleaseScripted(arena);
             try
             {
@@ -75,6 +103,35 @@ internal static class DanmakuVineShamblerChompPattern
                 host.Dispose();
             }
         }
+    }
+
+    /// <summary>咀嚼时借一根 <c>id=49</c> 的藤，瞄灵魂。不挂缠结，伤害沿用紧绕藤蔓。</summary>
+    private static void SpawnChewVine(DanmakuBulletField field, MonsterModel enemy, int bite, int ordinal, int damage)
+    {
+        var slots = DanmakuVineShamblerGraspingVinesConstants.Slots;
+        if (slots.Length == 0)
+            return;
+
+        var index = (bite * 2 + ordinal) % slots.Length;
+        var slot = slots[index];
+        if (ordinal > 0)
+        {
+            var previous = slots[(bite * 2) % slots.Length];
+            if (slot.Side == previous.Side)
+            {
+                for (var j = 1; j < slots.Length; j++)
+                {
+                    var alternate = slots[(index + j) % slots.Length];
+                    if (alternate.Side == previous.Side)
+                        continue;
+
+                    slot = alternate;
+                    break;
+                }
+            }
+        }
+
+        DanmakuVineShamblerGraspingVinesPattern.SpawnAimed(field, enemy, slot.Side, slot.Along, damage);
     }
 
     private static List<Eaten> CaptureEaten(DanmakuArena arena, Vector2[] previous, Vector2[] next)

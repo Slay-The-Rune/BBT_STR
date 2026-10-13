@@ -29,13 +29,23 @@ internal static class DanmakuVineShamblerChompConstants
 
     internal const float AfterBiteSeconds = 0.16f;
 
-    /// <summary>
-    /// 挥击把框逆时针拧到下一条完整的边上。引入小幅随机摆动（如 82°~98°），不再机械地每次恰好 90°。
-    /// </summary>
-    internal const float RotateDegrees = 90f;
+    /// <summary>咬在重心一侧时，框顺着力矩转过的角度下限。</summary>
+    internal const float RotateMinDegrees = 28f;
 
-    /// <summary>挥击旋转角度随机偏移最大值（度）。</summary>
-    internal const float RotateJitterDegrees = 8f;
+    /// <summary>不受咬点偏移加成时的角度上限。</summary>
+    internal const float RotateMaxDegrees = 64f;
+
+    /// <summary>咬点离重心越远，再加这么多度，但不超过这一截。</summary>
+    internal const float RotateTorqueDegrees = 24f;
+
+    /// <summary>欠阻尼弹簧的自然频率。越大，拧过去越快。</summary>
+    internal const float SpringOmega = 10.5f;
+
+    /// <summary>阻尼比。小于 1 才会冲过落点再荡回来。</summary>
+    internal const float SpringZeta = 0.4f;
+
+    /// <summary>弹簧收到落点附近的时间。</summary>
+    internal const float SpringSeconds = 0.95f;
 
     /// <summary>原版 <c>WithAttackerAnim("SwipePower", 0.4f)</c>：这一帧是挥击打中、框转得最快的时候。</summary>
     internal const float SwipeImpactSeconds = 0.4f;
@@ -43,34 +53,38 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>起手。挥击已经开始，框先不动，等蹒跚者抡起来再跟着转。</summary>
     internal const float SwipeWindupSeconds = 0.16f;
 
-    /// <summary>
-    /// 框转动的时间，慢—快—慢。中点对准 <see cref="SwipeImpactSeconds"/>：
-    /// 起手 0.16 加上这一段的一半 0.24，正好是 0.40。
-    /// </summary>
-    internal const float SwipeRotateSeconds = 0.48f;
-
     /// <summary>新角度站住。框停的时候挥击也收势，而不是框先转完动画还在挥。</summary>
     internal const float SwipeSettleSeconds = 0.16f;
-
-    /// <summary>第一口停在框心左侧这么远，站在正中或靠嘴的一侧都会进缺口。</summary>
-    internal const float CenterThreatPx = 64f;
 
     /// <summary>心形中心再往嘴的方向探这一点也算被啃到，贴着缺口站不算躲开。</summary>
     internal const float MouthEatBiasPx = 16f;
 
-    /// <summary>安全角贴着嘴的那条边往里收的锯齿，避免心形被齿尖切出去。</summary>
-    internal const float PocketToothPx = 8f;
+    /// <summary>一口缺口的深度范围。比整条边切掉要浅，框还连成一块。</summary>
+    internal const float BiteDepthMinPx = 72f;
 
-    /// <summary>缺口锯齿的幅度。小于咬深，避免牙齿互相咬穿。</summary>
-    internal const float JaggedAmplitudePx = 22f;
+    internal const float BiteDepthMaxPx = 104f;
 
-    internal const int JaggedSamples = 12;
+    /// <summary>咬深不超过朝嘴方向剩余厚度的这个比例。</summary>
+    internal const float BiteDepthFraction = 0.28f;
 
-    /// <summary>安全口袋至少要放下整颗心。更小的话就改啃嘴边，不再缩。</summary>
-    internal const float PocketMinPx = 80f;
+    /// <summary>咬完朝嘴方向至少还留这么厚，心要有地方躲藤。</summary>
+    internal const float BiteKeepMinPx = 156f;
 
-    /// <summary>上一口站住的人离新口袋至少这么远。不够就缩小间距，但仍把他们留在缺口里。</summary>
-    internal const float PocketClearPx = 24f;
+    /// <summary>缺口占朝嘴那一段边缘的比例。</summary>
+    internal const float BiteSpanMin = 0.50f;
+
+    internal const float BiteSpanMax = 0.68f;
+
+    /// <summary>切口上的齿。小于咬深，齿尖不会翻到框外。</summary>
+    internal const float BiteToothPx = 8f;
+
+    /// <summary>一口去掉的面积不超过当前框的这个比例。</summary>
+    internal const float BiteMaxAreaFraction = 0.20f;
+
+    /// <summary>咀嚼时同时在场的紧绕藤蔓。最后一口少一根，框更小。</summary>
+    internal const int ChewVinesPerBite = 2;
+
+    internal const int ChewVinesFinalBite = 1;
 
     /// <summary>原版大啃触发，对应骨架 <c>attack_chomp</c>。</summary>
     internal const string ChompAnim = "Chomp";
@@ -88,7 +102,8 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>灵魂比描边再收进一圈，心形不会卡在绿边上。</summary>
     internal const float GameplayInsetPx = 6f;
 
-    internal const int VineCount = 5;
+    /// <summary>推到位之后，藤蔓收回屏幕左侧的时间。</summary>
+    internal const float VineRetractSeconds = 0.38f;
 
     internal const float SpitWindupSeconds = 0.34f;
 

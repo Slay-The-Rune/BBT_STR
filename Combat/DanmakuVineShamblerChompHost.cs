@@ -7,7 +7,7 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 大啃的框：左边藤蔓把框推到嘴边，锯齿预警，啃掉一块，挥击再把框拧到下一条边上。
+/// 大啃的框：左边藤蔓把框推到嘴边后收回。朝嘴的一边被咬下一小块，挥击再按咬点把框拧过去。
 /// </summary>
 internal sealed class DanmakuVineShamblerChompHost : IDisposable
 {
@@ -15,12 +15,13 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
     private readonly Vector2 _savedOffset;
 
-    private readonly List<Line2D> _vines = [];
+    private readonly List<PushVine> _vines = [];
 
     private Vector2[] _poly;
 
-    /// <summary>下一口用的轴对齐安全范围。锯齿不参与，转框时整块跟着转。</summary>
-    private Rect2 _safe;
+    private bool _vinesRetracted;
+
+    private static Curve? _taper;
 
     private Polygon2D? _fill;
 
@@ -43,7 +44,6 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         _arena = arena;
         _savedOffset = arena.LayoutOffset;
         _poly = Rectangle();
-        _safe = new Rect2(Vector2.Zero, _arena.Interior.Size);
     }
 
     internal Vector2[] Polygon => _poly;
@@ -74,15 +74,45 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             Tick(dt);
             var t = EaseOutCubic(Mathf.Clamp(elapsed / duration, 0f, 1f));
             _arena.ApplyLayoutOffset(start + delta * t);
-            SyncVines(Mathf.Lerp(0.12f, 1f, t));
+            SyncVines(Mathf.Lerp(0.22f, 1f, t), retract: 0f);
         }
 
         _arena.ApplyLayoutOffset(start + delta);
-        SyncVines(1f);
+        SyncVines(1f, retract: 0f);
+    }
+
+    /// <summary>推到位之后把藤收回屏幕左边。后面的啃和挥击不再留着这几根。</summary>
+    internal async Task RetractVinesAsync()
+    {
+        if (_disposed || _vinesRetracted)
+            return;
+
+        var elapsed = 0f;
+        var duration = DanmakuVineShamblerChompConstants.VineRetractSeconds;
+        while (elapsed < duration)
+        {
+            var dt = await StepAsync();
+            if (_disposed)
+                return;
+
+            elapsed += dt;
+            Tick(dt);
+            var t = EaseInCubic(Mathf.Clamp(elapsed / duration, 0f, 1f));
+            SyncVines(Mathf.Lerp(1f, 0.2f, t), t);
+        }
+
+        _vinesRetracted = true;
+        foreach (var vine in _vines)
+        {
+            if (GodotObject.IsInstanceValid(vine.Shade))
+                vine.Shade.Visible = false;
+            if (GodotObject.IsInstanceValid(vine.Body))
+                vine.Body.Visible = false;
+        }
     }
 
     internal bool TryPlanBite(int biteIndex, out DanmakuVineShamblerChompGeometry.BitePlan plan) =>
-        DanmakuVineShamblerChompGeometry.TryPlanBite(_safe, Core, biteIndex, out plan);
+        DanmakuVineShamblerChompGeometry.TryPlanBite(_poly, Vector2.Right, biteIndex, out plan);
 
     internal async Task ShowTelegraphAsync(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
@@ -105,7 +135,6 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     internal void CommitBite(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
         _poly = plan.Kept;
-        _safe = plan.Safe;
         _borderFlash = 1f;
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
@@ -113,23 +142,34 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
     }
 
     /// <summary>
-    /// 挥击已经开播。先让框停在起手里，再慢—快—慢地拧到新角度：最快的那一下对着挥击命中，停住时挥击收势。
+    /// 挥击已经开播。框先停一停，再顺着这一口的力矩拧过去：起手慢，冲过落点，再阻尼收回。
+    /// 咬在重心下方就顺时针，咬在上方就逆时针；正中的一口才两边都可能。
     /// </summary>
-    internal async Task RotateCcwAsync()
+    internal async Task RotateFromBiteAsync(DanmakuVineShamblerChompGeometry.BitePlan plan)
     {
         await HoldAsync(DanmakuVineShamblerChompConstants.SwipeWindupSeconds);
         if (_disposed)
             return;
 
         var from = Copy(_poly);
-        var fromSafe = _safe;
-        var center = Core;
-        var degrees = DanmakuVineShamblerChompConstants.RotateDegrees
-            + (float)GD.RandRange(-DanmakuVineShamblerChompConstants.RotateJitterDegrees, DanmakuVineShamblerChompConstants.RotateJitterDegrees);
-        var radians = Mathf.DegToRad(degrees);
+        var pivot = DanmakuVineShamblerChompGeometry.AreaCentroid(from);
+        var offset = plan.BiteCentroid - pivot;
+        // 嘴从右边往里推，力朝左。咬点在重心下方时框顺时针转。
+        var torque = offset.Y;
+        var bias = torque > 8f ? -1f : torque < -8f ? 1f : GD.Randf() < 0.5f ? -1f : 1f;
+        if (Mathf.Abs(torque) >= 8f && GD.Randf() < 0.16f)
+            bias = -bias;
+
+        var magnitude = (float)GD.RandRange(
+            DanmakuVineShamblerChompConstants.RotateMinDegrees,
+            DanmakuVineShamblerChompConstants.RotateMaxDegrees);
+        magnitude += Mathf.Clamp(Mathf.Abs(torque) / 90f, 0f, 1f) * DanmakuVineShamblerChompConstants.RotateTorqueDegrees;
+        var rest = Mathf.DegToRad(bias * magnitude);
         var elapsed = 0f;
-        var duration = DanmakuVineShamblerChompConstants.SwipeRotateSeconds;
+        var duration = DanmakuVineShamblerChompConstants.SpringSeconds;
         var shook = false;
+        var previous = 0f;
+        var previousSpeed = 0f;
         while (elapsed < duration)
         {
             var dt = await StepAsync();
@@ -138,23 +178,23 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
             elapsed += dt;
             Tick(dt);
-            var linear = Mathf.Clamp(elapsed / duration, 0f, 1f);
-            if (!shook && linear >= 0.5f)
+            var angle = rest * Spring01(elapsed);
+            var speed = Mathf.Abs(angle - previous) / Mathf.Max(dt, 0.001f);
+            if (!shook && elapsed > 0.08f && speed + 0.02f < previousSpeed)
             {
                 shook = true;
                 NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
             }
 
-            var t = EaseInOutCubic(linear);
-            _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, center, radians * t);
+            previousSpeed = speed;
+            previous = angle;
+            _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, angle);
             SyncShape(_poly, chunk: null);
             ApplyGameplay(_poly);
-            SyncVines(1f);
+            SyncVines(1f, retract: 0f);
         }
 
-        _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, center, radians);
-        _safe = DanmakuVineShamblerChompGeometry.BoundsOf(
-            DanmakuVineShamblerChompGeometry.RotateAround(RectCorners(fromSafe), center, radians));
+        _poly = DanmakuVineShamblerChompGeometry.RotateAround(from, pivot, rest);
         SyncShape(_poly, chunk: null);
         ApplyGameplay(_poly);
         await HoldAsync(DanmakuVineShamblerChompConstants.SwipeSettleSeconds);
@@ -352,22 +392,25 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         interior.AddChildSafely(_chunkEdge);
         interior.AddChildSafely(_border);
 
-        for (var i = 0; i < DanmakuVineShamblerChompConstants.VineCount; i++)
+        var taper = TaperCurve();
+        for (var i = 0; i < VineShapes.Length; i++)
         {
-            var vine = new Line2D
+            var shape = VineShapes[i];
+            var shade = MakeVineLine($"ChompVineShade{i}", shape.Width + 6f, new Color(0.04f, 0.16f, 0.05f), 2, taper);
+            var body = MakeVineLine($"ChompVine{i}", shape.Width, new Color(0.20f, 0.58f, 0.16f), 3, taper);
+            _arena.Node.AddChildSafely(shade);
+            _arena.Node.AddChildSafely(body);
+            _arena.Node.MoveChild(shade, 0);
+            _arena.Node.MoveChild(body, 1);
+            _vines.Add(new PushVine
             {
-                Name = $"ChompVine{i}",
-                Width = i % 2 == 0 ? 10f : 6f,
-                DefaultColor = new Color(0.16f, 0.52f, 0.2f, 1f),
-                JointMode = Line2D.LineJointMode.Round,
-                BeginCapMode = Line2D.LineCapMode.Round,
-                EndCapMode = Line2D.LineCapMode.Round,
-                Antialiased = false,
-                ZIndex = 0,
-            };
-            _arena.Node.AddChildSafely(vine);
-            _arena.Node.MoveChild(vine, 0);
-            _vines.Add(vine);
+                Shade = shade,
+                Body = body,
+                YFrac = shape.YFrac,
+                RootPullPx = shape.RootPullPx,
+                SagScale = shape.SagScale,
+                Phase = shape.Phase,
+            });
         }
     }
 
@@ -407,42 +450,61 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         _border.DefaultColor = DanmakuArena.FrameGreen.Lerp(Colors.White, _borderFlash);
     }
 
-    private void SyncVines(float grow)
+    /// <param name="tension">0 松、下垂；1 绷直，只留一点弧和抖动。</param>
+    /// <param name="retract">0 还顶在框上；1 已经收回屏幕左侧。</param>
+    private void SyncVines(float tension, float retract = 0f)
     {
-        if (_vines.Count == 0 || !GodotObject.IsInstanceValid(_arena.Node))
+        if (_vinesRetracted || _vines.Count == 0 || !GodotObject.IsInstanceValid(_arena.Node))
             return;
 
+        tension = Mathf.Clamp(tension, 0f, 1f);
+        retract = Mathf.Clamp(retract, 0f, 1f);
+        var slack = 1f - tension;
         var interior = _arena.Interior;
-        var toLocal = _arena.Node.GetGlobalTransformWithCanvas().AffineInverse();
-        var growT = Mathf.Clamp(grow, 0f, 1f);
-        for (var i = 0; i < _vines.Count; i++)
+        var global = _arena.Node.GetGlobalTransformWithCanvas();
+        var toLocal = global.AffineInverse();
+        var bounds = DanmakuVineShamblerChompGeometry.BoundsOf(_poly);
+        var alpha = retract < 0.72f ? 1f : Mathf.Lerp(1f, 0f, (retract - 0.72f) / 0.28f);
+        var modulate = new Color(1f, 1f, 1f, alpha);
+        foreach (var vine in _vines)
         {
-            var vine = _vines[i];
-            if (!GodotObject.IsInstanceValid(vine))
+            if (!GodotObject.IsInstanceValid(vine.Body) || !GodotObject.IsInstanceValid(vine.Shade))
                 continue;
 
-            var yFrac = 0.16f + i * (0.68f / Math.Max(1, _vines.Count - 1));
-            var rootGlobal = new Vector2(16f, _arena.Node.GetGlobalTransformWithCanvas().Origin.Y + _arena.Node.Size.Y * yFrac);
-            var root = toLocal * rootGlobal;
-            var tipLocal = interior.Position + LeftPointAtY(_poly, interior.Size.Y * yFrac);
-
-            // 柔和自然的藤蔓摆动：主频缓慢摆动，带有垂直垂坠与次级波动
-            var swayPrimary = Mathf.Sin(_time * 2.2f + i * 1.1f) * 14f;
-            var swaySecondary = Mathf.Cos(_time * 3.4f + i * 1.7f) * 6f;
-            var sag = 12f + Mathf.Sin(_time * 1.8f + i * 0.8f) * 5f;
-            var mid = (root + tipLocal) * 0.5f + new Vector2(-16f + swaySecondary, sag + swayPrimary);
-
-            var count = 12;
-            var visible = Mathf.Max(2, Mathf.RoundToInt(count * Mathf.Lerp(0.2f, 1f, growT)));
-            var points = new Vector2[visible];
-            for (var s = 0; s < visible; s++)
+            var y = bounds.Size.Y < 24f
+                ? bounds.GetCenter().Y
+                : Mathf.Lerp(bounds.Position.Y + 8f, bounds.End.Y - 8f, vine.YFrac);
+            var contact = interior.Position + LeftPointAtY(_poly, y);
+            var contactGlobal = global * contact;
+            var root = toLocal * new Vector2(-36f - vine.RootPullPx, contactGlobal.Y);
+            var liveTip = contact.Lerp(root + new Vector2(-20f, 14f * vine.SagScale), retract);
+            var sag = Mathf.Lerp(16f, 56f * vine.SagScale, slack);
+            var baseSway = Mathf.Sin(_time * 1.65f + vine.Phase);
+            var delayed = Mathf.Sin(_time * 1.65f + vine.Phase - 0.75f);
+            var wobble = Mathf.Sin(_time * 13.5f + vine.Phase) * 2.6f * tension;
+            const int count = 8;
+            var body = new Vector2[count];
+            var shade = new Vector2[count];
+            var control = (root + liveTip) * 0.5f + new Vector2(-28f * slack, sag);
+            for (var s = 0; s < count; s++)
             {
                 var t = s / (float)(count - 1);
-                points[s] = Quad(root, mid, tipLocal, t);
+                var env = Mathf.Sin(t * Mathf.Pi);
+                var sway = Mathf.Lerp(baseSway, delayed, t) * Mathf.Lerp(5f, 18f, slack);
+                var wave = Mathf.Sin(_time * 5.8f - t * 4.8f + vine.Phase) * (3.4f + 5.5f * slack);
+                var point = Quad(root, control, liveTip, t);
+                point += new Vector2(sway * env, (wave + wobble) * env);
+                point = new Vector2(Mathf.Round(point.X), Mathf.Round(point.Y));
+                body[s] = point;
+                shade[s] = point + new Vector2(1f, 2f);
             }
 
-            vine.Points = points;
-            vine.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(growT, 0f, 1f));
+            vine.Body.Points = body;
+            vine.Shade.Points = shade;
+            vine.Body.Modulate = modulate;
+            vine.Shade.Modulate = modulate;
+            vine.Body.Visible = alpha > 0.02f;
+            vine.Shade.Visible = alpha > 0.02f;
         }
     }
 
@@ -469,7 +531,22 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             found = true;
         }
 
-        return found ? new Vector2(best, y) : new Vector2(0f, y);
+        if (found)
+            return new Vector2(best, y);
+
+        var nearest = polygon.Count > 0 ? polygon[0] : new Vector2(0f, y);
+        var nearestScore = float.MaxValue;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var score = Mathf.Abs(polygon[i].Y - y) * 8f + polygon[i].X;
+            if (score >= nearestScore)
+                continue;
+
+            nearestScore = score;
+            nearest = polygon[i];
+        }
+
+        return nearest;
     }
 
     private static Vector2 Quad(Vector2 a, Vector2 b, Vector2 c, float t)
@@ -515,7 +592,11 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         Free(_chunkFill);
         Free(_chunkEdge);
         foreach (var vine in _vines)
-            Free(vine);
+        {
+            Free(vine.Shade);
+            Free(vine.Body);
+        }
+
         _vines.Clear();
         _fill = null;
         _border = null;
@@ -528,14 +609,6 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         if (node != null && GodotObject.IsInstanceValid(node))
             node.QueueFree();
     }
-
-    private static Vector2[] RectCorners(Rect2 rect) =>
-    [
-        rect.Position,
-        new Vector2(rect.End.X, rect.Position.Y),
-        rect.End,
-        new Vector2(rect.Position.X, rect.End.Y),
-    ];
 
     private static Vector2[] Copy(Vector2[] polygon)
     {
@@ -558,7 +631,69 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
 
     private static float EaseInOut(float t) => t * t * (3f - 2f * t);
 
-    /// <summary>两头慢、中间最快，用来把挥击的命中帧放在转动的中段。</summary>
-    private static float EaseInOutCubic(float t) =>
-        t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f;
+    private static float EaseInCubic(float t) => t * t * t;
+
+    /// <summary>静止起步，冲过 1，再阻尼落回 1。</summary>
+    private static float Spring01(float time)
+    {
+        var omega = DanmakuVineShamblerChompConstants.SpringOmega;
+        var zeta = DanmakuVineShamblerChompConstants.SpringZeta;
+        var wd = omega * Mathf.Sqrt(Mathf.Max(0.0001f, 1f - zeta * zeta));
+        var decay = Mathf.Exp(-zeta * omega * time);
+        var beta = zeta / Mathf.Sqrt(Mathf.Max(0.0001f, 1f - zeta * zeta));
+        return 1f - decay * (Mathf.Cos(wd * time) + beta * Mathf.Sin(wd * time));
+    }
+
+    private static Curve TaperCurve()
+    {
+        if (_taper != null && GodotObject.IsInstanceValid(_taper))
+            return _taper;
+
+        var curve = new Curve();
+        curve.AddPoint(new Vector2(0f, 1f), 0f, -0.12f);
+        curve.AddPoint(new Vector2(0.55f, 0.7f), -0.18f, -0.4f);
+        curve.AddPoint(new Vector2(1f, 0.22f), -0.35f, 0f);
+        _taper = curve;
+        return curve;
+    }
+
+    private static Line2D MakeVineLine(string name, float width, Color color, int z, Curve taper) =>
+        new()
+        {
+            Name = name,
+            Width = width,
+            WidthCurve = taper,
+            DefaultColor = color,
+            JointMode = Line2D.LineJointMode.Sharp,
+            BeginCapMode = Line2D.LineCapMode.Box,
+            EndCapMode = Line2D.LineCapMode.Box,
+            Antialiased = false,
+            ZIndex = z,
+        };
+
+    private readonly record struct VineShape(float YFrac, float RootPullPx, float SagScale, float Width, float Phase);
+
+    private static readonly VineShape[] VineShapes =
+    [
+        new(0.14f, 28f, 1.12f, 16f, 0.4f),
+        new(0.33f, 70f, 0.84f, 11f, 1.6f),
+        new(0.50f, 16f, 1.25f, 8f, 2.9f),
+        new(0.68f, 58f, 0.92f, 14f, 4.2f),
+        new(0.86f, 40f, 1.05f, 9f, 5.4f),
+    ];
+
+    private sealed class PushVine
+    {
+        internal Line2D Shade = null!;
+
+        internal Line2D Body = null!;
+
+        internal float YFrac;
+
+        internal float RootPullPx;
+
+        internal float SagScale;
+
+        internal float Phase;
+    }
 }
