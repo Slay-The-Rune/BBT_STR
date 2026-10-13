@@ -43,6 +43,163 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         var rng = Random.Shared;
         var inward = Inward(side);
         var anchor = Anchor(bounds, side, along, rng);
+        return CreateFromAnchor(bounds, anchor, inward, aim, damage, rng);
+    }
+
+    /// <summary>
+    /// 大啃专用。根落在当前多边形朝该边的轮廓上，而不是轴对齐矩形上。
+    /// 框接着转时，<see cref="ApplyBoxSpin"/> 把整根藤和这个根一起拧过去。
+    /// </summary>
+    internal static DanmakuBullet CreateOnPolygon(
+        IReadOnlyList<Vector2> polygon,
+        Rect2 bounds,
+        DanmakuVineSide side,
+        float along,
+        Vector2 aim,
+        int damage)
+    {
+        var rng = Random.Shared;
+        var inward = Inward(side);
+        var anchor = polygon.Count >= 3
+            ? AnchorOnPolygon(polygon, side, along, rng)
+            : Anchor(bounds, side, along, rng);
+        return CreateFromAnchor(bounds, anchor, inward, aim, damage, rng);
+    }
+
+    private static List<SpinSnapshot>? _boxSpin;
+
+    /// <summary>记下场上每根藤现在的姿态。接下来的角度都相对这一下，不叠加上一次的转角。</summary>
+    internal static void BeginBoxSpin(DanmakuBulletField field)
+    {
+        var poses = new List<SpinSnapshot>();
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.TypeId != TypeId || bullet.GraspingVinesRuntime is not { } runtime)
+                return;
+
+            poses.Add(new SpinSnapshot(
+                bullet,
+                runtime.Anchor,
+                runtime.ControlA,
+                runtime.ControlB,
+                runtime.Aim,
+                runtime.Inward));
+        });
+        _boxSpin = poses;
+    }
+
+    /// <summary>和战斗框同一套旋转：绕重心、正角为逆时针。判定跟着描边走。</summary>
+    internal static void ApplyBoxSpin(DanmakuBulletField field, Vector2 pivot, float ccwRadians)
+    {
+        _ = field;
+        if (_boxSpin == null)
+            return;
+
+        foreach (var pose in _boxSpin)
+        {
+            var bullet = pose.Bullet;
+            if (bullet.Consumed || bullet.GraspingVinesRuntime is not { } runtime)
+                continue;
+
+            runtime.Anchor = SpinPoint(pose.Anchor, pivot, ccwRadians);
+            runtime.ControlA = SpinPoint(pose.ControlA, pivot, ccwRadians);
+            runtime.ControlB = SpinPoint(pose.ControlB, pivot, ccwRadians);
+            runtime.Aim = SpinPoint(pose.Aim, pivot, ccwRadians);
+            var inward = pose.Inward.Rotated(-ccwRadians);
+            runtime.Inward = inward.LengthSquared() > 0.0001f ? inward.Normalized() : pose.Inward;
+            RefreshDrawn(bullet, runtime);
+        }
+    }
+
+    /// <summary>
+    /// 根若还离着当前轮廓一截，就整根滑到最近的边上。被咬掉的那段边不能再挂着藤。
+    /// 已经贴在边上的（含探出框外那一点）不动。
+    /// </summary>
+    internal static void SnapRootsToEdge(DanmakuBulletField field, IReadOnlyList<Vector2> polygon)
+    {
+        if (polygon.Count < 3)
+            return;
+
+        var outside = DanmakuVineShamblerGraspingVinesConstants.AnchorOutsidePx;
+        var keep = (outside + 6f) * (outside + 6f);
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.TypeId != TypeId || bullet.Consumed || bullet.GraspingVinesRuntime is not { } runtime)
+                return;
+            if (!DanmakuVineShamblerChompGeometry.TryProjectToEdge(polygon, runtime.Anchor, out var edge, out var outward))
+                return;
+            if (runtime.Anchor.DistanceSquaredTo(edge) <= keep)
+                return;
+
+            var seated = outward.LengthSquared() > 0.0001f ? edge + outward * outside : edge;
+            var delta = seated - runtime.Anchor;
+            if (delta.LengthSquared() < 1f)
+                return;
+
+            runtime.Anchor = seated;
+            runtime.ControlA += delta;
+            runtime.ControlB += delta;
+            runtime.Aim += delta;
+            SlideSpinSnapshot(bullet, delta);
+            RefreshDrawn(bullet, runtime);
+        });
+    }
+
+    private static void SlideSpinSnapshot(DanmakuBullet bullet, Vector2 delta)
+    {
+        if (_boxSpin == null)
+            return;
+
+        for (var i = 0; i < _boxSpin.Count; i++)
+        {
+            if (_boxSpin[i].Bullet != bullet)
+                continue;
+
+            var pose = _boxSpin[i];
+            _boxSpin[i] = pose with
+            {
+                Anchor = pose.Anchor + delta,
+                ControlA = pose.ControlA + delta,
+                ControlB = pose.ControlB + delta,
+                Aim = pose.Aim + delta,
+            };
+            return;
+        }
+    }
+
+    private static void RefreshDrawn(DanmakuBullet bullet, DanmakuVineShamblerGraspingVinesRuntime runtime)
+    {
+        bullet.Position = runtime.Anchor;
+        FillBase(runtime);
+        RebuildDrawn(runtime);
+        if (runtime.Visual is { Root: { } root } visual && GodotObject.IsInstanceValid(root))
+        {
+            visual.Telegraph.Points = (Vector2[])runtime.Base.Clone();
+            SyncVisual(root, bullet);
+        }
+    }
+
+    internal static void EndBoxSpin() => _boxSpin = null;
+
+    private static Vector2 SpinPoint(Vector2 point, Vector2 pivot, float ccwRadians) =>
+        pivot + (point - pivot).Rotated(-ccwRadians);
+
+    private readonly record struct SpinSnapshot(
+        DanmakuBullet Bullet,
+        Vector2 Anchor,
+        Vector2 ControlA,
+        Vector2 ControlB,
+        Vector2 Aim,
+        Vector2 Inward);
+
+    private static DanmakuBullet CreateFromAnchor(
+        Rect2 bounds,
+        Vector2 anchor,
+        Vector2 inward,
+        Vector2 aim,
+        int damage,
+        Random rng)
+    {
         aim = EnsureReach(bounds, anchor, inward, aim);
 
         var bulgeSign = rng.Next(2) == 0 ? -1f : 1f;
@@ -92,6 +249,15 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
 
     internal static bool IsHot(DanmakuBullet bullet) =>
         bullet.GraspingVinesRuntime is { Phase: DanmakuGraspingVinePhase.Grow or DanmakuGraspingVinePhase.Hold };
+
+    /// <summary>预瞄、伸出、停留都还占着场。大啃要等这段结束再还原框。</summary>
+    internal static bool IsPlaying(DanmakuBullet bullet) =>
+        bullet.GraspingVinesRuntime is
+        {
+            Phase: DanmakuGraspingVinePhase.Telegraph
+                or DanmakuGraspingVinePhase.Grow
+                or DanmakuGraspingVinePhase.Hold
+        };
 
     internal static bool TickMotion(DanmakuBullet bullet, float delta)
     {
@@ -491,6 +657,118 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         var bow = new Vector2(-dir.Y, dir.X) * bulge;
         controlA = anchor + inward * length * 0.28f + bow * 0.42f;
         controlB = anchor + dir * length * 0.7f + bow;
+    }
+
+    private static Vector2 AnchorOnPolygon(IReadOnlyList<Vector2> polygon, DanmakuVineSide side, float along, Random rng)
+    {
+        var jitter = ((float)rng.NextDouble() - 0.5f) * DanmakuVineShamblerGraspingVinesConstants.AlongJitter;
+        var u = Mathf.Clamp(
+            along + jitter,
+            DanmakuVineShamblerGraspingVinesConstants.AlongMin,
+            DanmakuVineShamblerGraspingVinesConstants.AlongMax);
+        var bounds = DanmakuVineShamblerChompGeometry.BoundsOf(polygon);
+        var outside = DanmakuVineShamblerGraspingVinesConstants.AnchorOutsidePx;
+        var inward = Inward(side);
+        var edge = side switch
+        {
+            DanmakuVineSide.Left => HorizontalExtreme(
+                polygon,
+                Mathf.Lerp(bounds.Position.Y, bounds.End.Y, u),
+                min: true),
+            DanmakuVineSide.Right => HorizontalExtreme(
+                polygon,
+                Mathf.Lerp(bounds.Position.Y, bounds.End.Y, u),
+                min: false),
+            DanmakuVineSide.Top => VerticalExtreme(
+                polygon,
+                Mathf.Lerp(bounds.Position.X, bounds.End.X, u),
+                min: true),
+            _ => VerticalExtreme(
+                polygon,
+                Mathf.Lerp(bounds.Position.X, bounds.End.X, u),
+                min: false),
+        };
+        return edge - inward * outside;
+    }
+
+    private static Vector2 HorizontalExtreme(IReadOnlyList<Vector2> polygon, float y, bool min)
+    {
+        var best = min ? float.MaxValue : float.MinValue;
+        var found = false;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            var span = b.Y - a.Y;
+            if (Mathf.Abs(span) < 0.001f)
+                continue;
+
+            var t = (y - a.Y) / span;
+            if (t < 0f || t > 1f)
+                continue;
+
+            var x = Mathf.Lerp(a.X, b.X, t);
+            if (min ? x >= best : x <= best)
+                continue;
+
+            best = x;
+            found = true;
+        }
+
+        if (found)
+            return new Vector2(best, y);
+
+        return NearestSideVertex(polygon, y, horizontal: true, min);
+    }
+
+    private static Vector2 VerticalExtreme(IReadOnlyList<Vector2> polygon, float x, bool min)
+    {
+        var best = min ? float.MaxValue : float.MinValue;
+        var found = false;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            var span = b.X - a.X;
+            if (Mathf.Abs(span) < 0.001f)
+                continue;
+
+            var t = (x - a.X) / span;
+            if (t < 0f || t > 1f)
+                continue;
+
+            var y = Mathf.Lerp(a.Y, b.Y, t);
+            if (min ? y >= best : y <= best)
+                continue;
+
+            best = y;
+            found = true;
+        }
+
+        if (found)
+            return new Vector2(x, best);
+
+        return NearestSideVertex(polygon, x, horizontal: false, min);
+    }
+
+    private static Vector2 NearestSideVertex(IReadOnlyList<Vector2> polygon, float axis, bool horizontal, bool min)
+    {
+        var nearest = polygon[0];
+        var nearestScore = float.MaxValue;
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var point = polygon[i];
+            var along = horizontal ? point.Y : point.X;
+            var across = horizontal ? point.X : point.Y;
+            var score = Mathf.Abs(along - axis) * 8f + (min ? across : -across);
+            if (score >= nearestScore)
+                continue;
+
+            nearestScore = score;
+            nearest = point;
+        }
+
+        return nearest;
     }
 
     private static Vector2 Anchor(Rect2 bounds, DanmakuVineSide side, float along, Random rng)
@@ -927,15 +1205,15 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
 
 internal sealed class DanmakuVineShamblerGraspingVinesRuntime
 {
-    internal Vector2 Anchor { get; init; }
+    internal Vector2 Anchor { get; set; }
 
-    internal Vector2 ControlA { get; init; }
+    internal Vector2 ControlA { get; set; }
 
-    internal Vector2 ControlB { get; init; }
+    internal Vector2 ControlB { get; set; }
 
-    internal Vector2 Aim { get; init; }
+    internal Vector2 Aim { get; set; }
 
-    internal Vector2 Inward { get; init; }
+    internal Vector2 Inward { get; set; }
 
     internal float HookSign { get; init; }
 

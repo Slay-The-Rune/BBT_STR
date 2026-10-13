@@ -75,6 +75,13 @@ internal sealed class DanmakuSoul
 
     private float? _axisMaxCenterX;
 
+    private Vector2[]? _polygonPlayable;
+
+    /// <summary>脚本在搬灵魂（被吃进嘴里、吐出来）时，可玩区夹紧和绿魂回中都先让开。</summary>
+    internal bool ScriptedMotion { get; set; }
+
+    internal bool HasPolygonPlayable => _polygonPlayable is { Length: >= 3 };
+
     private Vector2 _visualOffset;
 
     private Vector2 _visualSize;
@@ -241,6 +248,101 @@ internal sealed class DanmakuSoul
         _axisMaxCenterX = null;
     }
 
+    internal void SetPolygonPlayable(IReadOnlyList<Vector2> polygon)
+    {
+        if (polygon.Count < 3)
+        {
+            _polygonPlayable = null;
+            return;
+        }
+
+        var copy = new Vector2[polygon.Count];
+        for (var i = 0; i < polygon.Count; i++)
+            copy[i] = polygon[i];
+        _polygonPlayable = copy;
+        if (!ScriptedMotion)
+            ClampPolygonPlayable();
+    }
+
+    internal void ClearPolygonPlayable() => _polygonPlayable = null;
+
+    internal void ClampIntoPlayable() => ClampToPlayable();
+
+    internal void ClampPolygonPlayable()
+    {
+        if (ScriptedMotion || _polygonPlayable is not { Length: >= 3 } polygon)
+            return;
+
+        for (var i = 0; i < 4; i++)
+        {
+            if (!DanmakuVineShamblerChompGeometry.TryPushRectInside(polygon, GetPlayableClampWorldRect(), out var delta, out _))
+                break;
+            if (delta.LengthSquared() < 0.01f)
+                break;
+
+            Node.Position += delta;
+        }
+    }
+
+    /// <summary>
+    /// 蓝魂撞上咬过的多边形时，按推开方向认地面和墙，重力、爬墙、蹬墙仍走原来的速度。
+    /// </summary>
+    internal void ResolvePolygonCollision(
+        ref float speedX,
+        ref float speedY,
+        ref bool onGround,
+        ref bool againstLeftWall,
+        ref bool againstRightWall,
+        ref bool againstCeiling)
+    {
+        if (ScriptedMotion || _polygonPlayable is not { Length: >= 3 } polygon)
+            return;
+
+        var before = Node.Position;
+        ClampPolygonPlayable();
+        var push = Node.Position - before;
+        if (push.LengthSquared() > 0.04f)
+        {
+            var normal = push.Normalized();
+            if (normal.Y < -0.45f && speedY > 0f)
+            {
+                speedY = 0f;
+                onGround = true;
+            }
+            else if (normal.Y > 0.45f && speedY < 0f)
+            {
+                speedY = 0f;
+                againstCeiling = true;
+            }
+
+            if (normal.X < -0.45f && speedX > 0f)
+            {
+                speedX = 0f;
+                againstRightWall = true;
+            }
+            else if (normal.X > 0.45f && speedX < 0f)
+            {
+                speedX = 0f;
+                againstLeftWall = true;
+            }
+        }
+
+        if (!onGround && DanmakuVineShamblerChompGeometry.IsRestingOnFloor(polygon, GetPlayableClampWorldRect(), 1.6f))
+        {
+            onGround = true;
+            if (speedY > 0f)
+                speedY = 0f;
+        }
+    }
+
+    internal bool IsAgainstPolygonWall(int direction, float distance)
+    {
+        if (_polygonPlayable is not { Length: >= 3 } polygon || direction == 0)
+            return false;
+
+        return DanmakuVineShamblerChompGeometry.IsAgainstWall(polygon, GetPlayableClampWorldRect(), direction, distance);
+    }
+
     /// <summary>竖切半框时限制灵魂不得跨过中缝（中心点 X）。</summary>
     internal void SetAxisLimitX(float? minCenterX, float? maxCenterX)
     {
@@ -271,7 +373,7 @@ internal sealed class DanmakuSoul
     /// <summary>绿魂：锁在可玩区中心，不改参战标记。</summary>
     internal void SnapToPlayableCenter()
     {
-        if (!GodotObject.IsInstanceValid(Node))
+        if (!GodotObject.IsInstanceValid(Node) || ScriptedMotion)
             return;
 
         var center = _circlePlayableCenter ?? _playableBounds.GetCenter();
@@ -464,6 +566,13 @@ internal sealed class DanmakuSoul
     internal Rect2 GetPlayableClampBoundsInNode() =>
         DanmakuBlueSoulGameplay.IsActive ? GetMovementBoundsInNode() : GetVisibleHeartBoundsInNode();
 
+    /// <summary>夹紧包围的世界坐标。蓝魂是蔚蓝碰撞盒，其余颜色是整颗心。</summary>
+    internal Rect2 GetPlayableClampWorldRect()
+    {
+        var bounds = GetPlayableClampBoundsInNode();
+        return new Rect2(Node.Position + bounds.Position, bounds.Size);
+    }
+
     /// <summary>绘制中的心形在节点内的轴对齐包围（整张贴图，含黑描边）。</summary>
     private Rect2 GetVisibleHeartBoundsInNode()
     {
@@ -530,9 +639,20 @@ internal sealed class DanmakuSoul
 
     internal Rect2 GetAllowedNodePositionRectFor(Rect2 movementInNode)
     {
-        var min = _playableBounds.Position - movementInNode.Position;
-        var max = _playableBounds.End - movementInNode.End;
-        return new Rect2(min, max - min);
+        if (_polygonPlayable is { Length: >= 3 } polygon)
+        {
+            var bounds = DanmakuVineShamblerChompGeometry.BoundsOf(polygon);
+            var min = bounds.Position - movementInNode.Position;
+            var max = bounds.End - movementInNode.End;
+            var size = max - min;
+            size.X = Mathf.Max(1f, size.X);
+            size.Y = Mathf.Max(1f, size.Y);
+            return new Rect2(min, size);
+        }
+
+        var rectMin = _playableBounds.Position - movementInNode.Position;
+        var rectMax = _playableBounds.End - movementInNode.End;
+        return new Rect2(rectMin, rectMax - rectMin);
     }
 
     /// <summary>把移动判定的脚底放到世界坐标。</summary>
@@ -1075,6 +1195,9 @@ internal sealed class DanmakuSoul
                 TickMovement(delta);
         }
 
+        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive)
+            ClampPolygonPlayable();
+
         TickDuckVisual(delta);
         RecordCenterHistory(now);
         _grazeAppear.TickFade(delta);
@@ -1218,6 +1341,9 @@ internal sealed class DanmakuSoul
 
     private void ClampToPlayable()
     {
+        if (ScriptedMotion)
+            return;
+
         ClampPlayableAxes();
         DanmakuSoulPushSolids.Resolve(this);
         ClampPlayableAxes();
@@ -1235,6 +1361,12 @@ internal sealed class DanmakuSoul
 
     private void ClampPlayableAxes()
     {
+        if (_polygonPlayable is { Length: >= 3 })
+        {
+            ClampPolygonPlayable();
+            return;
+        }
+
         var bounds = GetPlayableClampBoundsInNode();
         if (_hasRotatedPlayable)
         {

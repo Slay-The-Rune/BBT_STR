@@ -16,6 +16,9 @@ internal static class DanmakuPhase
 
     internal static bool IsActive => Volatile.Read(ref _activeCount) > 0;
 
+    /// <summary>这个 Move 还在跑，而且是唯一占用战斗框的。它的 finally 返回后就会播离场。</summary>
+    internal static bool WillHideArenaAfterThisMove => Volatile.Read(ref _activeCount) == 1;
+
     internal static async Task RunAsync(Func<Task> moveBody)
     {
         DanmakuDebugOverride.OnDanmakuPhaseEntering();

@@ -150,21 +150,24 @@ internal sealed partial class DanmakuArena
             Size = Node.Size,
         };
 
-        var borderNode = Node.GetNodeOrNull<Control>("Border");
-        if (borderNode != null)
+        if (!TryCopyChewedShape(container))
         {
-            var borderCopy = borderNode.Duplicate() as Node;
-            if (borderCopy != null)
-                container.AddChildSafely(borderCopy);
-        }
+            var borderNode = Node.GetNodeOrNull<Control>("Border");
+            if (borderNode != null)
+            {
+                var borderCopy = borderNode.Duplicate() as Node;
+                if (borderCopy != null)
+                    container.AddChildSafely(borderCopy);
+            }
 
-        container.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = InteriorFill,
-            Position = _interior.Position,
-            Size = _interior.Size,
-        });
+            container.AddChildSafely(new ColorRect
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Color = InteriorFill,
+                Position = _interior.Position,
+                Size = _interior.Size,
+            });
+        }
 
         var infection = Node.GetNodeOrNull<Control>("PhrogInfectionOverlay");
         if (infection != null)
@@ -175,6 +178,52 @@ internal sealed partial class DanmakuArena
         }
 
         return container;
+    }
+
+    /// <summary>大啃离场的残影沿用啃过的多边形。默认绿框和矩形底色会把缺口抹平。</summary>
+    private bool TryCopyChewedShape(Control container)
+    {
+        if (!GodotObject.IsInstanceValid(_interior))
+            return false;
+
+        var fill = _interior.GetNodeOrNull<Polygon2D>("ChompFill");
+        var border = _interior.GetNodeOrNull<Line2D>("ChompBorder");
+        if (fill == null || border == null || fill.Polygon is not { Length: >= 3 })
+            return false;
+
+        var fillCopy = fill.Duplicate() as Node2D;
+        var borderCopy = border.Duplicate() as Node2D;
+        if (fillCopy == null || borderCopy == null)
+        {
+            if (fillCopy != null && GodotObject.IsInstanceValid(fillCopy))
+                fillCopy.QueueFree();
+            if (borderCopy != null && GodotObject.IsInstanceValid(borderCopy))
+                borderCopy.QueueFree();
+            return false;
+        }
+
+        fillCopy.Position = _interior.Position + fill.Position;
+        borderCopy.Position = _interior.Position + border.Position;
+        if (fillCopy is Polygon2D fillPoly)
+        {
+            fillPoly.Polygon = fill.Polygon;
+            fillPoly.VertexColors = [];
+            fillPoly.Color = DanmakuArena.FrameInteriorFill;
+            fillPoly.Modulate = Colors.White;
+        }
+
+        if (borderCopy is Line2D borderLine)
+        {
+            borderLine.DefaultColor = DanmakuArena.FrameGreen;
+            borderLine.Points = border.Points;
+            borderLine.Width = border.Width;
+            borderLine.Closed = true;
+            borderLine.Modulate = Colors.White;
+        }
+
+        container.AddChildSafely(fillCopy);
+        container.AddChildSafely(borderCopy);
+        return true;
     }
 
     private void TickFrameAfterimages(double delta)

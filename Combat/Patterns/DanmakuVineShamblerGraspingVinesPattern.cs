@@ -164,6 +164,57 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
         }
     }
 
+    /// <summary>大啃咀嚼时借一根藤。不挂缠结，瞄准和子弹仍走紧绕藤蔓。</summary>
+    internal static void SpawnAimed(
+        DanmakuBulletField field,
+        MonsterModel enemy,
+        DanmakuVineSide side,
+        float along,
+        int damage,
+        Vector2[]? polygon = null)
+    {
+        if (!IsFieldActive(field) || enemy.Creature.IsDead)
+            return;
+
+        var bounds = DanmakuArenaHost.Arena?.BulletCoordinateBounds ?? field.PlayableBounds;
+        var aim = ResolveAim(bounds);
+        var damageClamped = Math.Max(0, damage);
+        DanmakuCombatSounds.PlayAlert();
+        var bullet = polygon is { Length: >= 3 }
+            ? DanmakuVineShamblerGraspingVinesBullet.CreateOnPolygon(polygon, bounds, side, along, aim, damageClamped)
+            : DanmakuVineShamblerGraspingVinesBullet.Create(bounds, side, along, aim, damageClamped);
+        field.Spawn(bullet, enemy);
+    }
+
+    /// <summary>预瞄、伸出、停留都结束才返回，不等碎片落地。伤害仍只在伸出和停留。</summary>
+    internal static Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds) =>
+        WaitWhileHotAsync(field, maxSeconds, null);
+
+    internal static async Task WaitWhileHotAsync(DanmakuBulletField field, float maxSeconds, Action<float>? onFrame)
+    {
+        var elapsed = 0f;
+        while (elapsed < maxSeconds)
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            if (!IsFieldActive(field))
+                return;
+
+            var playing = false;
+            field.ForEachUnconsumed(bullet =>
+            {
+                if (bullet.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId
+                    && DanmakuVineShamblerGraspingVinesBullet.IsPlaying(bullet))
+                    playing = true;
+            });
+            if (!playing)
+                return;
+
+            var dt = await DanmakuFrameWait.NextDeltaAsync();
+            onFrame?.Invoke(dt);
+            elapsed += dt;
+        }
+    }
+
     private static async Task WaitSecondsAsync(DanmakuBulletField field, float seconds)
     {
         var elapsed = 0f;
