@@ -170,21 +170,20 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
         MonsterModel enemy,
         DanmakuVineSide side,
         float along,
-        int damage)
+        int damage,
+        Vector2[]? polygon = null)
     {
         if (!IsFieldActive(field) || enemy.Creature.IsDead)
             return;
 
         var bounds = DanmakuArenaHost.Arena?.BulletCoordinateBounds ?? field.PlayableBounds;
+        var aim = ResolveAim(bounds);
+        var damageClamped = Math.Max(0, damage);
         DanmakuCombatSounds.PlayAlert();
-        field.Spawn(
-            DanmakuVineShamblerGraspingVinesBullet.Create(
-                bounds,
-                side,
-                along,
-                ResolveAim(bounds),
-                Math.Max(0, damage)),
-            enemy);
+        var bullet = polygon is { Length: >= 3 }
+            ? DanmakuVineShamblerGraspingVinesBullet.CreateOnPolygon(polygon, bounds, side, along, aim, damageClamped)
+            : DanmakuVineShamblerGraspingVinesBullet.Create(bounds, side, along, aim, damageClamped);
+        field.Spawn(bullet, enemy);
     }
 
     /// <summary>预瞄、伸出、停留都结束才返回，不等碎片落地。伤害仍只在伸出和停留。</summary>

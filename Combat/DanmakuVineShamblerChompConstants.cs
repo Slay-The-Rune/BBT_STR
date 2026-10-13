@@ -19,6 +19,9 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>即使已经贴着嘴，也至少被藤蔓推这么远，动作才读得出来。</summary>
     internal const float MinPushPx = 96f;
 
+    /// <summary>框同时还被往下推超过这么多像素时，从上边再压几根藤。纯水平推不画它们。</summary>
+    internal const float TopPushMinPx = 8f;
+
     internal const float PushSeconds = 0.46f;
 
     /// <summary>预警还能看清缺口，但站着不动来不及走出被啃的区域。</summary>
@@ -108,7 +111,7 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>灵魂比描边再收进一圈，心形不会卡在绿边上。</summary>
     internal const float GameplayInsetPx = 6f;
 
-    /// <summary>推到位之后，藤蔓收回屏幕左侧的时间。</summary>
+    /// <summary>推到位之后，左边和上边的藤蔓收回屏幕外的时间。</summary>
     internal const float VineRetractSeconds = 0.38f;
 
     internal const float SpitWindupSeconds = 0.34f;

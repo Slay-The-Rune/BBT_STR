@@ -35,6 +35,38 @@ internal static class DanmakuArenaHost
 
     private static Vector2? _pendingLayoutOffset;
 
+    /// <summary>离场动画把框藏起来、布局也复位之后再跑。大啃在这里才拆掉啃过的多边形。</summary>
+    private static Action? _afterFrameHidden;
+
+    internal static void RunAfterFrameHidden(Action action)
+    {
+        var prior = _afterFrameHidden;
+        _afterFrameHidden = prior == null
+            ? action
+            : () =>
+            {
+                prior();
+                action();
+            };
+    }
+
+    private static void FlushAfterFrameHidden()
+    {
+        var action = _afterFrameHidden;
+        _afterFrameHidden = null;
+        if (action == null)
+            return;
+
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            GD.PrintErr($"[Arena] after-frame cleanup failed: {ex}");
+        }
+    }
+
     internal static void Register()
     {
         CombatManager.Instance!.CombatEnded += OnCombatEnded;
@@ -232,6 +264,8 @@ internal static class DanmakuArenaHost
                 arena.ResetLayoutOffset();
                 arena.ResetOuterSize();
             }
+
+            FlushAfterFrameHidden();
         }
     }
 

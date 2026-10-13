@@ -14,7 +14,8 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=50</c> <c>d=0</c> 藤蔓蹒跚者大啃。藤蔓把战斗框推到嘴边后收回，朝嘴的一边被咬下一块，
-/// 咀嚼时穿插紧绕藤蔓。挥击再按咬点把框拧过去。灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
+/// 咀嚼时穿插紧绕藤蔓。挥击再按咬点把框拧过去，藤跟着框转。离场时保持啃过的形状。
+/// 灵魂若留在缺口里会被吃掉，吐出来撞回框上再吃一击。
 /// </summary>
 internal static class DanmakuVineShamblerChompPattern
 {
@@ -67,12 +68,12 @@ internal static class DanmakuVineShamblerChompPattern
                     var vines = bite >= DanmakuVineShamblerChompConstants.BiteCount - 1
                         ? DanmakuVineShamblerChompConstants.ChewVinesFinalBite
                         : DanmakuVineShamblerChompConstants.ChewVinesPerBite;
-                    TrySpawnChewVine(field, enemy, bite, 0, vineDamage);
+                    TrySpawnChewVine(field, enemy, host, bite, 0, vineDamage);
                     if (vines > 1)
                     {
                         await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.45f);
                         if (!enemy.Creature.IsDead)
-                            TrySpawnChewVine(field, enemy, bite, 1, vineDamage);
+                            TrySpawnChewVine(field, enemy, host, bite, 1, vineDamage);
                         await host.HoldAsync(DanmakuVineShamblerChompConstants.BiteWindupSeconds * 0.55f);
                     }
                     else
@@ -126,11 +127,15 @@ internal static class DanmakuVineShamblerChompPattern
             ReleaseScripted(arena);
             try
             {
-                await host.RestoreAsync();
+                if (DanmakuPhase.WillHideArenaAfterThisMove)
+                    host.KeepShapeForExit();
+                else
+                    await host.RestoreAsync();
             }
             finally
             {
-                host.Dispose();
+                if (!host.KeptForExit)
+                    host.Dispose();
             }
         }
     }
@@ -162,7 +167,13 @@ internal static class DanmakuVineShamblerChompPattern
     }
 
     /// <summary>咀嚼时借一根 <c>id=49</c> 的藤，瞄灵魂。不挂缠结，伤害沿用紧绕藤蔓。</summary>
-    private static void SpawnChewVine(DanmakuBulletField field, MonsterModel enemy, int bite, int ordinal, int damage)
+    private static void SpawnChewVine(
+        DanmakuBulletField field,
+        MonsterModel enemy,
+        DanmakuVineShamblerChompHost host,
+        int bite,
+        int ordinal,
+        int damage)
     {
         var slots = DanmakuVineShamblerGraspingVinesConstants.Slots;
         if (slots.Length == 0)
@@ -187,14 +198,26 @@ internal static class DanmakuVineShamblerChompPattern
             }
         }
 
-        DanmakuVineShamblerGraspingVinesPattern.SpawnAimed(field, enemy, slot.Side, slot.Along, damage);
+        DanmakuVineShamblerGraspingVinesPattern.SpawnAimed(
+            field,
+            enemy,
+            slot.Side,
+            slot.Along,
+            damage,
+            host.Polygon);
     }
 
-    private static void TrySpawnChewVine(DanmakuBulletField field, MonsterModel enemy, int bite, int ordinal, int damage)
+    private static void TrySpawnChewVine(
+        DanmakuBulletField field,
+        MonsterModel enemy,
+        DanmakuVineShamblerChompHost host,
+        int bite,
+        int ordinal,
+        int damage)
     {
         try
         {
-            SpawnChewVine(field, enemy, bite, ordinal, damage);
+            SpawnChewVine(field, enemy, host, bite, ordinal, damage);
         }
         catch (Exception ex)
         {
