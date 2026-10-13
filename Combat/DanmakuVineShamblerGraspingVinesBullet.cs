@@ -93,6 +93,15 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
     internal static bool IsHot(DanmakuBullet bullet) =>
         bullet.GraspingVinesRuntime is { Phase: DanmakuGraspingVinePhase.Grow or DanmakuGraspingVinePhase.Hold };
 
+    /// <summary>预瞄、伸出、停留都还占着场。大啃要等这段结束再还原框。</summary>
+    internal static bool IsPlaying(DanmakuBullet bullet) =>
+        bullet.GraspingVinesRuntime is
+        {
+            Phase: DanmakuGraspingVinePhase.Telegraph
+                or DanmakuGraspingVinePhase.Grow
+                or DanmakuGraspingVinePhase.Hold
+        };
+
     internal static bool TickMotion(DanmakuBullet bullet, float delta)
     {
         var runtime = bullet.GraspingVinesRuntime;

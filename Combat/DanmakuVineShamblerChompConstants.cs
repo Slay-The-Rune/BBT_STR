@@ -5,7 +5,7 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuVineShamblerChompConstants
 {
-    internal const int BiteCount = 4;
+    internal const int BiteCount = 6;
 
     /// <summary>嘴和框右缘之间留出的空隙，避免框埋进身体里。</summary>
     internal const float MouthGapPx = 36f;
@@ -59,13 +59,13 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>心形中心再往嘴的方向探这一点也算被啃到，贴着缺口站不算躲开。</summary>
     internal const float MouthEatBiasPx = 16f;
 
-    /// <summary>一口缺口的深度范围。比整条边切掉要浅，框还连成一块。</summary>
-    internal const float BiteDepthMinPx = 72f;
+    /// <summary>一口缺口的深度范围。比上一版深 25%，面积大约也多 25%。框还连成一块。</summary>
+    internal const float BiteDepthMinPx = 90f;
 
-    internal const float BiteDepthMaxPx = 104f;
+    internal const float BiteDepthMaxPx = 130f;
 
-    /// <summary>咬深不超过朝嘴方向剩余厚度的这个比例。</summary>
-    internal const float BiteDepthFraction = 0.28f;
+    /// <summary>咬深不超过朝嘴方向剩余厚度的这个比例。0.28 的 1.25 倍。</summary>
+    internal const float BiteDepthFraction = 0.35f;
 
     /// <summary>咬完朝嘴方向至少还留这么厚，心要有地方躲藤。</summary>
     internal const float BiteKeepMinPx = 156f;
@@ -75,11 +75,17 @@ internal static class DanmakuVineShamblerChompConstants
 
     internal const float BiteSpanMax = 0.68f;
 
-    /// <summary>切口上的齿。小于咬深，齿尖不会翻到框外。</summary>
-    internal const float BiteToothPx = 8f;
+    /// <summary>切口上的齿。小于咬深，齿尖不会翻到框外。跟咬深一起放大 25%。</summary>
+    internal const float BiteToothPx = 10f;
 
-    /// <summary>一口去掉的面积不超过当前框的这个比例。</summary>
-    internal const float BiteMaxAreaFraction = 0.20f;
+    /// <summary>一口去掉的面积不超过当前框的这个比例。原先 20%，放大 25% 后是 25%。</summary>
+    internal const float BiteMaxAreaFraction = 0.25f;
+
+    /// <summary>
+    /// 留下的框必须放得下心。判定是 16px，玩法区再向内收 <see cref="GameplayInsetPx"/>，
+    /// 所以视觉多边形里至少要有一块这么大的正方形。
+    /// </summary>
+    internal const float MinKeptSoulPx = 16f + GameplayInsetPx * 2f;
 
     /// <summary>咀嚼时同时在场的紧绕藤蔓。最后一口少一根，框更小。</summary>
     internal const int ChewVinesPerBite = 2;

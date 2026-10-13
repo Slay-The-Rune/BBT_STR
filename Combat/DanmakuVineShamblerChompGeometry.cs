@@ -244,10 +244,10 @@ internal static class DanmakuVineShamblerChompGeometry
         float depth;
         if (simple)
         {
-            depth = Mathf.Min(56f, thick * 0.22f);
-            depth = Mathf.Min(depth, Mathf.Max(0f, thick - 100f));
+            depth = Mathf.Min(70f, thick * 0.275f);
+            depth = Mathf.Min(depth, Mathf.Max(0f, thick - 80f));
             if (attempt > 0)
-                depth = Mathf.Min(depth, thick * 0.16f);
+                depth = Mathf.Min(depth, thick * 0.2f);
         }
         else
         {
@@ -265,7 +265,7 @@ internal static class DanmakuVineShamblerChompGeometry
             if (!simple)
                 return Fail("depth");
 
-            depth = Mathf.Min(28f, thick * 0.15f);
+            depth = Mathf.Min(35f, thick * 0.19f);
             if (depth < 12f)
                 return Fail("depth");
         }
@@ -529,12 +529,71 @@ internal static class DanmakuVineShamblerChompGeometry
             biteCentroid = probe;
         }
 
+        if (!FitsSoul(keptPoly))
+            return Fail("soul");
+
         plan = new BitePlan
         {
             Kept = keptPoly,
             Chunk = chunkPoly,
             BiteCentroid = biteCentroid,
         };
+        return true;
+    }
+
+    /// <summary>留下的多边形里要放得下心的判定，再算上向内收的一圈。</summary>
+    private static bool FitsSoul(IReadOnlyList<Vector2> polygon)
+    {
+        var side = DanmakuVineShamblerChompConstants.MinKeptSoulPx;
+        if (polygon.Count < 3 || side <= 1f)
+            return false;
+
+        var bounds = BoundsOf(polygon);
+        if (bounds.Size.X + 0.5f < side || bounds.Size.Y + 0.5f < side)
+            return false;
+
+        var centered = new Rect2(bounds.GetCenter() - new Vector2(side, side) * 0.5f, new Vector2(side, side));
+        if (SquareInside(polygon, centered))
+            return true;
+
+        const float step = 12f;
+        var x1 = bounds.End.X - side;
+        var y1 = bounds.End.Y - side;
+        for (var y = bounds.Position.Y; y <= y1 + 0.01f; y += step)
+        {
+            for (var x = bounds.Position.X; x <= x1 + 0.01f; x += step)
+            {
+                if (SquareInside(polygon, new Rect2(x, y, side, side)))
+                    return true;
+            }
+        }
+
+        return SquareInside(polygon, new Rect2(x1, y1, side, side));
+    }
+
+    private static bool SquareInside(IReadOnlyList<Vector2> polygon, Rect2 square)
+    {
+        if (square.Size.X <= 1f || square.Size.Y <= 1f)
+            return false;
+        if (!ContainsPoint(polygon, square.GetCenter()))
+            return false;
+
+        var corners = Corners(square);
+        for (var i = 0; i < corners.Length; i++)
+        {
+            if (!ContainsPoint(polygon, corners[i]))
+                return false;
+        }
+
+        var inner = new Rect2(square.Position + new Vector2(0.75f, 0.75f), square.Size - new Vector2(1.5f, 1.5f));
+        for (var i = 0; i < polygon.Count; i++)
+        {
+            var a = polygon[i];
+            var b = polygon[(i + 1) % polygon.Count];
+            if (SegmentIntersectsRect(a, b, inner))
+                return false;
+        }
+
         return true;
     }
 

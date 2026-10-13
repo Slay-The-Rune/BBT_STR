@@ -106,7 +106,11 @@ internal static class DanmakuVineShamblerChompPattern
 
             try
             {
-                await DanmakuVineShamblerGraspingVinesPattern.WaitWhileHotAsync(field, 0.75f);
+                await DanmakuVineShamblerGraspingVinesPattern.WaitWhileHotAsync(
+                    field,
+                    DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds
+                        + DanmakuVineShamblerGraspingVinesConstants.GrowSeconds
+                        + DanmakuVineShamblerGraspingVinesConstants.HoldSeconds);
             }
             catch (Exception ex)
             {
