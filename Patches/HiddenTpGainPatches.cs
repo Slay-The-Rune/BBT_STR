@@ -13,14 +13,12 @@ namespace BBT_STR.Patches;
 
 /// <summary>
 /// 隐藏 TP。只在 TP 条已挂上的战斗里生效，不改卡面、关键词或 TP 条。
+/// 带力攻击命中仍 +2%（多段按段计）。格挡不提供隐藏 TP。
 /// </summary>
 internal static class HiddenTpGain
 {
     /// <summary>玩家对敌人打出一次攻击伤害时获得的 TP 百分比。多段按段计。</summary>
     internal const float AttackHitTpPercent = 2f;
-
-    /// <summary>玩家获得一次格挡（数量 &gt; 0，任意来源）时获得的 TP 百分比。</summary>
-    internal const float BlockGainTpPercent = 2f;
 
     internal static async Task GrantAfterAsync(Task prior, Player player, float percent)
     {
@@ -109,35 +107,4 @@ internal static class HiddenTpAttackHitPatch
     /// <summary>与游戏 <c>ValuePropExtensions.IsPoweredAttack</c> 相同：Move 且非 Unpowered。</summary>
     private static bool IsPoweredAttack(ValueProp props) =>
         props.HasFlag(ValueProp.Move) && !props.HasFlag(ValueProp.Unpowered);
-}
-
-/// <summary>
-/// 玩家每获得一次格挡（最终数量 &gt; 0）+2% TP。卡牌、遗物、能力都走
-/// <see cref="Hook.AfterBlockGained"/>，数量为修正后的值。0 或被减到 0 不计。
-/// 只记在玩家本体上的格挡。
-/// </summary>
-[HarmonyPatch(
-    typeof(Hook),
-    nameof(Hook.AfterBlockGained),
-    typeof(ICombatState),
-    typeof(Creature),
-    typeof(decimal),
-    typeof(ValueProp),
-    typeof(CardModel))]
-internal static class HiddenTpBlockGainPatch
-{
-    [HarmonyPriority(Priority.Last)]
-    [HarmonyPostfix]
-    private static void Postfix(ref Task __result, Creature creature, decimal amount)
-    {
-        if (!DanmakuTpCardSupport.IsTpBarActive || amount <= 0m)
-            return;
-
-        var player = creature.Player;
-        if (player == null)
-            return;
-
-        var prior = __result;
-        __result = HiddenTpGain.GrantAfterAsync(prior, player, HiddenTpGain.BlockGainTpPercent);
-    }
 }
