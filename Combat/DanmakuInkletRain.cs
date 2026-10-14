@@ -314,11 +314,10 @@ internal static class DanmakuInkletRain
                 sprung = 1f;
             else if (born > 0.72f)
                 sprung = Mathf.Lerp(1.16f, 1f, (born - 0.72f) / 0.28f);
-            var pulse = 1f + 0.1f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 16f + runtime.Number);
-            node.Scale = new Vector2(sprung * pulse, sprung * (2.05f - pulse));
-            node.Rotation = runtime.Velocity.LengthSquared() > 1f
-                ? runtime.Velocity.Angle() + Mathf.Pi * 0.5f
-                : 0f;
+            node.Scale = new Vector2(sprung, sprung);
+            node.Rotation = 0f;
+            if (node.GetNodeOrNull<CanvasItem>("Glow") is { } splinterGlow)
+                splinterGlow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
             DanmakuInkletBallBullet.SyncInkRim(node, runtime.Velocity.Length());
             return;
         }
@@ -387,7 +386,7 @@ internal static class DanmakuInkletRain
             node.Position = runtime.Center - BallOrigin;
             var bob = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f);
             if (node.GetNodeOrNull<CanvasItem>("Glow") is { } glow)
-                glow.Modulate = new Color(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
+                glow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(bob);
             DanmakuInkletBallBullet.SyncInkRim(node, RainDriftPx(rain.Siner));
             return;
         }
@@ -646,30 +645,8 @@ internal static class DanmakuInkletRain
         IsFinished = true;
     }
 
-    private static void AddSplinterLayers(Control node, Vector2 origin)
-    {
-        node.AddChildSafely(MakeDisc(
-            "Glow",
-            DanmakuInkletBallBullet.GlowTexture(),
-            new Vector2(26f, 26f),
-            origin,
-            new Color(0.35f, 0.9f, 0.48f, 0.45f),
-            DanmakuInkletBallBullet.AdditiveMaterial()));
-        node.AddChildSafely(MakeDisc(
-            "Ring",
-            DanmakuInkletBallBullet.RingTexture(),
-            new Vector2(16f, 16f),
-            origin,
-            DanmakuInkletBallBullet.InkGreen,
-            null));
-        node.AddChildSafely(MakeDisc(
-            "Core",
-            DanmakuInkletBallBullet.InkBodyTexture(),
-            new Vector2(11f, 11f),
-            origin,
-            Colors.White,
-            null));
-    }
+    private static void AddSplinterLayers(Control node, Vector2 origin) =>
+        DanmakuInkletBallBullet.AddStandardInkSphere(node, 11f, origin);
 
     private static void SpawnDrop(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
     {
@@ -948,37 +925,8 @@ internal static class DanmakuInkletRain
         return new Rect2(min, max - min);
     }
 
-    private static void AddRainballLayers(Control node)
-    {
-        node.AddChildSafely(MakeDisc(
-            "Glow",
-            DanmakuInkletBallBullet.GlowTexture(),
-            new Vector2(118f, 118f),
-            BallOrigin,
-            new Color(0.3f, 1f, 0.42f, 0.62f),
-            DanmakuInkletBallBullet.AdditiveMaterial()));
-        node.AddChildSafely(MakeDisc(
-            "Ring",
-            DanmakuInkletBallBullet.RingTexture(),
-            new Vector2(48f, 48f),
-            BallOrigin,
-            DanmakuInkletBallBullet.InkGreen,
-            null));
-        node.AddChildSafely(MakeDisc(
-            "Core",
-            DanmakuInkletBallBullet.InkBodyTexture(),
-            new Vector2(BallSpriteWidth, BallSpriteWidth),
-            BallOrigin,
-            Colors.White,
-            null));
-        node.AddChildSafely(MakeDisc(
-            "Spec",
-            DanmakuInkletBallBullet.GlowTexture(),
-            new Vector2(14f, 14f),
-            BallOrigin + new Vector2(-7f, -8f),
-            new Color(0.75f, 1f, 0.78f, 0.42f),
-            null));
-    }
+    private static void AddRainballLayers(Control node) =>
+        DanmakuInkletBallBullet.AddStandardInkSphere(node, BallSpriteWidth, BallOrigin);
 
     private static void AddRaindropLayers(Control node, Vector2 spriteSize)
     {

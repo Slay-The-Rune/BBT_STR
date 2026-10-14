@@ -160,6 +160,59 @@ internal static class DanmakuInkletBallBullet
 
     internal static readonly Color InkGreenHot = new(0.5f, 1f, 0.55f, 1f);
 
+    /// <summary>和大墨球同一套比例：外光 118/40，绿环 48/40，高光 14/40，偏左上。</summary>
+    internal const float InkSphereGlowMul = 118f / 40f;
+
+    internal const float InkSphereRingMul = 48f / 40f;
+
+    internal const float InkSphereSpecMul = 14f / 40f;
+
+    internal static readonly Color InkSphereGlow = new(0.3f, 1f, 0.42f, 0.62f);
+
+    internal static readonly Color InkSphereSpec = new(0.75f, 1f, 0.78f, 0.42f);
+
+    internal static Color InkSphereGlowLive(float bob) =>
+        new(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
+
+    internal static void AddStandardInkSphere(Control node, float diameter, Vector2 center)
+    {
+        var body = new Vector2(diameter, diameter);
+        AddDisc(node, "Glow", GlowTexture(), body * InkSphereGlowMul, center, InkSphereGlow, AdditiveMaterial());
+        AddDisc(node, "Ring", RingTexture(), body * InkSphereRingMul, center, InkGreen, null);
+        AddDisc(node, "Core", InkBodyTexture(), body, center, Colors.White, null);
+        AddDisc(
+            node,
+            "Spec",
+            GlowTexture(),
+            body * InkSphereSpecMul,
+            center + new Vector2(diameter * -7f / 40f, diameter * -8f / 40f),
+            InkSphereSpec,
+            null);
+    }
+
+    private static void AddDisc(
+        Control node,
+        string name,
+        Texture2D texture,
+        Vector2 size,
+        Vector2 center,
+        Color modulate,
+        CanvasItemMaterial? material)
+    {
+        node.AddChildSafely(new TextureRect
+        {
+            Name = name,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture,
+            Material = material,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = size,
+            Position = center - size * 0.5f,
+            Modulate = modulate,
+        });
+    }
+
     internal static bool PhysicsActive { get; set; }
 
     internal static Rect2 WorldBounds { get; set; }
@@ -327,21 +380,21 @@ internal static class DanmakuInkletBallBullet
         };
 
         var cue = runtime?.Cue == true;
-        var haloSize = size * (cue ? 3.2f : 2.05f);
-        node.AddChildSafely(new TextureRect
-        {
-            Name = "Halo",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = GlowTexture(),
-            Material = AdditiveMaterial(),
-            Modulate = cue ? new Color(0.9f, 1f, 0.95f, 0.95f) : new Color(0.28f, 1f, 0.42f, 0.8f),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = haloSize,
-            Position = (size - haloSize) * 0.5f,
-        });
         if (cue)
         {
+            var haloSize = size * 3.2f;
+            node.AddChildSafely(new TextureRect
+            {
+                Name = "Halo",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = GlowTexture(),
+                Material = AdditiveMaterial(),
+                Modulate = new Color(0.9f, 1f, 0.95f, 0.95f),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = haloSize,
+                Position = (size - haloSize) * 0.5f,
+            });
             var whiteSize = size * 1.14f;
             node.AddChildSafely(new TextureRect
             {
@@ -354,30 +407,33 @@ internal static class DanmakuInkletBallBullet
                 Size = whiteSize,
                 Position = (size - whiteSize) * 0.5f,
             });
+            var ringSize = size * 1.48f;
+            node.AddChildSafely(new TextureRect
+            {
+                Name = "Ring",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = RingTexture(),
+                Modulate = InkGreenHot,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = ringSize,
+                Position = (size - ringSize) * 0.5f,
+            });
+            node.AddChildSafely(new TextureRect
+            {
+                Name = "Sprite",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = InkBodyTexture(),
+                Modulate = Colors.White,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = size,
+            });
         }
-
-        var ringSize = size * (cue ? 1.48f : 1.2f);
-        node.AddChildSafely(new TextureRect
+        else
         {
-            Name = "Ring",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = RingTexture(),
-            Modulate = cue ? InkGreenHot : InkGreen,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = ringSize,
-            Position = (size - ringSize) * 0.5f,
-        });
-        node.AddChildSafely(new TextureRect
-        {
-            Name = "Sprite",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = InkBodyTexture(),
-            Modulate = Colors.White,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = size,
-        });
+            AddStandardInkSphere(node, size.X, size * 0.5f);
+        }
 
         if (cue)
         {
@@ -445,15 +501,19 @@ internal static class DanmakuInkletBallBullet
             SyncInkRim(node, roll);
         }
 
-        if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
-            return;
+        if (data.InkletRuntime?.Cue == true)
+        {
+            if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
+                return;
 
-        var cue = data.InkletRuntime?.Cue == true;
-        var wave = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * (cue ? 7.2f : 5.4f));
-        var alpha = (cue ? 0.78f : 0.58f) + (cue ? 0.22f : 0.22f) * wave;
-        halo.Modulate = cue
-            ? new Color(0.92f, 1f, 0.96f, alpha)
-            : new Color(0.4f, 1f, 0.5f, alpha);
+            var wave = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 7.2f);
+            var alpha = 0.78f + 0.22f * wave;
+            halo.Modulate = new Color(0.92f, 1f, 0.96f, alpha);
+            return;
+        }
+
+        if (node.GetNodeOrNull<CanvasItem>("Glow") is { } sheen)
+            sheen.Modulate = InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
     }
 
     private static DanmakuBullet Spawn(
@@ -703,40 +763,9 @@ internal static class DanmakuInkletBallBullet
             PivotOffset = skidSize * 0.5f,
             Position = data.Position,
         };
-        skidNode.AddChildSafely(new TextureRect
-        {
-            Name = "Halo",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = GlowTexture(),
-            Material = AdditiveMaterial(),
-            Modulate = new Color(0.45f, 1f, 0.62f, 0.55f),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = skidSize * 2.1f,
-            Position = skidSize * -0.55f,
-        });
-        var ringSize = skidSize * 1.25f;
-        skidNode.AddChildSafely(new TextureRect
-        {
-            Name = "Ring",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = RingTexture(),
-            Modulate = InkGreen,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = ringSize,
-            PivotOffset = ringSize * 0.5f,
-            Position = (skidSize - ringSize) * 0.5f,
-        });
-        skidNode.AddChildSafely(new TextureRect
-        {
-            Name = "Sprite",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = InkBodyTexture(),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = skidSize,
-        });
+        AddStandardInkSphere(skidNode, skidSize.X, skidSize * 0.5f);
+        if (skidNode.GetNodeOrNull<Control>("Ring") is { } skidRing)
+            skidRing.PivotOffset = skidRing.Size * 0.5f;
         AttachInkRim(skidNode, data.InkletRuntime);
         return skidNode;
     }
@@ -749,6 +778,8 @@ internal static class DanmakuInkletBallBullet
 
         node.Position = data.Position;
         SyncInkRim(node, skid.Velocity.Length());
+        if (node.GetNodeOrNull<CanvasItem>("Glow") is { } skidGlow)
+            skidGlow.Modulate = InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
         if (skid.Phase != DanmakuInkletBallPhase.Pop)
         {
             node.Scale = Vector2.One;
