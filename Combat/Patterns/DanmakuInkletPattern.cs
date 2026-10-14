@@ -457,7 +457,7 @@ internal static class DanmakuInkletPattern
             var entrance = new Task[]
             {
                 FlyDonorOffAsync(donor),
-                MoveStrikerToRimAsync(strikerActor, new Vector2(-radius * 2.4f, cue.Y)),
+                MoveStrikerToRimAsync(strikerActor, new Vector2(-radius * 2.4f, cue.Y), cue),
             };
             await Task.WhenAll(entrance);
             if (!IsFieldActive(field))
@@ -559,7 +559,7 @@ internal static class DanmakuInkletPattern
                 continue;
 
             var center = snap.Cue && snap.Sunk
-                ? head
+                ? CueRespawnSpot(bounds, head, radius, snaps)
                 : ClampOnFelt(snap.Center, bounds, radius);
             if (snap.Cue)
                 cueKept = true;
@@ -578,10 +578,11 @@ internal static class DanmakuInkletPattern
 
         if (!cueKept)
         {
+            var spot = CueRespawnSpot(bounds, head, radius, snaps);
             balls.Add(DanmakuInkletBallBullet.SpawnBilliard(
                 field,
-                head,
-                head,
+                spot,
+                spot,
                 cue: true,
                 number: 0,
                 striker.Damage,
@@ -624,6 +625,71 @@ internal static class DanmakuInkletPattern
 
     private static Vector2 HeadSpot(Rect2 bounds) =>
         new(Mathf.Max(bounds.Size.X * 0.22f, 48f), bounds.Size.Y * 0.5f);
+
+    /// <summary>母球进袋后的下一颗落在台面随机空位，开球点只用于第一杆。</summary>
+    private static Vector2 CueRespawnSpot(
+        Rect2 bounds,
+        Vector2 head,
+        float radius,
+        DanmakuInkletBilliardMemory.BallSnap[] snaps)
+    {
+        var margin = Mathf.Max(radius * 2.6f, 28f);
+        var minX = bounds.Position.X + margin;
+        var maxX = bounds.End.X - margin;
+        var minY = bounds.Position.Y + margin;
+        var maxY = bounds.End.Y - margin;
+        if (maxX <= minX + 4f || maxY <= minY + 4f)
+            return head;
+
+        var spanX = maxX - minX;
+        var spanY = maxY - minY;
+        var clear = radius * 3.1f;
+        var best = head;
+        var bestGap = -1f;
+        for (var attempt = 0; attempt < 14; attempt++)
+        {
+            var spot = new Vector2(
+                minX + spanX * (0.08f + Random.Shared.NextSingle() * 0.78f),
+                minY + spanY * (0.10f + Random.Shared.NextSingle() * 0.80f));
+            var gap = CueClearance(spot, snaps, bounds);
+            if (gap > bestGap)
+            {
+                bestGap = gap;
+                best = spot;
+            }
+
+            var leftHead = spot.DistanceTo(head) >= radius * 4f || attempt >= 8;
+            if (gap >= clear && leftHead)
+                return spot;
+        }
+
+        return bestGap >= radius * 2.2f ? best : head;
+    }
+
+    private static float CueClearance(Vector2 spot, DanmakuInkletBilliardMemory.BallSnap[] snaps, Rect2 bounds)
+    {
+        var gap = float.PositiveInfinity;
+        foreach (var snap in snaps)
+        {
+            if (snap.Cue || snap.Sunk)
+                continue;
+
+            gap = Mathf.Min(gap, spot.DistanceTo(snap.Center));
+        }
+
+        var min = bounds.Position;
+        var max = bounds.End;
+        var mid = bounds.GetCenter();
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(min.X, min.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(max.X, min.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(min.X, max.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(max.X, max.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(mid.X, min.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(mid.X, max.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(min.X, mid.Y)));
+        gap = Mathf.Min(gap, spot.DistanceTo(new Vector2(max.X, mid.Y)));
+        return gap;
+    }
 
     private static float BallRadiusFor(Rect2 bounds)
     {
@@ -678,7 +744,7 @@ internal static class DanmakuInkletPattern
             lockedStriker = shown;
             lockedDir = dir;
             table.SetAim(shown, cue, soul);
-            PlaceStriker(striker, shown, strikerHurt, armed: false);
+            PlaceStriker(striker, shown, strikerHurt, armed: false, cue);
         }
 
         return new AimShot(true, lockedStriker, lockedDir, cue);
@@ -694,12 +760,12 @@ internal static class DanmakuInkletPattern
     {
         striker?.PlayJab(0.32f, restart: true);
         var windup = aim.Striker + aim.Direction * 18f;
-        if (!await SlideStrikerAsync(field, striker, aim.Striker, windup, aim.Direction, 0.48f, strikerHurt, armed: false))
+        if (!await SlideStrikerAsync(field, striker, aim.Striker, windup, aim.Direction, 0.48f, strikerHurt, armed: false, aim.Cue))
             return false;
 
         striker?.PlayJab(2.6f, restart: false);
         var contact = aim.Striker - aim.Direction * 8f;
-        if (!await SlideStrikerAsync(field, striker, windup, contact, aim.Direction, 0.11f, strikerHurt, armed: true))
+        if (!await SlideStrikerAsync(field, striker, windup, contact, aim.Direction, 0.11f, strikerHurt, armed: true, aim.Cue))
             return false;
 
         var shot = -aim.Direction;
@@ -807,7 +873,7 @@ internal static class DanmakuInkletPattern
             runtime.Center = new Vector2(-800f, -800f);
         }
 
-        if (!await FollowDiveAsync(field, actor, plan, bounds, scale, runtime))
+        if (!await FollowDiveAsync(field, actor, plan, bounds, scale, runtime, striker.Damage, striker.Monster))
             return;
 
         if (runtime != null)
@@ -1052,7 +1118,9 @@ internal static class DanmakuInkletPattern
         DivePlan plan,
         Rect2 bounds,
         Vector2 scale,
-        DanmakuInkletRuntime? runtime)
+        DanmakuInkletRuntime? runtime,
+        int damage,
+        MonsterModel source)
     {
         actor.PlayIdleLoop();
         var opening = plan.Legs.Length == 0 ? Vector2.Down : plan.Legs[0].To - plan.Legs[0].From;
@@ -1094,6 +1162,7 @@ internal static class DanmakuInkletPattern
                     actor.PlayHurt();
                     hurtLeft = 0.28f;
                     resumeIdle = true;
+                    DanmakuInkletBallBullet.SpawnSkids(field, leg.To - dir * 10f, -dir, damage, source);
                 }
 
                 var prevHurt = hurtLeft;
@@ -1196,7 +1265,7 @@ internal static class DanmakuInkletPattern
             donor.Body.Visible = false;
     }
 
-    private static async Task MoveStrikerToRimAsync(DanmakuInkletActor? striker, Vector2 fieldPoint)
+    private static async Task MoveStrikerToRimAsync(DanmakuInkletActor? striker, Vector2 fieldPoint, Vector2 cue)
     {
         if (striker == null)
             return;
@@ -1206,9 +1275,13 @@ internal static class DanmakuInkletPattern
         if (global is not { } destination)
             return;
 
+        var scale = FaceCue(striker.ScaleFor(120f), fieldPoint, cue);
+        if (GodotObject.IsInstanceValid(striker.Body) && scale.X != 0f && Mathf.Sign(striker.Body.Scale.X) != Mathf.Sign(scale.X))
+            striker.Body.Scale = new Vector2(scale.X, striker.Body.Scale.Y);
+
         await striker.TweenTo(
             destination,
-            striker.ScaleFor(120f),
+            scale,
             striker.HomeRotation,
             0.32f,
             Tween.EaseType.Out,
@@ -1223,7 +1296,8 @@ internal static class DanmakuInkletPattern
         Vector2 direction,
         float seconds,
         DanmakuBullet strikerHurt,
-        bool armed)
+        bool armed,
+        Vector2 cue)
     {
         var elapsed = 0f;
         while (elapsed < seconds)
@@ -1234,10 +1308,10 @@ internal static class DanmakuInkletPattern
 
             elapsed += delta;
             var u = Mathf.Clamp(elapsed / Mathf.Max(0.01f, seconds), 0f, 1f);
-            PlaceStriker(striker, from.Lerp(to, u), strikerHurt, armed);
+            PlaceStriker(striker, from.Lerp(to, u), strikerHurt, armed, cue);
         }
 
-        PlaceStriker(striker, to, strikerHurt, armed);
+        PlaceStriker(striker, to, strikerHurt, armed, cue);
         return true;
     }
 
@@ -1245,16 +1319,26 @@ internal static class DanmakuInkletPattern
         DanmakuInkletActor? striker,
         Vector2 fieldPoint,
         DanmakuBullet? strikerHurt,
-        bool armed)
+        bool armed,
+        Vector2 cue)
     {
         if (striker != null)
-            striker.Place(fieldPoint, striker.HomeRotation, striker.ScaleFor(120f));
+            striker.Place(fieldPoint, striker.HomeRotation, FaceCue(striker.ScaleFor(120f), fieldPoint, cue));
 
         if (strikerHurt?.InkletRuntime is { } runtime)
         {
             runtime.Center = fieldPoint;
             runtime.Armed = armed;
         }
+    }
+
+    /// <summary>立绘默认朝左。母球在右侧时镜像，脸朝球台。</summary>
+    private static Vector2 FaceCue(Vector2 scale, Vector2 from, Vector2 cue)
+    {
+        if (cue.X >= from.X)
+            return new Vector2(-scale.X, scale.Y);
+
+        return scale;
     }
 
     private static async Task ReturnStrikerAsync(DanmakuInkletActor? striker)

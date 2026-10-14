@@ -87,9 +87,11 @@ internal static class DanmakuInkletRain
 
     private static CanvasItem? _pendingAfterglow;
 
-    private const float BurstSeconds = 0.95f;
+    private const float BurstSeconds = 1.15f;
 
-    private const float BurstPopSeconds = 0.34f;
+    private const float BurstPopSeconds = 0.28f;
+
+    private const float WindSeconds = 0.9f;
 
     private const int BurstCount = 22;
 
@@ -99,9 +101,15 @@ internal static class DanmakuInkletRain
 
     private static bool _active;
 
+    private static bool _winding;
+
+    private static float _windAge;
+
     private static bool _bursting;
 
     private static float _burstAge;
+
+    private static Control? _shock;
 
     private static float _introAge;
 
@@ -170,8 +178,11 @@ internal static class DanmakuInkletRain
     internal static void Clear()
     {
         _active = false;
+        _winding = false;
+        _windAge = 0f;
         _bursting = false;
         _burstAge = 0f;
+        _shock = null;
         IsFinished = false;
         _introAge = 0f;
         Splashes.Clear();
@@ -214,6 +225,12 @@ internal static class DanmakuInkletRain
 
         _introAge += delta;
         FadeBirth();
+        if (_winding)
+        {
+            TickWindup(field, delta);
+            return;
+        }
+
         if (_bursting)
         {
             TickBurst(field, delta);
@@ -234,7 +251,7 @@ internal static class DanmakuInkletRain
 
         state.Accum += delta;
         var steps = 0;
-        while (state.Accum >= StepSeconds && steps < 6 && !IsFinished && !_bursting)
+        while (state.Accum >= StepSeconds && steps < 6 && !IsFinished && !_bursting && !_winding)
         {
             state.Accum -= StepSeconds;
             StepFrame(field, ball, state);
@@ -288,8 +305,14 @@ internal static class DanmakuInkletRain
             node.Position = runtime.Center - origin;
             var splinterAlpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
             node.Modulate = new Color(1f, 1f, 1f, splinterAlpha);
+            var born = Mathf.Clamp(runtime.FallT / 0.16f, 0f, 1f);
+            var sprung = Mathf.Lerp(0.2f, 1f, 1f - (1f - born) * (1f - born));
+            if (born >= 1f)
+                sprung = 1f;
+            else if (born > 0.72f)
+                sprung = Mathf.Lerp(1.16f, 1f, (born - 0.72f) / 0.28f);
             var pulse = 1f + 0.1f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 16f + runtime.Number);
-            node.Scale = new Vector2(pulse, 2.05f - pulse);
+            node.Scale = new Vector2(sprung * pulse, sprung * (2.05f - pulse));
             node.Rotation = runtime.Velocity.LengthSquared() > 1f
                 ? runtime.Velocity.Angle() + Mathf.Pi * 0.5f
                 : 0f;
@@ -298,14 +321,54 @@ internal static class DanmakuInkletRain
 
         if (runtime.Kind == DanmakuInkletBallKind.Rainball)
         {
+            if (_winding)
+            {
+                var windU = Mathf.Clamp(_windAge / WindSeconds, 0f, 1f);
+                var beats = Mathf.Lerp(2.4f, 9.5f, windU * windU);
+                var wave = 0.5f + 0.5f * Mathf.Sin(windU * beats * Mathf.Tau);
+                var hold = Mathf.Clamp((windU - 0.76f) / 0.24f, 0f, 1f);
+                var swell = Mathf.Lerp(1f, 1.14f, windU) * (1f + 0.075f * wave);
+                swell = Mathf.Lerp(swell, 1.36f, hold);
+                var body = rain.Size / BallScaleDivisor;
+                var squeeze = Mathf.Lerp(1f, 0.88f, hold);
+                node.Scale = new Vector2(body * swell, body * swell * squeeze);
+                node.Modulate = Colors.White;
+                node.Position = runtime.Center - BallOrigin;
+                node.Rotation = 0f;
+                if (node.GetNodeOrNull<CanvasItem>("Glow") is { } tautGlow)
+                    tautGlow.Modulate = new Color(0.9f, 1f, 0.92f, 0.4f + 0.5f * windU + 0.15f * wave);
+                if (node.GetNodeOrNull<CanvasItem>("Spec") is { } tautSpec)
+                    tautSpec.Modulate = new Color(1f, 1f, 1f, 0.3f + 0.65f * Mathf.Max(windU, hold));
+                if (node.GetNodeOrNull<CanvasItem>("Ring") is { } tautRing)
+                    tautRing.Modulate = new Color(0.75f, 1f, 0.8f, 0.7f + 0.3f * hold);
+                return;
+            }
+
             if (_bursting)
             {
                 var pop = Mathf.Clamp(_burstAge / BurstPopSeconds, 0f, 1f);
-                var popScale = rain.Size / BallScaleDivisor * Mathf.Lerp(1f, 1.75f, pop);
-                node.Scale = new Vector2(popScale * Mathf.Lerp(1f, 1.35f, pop), popScale * Mathf.Lerp(1f, 0.45f, pop));
-                node.Modulate = new Color(1f, 1f, 1f, 1f - pop);
+                var body = rain.Size / BallScaleDivisor;
+                float bulge;
+                float fade;
+                if (pop < 0.3f)
+                {
+                    var rise = pop / 0.3f;
+                    bulge = Mathf.Lerp(1.28f, 1.95f, rise);
+                    fade = 1f;
+                }
+                else
+                {
+                    var fall = (pop - 0.3f) / 0.7f;
+                    bulge = Mathf.Lerp(1.95f, 0.12f, fall * fall);
+                    fade = 1f - fall;
+                }
+
+                node.Scale = new Vector2(body * bulge, body * bulge * Mathf.Lerp(1f, 0.7f, pop));
+                node.Modulate = new Color(1.15f, 1.15f, 1.15f, Mathf.Clamp(fade, 0f, 1f));
                 node.Position = runtime.Center - BallOrigin;
                 node.Rotation = 0f;
+                if (node.GetNodeOrNull<CanvasItem>("Glow") is { } popGlow)
+                    popGlow.Modulate = new Color(0.95f, 1f, 0.95f, Mathf.Clamp(fade, 0f, 1f));
                 return;
             }
 
@@ -398,7 +461,7 @@ internal static class DanmakuInkletRain
             return;
 
         if (CountDrops(field) == 0 || state.Frames >= TotalFrames + DrainFrameCap)
-            BeginBurst(field, ball);
+            BeginWindup(field, ball);
     }
 
     private static int CountDrops(DanmakuBulletField field)
@@ -412,23 +475,56 @@ internal static class DanmakuInkletRain
         return count;
     }
 
-    private static void BeginBurst(DanmakuBulletField field, DanmakuBullet ball)
+    private static void BeginWindup(DanmakuBulletField field, DanmakuBullet ball)
+    {
+        if (_winding || _bursting)
+            return;
+
+        _winding = true;
+        _windAge = 0f;
+        _ = ball;
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.InkletRuntime?.Kind == DanmakuInkletBallKind.Raindrop)
+                bullet.Consumed = true;
+        });
+    }
+
+    private static void TickWindup(DanmakuBulletField field, float delta)
+    {
+        _windAge += delta;
+        if (_windAge < WindSeconds)
+            return;
+
+        DanmakuBullet? ball = null;
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.InkletRuntime?.Kind == DanmakuInkletBallKind.Rainball)
+                ball = bullet;
+        });
+        if (ball == null)
+        {
+            _winding = false;
+            IsFinished = true;
+            return;
+        }
+
+        ReleaseBurst(field, ball);
+    }
+
+    private static void ReleaseBurst(DanmakuBulletField field, DanmakuBullet ball)
     {
         if (_bursting)
             return;
 
+        _winding = false;
         _bursting = true;
         _burstAge = 0f;
         var center = ball.InkletRuntime?.Center ?? Vector2.Zero;
         if (ball.InkletRuntime is { } rainball)
             rainball.Armed = false;
 
-        field.ForEachUnconsumed(bullet =>
-        {
-            if (bullet.InkletRuntime?.Kind == DanmakuInkletBallKind.Raindrop)
-                bullet.Consumed = true;
-        });
-
+        SpawnShockwave(center);
         if (ball.DamageSource is not { } source)
             return;
 
@@ -436,12 +532,12 @@ internal static class DanmakuInkletRain
         for (var i = 0; i < BurstCount; i++)
         {
             var angle = i * Mathf.Tau / BurstCount + (Random.Shared.NextSingle() - 0.5f) * 0.42f;
-            var speed = 240f + Random.Shared.NextSingle() * 280f;
+            var speed = 260f + Random.Shared.NextSingle() * 300f;
             var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             var runtime = new DanmakuInkletRuntime
             {
                 Kind = DanmakuInkletBallKind.Splinter,
-                Center = center,
+                Center = center + direction * (10f + Random.Shared.NextSingle() * 8f),
                 Velocity = direction * speed,
                 Radius = SplinterRadius,
                 Number = i,
@@ -452,10 +548,59 @@ internal static class DanmakuInkletRain
         }
     }
 
+    private static void SpawnShockwave(Vector2 center)
+    {
+        if (_splashHost == null || !GodotObject.IsInstanceValid(_splashHost))
+            return;
+
+        if (_shock != null && GodotObject.IsInstanceValid(_shock))
+            _shock.QueueFree();
+
+        var wave = new Control
+        {
+            Name = "InkletBurstWave",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = new Vector2(64f, 64f),
+            PivotOffset = new Vector2(32f, 32f),
+            Position = center - new Vector2(32f, 32f),
+            Scale = new Vector2(0.35f, 0.35f),
+            ZIndex = 6,
+        };
+        wave.AddChildSafely(MakeDisc(
+            "Glow",
+            DanmakuInkletBallBullet.GlowTexture(),
+            new Vector2(96f, 96f),
+            new Vector2(32f, 32f),
+            new Color(0.85f, 1f, 0.9f, 0.75f),
+            DanmakuInkletBallBullet.AdditiveMaterial()));
+        wave.AddChildSafely(MakeDisc(
+            "Ring",
+            DanmakuInkletBallBullet.RingTexture(),
+            new Vector2(64f, 64f),
+            new Vector2(32f, 32f),
+            new Color(0.8f, 1f, 0.86f, 0.95f),
+            null));
+        _splashHost.AddChildSafely(wave);
+        _shock = wave;
+    }
+
     private static void TickBurst(DanmakuBulletField field, float delta)
     {
         _burstAge += delta;
-        var alpha = _burstAge < 0.55f
+        if (_shock != null && GodotObject.IsInstanceValid(_shock))
+        {
+            var waveU = Mathf.Clamp(_burstAge / 0.46f, 0f, 1f);
+            var grow = Mathf.Lerp(0.4f, 5.4f, 1f - (1f - waveU) * (1f - waveU));
+            _shock.Scale = new Vector2(grow, grow);
+            _shock.Modulate = new Color(1f, 1f, 1f, (1f - waveU) * 0.95f);
+            if (waveU >= 1f)
+            {
+                _shock.QueueFree();
+                _shock = null;
+            }
+        }
+
+        var alpha = _burstAge < 0.62f
             ? 1f
             : Mathf.Clamp(1f - (_burstAge - 0.55f) / (BurstSeconds - 0.55f), 0f, 1f);
         field.ForEachUnconsumed(bullet =>
@@ -474,6 +619,7 @@ internal static class DanmakuInkletRain
                 return;
 
             runtime.Center += runtime.Velocity * delta;
+            runtime.FallT += delta;
             if (runtime.Rain != null)
                 runtime.Rain.Alpha = alpha;
 
@@ -522,6 +668,7 @@ internal static class DanmakuInkletRain
     {
         var heart = HeartAngle(BallCenter(ball), HeartCenter());
         var angle = (float)Random.Shared.Next(360);
+        var aimed = state.Count is 4 or 5;
         if (state.Count == 4)
             angle = heart + ((float)Random.Shared.NextDouble() * 60f - 30f);
         if (state.Count == 5)
@@ -530,7 +677,8 @@ internal static class DanmakuInkletRain
             state.Count = 0;
         }
 
-        var origin = BallCenter(ball) + LengthDir(SpawnDistance, angle);
+        var dist = aimed ? SpawnDistance : DropSpawnDistance(BallCenter(ball), angle);
+        var origin = BallCenter(ball) + LengthDir(dist, angle);
         if (ball.DamageSource is { } source)
         {
             var runtime = new DanmakuInkletRuntime
@@ -540,7 +688,7 @@ internal static class DanmakuInkletRain
                 Armed = true,
                 Rain = new DanmakuInkletRainState
                 {
-                    Dist = SpawnDistance,
+                    Dist = dist,
                     Speed = 0f,
                     Angle = angle,
                     Alpha = 0f,
@@ -641,6 +789,46 @@ internal static class DanmakuInkletRain
     {
         var radians = Mathf.DegToRad(degrees);
         return new Vector2(Mathf.Cos(radians) * length, -Mathf.Sin(radians) * length);
+    }
+
+    /// <summary>
+    /// 正对边仍从 150px 生成；斜向按离角远近把出生点拉向框边，收掉角落安全区。
+    /// 瞄准心口的两发不拉远。
+    /// </summary>
+    private static float DropSpawnDistance(Vector2 origin, float degrees)
+    {
+        var dir = LengthDir(1f, degrees);
+        var bounds = DanmakuInkletBallBullet.WorldBounds;
+        const float margin = 22f;
+        if (bounds.Size.X < margin * 2f + 16f || bounds.Size.Y < margin * 2f + 16f)
+            return SpawnDistance;
+
+        var inset = new Rect2(
+            bounds.Position + new Vector2(margin, margin),
+            bounds.Size - new Vector2(margin * 2f, margin * 2f));
+        var reach = RayReach(origin, dir, inset);
+        if (reach < SpawnDistance || reach > 2000f)
+            return SpawnDistance;
+
+        var cornerness = 1f - Mathf.Abs(Mathf.Abs(dir.X) - Mathf.Abs(dir.Y));
+        var stretched = SpawnDistance + (reach - SpawnDistance) * cornerness * 0.9f;
+        return Mathf.Clamp(stretched, SpawnDistance, reach);
+    }
+
+    private static float RayReach(Vector2 origin, Vector2 dir, Rect2 inset)
+    {
+        var best = float.PositiveInfinity;
+        if (dir.X > 0.0001f)
+            best = Mathf.Min(best, (inset.End.X - origin.X) / dir.X);
+        else if (dir.X < -0.0001f)
+            best = Mathf.Min(best, (inset.Position.X - origin.X) / dir.X);
+
+        if (dir.Y > 0.0001f)
+            best = Mathf.Min(best, (inset.End.Y - origin.Y) / dir.Y);
+        else if (dir.Y < -0.0001f)
+            best = Mathf.Min(best, (inset.Position.Y - origin.Y) / dir.Y);
+
+        return best;
     }
 
     private static float HeartAngle(Vector2 from, Vector2 heart)

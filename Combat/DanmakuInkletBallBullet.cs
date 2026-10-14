@@ -9,6 +9,7 @@ internal enum DanmakuInkletBallKind
     Rainball,
     Raindrop,
     Splinter,
+    Skid,
     Billiard,
     Body,
 }
@@ -19,6 +20,7 @@ internal enum DanmakuInkletBallPhase
     Fall,
     Rest,
     Live,
+    Pop,
 }
 
 internal sealed class DanmakuInkletRuntime
@@ -202,6 +204,9 @@ internal static class DanmakuInkletBallBullet
                 case DanmakuInkletBallKind.Body:
                     ApplyCenter(bullet, runtime);
                     break;
+                case DanmakuInkletBallKind.Skid:
+                    TickSkid(bullet, runtime, delta);
+                    break;
             }
         }
 
@@ -228,6 +233,9 @@ internal static class DanmakuInkletBallBullet
     internal static Control CreateVisual(DanmakuBullet data)
     {
         var runtime = data.InkletRuntime;
+        if (runtime?.Kind == DanmakuInkletBallKind.Skid)
+            return CreateSkidVisual(data);
+
         if (runtime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop or DanmakuInkletBallKind.Splinter)
             return DanmakuInkletRain.CreateVisual(data);
 
@@ -348,6 +356,12 @@ internal static class DanmakuInkletBallBullet
     {
         if (!GodotObject.IsInstanceValid(node))
             return;
+
+        if (data.InkletRuntime?.Kind == DanmakuInkletBallKind.Skid)
+        {
+            SyncSkidVisual(node, data);
+            return;
+        }
 
         if (data.InkletRuntime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop or DanmakuInkletBallKind.Splinter)
         {
@@ -500,6 +514,184 @@ internal static class DanmakuInkletBallBullet
         }
 
         return false;
+    }
+
+    internal static void SpawnSkids(
+        DanmakuBulletField field,
+        Vector2 impact,
+        Vector2 inward,
+        int damage,
+        MonsterModel source)
+    {
+        if (inward.LengthSquared() < 0.01f)
+            inward = Vector2.Down;
+        inward = inward.Normalized();
+        var tangent = new Vector2(-inward.Y, inward.X);
+        var count = 2 + Random.Shared.Next(2);
+        const float radius = 7f;
+        var size = new Vector2(radius * 2f, radius * 2f);
+        for (var i = 0; i < count; i++)
+        {
+            var side = (i - (count - 1) * 0.5f) * 0.72f;
+            var direction = (inward + tangent * side).Normalized();
+            var speed = 64f + Random.Shared.NextSingle() * 52f;
+            var runtime = new DanmakuInkletRuntime
+            {
+                Kind = DanmakuInkletBallKind.Skid,
+                Center = impact + direction * 8f,
+                Velocity = direction * speed,
+                Radius = radius,
+                Phase = DanmakuInkletBallPhase.Live,
+                Armed = true,
+            };
+            Spawn(field, runtime, size, damage, source);
+        }
+    }
+
+    private const float SkidSlideSeconds = 2.05f;
+
+    private const float SkidPopSeconds = 0.36f;
+
+    private const float SkidDragPerSec = 0.46f;
+
+    private const float SkidRestitution = 0.5f;
+
+    private static void TickSkid(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
+    {
+        runtime.FallT += delta;
+        if (runtime.Phase == DanmakuInkletBallPhase.Pop)
+        {
+            runtime.Armed = false;
+            runtime.Velocity = Vector2.Zero;
+            if (runtime.FallT >= SkidPopSeconds)
+                bullet.Consumed = true;
+            ApplyCenter(bullet, runtime);
+            return;
+        }
+
+        runtime.Center += runtime.Velocity * delta;
+        runtime.Velocity *= Mathf.Exp(-SkidDragPerSec * delta);
+        SkidBounce(runtime);
+        if (runtime.FallT >= SkidSlideSeconds)
+        {
+            runtime.Phase = DanmakuInkletBallPhase.Pop;
+            runtime.FallT = 0f;
+            runtime.Armed = false;
+            runtime.Velocity = Vector2.Zero;
+        }
+
+        ApplyCenter(bullet, runtime);
+    }
+
+    private static void SkidBounce(DanmakuInkletRuntime runtime)
+    {
+        var bounds = WorldBounds;
+        if (bounds.Size.X < 8f || bounds.Size.Y < 8f)
+            return;
+
+        var radius = runtime.Radius;
+        if (runtime.Center.X < bounds.Position.X + radius)
+        {
+            runtime.Center = new Vector2(bounds.Position.X + radius, runtime.Center.Y);
+            if (runtime.Velocity.X < 0f)
+                runtime.Velocity = new Vector2(-runtime.Velocity.X * SkidRestitution, runtime.Velocity.Y);
+        }
+        else if (runtime.Center.X > bounds.End.X - radius)
+        {
+            runtime.Center = new Vector2(bounds.End.X - radius, runtime.Center.Y);
+            if (runtime.Velocity.X > 0f)
+                runtime.Velocity = new Vector2(-runtime.Velocity.X * SkidRestitution, runtime.Velocity.Y);
+        }
+
+        if (runtime.Center.Y < bounds.Position.Y + radius)
+        {
+            runtime.Center = new Vector2(runtime.Center.X, bounds.Position.Y + radius);
+            if (runtime.Velocity.Y < 0f)
+                runtime.Velocity = new Vector2(runtime.Velocity.X, -runtime.Velocity.Y * SkidRestitution);
+        }
+        else if (runtime.Center.Y > bounds.End.Y - radius)
+        {
+            runtime.Center = new Vector2(runtime.Center.X, bounds.End.Y - radius);
+            if (runtime.Velocity.Y > 0f)
+                runtime.Velocity = new Vector2(runtime.Velocity.X, -runtime.Velocity.Y * SkidRestitution);
+        }
+    }
+
+    private static Control CreateSkidVisual(DanmakuBullet data)
+    {
+        var skidSize = data.VisualSize.X < 2f ? new Vector2(14f, 14f) : data.VisualSize;
+        var skidNode = new Control
+        {
+            Name = "InkletSkid",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = skidSize,
+            PivotOffset = skidSize * 0.5f,
+            Position = data.Position,
+        };
+        skidNode.AddChildSafely(new TextureRect
+        {
+            Name = "Halo",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = GlowTexture(),
+            Material = AdditiveMaterial(),
+            Modulate = new Color(0.45f, 1f, 0.62f, 0.55f),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = skidSize * 2.1f,
+            Position = skidSize * -0.55f,
+        });
+        var ringSize = skidSize * 1.25f;
+        skidNode.AddChildSafely(new TextureRect
+        {
+            Name = "Ring",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = RingTexture(),
+            Modulate = InkGreen,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = ringSize,
+            PivotOffset = ringSize * 0.5f,
+            Position = (skidSize - ringSize) * 0.5f,
+        });
+        skidNode.AddChildSafely(new TextureRect
+        {
+            Name = "Sprite",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = InkBodyTexture(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = skidSize,
+        });
+        return skidNode;
+    }
+
+    private static void SyncSkidVisual(Control node, DanmakuBullet data)
+    {
+        var skid = data.InkletRuntime;
+        if (skid == null || !GodotObject.IsInstanceValid(node))
+            return;
+
+        node.Position = data.Position;
+        if (skid.Phase != DanmakuInkletBallPhase.Pop)
+        {
+            node.Scale = Vector2.One;
+            node.Modulate = Colors.White;
+            return;
+        }
+
+        var popU = Mathf.Clamp(skid.FallT / SkidPopSeconds, 0f, 1f);
+        var bulge = popU < 0.32f
+            ? Mathf.Lerp(1f, 1.55f, popU / 0.32f)
+            : Mathf.Lerp(1.55f, 0.08f, (popU - 0.32f) / 0.68f);
+        node.Scale = new Vector2(bulge, bulge);
+        var fade = popU < 0.4f ? 1f : 1f - (popU - 0.4f) / 0.6f;
+        node.Modulate = new Color(1f, 1f, 1f, fade);
+        if (node.GetNodeOrNull<CanvasItem>("Ring") is { } skidRing)
+        {
+            var ringGrow = popU < 0.45f ? Mathf.Lerp(1f, 1.7f, popU / 0.45f) : Mathf.Lerp(1.7f, 2.1f, (popU - 0.45f) / 0.55f);
+            skidRing.Scale = new Vector2(ringGrow, ringGrow);
+            skidRing.Modulate = new Color(0.7f, 1f, 0.78f, fade);
+        }
     }
 
     private static void BounceWalls(DanmakuInkletRuntime runtime)
