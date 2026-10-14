@@ -258,16 +258,16 @@ internal static class DanmakuInkletRain
         DanmakuBullet? absorb = null;
         foreach (var drop in drops)
         {
-            var runtime = drop.InkletRuntime;
-            var rain = runtime?.Rain;
-            if (runtime == null || rain == null)
+            var dropRuntime = drop.InkletRuntime;
+            var rain = dropRuntime?.Rain;
+            if (dropRuntime == null || rain == null)
                 continue;
 
             rain.Alpha += 0.1f;
             rain.Speed += Gravity;
             rain.Dist -= rain.Speed;
-            runtime.Center = BallCenter(ball) + LengthDir(rain.Dist, rain.Angle);
-            ApplyDropAabb(drop, runtime.Center, rain.Angle + 180f);
+            dropRuntime.Center = BallCenter(ball) + LengthDir(rain.Dist, rain.Angle);
+            ApplyDropAabb(drop, dropRuntime.Center, rain.Angle + 180f);
             if (rain.Dist <= AbsorbRadius(state.Size))
                 absorb = drop;
         }

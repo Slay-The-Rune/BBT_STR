@@ -814,9 +814,8 @@ internal static class DanmakuInkletPattern
 
     private static bool RayExit(Rect2 rect, Vector2 origin, Vector2 direction, out Vector2 hit)
     {
-        hit = origin;
         var best = float.PositiveInfinity;
-        var found = false;
+        Vector2? chosen = null;
 
         void Consider(float t, Vector2 point)
         {
@@ -828,8 +827,7 @@ internal static class DanmakuInkletPattern
                 return;
 
             best = t;
-            hit = point;
-            found = true;
+            chosen = point;
         }
 
         if (Mathf.Abs(direction.X) > 0.0001f)
@@ -848,7 +846,8 @@ internal static class DanmakuInkletPattern
             Consider(tTop, new Vector2(origin.X + direction.X * tTop, rect.Position.Y));
         }
 
-        return found;
+        hit = chosen ?? origin;
+        return chosen.HasValue;
     }
 
     private static Vector2 AimSoulCenter(DanmakuArena? arena)
