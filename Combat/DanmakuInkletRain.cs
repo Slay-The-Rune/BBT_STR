@@ -286,8 +286,8 @@ internal static class DanmakuInkletRain
         {
             var origin = new Vector2(9f, 9f);
             node.Position = runtime.Center - origin;
-            var alpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
-            node.Modulate = new Color(1f, 1f, 1f, alpha);
+            var splinterAlpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
+            node.Modulate = new Color(1f, 1f, 1f, splinterAlpha);
             var pulse = 1f + 0.1f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 16f + runtime.Number);
             node.Scale = new Vector2(pulse, 2.05f - pulse);
             node.Rotation = runtime.Velocity.LengthSquared() > 1f
@@ -301,8 +301,8 @@ internal static class DanmakuInkletRain
             if (_bursting)
             {
                 var pop = Mathf.Clamp(_burstAge / BurstPopSeconds, 0f, 1f);
-                var scale = rain.Size / BallScaleDivisor * Mathf.Lerp(1f, 1.75f, pop);
-                node.Scale = new Vector2(scale * Mathf.Lerp(1f, 1.35f, pop), scale * Mathf.Lerp(1f, 0.45f, pop));
+                var popScale = rain.Size / BallScaleDivisor * Mathf.Lerp(1f, 1.75f, pop);
+                node.Scale = new Vector2(popScale * Mathf.Lerp(1f, 1.35f, pop), popScale * Mathf.Lerp(1f, 0.45f, pop));
                 node.Modulate = new Color(1f, 1f, 1f, 1f - pop);
                 node.Position = runtime.Center - BallOrigin;
                 node.Rotation = 0f;
