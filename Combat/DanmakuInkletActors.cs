@@ -220,7 +220,7 @@ internal sealed class DanmakuInkletActor
         const float tex = 64f;
         glow.Scale = Vector2.One * (haloDiameterPx / tex / parentScale);
         glow.Modulate = new Color(0.28f, 1f, 0.42f, 0.8f);
-        ring.Scale = Vector2.One * (haloDiameterPx * 0.72f / tex / parentScale);
+        ring.Scale = Vector2.One * (haloDiameterPx * 0.64f / tex / parentScale);
     }
 
     internal void ClearDiveAura()

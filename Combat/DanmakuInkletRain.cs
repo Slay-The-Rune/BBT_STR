@@ -575,7 +575,7 @@ internal static class DanmakuInkletRain
         node.AddChildSafely(MakeDisc(
             "Ring",
             DanmakuInkletBallBullet.RingTexture(),
-            new Vector2(54f, 54f),
+            new Vector2(48f, 48f),
             BallOrigin,
             DanmakuInkletBallBullet.InkGreen,
             null));
@@ -598,8 +598,9 @@ internal static class DanmakuInkletRain
     private static void AddRaindropLayers(Control node, Vector2 spriteSize)
     {
         var texture = DropTexture() ?? DanmakuInkletBallBullet.CircleTexture();
-        var center = spriteSize * 0.5f;
-        var glowSize = new Vector2(spriteSize.X * 2.05f, spriteSize.Y * 2.8f);
+        var pivot = new Vector2(16f, 4f);
+        var dropSize = new Vector2(spriteSize.X * 0.68f, spriteSize.Y * 1.55f);
+        var glowSize = dropSize + new Vector2(6f, 6f);
         node.AddChildSafely(new TextureRect
         {
             Name = "Glow",
@@ -609,7 +610,7 @@ internal static class DanmakuInkletRain
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = glowSize,
-            Position = center - glowSize * 0.5f,
+            Position = pivot - glowSize * 0.5f,
             Modulate = new Color(0.32f, 1f, 0.45f, 0.95f),
         });
         node.AddChildSafely(new TextureRect
@@ -619,7 +620,8 @@ internal static class DanmakuInkletRain
             Texture = texture,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = spriteSize,
+            Size = dropSize,
+            Position = pivot - dropSize * 0.5f,
             Modulate = new Color(0.08f, 0.18f, 0.1f, 1f),
         });
     }

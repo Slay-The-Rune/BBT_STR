@@ -261,7 +261,7 @@ internal static class DanmakuInkletBallBullet
             Size = haloSize,
             Position = (size - haloSize) * 0.5f,
         });
-        var ringSize = size * 1.34f;
+        var ringSize = size * 1.2f;
         node.AddChildSafely(new TextureRect
         {
             Name = "Ring",
@@ -646,8 +646,8 @@ internal static class DanmakuInkletBallBullet
             for (var x = 0; x < size; x++)
             {
                 var t = new Vector2(x - center, y - center).Length() / radius;
-                var outer = Mathf.Clamp((1.02f - t) / 0.14f, 0f, 1f);
-                var inner = Mathf.Clamp((t - 0.62f) / 0.14f, 0f, 1f);
+                var outer = Mathf.Clamp((1f - t) / 0.07f, 0f, 1f);
+                var inner = Mathf.Clamp((t - 0.84f) / 0.07f, 0f, 1f);
                 var alpha = outer * inner;
                 alpha *= alpha * (3f - 2f * alpha);
                 image.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
