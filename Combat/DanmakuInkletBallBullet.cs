@@ -77,7 +77,19 @@ internal static class DanmakuInkletBallBullet
 
     private static Texture2D? _circle;
 
+    private static Texture2D? _body;
+
+    private static Texture2D? _glow;
+
+    private static Texture2D? _ring;
+
     private static CanvasItemMaterial? _additive;
+
+    internal static readonly Color InkCore = new(0.035f, 0.045f, 0.038f, 1f);
+
+    internal static readonly Color InkGreen = new(0.2f, 0.86f, 0.32f, 1f);
+
+    internal static readonly Color InkGreenHot = new(0.5f, 1f, 0.55f, 1f);
 
     internal static bool PhysicsActive { get; set; }
 
@@ -235,30 +247,38 @@ internal static class DanmakuInkletBallBullet
             ZIndex = runtime?.Cue == true ? 2 : 1,
         };
 
-        if (runtime?.Cue == true)
+        var cue = runtime?.Cue == true;
+        var haloSize = size * (cue ? 2.35f : 2.05f);
+        node.AddChildSafely(new TextureRect
         {
-            var haloSize = size * 1.9f;
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Halo",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = CircleTexture(),
-                Material = AdditiveMaterial(),
-                Modulate = new Color(0.7f, 0.92f, 1f, 0.8f),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = haloSize,
-                Position = (size - haloSize) * 0.5f,
-            });
-        }
-
-        var tint = new Color(0.02f, 0.02f, 0.03f);
+            Name = "Halo",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = GlowTexture(),
+            Material = AdditiveMaterial(),
+            Modulate = cue ? new Color(0.55f, 1f, 0.62f, 0.9f) : new Color(0.28f, 1f, 0.42f, 0.8f),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = haloSize,
+            Position = (size - haloSize) * 0.5f,
+        });
+        var ringSize = size * 1.34f;
+        node.AddChildSafely(new TextureRect
+        {
+            Name = "Ring",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = RingTexture(),
+            Modulate = cue ? InkGreenHot : InkGreen,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = ringSize,
+            Position = (size - ringSize) * 0.5f,
+        });
         node.AddChildSafely(new TextureRect
         {
             Name = "Sprite",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = CircleTexture(),
-            Modulate = tint,
+            Texture = InkBodyTexture(),
+            Modulate = Colors.White,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = size,
@@ -300,8 +320,10 @@ internal static class DanmakuInkletBallBullet
         if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
             return;
 
-        var pulse = 0.4f + 0.45f * (0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 6.5f));
-        halo.Modulate = new Color(0.7f, 0.92f, 1f, pulse);
+        var cue = data.InkletRuntime?.Cue == true;
+        var wave = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * (cue ? 7.2f : 5.4f));
+        var alpha = (cue ? 0.72f : 0.58f) + (cue ? 0.28f : 0.22f) * wave;
+        halo.Modulate = new Color(0.4f, 1f, 0.5f, alpha);
     }
 
     private static DanmakuBullet Spawn(
@@ -554,7 +576,89 @@ internal static class DanmakuInkletBallBullet
         return _circle;
     }
 
-    private static CanvasItemMaterial AdditiveMaterial()
+    internal static Texture2D InkBodyTexture()
+    {
+        if (_body != null && GodotObject.IsInstanceValid(_body))
+            return _body;
+
+        const int size = 64;
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        var center = (size - 1) * 0.5f;
+        var radius = center - 0.25f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var distance = new Vector2(x - center, y - center).Length();
+                var alpha = Mathf.Clamp(radius - distance + 0.75f, 0f, 1f);
+                var shade = Mathf.Pow(1f - Mathf.Clamp(distance / radius, 0f, 1f), 1.35f);
+                image.SetPixel(
+                    x,
+                    y,
+                    new Color(
+                        Mathf.Lerp(0.02f, 0.15f, shade),
+                        Mathf.Lerp(0.045f, 0.3f, shade),
+                        Mathf.Lerp(0.03f, 0.14f, shade),
+                        alpha));
+            }
+        }
+
+        _body = ImageTexture.CreateFromImage(image);
+        return _body;
+    }
+
+    internal static Texture2D GlowTexture()
+    {
+        if (_glow != null && GodotObject.IsInstanceValid(_glow))
+            return _glow;
+
+        const int size = 64;
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        var center = (size - 1) * 0.5f;
+        var radius = center;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var t = Mathf.Clamp(new Vector2(x - center, y - center).Length() / radius, 0f, 1f);
+                var alpha = 1f - t;
+                alpha *= alpha;
+                alpha *= alpha;
+                image.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
+        _glow = ImageTexture.CreateFromImage(image);
+        return _glow;
+    }
+
+    internal static Texture2D RingTexture()
+    {
+        if (_ring != null && GodotObject.IsInstanceValid(_ring))
+            return _ring;
+
+        const int size = 64;
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        var center = (size - 1) * 0.5f;
+        var radius = center - 0.5f;
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var t = new Vector2(x - center, y - center).Length() / radius;
+                var outer = Mathf.Clamp((1.02f - t) / 0.14f, 0f, 1f);
+                var inner = Mathf.Clamp((t - 0.62f) / 0.14f, 0f, 1f);
+                var alpha = outer * inner;
+                alpha *= alpha * (3f - 2f * alpha);
+                image.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
+        _ring = ImageTexture.CreateFromImage(image);
+        return _ring;
+    }
+
+    internal static CanvasItemMaterial AdditiveMaterial()
     {
         _additive ??= new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
         return _additive;

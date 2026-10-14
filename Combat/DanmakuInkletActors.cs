@@ -11,6 +11,10 @@ internal sealed class DanmakuInkletActor
 {
     private Tween? _tween;
 
+    private Sprite2D? _diveGlow;
+
+    private Sprite2D? _diveRing;
+
     private DanmakuInkletActor(
         MonsterModel monster,
         Node2D body,
@@ -177,8 +181,59 @@ internal sealed class DanmakuInkletActor
         }
     }
 
+    internal void SetDiveAura(float haloDiameterPx)
+    {
+        if (!GodotObject.IsInstanceValid(Body))
+            return;
+
+        var glow = _diveGlow;
+        if (glow == null || !GodotObject.IsInstanceValid(glow))
+        {
+            glow = new Sprite2D
+            {
+                Name = "InkletDiveGlow",
+                Texture = DanmakuInkletBallBullet.GlowTexture(),
+                Centered = true,
+                Material = DanmakuInkletBallBullet.AdditiveMaterial(),
+                ZIndex = -2,
+            };
+            _diveGlow = glow;
+            Body.AddChild(glow);
+        }
+
+        var ring = _diveRing;
+        if (ring == null || !GodotObject.IsInstanceValid(ring))
+        {
+            ring = new Sprite2D
+            {
+                Name = "InkletDiveRing",
+                Texture = DanmakuInkletBallBullet.RingTexture(),
+                Centered = true,
+                ZIndex = -1,
+                Modulate = new Color(0.25f, 0.95f, 0.38f, 0.95f),
+            };
+            _diveRing = ring;
+            Body.AddChild(ring);
+        }
+
+        var parentScale = Mathf.Max(0.05f, Mathf.Abs(Body.Scale.X));
+        const float tex = 64f;
+        glow.Scale = Vector2.One * (haloDiameterPx / tex / parentScale);
+        glow.Modulate = new Color(0.28f, 1f, 0.42f, 0.8f);
+        ring.Scale = Vector2.One * (haloDiameterPx * 0.72f / tex / parentScale);
+    }
+
+    internal void ClearDiveAura()
+    {
+        FreeSprite(_diveGlow);
+        FreeSprite(_diveRing);
+        _diveGlow = null;
+        _diveRing = null;
+    }
+
     internal void RestoreImmediate()
     {
+        ClearDiveAura();
         if (!GodotObject.IsInstanceValid(Body))
             return;
 
@@ -220,6 +275,12 @@ internal sealed class DanmakuInkletActor
             body.ZIndex,
             body.ZAsRelative,
             bounds);
+    }
+
+    private static void FreeSprite(Sprite2D? sprite)
+    {
+        if (sprite != null && GodotObject.IsInstanceValid(sprite))
+            sprite.QueueFree();
     }
 
     private static Node? FindSpine(Node node)

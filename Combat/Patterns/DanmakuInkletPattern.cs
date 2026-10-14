@@ -217,11 +217,11 @@ internal static class DanmakuInkletPattern
 
             flights.Add(actor.TweenTo(
                 destination,
-                actor.ScaleFor(100f),
+                actor.ScaleFor(108f),
                 rotation,
-                0.32f,
+                0.48f,
                 Tween.EaseType.Out,
-                Tween.TransitionType.Expo));
+                Tween.TransitionType.Back));
         }
 
         if (flights.Count > 0)
@@ -242,6 +242,8 @@ internal static class DanmakuInkletPattern
         Rect2 bounds,
         List<DanmakuInkletActor> actors)
     {
+        var center = bounds.GetCenter();
+        var centerGlobal = DanmakuCoordBridge.TryBulletFieldToGlobal(center);
         var flash = new ColorRect
         {
             Name = "InkletFlash",
@@ -250,46 +252,141 @@ internal static class DanmakuInkletPattern
             Size = bounds.Size,
             Modulate = new Color(1f, 1f, 1f, 0f),
             ZAsRelative = false,
-            ZIndex = 60,
+            ZIndex = 50,
         };
         field.Node.AddChildSafely(flash);
-        foreach (var actor in actors)
+
+        var bloom = new TextureRect
         {
-            if (GodotObject.IsInstanceValid(actor.Body))
-                actor.Body.Modulate = new Color(3f, 3f, 3f, 1f);
+            Name = "InkletBloom",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = DanmakuInkletBallBullet.GlowTexture(),
+            Material = DanmakuInkletBallBullet.AdditiveMaterial(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = new Vector2(220f, 220f),
+            PivotOffset = new Vector2(110f, 110f),
+            Position = center - new Vector2(110f, 110f),
+            Scale = new Vector2(0.2f, 0.2f),
+            Modulate = new Color(0.35f, 1f, 0.48f, 0f),
+            ZAsRelative = false,
+            ZIndex = 62,
+        };
+        field.Node.AddChildSafely(bloom);
+
+        var orb = DanmakuInkletRain.CreateBirthOrb(center);
+        field.Node.AddChildSafely(orb);
+
+        var posed = new List<(DanmakuInkletActor Actor, Vector2 Start, Vector2 Scale, float Rotation, float Spin)>();
+        for (var i = 0; i < actors.Count; i++)
+        {
+            var actor = actors[i];
+            if (!GodotObject.IsInstanceValid(actor.Body))
+                continue;
+
+            posed.Add((
+                actor,
+                actor.Body.GlobalPosition,
+                actor.Body.Scale,
+                actor.Body.Rotation,
+                i % 2 == 0 ? 1.15f : -1.15f));
         }
 
-        const float up = 0.06f;
-        const float down = 0.1f;
+        const float duration = 0.58f;
         var elapsed = 0f;
-        while (elapsed < up + down)
+        while (elapsed < duration)
         {
             var (ok, delta) = await StepAsync(field, slip: false);
             if (!ok)
             {
-                if (GodotObject.IsInstanceValid(flash))
-                    flash.QueueFree();
+                FreeIfLive(flash);
+                FreeIfLive(bloom);
+                FreeIfLive(orb);
                 return false;
             }
 
             elapsed += delta;
-            var alpha = elapsed <= up ? elapsed / up : 1f - (elapsed - up) / down;
-            flash.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(alpha, 0f, 1f));
+            var u = Mathf.Clamp(elapsed / duration, 0f, 1f);
+            float alpha;
+            if (u < 0.16f)
+                alpha = EaseOutCubic(u / 0.16f) * 0.1f;
+            else if (u < 0.28f)
+                alpha = Mathf.Lerp(0.1f, 0.5f, EaseOutCubic((u - 0.16f) / 0.12f));
+            else
+                alpha = Mathf.Lerp(0.5f, 0.16f, EaseInOutCubic((u - 0.28f) / 0.72f));
+            flash.Modulate = new Color(1f, 1f, 1f, alpha);
+
+            var bloomU = Mathf.Clamp(elapsed / duration, 0f, 1f);
+            bloom.Scale = Vector2.One * Mathf.Lerp(0.22f, 1.55f, EaseOutCubic(bloomU));
+            bloom.Modulate = new Color(0.35f, 1f, 0.48f, Mathf.Sin(bloomU * Mathf.Pi) * 0.8f);
+
+            var orbEase = EaseOutBack(Mathf.Clamp(elapsed / 0.5f, 0f, 1f));
+            var orbScale = 0.5f * Mathf.Lerp(0.08f, 1f, orbEase);
+            orb.Scale = new Vector2(orbScale, orbScale);
+
+            var gather = EaseInCubic(Mathf.Clamp((elapsed - 0.06f) / 0.38f, 0f, 1f));
+            var squash = 1f + 0.22f * Mathf.Sin(gather * Mathf.Pi);
+            foreach (var pose in posed)
+            {
+                if (!GodotObject.IsInstanceValid(pose.Actor.Body))
+                    continue;
+
+                var body = pose.Actor.Body;
+                var target = centerGlobal ?? pose.Start;
+                body.GlobalPosition = pose.Start.Lerp(target, gather);
+                body.Rotation = pose.Rotation + gather * pose.Spin;
+                var shrink = Mathf.Lerp(1f, 0.05f, gather);
+                body.Scale = new Vector2(
+                    pose.Scale.X * shrink * squash,
+                    pose.Scale.Y * shrink * (2f - squash));
+                body.Modulate = new Color(1.7f, 1.7f, 1.7f).Lerp(new Color(0.35f, 1.35f, 0.48f), gather);
+            }
         }
 
-        if (GodotObject.IsInstanceValid(flash))
-            flash.QueueFree();
-
-        foreach (var actor in actors)
+        foreach (var pose in posed)
         {
-            if (!GodotObject.IsInstanceValid(actor.Body))
+            if (!GodotObject.IsInstanceValid(pose.Actor.Body))
                 continue;
 
-            actor.Body.Visible = false;
-            actor.Body.Modulate = actor.HomeModulate;
+            pose.Actor.Body.Visible = false;
+            pose.Actor.Body.Modulate = pose.Actor.HomeModulate;
         }
 
+        orb.Visible = false;
+        bloom.Visible = false;
+        FreeIfLive(orb);
+        FreeIfLive(bloom);
+        DanmakuInkletRain.KeepAfterglow(flash);
         return true;
+    }
+
+    private static void FreeIfLive(Node node)
+    {
+        if (GodotObject.IsInstanceValid(node))
+            node.QueueFree();
+    }
+
+    private static float EaseInCubic(float t) => t * t * t;
+
+    private static float EaseOutCubic(float t)
+    {
+        var u = 1f - Mathf.Clamp(t, 0f, 1f);
+        return 1f - u * u * u;
+    }
+
+    private static float EaseInOutCubic(float t)
+    {
+        t = Mathf.Clamp(t, 0f, 1f);
+        return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) / 2f;
+    }
+
+    private static float EaseOutBack(float t)
+    {
+        t = Mathf.Clamp(t, 0f, 1f);
+        const float c1 = 1.70158f;
+        const float c3 = c1 + 1f;
+        var u = t - 1f;
+        return 1f + c3 * u * u * u + c1 * u * u;
     }
 
     private static async Task ReturnHomeAsync(List<DanmakuInkletActor> actors, Vector2 center)
@@ -657,6 +754,7 @@ internal static class DanmakuInkletPattern
             ? velocity.Angle() + Mathf.Pi * 0.5f
             : GodotObject.IsInstanceValid(actor.Body) ? actor.Body.Rotation : 0f;
         actor.Place(center, rotation, scale);
+        actor.SetDiveAura(150f);
         if (runtime == null)
             return;
 
@@ -669,6 +767,7 @@ internal static class DanmakuInkletPattern
         if (!GodotObject.IsInstanceValid(actor.Body))
             return;
 
+        actor.ClearDiveAura();
         actor.Body.Visible = true;
         actor.Body.Modulate = actor.HomeModulate;
         actor.Body.Rotation = actor.HomeRotation;

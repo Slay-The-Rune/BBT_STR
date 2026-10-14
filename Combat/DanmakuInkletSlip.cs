@@ -62,7 +62,7 @@ internal static class DanmakuInkletSlip
             return;
 
         if (_last is { } from)
-            Segments.Add(new Segment(from, fieldPoint, CreateLine(from, fieldPoint)));
+            Segments.Add(CreateSegment(from, fieldPoint));
 
         _last = fieldPoint;
     }
@@ -79,12 +79,16 @@ internal static class DanmakuInkletSlip
             var alpha = Mathf.Clamp(1f - segment.Age / LifetimeSeconds, 0f, 1f);
             if (GodotObject.IsInstanceValid(segment.Line))
                 segment.Line.Modulate = new Color(1f, 1f, 1f, alpha);
+            if (GodotObject.IsInstanceValid(segment.Glow))
+                segment.Glow.Modulate = new Color(1f, 1f, 1f, alpha * 0.85f);
 
             if (segment.Age < LifetimeSeconds)
                 continue;
 
             if (GodotObject.IsInstanceValid(segment.Line))
                 segment.Line.QueueFree();
+            if (GodotObject.IsInstanceValid(segment.Glow))
+                segment.Glow.QueueFree();
             Segments.RemoveAt(i);
         }
     }
@@ -156,12 +160,19 @@ internal static class DanmakuInkletSlip
         return point.DistanceTo(a + span * t);
     }
 
-    private static Line2D CreateLine(Vector2 a, Vector2 b)
+    private static Segment CreateSegment(Vector2 a, Vector2 b)
+    {
+        var glow = MakeLine(a, b, HalfWidthPx * 3.6f, new Color(0.12f, 0.72f, 0.24f, 1f));
+        var line = MakeLine(a, b, HalfWidthPx * 1.45f, new Color(0.62f, 1f, 0.58f, 1f));
+        return new Segment(a, b, line, glow);
+    }
+
+    private static Line2D MakeLine(Vector2 a, Vector2 b, float width, Color color)
     {
         var line = new Line2D
         {
-            Width = HalfWidthPx * 2f,
-            DefaultColor = new Color(0.78f, 0.86f, 1f, 0.72f),
+            Width = width,
+            DefaultColor = color,
             BeginCapMode = Line2D.LineCapMode.Round,
             EndCapMode = Line2D.LineCapMode.Round,
             Antialiased = true,
@@ -172,13 +183,15 @@ internal static class DanmakuInkletSlip
         return line;
     }
 
-    private sealed class Segment(Vector2 a, Vector2 b, Line2D line)
+    private sealed class Segment(Vector2 a, Vector2 b, Line2D line, Line2D glow)
     {
         internal Vector2 A { get; } = a;
 
         internal Vector2 B { get; } = b;
 
         internal Line2D Line { get; } = line;
+
+        internal Line2D Glow { get; } = glow;
 
         internal float Age { get; set; }
     }

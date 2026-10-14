@@ -73,7 +73,7 @@ internal static class DanmakuInkletRain
 
     private static readonly List<Splash> Splashes = [];
 
-    private static Texture2D? _ballTexture;
+    private static readonly List<Streak> BirthStreaks = [];
 
     private static Texture2D? _dropTexture;
 
@@ -81,12 +81,41 @@ internal static class DanmakuInkletRain
 
     private static Control? _splashHost;
 
+    private static Node2D? _birthRoot;
+
+    private static CanvasItem? _afterglow;
+
+    private static CanvasItem? _pendingAfterglow;
+
     private static bool _active;
+
+    private static float _introAge;
 
     internal static bool IsFinished { get; private set; }
 
+    internal static void KeepAfterglow(CanvasItem flash) => _pendingAfterglow = flash;
+
+    internal static Control CreateBirthOrb(Vector2 center)
+    {
+        var node = new Control
+        {
+            Name = "InkletBirthOrb",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = new Vector2(BallSpriteWidth, BallSpriteWidth),
+            PivotOffset = BallOrigin,
+            Position = center - BallOrigin,
+            Scale = new Vector2(0.04f, 0.04f),
+            ZAsRelative = false,
+            ZIndex = 70,
+        };
+        AddRainballLayers(node);
+        return node;
+    }
+
     internal static bool Begin(DanmakuBulletField field, Vector2 center, int damage, MonsterModel source)
     {
+        var afterglow = _pendingAfterglow;
+        _pendingAfterglow = null;
         Clear();
         var state = new DanmakuInkletRainState
         {
@@ -104,8 +133,14 @@ internal static class DanmakuInkletRain
         };
         var ball = DanmakuInkletBallBullet.TrySpawn(field, runtime, new Vector2(BallSpriteWidth, BallSpriteWidth), damage, source);
         if (ball == null)
+        {
+            FreeNode(afterglow);
             return false;
+        }
 
+        _afterglow = afterglow != null && GodotObject.IsInstanceValid(afterglow) ? afterglow : null;
+        _introAge = 0f;
+        SpawnBirth(field, center);
         _splashHost = new Control
         {
             Name = "InkletRainSplash",
@@ -122,10 +157,16 @@ internal static class DanmakuInkletRain
     {
         _active = false;
         IsFinished = false;
+        _introAge = 0f;
         Splashes.Clear();
+        BirthStreaks.Clear();
         if (_splashHost != null && GodotObject.IsInstanceValid(_splashHost))
             _splashHost.QueueFree();
         _splashHost = null;
+        FreeNode(_birthRoot);
+        _birthRoot = null;
+        FreeNode(_afterglow);
+        _afterglow = null;
     }
 
     internal static bool UsesPreciseHit(DanmakuBullet bullet) =>
@@ -149,6 +190,9 @@ internal static class DanmakuInkletRain
     {
         if (!_active || IsFinished || delta <= 0f)
             return;
+
+        _introAge += delta;
+        FadeBirth();
 
         DanmakuBullet? ball = null;
         field.ForEachUnconsumed(bullet =>
@@ -188,27 +232,10 @@ internal static class DanmakuInkletRain
             PivotOffset = origin,
             ZIndex = rainball ? 2 : 1,
         };
-        var texture = rainball ? BallTexture() : DropTexture();
-        node.AddChildSafely(new TextureRect
-        {
-            Name = "Sprite",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = texture,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = spriteSize,
-            Modulate = Colors.White,
-        });
-        if (texture == null)
-        {
-            node.AddChildSafely(new ColorRect
-            {
-                Name = "Fallback",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Color = new Color(0.94f, 0.94f, 0.94f, rainball ? 1f : 0f),
-                Size = spriteSize,
-            });
-        }
+        if (rainball)
+            AddRainballLayers(node);
+        else
+            AddRaindropLayers(node, spriteSize);
 
         SyncVisual(node, data);
         return node;
@@ -223,10 +250,15 @@ internal static class DanmakuInkletRain
 
         if (runtime.Kind == DanmakuInkletBallKind.Rainball)
         {
-            var scale = rain.Size / BallScaleDivisor;
+            var settle = Mathf.Clamp(_introAge / 0.28f, 0f, 1f);
+            var mul = 1f + 0.12f * Mathf.Sin(settle * Mathf.Pi);
+            var scale = rain.Size / BallScaleDivisor * mul;
             node.Scale = new Vector2(scale, scale);
             node.Rotation = 0f;
             node.Position = runtime.Center - BallOrigin;
+            var bob = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f);
+            if (node.GetNodeOrNull<CanvasItem>("Glow") is { } glow)
+                glow.Modulate = new Color(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
             return;
         }
 
@@ -235,9 +267,9 @@ internal static class DanmakuInkletRain
         node.Position = runtime.Center - DropOrigin;
         var alpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
         if (node.GetNodeOrNull<CanvasItem>("Sprite") is { } sprite)
-            sprite.Modulate = new Color(1f, 1f, 1f, alpha);
-        if (node.GetNodeOrNull<CanvasItem>("Fallback") is { } fallback)
-            fallback.Modulate = new Color(1f, 1f, 1f, alpha);
+            sprite.Modulate = new Color(0.08f, 0.18f, 0.1f, alpha);
+        if (node.GetNodeOrNull<CanvasItem>("Glow") is { } dropGlow)
+            dropGlow.Modulate = new Color(0.32f, 1f, 0.45f, alpha * 0.95f);
     }
 
     private static void StepFrame(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
@@ -365,6 +397,13 @@ internal static class DanmakuInkletRain
             Rotation = -Mathf.DegToRad(gmAngle),
             Position = origin - SplashOrigin,
         };
+        node.AddChildSafely(MakeDisc(
+            "Glow",
+            DanmakuInkletBallBullet.GlowTexture(),
+            new Vector2(72f, 72f),
+            SplashOrigin,
+            new Color(0.28f, 1f, 0.42f, 0.55f),
+            DanmakuInkletBallBullet.AdditiveMaterial()));
         var texture = SplashTexture(0);
         node.AddChildSafely(new TextureRect
         {
@@ -374,17 +413,17 @@ internal static class DanmakuInkletRain
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = SplashSpriteSize,
+            Modulate = new Color(0.45f, 1f, 0.55f, 0.95f),
         });
         if (texture == null)
         {
-            node.AddChildSafely(new ColorRect
-            {
-                Name = "Fallback",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Color = new Color(0.94f, 0.94f, 0.94f, 0.85f),
-                Size = new Vector2(16f, 40f),
-                Position = new Vector2(16f, 4f),
-            });
+            node.AddChildSafely(MakeDisc(
+                "Fallback",
+                DanmakuInkletBallBullet.CircleTexture(),
+                new Vector2(18f, 18f),
+                SplashOrigin,
+                DanmakuInkletBallBullet.InkCore,
+                null));
         }
 
         _splashHost.AddChildSafely(node);
@@ -524,7 +563,200 @@ internal static class DanmakuInkletRain
         return new Rect2(min, max - min);
     }
 
-    private static Texture2D? BallTexture() => Load(DanmakuBulletAssets.InkletRainBall, ref _ballTexture);
+    private static void AddRainballLayers(Control node)
+    {
+        node.AddChildSafely(MakeDisc(
+            "Glow",
+            DanmakuInkletBallBullet.GlowTexture(),
+            new Vector2(118f, 118f),
+            BallOrigin,
+            new Color(0.3f, 1f, 0.42f, 0.62f),
+            DanmakuInkletBallBullet.AdditiveMaterial()));
+        node.AddChildSafely(MakeDisc(
+            "Ring",
+            DanmakuInkletBallBullet.RingTexture(),
+            new Vector2(54f, 54f),
+            BallOrigin,
+            DanmakuInkletBallBullet.InkGreen,
+            null));
+        node.AddChildSafely(MakeDisc(
+            "Core",
+            DanmakuInkletBallBullet.InkBodyTexture(),
+            new Vector2(BallSpriteWidth, BallSpriteWidth),
+            BallOrigin,
+            Colors.White,
+            null));
+        node.AddChildSafely(MakeDisc(
+            "Spec",
+            DanmakuInkletBallBullet.GlowTexture(),
+            new Vector2(14f, 14f),
+            BallOrigin + new Vector2(-7f, -8f),
+            new Color(0.75f, 1f, 0.78f, 0.42f),
+            null));
+    }
+
+    private static void AddRaindropLayers(Control node, Vector2 spriteSize)
+    {
+        var texture = DropTexture() ?? DanmakuInkletBallBullet.CircleTexture();
+        var center = spriteSize * 0.5f;
+        var glowSize = new Vector2(spriteSize.X * 2.05f, spriteSize.Y * 2.8f);
+        node.AddChildSafely(new TextureRect
+        {
+            Name = "Glow",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture,
+            Material = DanmakuInkletBallBullet.AdditiveMaterial(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = glowSize,
+            Position = center - glowSize * 0.5f,
+            Modulate = new Color(0.32f, 1f, 0.45f, 0.95f),
+        });
+        node.AddChildSafely(new TextureRect
+        {
+            Name = "Sprite",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = spriteSize,
+            Modulate = new Color(0.08f, 0.18f, 0.1f, 1f),
+        });
+    }
+
+    private static TextureRect MakeDisc(
+        string name,
+        Texture2D texture,
+        Vector2 size,
+        Vector2 center,
+        Color modulate,
+        CanvasItemMaterial? material)
+    {
+        return new TextureRect
+        {
+            Name = name,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture,
+            Material = material,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = size,
+            Position = center - size * 0.5f,
+            Modulate = modulate,
+        };
+    }
+
+    private static void SpawnBirth(DanmakuBulletField field, Vector2 center)
+    {
+        FreeNode(_birthRoot);
+        BirthStreaks.Clear();
+        var root = new Node2D
+        {
+            Name = "InkletBirth",
+            ZIndex = 46,
+        };
+        field.Node.AddChildSafely(root);
+        _birthRoot = root;
+
+        var wave = new Sprite2D
+        {
+            Name = "Wave",
+            Texture = DanmakuInkletBallBullet.GlowTexture(),
+            Centered = true,
+            Position = center,
+            Material = DanmakuInkletBallBullet.AdditiveMaterial(),
+            Modulate = new Color(0.3f, 1f, 0.45f, 0.7f),
+        };
+        root.AddChildSafely(wave);
+        var ring = new Sprite2D
+        {
+            Name = "WaveRing",
+            Texture = DanmakuInkletBallBullet.RingTexture(),
+            Centered = true,
+            Position = center,
+            Modulate = DanmakuInkletBallBullet.InkGreenHot,
+        };
+        root.AddChildSafely(ring);
+
+        const int count = 8;
+        var spin = (float)Random.Shared.NextDouble() * Mathf.Tau;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = new Vector2(Mathf.Cos(spin), Mathf.Sin(spin));
+            spin += Mathf.Tau / count;
+            var line = new Line2D
+            {
+                Width = 3.5f,
+                DefaultColor = new Color(0.55f, 1f, 0.5f, 0.95f),
+                BeginCapMode = Line2D.LineCapMode.Round,
+                EndCapMode = Line2D.LineCapMode.Round,
+                Antialiased = true,
+            };
+            line.AddPoint(center + direction * 14f);
+            line.AddPoint(center + direction * 28f);
+            root.AddChildSafely(line);
+            BirthStreaks.Add(new Streak(line, center, direction, 36f + (i % 3) * 16f));
+        }
+    }
+
+    private static void FadeBirth()
+    {
+        var streakU = Mathf.Clamp(_introAge / 0.42f, 0f, 1f);
+        var streakEase = 1f - Mathf.Pow(1f - streakU, 3f);
+        foreach (var streak in BirthStreaks)
+        {
+            if (!GodotObject.IsInstanceValid(streak.Line))
+                continue;
+
+            var reach = Mathf.Lerp(22f, streak.Length, streakEase);
+            streak.Line.SetPointPosition(0, streak.Origin + streak.Direction * 14f);
+            streak.Line.SetPointPosition(1, streak.Origin + streak.Direction * (14f + reach));
+            streak.Line.Modulate = new Color(1f, 1f, 1f, (1f - streakU) * (1f - streakU));
+        }
+
+        if (_birthRoot != null && GodotObject.IsInstanceValid(_birthRoot))
+        {
+            var waveU = Mathf.Clamp(_introAge / 0.4f, 0f, 1f);
+            var waveEase = 1f - Mathf.Pow(1f - waveU, 3f);
+            if (_birthRoot.GetNodeOrNull<Sprite2D>("Wave") is { } wave)
+            {
+                var diameter = Mathf.Lerp(28f, 168f, waveEase);
+                wave.Scale = Vector2.One * (diameter / 64f);
+                wave.Modulate = new Color(0.3f, 1f, 0.45f, (1f - waveU) * 0.7f);
+            }
+
+            if (_birthRoot.GetNodeOrNull<Sprite2D>("WaveRing") is { } waveRing)
+            {
+                var diameter = Mathf.Lerp(18f, 132f, waveEase);
+                waveRing.Scale = Vector2.One * (diameter / 64f);
+                waveRing.Modulate = new Color(0.55f, 1f, 0.58f, (1f - waveU) * 0.9f);
+            }
+
+            if (waveU >= 1f)
+            {
+                FreeNode(_birthRoot);
+                _birthRoot = null;
+                BirthStreaks.Clear();
+            }
+        }
+
+        if (_afterglow != null && GodotObject.IsInstanceValid(_afterglow))
+        {
+            var glowU = Mathf.Clamp(_introAge / 0.24f, 0f, 1f);
+            _afterglow.Modulate = new Color(1f, 1f, 1f, Mathf.Lerp(0.16f, 0f, glowU));
+            if (glowU >= 1f)
+            {
+                FreeNode(_afterglow);
+                _afterglow = null;
+            }
+        }
+    }
+
+    private static void FreeNode(Node? node)
+    {
+        if (node != null && GodotObject.IsInstanceValid(node))
+            node.QueueFree();
+    }
 
     private static Texture2D? DropTexture() => Load(DanmakuBulletAssets.InkletRaindrop, ref _dropTexture);
 
@@ -551,5 +783,16 @@ internal static class DanmakuInkletRain
         internal Control Node { get; } = node;
 
         internal int Frame { get; set; }
+    }
+
+    private sealed class Streak(Line2D line, Vector2 origin, Vector2 direction, float length)
+    {
+        internal Line2D Line { get; } = line;
+
+        internal Vector2 Origin { get; } = origin;
+
+        internal Vector2 Direction { get; } = direction;
+
+        internal float Length { get; } = length;
     }
 }
