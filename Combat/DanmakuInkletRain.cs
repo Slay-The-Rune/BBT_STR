@@ -288,6 +288,9 @@ internal static class DanmakuInkletRain
         else
             AddRaindropLayers(node, spriteSize);
 
+        if (rainball || splinter)
+            DanmakuInkletBallBullet.AttachInkRim(node, data.InkletRuntime);
+
         SyncVisual(node, data);
         return node;
     }
@@ -316,6 +319,7 @@ internal static class DanmakuInkletRain
             node.Rotation = runtime.Velocity.LengthSquared() > 1f
                 ? runtime.Velocity.Angle() + Mathf.Pi * 0.5f
                 : 0f;
+            DanmakuInkletBallBullet.SyncInkRim(node, runtime.Velocity.Length());
             return;
         }
 
@@ -341,6 +345,7 @@ internal static class DanmakuInkletRain
                     tautSpec.Modulate = new Color(1f, 1f, 1f, 0.3f + 0.65f * Mathf.Max(windU, hold));
                 if (node.GetNodeOrNull<CanvasItem>("Ring") is { } tautRing)
                     tautRing.Modulate = new Color(0.75f, 1f, 0.8f, 0.7f + 0.3f * hold);
+                DanmakuInkletBallBullet.SyncInkRim(node, RainDriftPx(rain.Siner));
                 return;
             }
 
@@ -369,6 +374,7 @@ internal static class DanmakuInkletRain
                 node.Rotation = 0f;
                 if (node.GetNodeOrNull<CanvasItem>("Glow") is { } popGlow)
                     popGlow.Modulate = new Color(0.95f, 1f, 0.95f, Mathf.Clamp(fade, 0f, 1f));
+                DanmakuInkletBallBullet.SyncInkRim(node, RainDriftPx(rain.Siner));
                 return;
             }
 
@@ -382,6 +388,7 @@ internal static class DanmakuInkletRain
             var bob = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f);
             if (node.GetNodeOrNull<CanvasItem>("Glow") is { } glow)
                 glow.Modulate = new Color(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
+            DanmakuInkletBallBullet.SyncInkRim(node, RainDriftPx(rain.Siner));
             return;
         }
 
@@ -779,6 +786,13 @@ internal static class DanmakuInkletRain
             if (splash.Node.GetNodeOrNull<TextureRect>("Sprite") is { } sprite)
                 sprite.Texture = SplashTexture(splash.Frame);
         }
+    }
+
+    private static float RainDriftPx(int siner)
+    {
+        var along = siner / 10f;
+        var slope = Mathf.Cos(along) * along + Mathf.Sin(along);
+        return Mathf.Abs(slope * 3f);
     }
 
     private static float HurtRadius(float size) => BallOpaqueRadius * (size / BallScaleDivisor);

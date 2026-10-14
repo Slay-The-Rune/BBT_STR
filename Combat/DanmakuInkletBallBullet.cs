@@ -88,6 +88,42 @@ internal static class DanmakuInkletBallBullet
 
     private static CanvasItemMaterial? _additive;
 
+    private const float InkRimPad = 1.34f;
+
+    private static readonly string[] InkRimNodes = ["Sprite", "Core", "Ring", "CueEdge"];
+
+    /// <summary>圆周随角度起伏。中心采样几乎不动，避免整颗球一起缩放。</summary>
+    private static readonly Shader InkRimShader = new()
+    {
+        Code =
+            """
+            shader_type canvas_item;
+            uniform float amp = 0.02;
+            uniform float seed = 0.0;
+            uniform float pad = 1.34;
+            void fragment() {
+                vec2 from_center = UV - vec2(0.5);
+                float radius = length(from_center);
+                float angle = atan(from_center.y, from_center.x);
+                float wobble = sin(angle * 3.0 + TIME * 2.6 + seed) * 0.45;
+                wobble += sin(angle * 5.0 - TIME * 3.4 + seed * 1.7) * 0.24;
+                wobble += sin(angle * 8.0 + TIME * 1.7 + seed * 0.37) * 0.17;
+                wobble += sin(angle * 2.0 + TIME * 5.2 + seed * 2.2) * 0.14;
+                float rim = smoothstep(0.02, 0.36, radius * pad);
+                float radial = 1.0 - wobble * amp * rim;
+                vec2 dir = radius > 0.001 ? from_center / radius : vec2(1.0, 0.0);
+                vec2 tangent = vec2(-dir.y, dir.x);
+                float slide = sin(angle * 4.0 - TIME * 2.2 + seed * 0.8) * amp * 0.22 * rim;
+                vec2 sample_uv = vec2(0.5) + (from_center * radial + tangent * slide * radius) * pad;
+                if (sample_uv.x < 0.0 || sample_uv.y < 0.0 || sample_uv.x > 1.0 || sample_uv.y > 1.0) {
+                    COLOR = vec4(0.0, 0.0, 0.0, 0.0);
+                } else {
+                    COLOR = texture(TEXTURE, sample_uv) * COLOR;
+                }
+            }
+            """,
+    };
+
     internal static readonly Color InkCore = new(0.035f, 0.045f, 0.038f, 1f);
 
     internal static readonly Color InkGreen = new(0.2f, 0.86f, 0.32f, 1f);
@@ -349,6 +385,7 @@ internal static class DanmakuInkletBallBullet
             node.AddChildSafely(label);
         }
 
+        AttachInkRim(node, runtime);
         return node;
     }
 
@@ -370,6 +407,14 @@ internal static class DanmakuInkletBallBullet
         }
 
         node.Position = data.Position;
+        if (data.InkletRuntime is { } motion)
+        {
+            var roll = motion.Velocity.Length();
+            if (motion.Phase == DanmakuInkletBallPhase.Fall)
+                roll = Mathf.Max(roll, motion.Spawn.DistanceTo(motion.Target) / FallSeconds);
+            SyncInkRim(node, roll);
+        }
+
         if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
             return;
 
@@ -662,6 +707,7 @@ internal static class DanmakuInkletBallBullet
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = skidSize,
         });
+        AttachInkRim(skidNode, data.InkletRuntime);
         return skidNode;
     }
 
@@ -672,6 +718,7 @@ internal static class DanmakuInkletBallBullet
             return;
 
         node.Position = data.Position;
+        SyncInkRim(node, skid.Velocity.Length());
         if (skid.Phase != DanmakuInkletBallPhase.Pop)
         {
             node.Scale = Vector2.One;
@@ -927,6 +974,59 @@ internal static class DanmakuInkletBallBullet
 
         _ring = ImageTexture.CreateFromImage(image);
         return _ring;
+    }
+
+    internal static void AttachInkRim(Control root, DanmakuInkletRuntime? runtime)
+    {
+        var material = new ShaderMaterial { Shader = InkRimShader };
+        material.SetShaderParameter("pad", InkRimPad);
+        material.SetShaderParameter("seed", InkRimSeed(runtime));
+        material.SetShaderParameter("amp", 0.02f);
+        foreach (var name in InkRimNodes)
+        {
+            if (root.GetNodeOrNull<TextureRect>(name) is not { } rect)
+                continue;
+
+            var size = rect.Size;
+            if (size.X < 1f || size.Y < 1f)
+                continue;
+
+            var center = rect.Position + size * 0.5f;
+            var grown = size * InkRimPad;
+            rect.Size = grown;
+            rect.Position = center - grown * 0.5f;
+            if (rect.PivotOffset.LengthSquared() > 1f)
+                rect.PivotOffset = grown * 0.5f;
+            rect.Material = material;
+        }
+    }
+
+    internal static void SyncInkRim(Control root, float speedPx)
+    {
+        ShaderMaterial? material = null;
+        foreach (var name in InkRimNodes)
+        {
+            if (root.GetNodeOrNull<TextureRect>(name)?.Material is ShaderMaterial found)
+            {
+                material = found;
+                break;
+            }
+        }
+
+        if (material == null)
+            return;
+
+        var span = Mathf.Clamp(speedPx / 100f, 0f, 1f);
+        var eased = span * span * (3f - 2f * span);
+        material.SetShaderParameter("amp", Mathf.Lerp(0.022f, 0.16f, eased));
+    }
+
+    private static float InkRimSeed(DanmakuInkletRuntime? runtime)
+    {
+        var number = runtime?.Number ?? 0;
+        var kind = runtime != null ? (int)runtime.Kind : 0;
+        var cue = runtime?.Cue == true ? 4.2f : 0f;
+        return number * 1.37f + kind * 2.15f + cue + Random.Shared.NextSingle() * Mathf.Tau;
     }
 
     internal static CanvasItemMaterial AdditiveMaterial()
