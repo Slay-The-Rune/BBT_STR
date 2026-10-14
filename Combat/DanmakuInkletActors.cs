@@ -291,6 +291,32 @@ internal sealed class DanmakuInkletActor
         Body.Modulate = HomeModulate;
         Body.ZIndex = HomeZ;
         Body.ZAsRelative = HomeZRelative;
+        ResumeHomeIdle();
+    }
+
+    /// <summary>刺击会把骨骼停在攻击末帧，并把 time_scale 留在出手速度。回家后回到循环待机。</summary>
+    internal void ResumeHomeIdle()
+    {
+        try
+        {
+            var spine = FindSpine(Body);
+            if (spine != null && spine.HasMethod("get_animation_state"))
+            {
+                var state = spine.Call("get_animation_state").AsGodotObject();
+                state?.Set("time_scale", 1f);
+                if (state != null && state.HasMethod("get_current"))
+                {
+                    var track = state.Call("get_current", 0).AsGodotObject();
+                    track?.Set("time_scale", 1f);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 取不到轨道时仍尝试切回待机。
+        }
+
+        PlayIdleLoop();
     }
 
     private void KillMotion()

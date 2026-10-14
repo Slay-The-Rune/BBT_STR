@@ -42,7 +42,7 @@ internal sealed class DanmakuInkletTable : IDisposable
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = new Vector2(PadPx, PadPx),
             Size = bounds.Size,
-            Color = new Color(0.035f, 0.16f, 0.09f, 1f),
+            Color = new Color(0.06f, 0.22f, 0.125f, 1f),
             ZIndex = -2,
         });
 
