@@ -124,6 +124,36 @@ internal static class DanmakuInkletBallBullet
             """,
     };
 
+    /// <summary>跟同一组起伏贴着圆周的淡光，不是实线描边。</summary>
+    private static readonly Shader InkRimGlowShader = new()
+    {
+        Code =
+            """
+            shader_type canvas_item;
+            uniform float amp = 0.02;
+            uniform float seed = 0.0;
+            uniform float pad = 1.34;
+            void fragment() {
+                vec2 from_center = UV - vec2(0.5);
+                float radius = length(from_center);
+                float angle = atan(from_center.y, from_center.x);
+                float wobble = sin(angle * 3.0 + TIME * 2.6 + seed) * 0.45;
+                wobble += sin(angle * 5.0 - TIME * 3.4 + seed * 1.7) * 0.24;
+                wobble += sin(angle * 8.0 + TIME * 1.7 + seed * 0.37) * 0.17;
+                wobble += sin(angle * 2.0 + TIME * 5.2 + seed * 2.2) * 0.14;
+                float rim = smoothstep(0.02, 0.36, radius * pad);
+                float radial = 1.0 - wobble * amp * rim;
+                vec2 dir = radius > 0.001 ? from_center / radius : vec2(1.0, 0.0);
+                vec2 tangent = vec2(-dir.y, dir.x);
+                float slide = sin(angle * 4.0 - TIME * 2.2 + seed * 0.8) * amp * 0.22 * rim;
+                float sample_r = length((from_center * radial + tangent * slide * radius) * pad);
+                float dist = sample_r - 0.5;
+                float haze = exp(-(dist * dist) / 0.011);
+                COLOR = vec4(vec3(0.78, 1.0, 0.84), haze * 0.48) * COLOR;
+            }
+            """,
+    };
+
     internal static readonly Color InkCore = new(0.035f, 0.045f, 0.038f, 1f);
 
     internal static readonly Color InkGreen = new(0.2f, 0.86f, 0.32f, 1f);
@@ -978,9 +1008,10 @@ internal static class DanmakuInkletBallBullet
 
     internal static void AttachInkRim(Control root, DanmakuInkletRuntime? runtime)
     {
+        var seed = InkRimSeed(runtime);
         var material = new ShaderMaterial { Shader = InkRimShader };
         material.SetShaderParameter("pad", InkRimPad);
-        material.SetShaderParameter("seed", InkRimSeed(runtime));
+        material.SetShaderParameter("seed", seed);
         material.SetShaderParameter("amp", 0.02f);
         foreach (var name in InkRimNodes)
         {
@@ -999,26 +1030,49 @@ internal static class DanmakuInkletBallBullet
                 rect.PivotOffset = grown * 0.5f;
             rect.Material = material;
         }
+
+        var body = root.GetNodeOrNull<TextureRect>("Sprite") ?? root.GetNodeOrNull<TextureRect>("Core");
+        if (body == null)
+            return;
+
+        var glowMat = new ShaderMaterial { Shader = InkRimGlowShader };
+        glowMat.SetShaderParameter("pad", InkRimPad);
+        glowMat.SetShaderParameter("seed", seed);
+        glowMat.SetShaderParameter("amp", 0.02f);
+        var glow = new TextureRect
+        {
+            Name = "RimGlow",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = GlowTexture(),
+            Material = glowMat,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = body.Size,
+            Position = body.Position,
+            Modulate = Colors.White,
+            ZIndex = -1,
+        };
+        root.AddChildSafely(glow);
+        if (glow.GetParent() == root)
+            root.MoveChild(glow, 0);
     }
 
     internal static void SyncInkRim(Control root, float speedPx)
     {
-        ShaderMaterial? material = null;
-        foreach (var name in InkRimNodes)
-        {
-            if (root.GetNodeOrNull<TextureRect>(name)?.Material is ShaderMaterial found)
-            {
-                material = found;
-                break;
-            }
-        }
-
-        if (material == null)
-            return;
-
         var span = Mathf.Clamp(speedPx / 100f, 0f, 1f);
         var eased = span * span * (3f - 2f * span);
-        material.SetShaderParameter("amp", Mathf.Lerp(0.022f, 0.16f, eased));
+        var amp = Mathf.Lerp(0.022f, 0.16f, eased);
+        foreach (var name in InkRimNodes)
+        {
+            if (root.GetNodeOrNull<TextureRect>(name)?.Material is not ShaderMaterial material)
+                continue;
+
+            material.SetShaderParameter("amp", amp);
+            break;
+        }
+
+        if (root.GetNodeOrNull<TextureRect>("RimGlow")?.Material is ShaderMaterial glow)
+            glow.SetShaderParameter("amp", amp);
     }
 
     private static float InkRimSeed(DanmakuInkletRuntime? runtime)
