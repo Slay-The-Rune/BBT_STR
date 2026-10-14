@@ -686,7 +686,7 @@ internal static class DanmakuInkletBallBullet
         node.Scale = new Vector2(bulge, bulge);
         var fade = popU < 0.4f ? 1f : 1f - (popU - 0.4f) / 0.6f;
         node.Modulate = new Color(1f, 1f, 1f, fade);
-        if (node.GetNodeOrNull<CanvasItem>("Ring") is { } skidRing)
+        if (node.GetNodeOrNull<Control>("Ring") is { } skidRing)
         {
             var ringGrow = popU < 0.45f ? Mathf.Lerp(1f, 1.7f, popU / 0.45f) : Mathf.Lerp(1.7f, 2.1f, (popU - 0.45f) / 0.55f);
             skidRing.Scale = new Vector2(ringGrow, ringGrow);
