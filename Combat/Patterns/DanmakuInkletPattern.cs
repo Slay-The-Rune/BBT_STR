@@ -182,7 +182,8 @@ internal static class DanmakuInkletPattern
         var guard = 0f;
         while (!DanmakuInkletRain.IsFinished && guard < 20f)
         {
-            if (!await StepAsync(field, slip: false, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: false);
+            if (!ok)
                 return false;
 
             guard += delta;
@@ -263,7 +264,8 @@ internal static class DanmakuInkletPattern
         var elapsed = 0f;
         while (elapsed < up + down)
         {
-            if (!await StepAsync(field, slip: false, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: false);
+            if (!ok)
             {
                 if (GodotObject.IsInstanceValid(flash))
                     flash.QueueFree();
@@ -354,7 +356,8 @@ internal static class DanmakuInkletPattern
             var fell = 0f;
             while (fell < 1.4f && !RackRested(balls))
             {
-                if (!await StepAsync(field, slip: false, out var delta))
+                var (ok, delta) = await StepAsync(field, slip: false);
+                if (!ok)
                     return;
                 fell += delta;
             }
@@ -442,7 +445,8 @@ internal static class DanmakuInkletPattern
         var elapsed = 0f;
         while (elapsed < 0.9f)
         {
-            if (!await StepAsync(field, slip: false, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: false);
+            if (!ok)
                 return default;
 
             elapsed += delta;
@@ -504,7 +508,8 @@ internal static class DanmakuInkletPattern
         var slow = 0f;
         while (elapsed < 8.5f)
         {
-            if (!await StepAsync(field, slip: false, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: false);
+            if (!ok)
                 return;
 
             elapsed += delta;
@@ -568,7 +573,8 @@ internal static class DanmakuInkletPattern
 
         while (bounces < DiveBounces && time < 12f)
         {
-            if (!await StepAsync(field, slip: true, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok)
                 return;
 
             time += delta;
@@ -613,7 +619,8 @@ internal static class DanmakuInkletPattern
         var flown = 0f;
         while (flown < 1.15f)
         {
-            if (!await StepAsync(field, slip: true, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok)
                 return;
 
             flown += delta;
@@ -672,7 +679,8 @@ internal static class DanmakuInkletPattern
         const float duration = 0.45f;
         while (elapsed < duration)
         {
-            if (!await StepAsync(field, slip: true, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok)
                 return;
 
             elapsed += delta;
@@ -739,7 +747,8 @@ internal static class DanmakuInkletPattern
         var elapsed = 0f;
         while (elapsed < seconds)
         {
-            if (!await StepAsync(field, slip: false, out var delta))
+            var (ok, delta) = await StepAsync(field, slip: false);
+            if (!ok)
                 return false;
 
             elapsed += delta;
@@ -981,7 +990,8 @@ internal static class DanmakuInkletPattern
         var elapsed = 0f;
         while (elapsed < seconds)
         {
-            if (!await StepAsync(field, slip, out var delta))
+            var (ok, delta) = await StepAsync(field, slip);
+            if (!ok)
                 return false;
             elapsed += delta;
         }
@@ -989,17 +999,16 @@ internal static class DanmakuInkletPattern
         return IsFieldActive(field);
     }
 
-    private static async Task<bool> StepAsync(DanmakuBulletField field, bool slip, out float delta)
+    private static async Task<(bool Ok, float Delta)> StepAsync(DanmakuBulletField field, bool slip)
     {
-        delta = 0f;
         await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
         if (!IsFieldActive(field))
-            return false;
+            return (false, 0f);
 
-        delta = await DanmakuFrameWait.NextClampedDeltaAsync();
+        var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
         if (slip)
             DanmakuInkletSlip.Tick(delta);
-        return IsFieldActive(field);
+        return (IsFieldActive(field), delta);
     }
 
     private static bool IsFieldActive(DanmakuBulletField field) =>
