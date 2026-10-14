@@ -4,19 +4,20 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 单只墨宝俯冲留下的滑溜轨迹。灵魂平时没有惯性；轨迹上加速和松手都会滑。
+/// 单只墨宝俯冲留下的滑溜轨迹。灵魂平时没有惯性；站上轨迹后松手会带着速度滑出去。
 /// </summary>
 internal static class DanmakuInkletSlip
 {
     internal const float LifetimeSeconds = 2f;
 
-    internal const float HalfWidthPx = 13f;
+    /// <summary>判定半宽。比可见墨迹略宽一圈，心正好压上墨迹就会滑。</summary>
+    internal const float HalfWidthPx = 14f;
 
-    private const float MinStepPx = 12f;
+    private const float MinStepPx = 10f;
 
-    private const float AccelPxPerSecSq = 1500f;
+    private const float AccelPxPerSecSq = 2800f;
 
-    private const float CoastDragPerSec = 1.45f;
+    private const float CoastDecelPxPerSecSq = 110f;
 
     private static readonly List<Segment> Segments = [];
 
@@ -103,38 +104,61 @@ internal static class DanmakuInkletSlip
     }
 
     /// <summary>
-    /// 轨迹生效时接管移动。在轨迹上有惯性；离开轨迹立刻回到原本的无惯性。
+    /// 只有心压在轨迹上时才接管。按住方向会较快跟上，松手按恒定减速度滑行；
+    /// 离开轨迹立刻丢掉速度，回到原本的无惯性。
     /// </summary>
     internal static bool TryMove(DanmakuSoul soul, float speedPxPerSec, float delta)
     {
-        if (!_active || soul.ScriptedMotion || !GodotObject.IsInstanceValid(soul.Node))
+        if (!_active || delta <= 0f || soul.ScriptedMotion || !GodotObject.IsInstanceValid(soul.Node))
             return false;
 
-        var onTrail = Contains(soul.GetHitbox().GetCenter());
-        var direction = DanmakuInput.ReadMoveDirection();
-        if (!onTrail)
+        var global = soul.GetGlobalHitboxCenter();
+        var field = DanmakuCoordBridge.TryGlobalToBulletField(global);
+        if (field is not { } at || !Contains(at))
         {
             VelocityBySoul.Remove(soul);
-            if (direction != Vector2.Zero)
-                soul.Node.Position += direction.Normalized() * speedPxPerSec * delta;
-            soul.ClampIntoPlayable();
-            return true;
+            return false;
         }
 
         VelocityBySoul.TryGetValue(soul, out var velocity);
+        var direction = DanmakuInput.ReadMoveDirection();
         var desired = direction == Vector2.Zero
             ? Vector2.Zero
             : direction.Normalized() * speedPxPerSec;
-        velocity = desired == Vector2.Zero
-            ? velocity * Mathf.Exp(-CoastDragPerSec * delta)
-            : velocity.MoveToward(desired, AccelPxPerSecSq * delta);
+        if (desired == Vector2.Zero)
+        {
+            var speed = velocity.Length();
+            if (speed < 8f)
+                velocity = Vector2.Zero;
+            else
+                velocity *= Mathf.Max(0f, speed - CoastDecelPxPerSecSq * delta) / speed;
+        }
+        else
+        {
+            velocity = velocity.MoveToward(desired, AccelPxPerSecSq * delta);
+        }
 
-        if (desired == Vector2.Zero && velocity.LengthSquared() < 9f)
-            velocity = Vector2.Zero;
+        var nextGlobal = DanmakuCoordBridge.TryBulletFieldToGlobal(at + velocity * delta);
+        if (nextGlobal is not { } destination)
+        {
+            VelocityBySoul[soul] = velocity;
+            return false;
+        }
+
+        soul.SetGlobalHitboxCenter(destination);
+        soul.ClampIntoPlayable();
+        var landed = DanmakuCoordBridge.TryGlobalToBulletField(soul.GetGlobalHitboxCenter());
+        if (landed is { } clamped)
+        {
+            var applied = clamped - at;
+            var wanted = velocity * delta;
+            if (Mathf.Abs(wanted.X) > 0.35f && Mathf.Abs(applied.X) < Mathf.Abs(wanted.X) * 0.4f)
+                velocity.X = 0f;
+            if (Mathf.Abs(wanted.Y) > 0.35f && Mathf.Abs(applied.Y) < Mathf.Abs(wanted.Y) * 0.4f)
+                velocity.Y = 0f;
+        }
 
         VelocityBySoul[soul] = velocity;
-        soul.Node.Position += velocity * delta;
-        soul.ClampIntoPlayable();
         return true;
     }
 
@@ -162,8 +186,8 @@ internal static class DanmakuInkletSlip
 
     private static Segment CreateSegment(Vector2 a, Vector2 b)
     {
-        var glow = MakeLine(a, b, HalfWidthPx * 3.6f, new Color(0.12f, 0.72f, 0.24f, 1f));
-        var line = MakeLine(a, b, HalfWidthPx * 1.45f, new Color(0.62f, 1f, 0.58f, 1f));
+        var glow = MakeLine(a, b, 18f, new Color(0.5f, 0.58f, 0.5f, 0.2f));
+        var line = MakeLine(a, b, 5f, new Color(0.58f, 0.66f, 0.56f, 0.4f));
         return new Segment(a, b, line, glow);
     }
 

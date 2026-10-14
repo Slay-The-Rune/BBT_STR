@@ -179,11 +179,11 @@ internal static class DanmakuInkletPattern
         await ReturnHomeAsync(actors, center);
     }
 
-    /// <summary>等饮水机雨跑满 300 个 30fps 帧。模拟停掉时最多再等 20 秒，避免软锁。</summary>
+    /// <summary>等雨生成结束、雨滴全部入球、墨球炸开。模拟停掉时最多再等 24 秒，避免软锁。</summary>
     private static async Task<bool> RunRainAsync(DanmakuBulletField field)
     {
         var guard = 0f;
-        while (!DanmakuInkletRain.IsFinished && guard < 20f)
+        while (!DanmakuInkletRain.IsFinished && guard < 24f)
         {
             var (ok, delta) = await StepAsync(field, slip: false);
             if (!ok)
@@ -457,7 +457,7 @@ internal static class DanmakuInkletPattern
             var entrance = new Task[]
             {
                 FlyDonorOffAsync(donor),
-                MoveStrikerToRimAsync(strikerActor, new Vector2(-radius * 2.4f, cue.Y), Vector2.Right),
+                MoveStrikerToRimAsync(strikerActor, new Vector2(-radius * 2.4f, cue.Y)),
             };
             await Task.WhenAll(entrance);
             if (!IsFieldActive(field))
@@ -657,6 +657,7 @@ internal static class DanmakuInkletPattern
         Vector2 cue,
         DanmakuBullet strikerHurt)
     {
+        striker?.PlayIdleLoop();
         var shown = new Vector2(-28f, cue.Y);
         Vector2 lockedStriker = shown;
         Vector2 lockedDir = Vector2.Left;
@@ -677,7 +678,7 @@ internal static class DanmakuInkletPattern
             lockedStriker = shown;
             lockedDir = dir;
             table.SetAim(shown, cue, soul);
-            PlaceStriker(striker, shown, dir, strikerHurt, armed: false);
+            PlaceStriker(striker, shown, strikerHurt, armed: false);
         }
 
         return new AimShot(true, lockedStriker, lockedDir, cue);
@@ -692,12 +693,12 @@ internal static class DanmakuInkletPattern
         bool freshBreak)
     {
         striker?.PlayJab(0.32f, restart: true);
-        var windup = aim.Striker + aim.Direction * 36f;
+        var windup = aim.Striker + aim.Direction * 18f;
         if (!await SlideStrikerAsync(field, striker, aim.Striker, windup, aim.Direction, 0.48f, strikerHurt, armed: false))
             return false;
 
         striker?.PlayJab(2.6f, restart: false);
-        var contact = aim.Striker - aim.Direction * 10f;
+        var contact = aim.Striker - aim.Direction * 8f;
         if (!await SlideStrikerAsync(field, striker, windup, contact, aim.Direction, 0.11f, strikerHurt, armed: true))
             return false;
 
@@ -779,82 +780,35 @@ internal static class DanmakuInkletPattern
         DanmakuInkletBallBullet.WorldBounds = bounds;
         DanmakuInkletSlip.Begin(field.Node);
         actor.Lift();
-
-        var direction = new Vector2(Mathf.Cos(DiveAngleRadians), Mathf.Sin(DiveAngleRadians));
-        var impact = new Vector2(bounds.Size.X * 0.3f, 6f);
-        var center = impact - direction * 180f;
-        var velocity = direction * DiveSpeedPxPerSec;
+        var home = DanmakuCoordBridge.TryGlobalToBulletField(actor.HomeGlobal)
+            ?? new Vector2(bounds.GetCenter().X, bounds.Position.Y - 180f);
+        var plan = BuildDivePlan(bounds, home);
         var scale = actor.ScaleFor(120f);
-        var inner = new Rect2(bounds.Position + new Vector2(24f, 24f), bounds.Size - new Vector2(48f, 48f));
+        if (GodotObject.IsInstanceValid(actor.Body))
+        {
+            actor.Place(home, actor.HomeRotation, actor.HomeScale);
+            actor.Body.GlobalPosition = actor.HomeGlobal;
+            actor.Body.Rotation = actor.HomeRotation;
+            actor.ClearDiveAura();
+        }
+
+        if (!await HoldAtHomeAsync(field, actor, 0.28f))
+            return;
+        if (!await CrouchAsync(field, actor, 0.34f))
+            return;
+        if (!await SpringAsync(field, actor, plan, scale))
+            return;
+
         var body = DanmakuInkletBallBullet.SpawnBody(field, 32f, striker.Damage, striker.Monster);
         var runtime = body.InkletRuntime;
-        var bounces = 0;
-        var entered = false;
-        var bouncing = false;
-        var time = 0f;
-        PoseDiver(actor, center, velocity, scale, runtime, armed: false);
-
-        while (bounces < DiveBounces && time < 12f)
+        if (runtime != null)
         {
-            var (ok, delta) = await StepAsync(field, slip: true);
-            if (!ok)
-                return;
-
-            time += delta;
-            var next = center + velocity * delta;
-            if (!bouncing)
-            {
-                center = next;
-                entered = bounds.HasPoint(center);
-                bouncing = inner.HasPoint(center);
-                if (entered)
-                    DanmakuInkletSlip.AddPoint(center);
-            }
-            else
-            {
-                entered = true;
-                var bounced = false;
-                if (next.X < inner.Position.X || next.X > inner.End.X)
-                {
-                    velocity.X = -velocity.X;
-                    next.X = Mathf.Clamp(next.X, inner.Position.X, inner.End.X);
-                    bounced = true;
-                }
-
-                if (next.Y < inner.Position.Y || next.Y > inner.End.Y)
-                {
-                    velocity.Y = -velocity.Y;
-                    next.Y = Mathf.Clamp(next.Y, inner.Position.Y, inner.End.Y);
-                    bounced = true;
-                }
-
-                if (bounced)
-                    bounces++;
-
-                center = next;
-                if (bounds.HasPoint(center))
-                    DanmakuInkletSlip.AddPoint(center);
-            }
-
-            PoseDiver(actor, center, velocity, scale, runtime, entered);
+            runtime.Armed = false;
+            runtime.Center = new Vector2(-800f, -800f);
         }
 
-        var flown = 0f;
-        while (flown < 1.15f)
-        {
-            var (ok, delta) = await StepAsync(field, slip: true);
-            if (!ok)
-                return;
-
-            flown += delta;
-            center += velocity * delta;
-            if (bounds.Grow(8f).HasPoint(center))
-                DanmakuInkletSlip.AddPoint(center);
-
-            PoseDiver(actor, center, velocity, scale, runtime, bounds.HasPoint(center));
-            if (!bounds.Grow(220f).HasPoint(center))
-                break;
-        }
+        if (!await FollowDiveAsync(field, actor, plan, bounds, scale, runtime))
+            return;
 
         if (runtime != null)
         {
@@ -868,17 +822,319 @@ internal static class DanmakuInkletPattern
             await WaitAsync(field, remain, slip: true);
     }
 
+    private static DivePlan BuildDivePlan(Rect2 bounds, Vector2 home)
+    {
+        var rng = Random.Shared;
+        var fromLeft = rng.Next(2) == 0;
+        var degrees = Mathf.RadToDeg(DiveAngleRadians) + (rng.NextSingle() * 16f - 8f);
+        var angle = Mathf.DegToRad(degrees);
+        var direction = new Vector2((fromLeft ? 1f : -1f) * Mathf.Cos(angle), Mathf.Sin(angle));
+        var speed = DiveSpeedPxPerSec * (0.9f + rng.NextSingle() * 0.24f);
+        var inset = bounds.Size.X < 80f || bounds.Size.Y < 80f ? 8f : 24f;
+        var inner = new Rect2(
+            bounds.Position + new Vector2(inset, inset),
+            bounds.Size - new Vector2(inset * 2f, inset * 2f));
+        var entrySpan = Mathf.Max(24f, inner.Size.X * 0.34f);
+        var entryX = fromLeft
+            ? inner.Position.X + 16f + rng.NextSingle() * entrySpan
+            : inner.End.X - 16f - rng.NextSingle() * entrySpan;
+        var entry = new Vector2(Mathf.Clamp(entryX, inner.Position.X + 8f, inner.End.X - 8f), inner.Position.Y + 6f);
+        var diveStart = entry - direction * (180f + rng.NextSingle() * 80f);
+
+        var rise = 168f + rng.NextSingle() * 70f;
+        const float gravity = 2400f;
+        var riseSeconds = Mathf.Sqrt(2f * rise / gravity);
+        var apex = new Vector2(
+            Mathf.Lerp(home.X, diveStart.X, 0.18f) + (rng.NextSingle() - 0.5f) * 28f,
+            home.Y - rise);
+
+        var points = new List<Vector2> { diveStart, entry };
+        var pos = entry;
+        var dir = direction;
+        for (var bounce = 0; bounce < DiveBounces; bounce++)
+        {
+            if (!TryRayWall(inner, pos, dir, out var hit, out var inward))
+                break;
+
+            points.Add(hit);
+            var reflected = dir - 2f * dir.Dot(inward) * inward;
+            if (reflected.LengthSquared() < 0.0001f)
+                break;
+
+            dir = reflected.Normalized();
+            pos = hit + inward * 2.5f;
+        }
+
+        var exitEnd = points[^1] + dir * 2400f;
+        var legs = new List<DiveLeg>(points.Count);
+        for (var i = 0; i < points.Count - 1; i++)
+            legs.Add(new DiveLeg(points[i], points[i + 1], HurtAtEnd: i >= 1, Exit: false));
+        legs.Add(new DiveLeg(points[^1], exitEnd, HurtAtEnd: false, Exit: true));
+
+        return new DivePlan(
+            home,
+            apex,
+            riseSeconds,
+            -gravity * riseSeconds,
+            gravity,
+            0.24f + rng.NextSingle() * 0.08f,
+            speed,
+            legs.ToArray());
+    }
+
+    private static bool TryRayWall(Rect2 box, Vector2 origin, Vector2 dir, out Vector2 hit, out Vector2 inward)
+    {
+        RayHit? best = null;
+
+        void Consider(float time, Vector2 point, Vector2 normal)
+        {
+            if (time < 1f || (best is { } have && time >= have.Time))
+                return;
+
+            best = new RayHit(time, point, normal);
+        }
+
+        if (dir.X > 0.0001f)
+        {
+            var time = (box.End.X - origin.X) / dir.X;
+            var y = origin.Y + dir.Y * time;
+            if (y >= box.Position.Y - 0.5f && y <= box.End.Y + 0.5f)
+                Consider(time, new Vector2(box.End.X, Mathf.Clamp(y, box.Position.Y, box.End.Y)), Vector2.Left);
+        }
+        else if (dir.X < -0.0001f)
+        {
+            var time = (box.Position.X - origin.X) / dir.X;
+            var y = origin.Y + dir.Y * time;
+            if (y >= box.Position.Y - 0.5f && y <= box.End.Y + 0.5f)
+                Consider(time, new Vector2(box.Position.X, Mathf.Clamp(y, box.Position.Y, box.End.Y)), Vector2.Right);
+        }
+
+        if (dir.Y > 0.0001f)
+        {
+            var time = (box.End.Y - origin.Y) / dir.Y;
+            var x = origin.X + dir.X * time;
+            if (x >= box.Position.X - 0.5f && x <= box.End.X + 0.5f)
+                Consider(time, new Vector2(Mathf.Clamp(x, box.Position.X, box.End.X), box.End.Y), Vector2.Up);
+        }
+        else if (dir.Y < -0.0001f)
+        {
+            var time = (box.Position.Y - origin.Y) / dir.Y;
+            var x = origin.X + dir.X * time;
+            if (x >= box.Position.X - 0.5f && x <= box.End.X + 0.5f)
+                Consider(time, new Vector2(Mathf.Clamp(x, box.Position.X, box.End.X), box.Position.Y), Vector2.Down);
+        }
+
+        if (best is not { } chosen)
+        {
+            hit = origin;
+            inward = Vector2.Zero;
+            return false;
+        }
+
+        hit = chosen.Point;
+        inward = chosen.Inward;
+        return true;
+    }
+
+    private static async Task<bool> HoldAtHomeAsync(DanmakuBulletField field, DanmakuInkletActor actor, float seconds)
+    {
+        actor.PlayIdleLoop();
+        var elapsed = 0f;
+        while (elapsed < seconds)
+        {
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok || !GodotObject.IsInstanceValid(actor.Body))
+                return false;
+
+            elapsed += delta;
+            actor.Body.GlobalPosition = actor.HomeGlobal;
+            actor.Body.Rotation = actor.HomeRotation;
+            actor.Body.Scale = actor.HomeScale;
+            actor.Body.Modulate = actor.HomeModulate;
+            actor.ClearDiveAura();
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> CrouchAsync(DanmakuBulletField field, DanmakuInkletActor actor, float seconds)
+    {
+        var flat = new Vector2(actor.HomeScale.X * 1.24f, actor.HomeScale.Y * 0.56f);
+        var dipped = actor.HomeGlobal + new Vector2(0f, 12f);
+        var elapsed = 0f;
+        while (elapsed < seconds)
+        {
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok || !GodotObject.IsInstanceValid(actor.Body))
+                return false;
+
+            elapsed += delta;
+            var u = Mathf.Clamp(elapsed / seconds, 0f, 1f);
+            var ease = u * u * (3f - 2f * u);
+            actor.Body.GlobalPosition = actor.HomeGlobal.Lerp(dipped, ease);
+            actor.Body.Rotation = actor.HomeRotation;
+            actor.Body.Scale = actor.HomeScale.Lerp(flat, ease);
+            actor.ClearDiveAura();
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> SpringAsync(
+        DanmakuBulletField field,
+        DanmakuInkletActor actor,
+        DivePlan plan,
+        Vector2 diveScale)
+    {
+        var diveDir = plan.Legs.Length == 0
+            ? new Vector2(Mathf.Cos(DiveAngleRadians), Mathf.Sin(DiveAngleRadians))
+            : plan.Legs[0].To - plan.Legs[0].From;
+        if (diveDir.LengthSquared() < 0.01f)
+            diveDir = Vector2.Down;
+        diveDir = diveDir.Normalized();
+        var diveRot = diveDir.Angle() + Mathf.Pi * 0.5f;
+        var flat = new Vector2(actor.HomeScale.X * 1.24f, actor.HomeScale.Y * 0.56f);
+        var tall = new Vector2(actor.HomeScale.X * 0.84f, actor.HomeScale.Y * 1.32f);
+        var elapsed = 0f;
+        var rising = true;
+        while (rising || elapsed < plan.GlideSeconds)
+        {
+            var (ok, delta) = await StepAsync(field, slip: true);
+            if (!ok || !GodotObject.IsInstanceValid(actor.Body))
+                return false;
+
+            elapsed += delta;
+            Vector2 pos;
+            float rot;
+            Vector2 shown;
+            var poseAura = false;
+            if (rising)
+            {
+                var t = Mathf.Min(elapsed, plan.RiseSeconds);
+                var u = Mathf.Clamp(t / Mathf.Max(0.01f, plan.RiseSeconds), 0f, 1f);
+                var x = Mathf.Lerp(plan.Home.X, plan.Apex.X, u);
+                var y = plan.Home.Y + plan.RiseLaunchY * t + 0.5f * plan.RiseGravity * t * t;
+                pos = new Vector2(x, y);
+                rot = actor.HomeRotation;
+                shown = u < 0.35f
+                    ? flat.Lerp(tall, u / 0.35f)
+                    : tall.Lerp(actor.HomeScale, (u - 0.35f) / 0.65f);
+                if (elapsed >= plan.RiseSeconds)
+                {
+                    rising = false;
+                    elapsed = 0f;
+                }
+            }
+            else
+            {
+                var u = Mathf.Clamp(elapsed / Mathf.Max(0.01f, plan.GlideSeconds), 0f, 1f);
+                var ease = u * u;
+                pos = plan.Apex.Lerp(plan.Legs.Length == 0 ? plan.Apex : plan.Legs[0].From, ease);
+                var turn = u * u * (3f - 2f * u);
+                rot = Mathf.LerpAngle(actor.HomeRotation, diveRot, turn);
+                shown = actor.HomeScale.Lerp(diveScale, turn);
+                poseAura = u > 0.25f;
+            }
+
+            actor.Place(pos, rot, shown);
+            if (poseAura)
+                actor.SetDiveAura(150f);
+            else
+                actor.ClearDiveAura();
+        }
+
+        return true;
+    }
+
+    private static async Task<bool> FollowDiveAsync(
+        DanmakuBulletField field,
+        DanmakuInkletActor actor,
+        DivePlan plan,
+        Rect2 bounds,
+        Vector2 scale,
+        DanmakuInkletRuntime? runtime)
+    {
+        actor.PlayIdleLoop();
+        var opening = plan.Legs.Length == 0 ? Vector2.Down : plan.Legs[0].To - plan.Legs[0].From;
+        if (opening.LengthSquared() < 0.01f)
+            opening = Vector2.Down;
+        var shownRot = opening.Normalized().Angle() + Mathf.Pi * 0.5f;
+        var hurtLeft = 0f;
+        var resumeIdle = false;
+        var time = 0f;
+        foreach (var leg in plan.Legs)
+        {
+            var span = leg.To - leg.From;
+            var length = span.Length();
+            if (length < 0.5f)
+                continue;
+
+            var dir = span / length;
+            var targetRot = dir.Angle() + Mathf.Pi * 0.5f;
+            var traveled = 0f;
+            var impacted = false;
+            var left = false;
+            while (traveled < length && time < 16f)
+            {
+                var (ok, delta) = await StepAsync(field, slip: true);
+                if (!ok)
+                    return false;
+
+                time += delta;
+                traveled += plan.Speed * delta;
+                var u = Mathf.Clamp(traveled / length, 0f, 1f);
+                var center = leg.From.Lerp(leg.To, u);
+                var inside = bounds.HasPoint(center);
+                if (inside)
+                    DanmakuInkletSlip.AddPoint(center);
+
+                if (!impacted && leg.HurtAtEnd && traveled >= length)
+                {
+                    impacted = true;
+                    actor.PlayHurt();
+                    hurtLeft = 0.28f;
+                    resumeIdle = true;
+                }
+
+                var prevHurt = hurtLeft;
+                hurtLeft = Mathf.Max(0f, hurtLeft - delta);
+                if (resumeIdle && prevHurt > 0f && hurtLeft <= 0f)
+                {
+                    actor.PlayIdleLoop();
+                    resumeIdle = false;
+                }
+
+                shownRot = Mathf.LerpAngle(shownRot, targetRot, 1f - Mathf.Exp(-16f * delta));
+                var impact = hurtLeft > 0f ? hurtLeft / 0.28f : 0f;
+                var breathe = 1f + 0.08f * Mathf.Sin(time * 16f);
+                var posed = new Vector2(
+                    scale.X * (1f + 0.34f * impact) / breathe,
+                    scale.Y * (1f - 0.28f * impact) * breathe);
+                var wobble = Mathf.Sin(time * 17f) * 0.06f * (1f - impact);
+                PoseDiver(actor, center, shownRot + wobble, posed, runtime, inside);
+
+                if (leg.Exit && traveled > 70f && !bounds.Grow(460f).HasPoint(center))
+                {
+                    left = true;
+                    break;
+                }
+            }
+
+            if (left || time >= 16f)
+                break;
+        }
+
+        return true;
+    }
+
     private static void PoseDiver(
         DanmakuInkletActor actor,
         Vector2 center,
-        Vector2 velocity,
+        float rotation,
         Vector2 scale,
         DanmakuInkletRuntime? runtime,
         bool armed)
     {
-        var rotation = velocity.LengthSquared() > 1f
-            ? velocity.Angle() + Mathf.Pi * 0.5f
-            : GodotObject.IsInstanceValid(actor.Body) ? actor.Body.Rotation : 0f;
         actor.Place(center, rotation, scale);
         actor.SetDiveAura(150f);
         if (runtime == null)
@@ -940,7 +1196,7 @@ internal static class DanmakuInkletPattern
             donor.Body.Visible = false;
     }
 
-    private static async Task MoveStrikerToRimAsync(DanmakuInkletActor? striker, Vector2 fieldPoint, Vector2 facing)
+    private static async Task MoveStrikerToRimAsync(DanmakuInkletActor? striker, Vector2 fieldPoint)
     {
         if (striker == null)
             return;
@@ -953,7 +1209,7 @@ internal static class DanmakuInkletPattern
         await striker.TweenTo(
             destination,
             striker.ScaleFor(120f),
-            HeadRotation(facing),
+            striker.HomeRotation,
             0.32f,
             Tween.EaseType.Out,
             Tween.TransitionType.Cubic);
@@ -978,23 +1234,21 @@ internal static class DanmakuInkletPattern
 
             elapsed += delta;
             var u = Mathf.Clamp(elapsed / Mathf.Max(0.01f, seconds), 0f, 1f);
-            PlaceStriker(striker, from.Lerp(to, u), direction, strikerHurt, armed);
+            PlaceStriker(striker, from.Lerp(to, u), strikerHurt, armed);
         }
 
-        PlaceStriker(striker, to, direction, strikerHurt, armed);
+        PlaceStriker(striker, to, strikerHurt, armed);
         return true;
     }
 
     private static void PlaceStriker(
         DanmakuInkletActor? striker,
         Vector2 fieldPoint,
-        Vector2 awayFromSoul,
         DanmakuBullet? strikerHurt,
         bool armed)
     {
-        var head = awayFromSoul.LengthSquared() > 0.01f ? -awayFromSoul.Normalized() : Vector2.Up;
         if (striker != null)
-            striker.Place(fieldPoint, HeadRotation(head), striker.ScaleFor(120f));
+            striker.Place(fieldPoint, striker.HomeRotation, striker.ScaleFor(120f));
 
         if (strikerHurt?.InkletRuntime is { } runtime)
         {
@@ -1207,9 +1461,6 @@ internal static class DanmakuInkletPattern
         return true;
     }
 
-    private static float HeadRotation(Vector2 headDirection) =>
-        headDirection.Angle() + Mathf.Pi * 0.5f;
-
     private static async Task<bool> WaitAsync(DanmakuBulletField field, float seconds, bool slip)
     {
         var elapsed = 0f;
@@ -1251,4 +1502,18 @@ internal static class DanmakuInkletPattern
     private readonly record struct Fighter(MonsterModel Monster, int Damage);
 
     private readonly record struct AimShot(bool Ok, Vector2 Striker, Vector2 Direction, Vector2 Cue);
+
+    private readonly record struct DivePlan(
+        Vector2 Home,
+        Vector2 Apex,
+        float RiseSeconds,
+        float RiseLaunchY,
+        float RiseGravity,
+        float GlideSeconds,
+        float Speed,
+        DiveLeg[] Legs);
+
+    private readonly record struct DiveLeg(Vector2 From, Vector2 To, bool HurtAtEnd, bool Exit);
+
+    private readonly record struct RayHit(float Time, Vector2 Point, Vector2 Inward);
 }

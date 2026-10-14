@@ -8,6 +8,7 @@ internal enum DanmakuInkletBallKind
 {
     Rainball,
     Raindrop,
+    Splinter,
     Billiard,
     Body,
 }
@@ -193,6 +194,7 @@ internal static class DanmakuInkletBallBullet
             {
                 case DanmakuInkletBallKind.Rainball:
                 case DanmakuInkletBallKind.Raindrop:
+                case DanmakuInkletBallKind.Splinter:
                     break;
                 case DanmakuInkletBallKind.Billiard:
                     TickBilliard(bullet, runtime, delta);
@@ -226,7 +228,7 @@ internal static class DanmakuInkletBallBullet
     internal static Control CreateVisual(DanmakuBullet data)
     {
         var runtime = data.InkletRuntime;
-        if (runtime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop)
+        if (runtime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop or DanmakuInkletBallKind.Splinter)
             return DanmakuInkletRain.CreateVisual(data);
 
         if (runtime?.Kind == DanmakuInkletBallKind.Body)
@@ -347,7 +349,7 @@ internal static class DanmakuInkletBallBullet
         if (!GodotObject.IsInstanceValid(node))
             return;
 
-        if (data.InkletRuntime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop)
+        if (data.InkletRuntime?.Kind is DanmakuInkletBallKind.Rainball or DanmakuInkletBallKind.Raindrop or DanmakuInkletBallKind.Splinter)
         {
             DanmakuInkletRain.SyncVisual(node, data);
             return;

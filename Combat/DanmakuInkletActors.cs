@@ -156,28 +156,74 @@ internal sealed class DanmakuInkletActor
 
     internal void PlayJab(float timeScale, bool restart)
     {
+        if (restart)
+            TryTrigger("Attack");
+
+        TrySetAnimation(loop: false, timeScale, restart, "attack", "Attack");
+    }
+
+    internal void PlayHurt()
+    {
+        TryTrigger("Hurt");
+        TrySetAnimation(loop: false, 1f, restart: true, "hurt", "Hit", "hit");
+    }
+
+    internal void PlayIdleLoop() =>
+        TrySetAnimation(loop: true, 1f, restart: true, "idle", "Idle", "idle_loop");
+
+    private void TryTrigger(string animation)
+    {
         if (Monster.Creature == null)
             return;
 
-        _ = CreatureCmd.TriggerAnim(Monster.Creature, "Attack", 0f);
+        try
+        {
+            _ = CreatureCmd.TriggerAnim(Monster.Creature, animation, 0f);
+        }
+        catch (Exception)
+        {
+            // 触发名对不上时仍尝试直接设骨骼动画。
+        }
+    }
+
+    private void TrySetAnimation(bool loop, float timeScale, bool restart, params string[] names)
+    {
         try
         {
             var spine = FindSpine(Body);
-            if (spine == null)
+            if (spine == null || !spine.HasMethod("get_animation_state"))
                 return;
 
             var state = spine.Call("get_animation_state").AsGodotObject();
             if (state == null)
                 return;
 
-            if (restart)
-                state.Callv("set_animation", ["attack", false, 0]);
+            if (!restart)
+            {
+                state.Set("time_scale", timeScale);
+                return;
+            }
 
-            state.Set("time_scale", timeScale);
+            foreach (var name in names)
+            {
+                try
+                {
+                    var entry = state.Callv("set_animation", [name, loop, 0]);
+                    if (entry.VariantType == Variant.Type.Nil || entry.AsGodotObject() == null)
+                        continue;
+
+                    state.Set("time_scale", timeScale);
+                    return;
+                }
+                catch (Exception)
+                {
+                    // 换下一个动画名。
+                }
+            }
         }
         catch (Exception)
         {
-            // 刺击位移本身就是蓄力；骨骼动画名对不上时不打断弹幕。
+            // 骨骼动画名对不上时不打断弹幕。
         }
     }
 
