@@ -13,7 +13,11 @@ namespace BBT_STR.Patches;
 internal static class DanmakuArenaStartCombatPatch
 {
     [HarmonyPrefix]
-    private static void Prefix() => DanmakuCombatGate.ClearDanmakuCombatNote();
+    private static void Prefix()
+    {
+        DanmakuCombatGate.ClearDanmakuCombatNote();
+        DanmakuInkletBilliardMemory.Clear();
+    }
 
     [HarmonyPostfix]
     private static async Task Postfix(Task __result, CombatManager __instance)

@@ -20,10 +20,13 @@ internal sealed class DanmakuInkletTable : IDisposable
 
     private int _dotCount;
 
+    private readonly float _ballRadius;
+
     private bool _disposed;
 
-    internal DanmakuInkletTable(DanmakuBulletField field, Rect2 bounds)
+    internal DanmakuInkletTable(DanmakuBulletField field, Rect2 bounds, float ballRadius)
     {
+        _ballRadius = ballRadius;
         _root = new Control
         {
             Name = "InkletTable",
@@ -105,7 +108,7 @@ internal sealed class DanmakuInkletTable : IDisposable
 
     private void AddPocket(Vector2 fieldPoint)
     {
-        const float diameter = 36f;
+        var diameter = Mathf.Max(28f, _ballRadius * 3.3f);
         var center = ToLocal(fieldPoint);
         _root.AddChildSafely(MakeCircle(center, diameter + 8f, new Color(0.55f, 0.42f, 0.22f, 1f), 2));
         _root.AddChildSafely(MakeCircle(center, diameter, new Color(0.01f, 0.01f, 0.012f, 1f), 3));

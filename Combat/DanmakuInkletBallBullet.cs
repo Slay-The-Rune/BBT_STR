@@ -67,9 +67,9 @@ internal static class DanmakuInkletBallBullet
 
     private const float FrictionPerSec = 0.14f;
 
-    private const float PocketMouthPx = 20f;
+    private const float PocketMouthRadii = 2.2f;
 
-    private const float PocketCapturePx = 12f;
+    private const float PocketCaptureRadii = 1.3f;
 
     private const float PocketPullPxPerSec = 520f;
 
@@ -103,6 +103,7 @@ internal static class DanmakuInkletBallBullet
         Pockets = [];
         WorldBounds = default;
         LiveBalls.Clear();
+        _lastCollideMs.Clear();
         DanmakuInkletRain.Clear();
     }
 
@@ -137,19 +138,21 @@ internal static class DanmakuInkletBallBullet
         bool cue,
         int number,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        float radius,
+        bool falling)
     {
-        var size = new Vector2(BallRadiusPx * 2f, BallRadiusPx * 2f);
+        var size = new Vector2(radius * 2f, radius * 2f);
         var runtime = new DanmakuInkletRuntime
         {
             Kind = DanmakuInkletBallKind.Billiard,
-            Center = spawn,
-            Spawn = spawn,
+            Center = falling ? spawn : target,
+            Spawn = falling ? spawn : target,
             Target = target,
-            Radius = BallRadiusPx,
+            Radius = radius,
             Cue = cue,
             Number = number,
-            Phase = DanmakuInkletBallPhase.Fall,
+            Phase = falling ? DanmakuInkletBallPhase.Fall : DanmakuInkletBallPhase.Rest,
             Armed = false,
         };
         return Spawn(field, runtime, size, damage, source);
@@ -248,20 +251,36 @@ internal static class DanmakuInkletBallBullet
         };
 
         var cue = runtime?.Cue == true;
-        var haloSize = size * (cue ? 2.35f : 2.05f);
+        var haloSize = size * (cue ? 3.2f : 2.05f);
         node.AddChildSafely(new TextureRect
         {
             Name = "Halo",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Texture = GlowTexture(),
             Material = AdditiveMaterial(),
-            Modulate = cue ? new Color(0.55f, 1f, 0.62f, 0.9f) : new Color(0.28f, 1f, 0.42f, 0.8f),
+            Modulate = cue ? new Color(0.9f, 1f, 0.95f, 0.95f) : new Color(0.28f, 1f, 0.42f, 0.8f),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = haloSize,
             Position = (size - haloSize) * 0.5f,
         });
-        var ringSize = size * 1.2f;
+        if (cue)
+        {
+            var whiteSize = size * 1.14f;
+            node.AddChildSafely(new TextureRect
+            {
+                Name = "CueEdge",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = RingTexture(),
+                Modulate = new Color(1f, 1f, 1f, 0.95f),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = whiteSize,
+                Position = (size - whiteSize) * 0.5f,
+            });
+        }
+
+        var ringSize = size * (cue ? 1.48f : 1.2f);
         node.AddChildSafely(new TextureRect
         {
             Name = "Ring",
@@ -283,6 +302,24 @@ internal static class DanmakuInkletBallBullet
             StretchMode = TextureRect.StretchModeEnum.Scale,
             Size = size,
         });
+
+        if (cue)
+        {
+            var mark = new Label
+            {
+                Name = "CueMark",
+                Text = "C",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Position = new Vector2(-6f, size.Y * 0.5f - 10f),
+                Size = new Vector2(size.X + 12f, 18f),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            mark.AddThemeFontSizeOverride("font_size", 15);
+            mark.AddThemeColorOverride("font_color", Colors.White);
+            mark.AddThemeColorOverride("font_outline_color", new Color(0.02f, 0.08f, 0.04f));
+            mark.AddThemeConstantOverride("outline_size", 4);
+            node.AddChildSafely(mark);
+        }
 
         if (runtime is { Number: > 0 })
         {
@@ -322,8 +359,10 @@ internal static class DanmakuInkletBallBullet
 
         var cue = data.InkletRuntime?.Cue == true;
         var wave = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * (cue ? 7.2f : 5.4f));
-        var alpha = (cue ? 0.72f : 0.58f) + (cue ? 0.28f : 0.22f) * wave;
-        halo.Modulate = new Color(0.4f, 1f, 0.5f, alpha);
+        var alpha = (cue ? 0.78f : 0.58f) + (cue ? 0.22f : 0.22f) * wave;
+        halo.Modulate = cue
+            ? new Color(0.92f, 1f, 0.96f, alpha)
+            : new Color(0.4f, 1f, 0.5f, alpha);
     }
 
     private static DanmakuBullet Spawn(
@@ -409,6 +448,7 @@ internal static class DanmakuInkletBallBullet
             {
                 runtime.Sunk = true;
                 bullet.Consumed = true;
+                PlayPocket();
                 continue;
             }
 
@@ -416,7 +456,7 @@ internal static class DanmakuInkletBallBullet
             BounceWalls(runtime);
         }
 
-        for (var n = 0; n < 3; n++)
+        for (var n = 0; n < 8; n++)
         {
             for (var i = 0; i < LiveBalls.Count; i++)
             {
@@ -446,10 +486,11 @@ internal static class DanmakuInkletBallBullet
                 return true;
 
             var approaching = runtime.Velocity.Dot(toPocket) > 0f;
-            if (!approaching || distance > PocketMouthPx)
+            var mouth = runtime.Radius * PocketMouthRadii;
+            if (!approaching || distance > mouth)
                 continue;
 
-            if (distance <= PocketCapturePx)
+            if (distance <= runtime.Radius * PocketCaptureRadii)
                 return true;
 
             runtime.Velocity += toPocket / distance * PocketPullPxPerSec * delta;
@@ -498,7 +539,7 @@ internal static class DanmakuInkletBallBullet
         foreach (var pocket in Pockets)
         {
             var toPocket = pocket - runtime.Center;
-            if (toPocket.Length() <= PocketMouthPx && runtime.Velocity.Dot(toPocket) > 0f)
+            if (toPocket.Length() <= runtime.Radius * PocketMouthRadii && runtime.Velocity.Dot(toPocket) > 0f)
                 return true;
         }
 
@@ -522,8 +563,44 @@ internal static class DanmakuInkletBallBullet
         if (approach <= 0f)
             return;
 
+        if (approach > 140f)
+            PlayCollide(a.Number, b.Number);
+
         a.Velocity -= approach * normal;
         b.Velocity += approach * normal;
+    }
+
+    private static readonly Dictionary<int, ulong> _lastCollideMs = [];
+
+    private static ulong _lastAnyCollideMs;
+
+    private static ulong _lastPocketMs;
+
+    private static void PlayPocket()
+    {
+        var now = Time.GetTicksMsec();
+        if (now - _lastPocketMs < 110)
+            return;
+
+        _lastPocketMs = now;
+        DanmakuCombatSounds.PlayInkletBallPocket();
+    }
+
+    private static void PlayCollide(int numberA, int numberB)
+    {
+        var now = Time.GetTicksMsec();
+        if (now - _lastAnyCollideMs < 70)
+            return;
+
+        var lo = Math.Min(numberA, numberB);
+        var hi = Math.Max(numberA, numberB);
+        var key = lo * 32 + hi;
+        if (_lastCollideMs.TryGetValue(key, out var previous) && now - previous < 120)
+            return;
+
+        _lastCollideMs[key] = now;
+        _lastAnyCollideMs = now;
+        DanmakuCombatSounds.PlayInkletBallCollide();
     }
 
     private static void ApplyCenter(DanmakuBullet bullet, DanmakuInkletRuntime runtime) =>
