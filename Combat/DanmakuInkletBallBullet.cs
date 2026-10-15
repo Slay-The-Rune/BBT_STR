@@ -45,6 +45,9 @@ internal sealed class DanmakuInkletRuntime
 
     internal int Number { get; init; }
 
+    /// <summary>母球撞库后的受击剩余时间。只驱动表情，不进物理。</summary>
+    internal float CueHurt { get; set; }
+
     internal bool Armed { get; set; } = true;
 
     internal bool Sunk { get; set; }
@@ -76,6 +79,48 @@ internal static class DanmakuInkletBallBullet
 
     private const float PocketPullPxPerSec = 520f;
 
+    /// <summary>球号高度占球直径的比例。字形用 TP 条那套 12×18 像素数字。</summary>
+    private const float BallDigitHeightRatio = 0.44f;
+
+    /// <summary>两位球号之间的空隙，占球直径的比例。</summary>
+    private const float BallDigitGapRatio = 0.04f;
+
+    private const float BallDigitAspect = 12f / 18f;
+
+    private static readonly Color BallDigitColor = new(0.97f, 1f, 0.93f, 1f);
+
+    /// <summary>母球撞到库边后保持受击表情的时间。</summary>
+    private const float CueHurtSeconds = 0.36f;
+
+    /// <summary>低于这个入射速度不换表情，避免贴着库边抖动。</summary>
+    private const float CueHurtMinSpeed = 70f;
+
+    private const float CueHurtSquashX = 1.16f;
+
+    private const float CueHurtSquashY = 0.74f;
+
+    private const float CueIdleBreath = 0.04f;
+
+    private const float CueIdleBreathHz = 1.7f;
+
+    private const float CueBlinkSeconds = 0.11f;
+
+    private const float CueBlinkEvery = 2.6f;
+
+    private const float CueBlinkShut = 0.18f;
+
+    /// <summary>睁眼宽度、高度、两眼间距、相对球心上移，都占球直径。</summary>
+    private const float CueEyeWidthRatio = 0.24f;
+
+    private const float CueEyeHeightRatio = 0.1f;
+
+    private const float CueEyeSpreadRatio = 0.15f;
+
+    private const float CueEyeLiftRatio = 0.05f;
+
+    /// <summary>受击时叉眼的边长占球直径的比例。</summary>
+    private const float CueHurtEyeRatio = 0.18f;
+
     private static readonly List<DanmakuBullet> LiveBalls = [];
 
     private static Texture2D? _circle;
@@ -87,6 +132,12 @@ internal static class DanmakuInkletBallBullet
     private static Texture2D? _ring;
 
     private static Texture2D? _eye;
+
+    private static readonly Texture2D?[] _digits = new Texture2D?[10];
+
+    private static Texture2D? _cueOpenEye;
+
+    private static Texture2D? _cueHurtEye;
 
     private static float _eyeDiameter = -1f;
 
@@ -406,100 +457,15 @@ internal static class DanmakuInkletBallBullet
             CustomMinimumSize = size,
             Size = size,
             Position = data.Position,
+            PivotOffset = size * 0.5f,
             ZIndex = runtime?.Cue == true ? 2 : 1,
         };
 
-        var cue = runtime?.Cue == true;
-        if (cue)
-        {
-            var haloSize = size * 3.2f;
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Halo",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = GlowTexture(),
-                Material = AdditiveMaterial(),
-                Modulate = new Color(0.9f, 1f, 0.95f, 0.95f),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = haloSize,
-                Position = (size - haloSize) * 0.5f,
-            });
-            var whiteSize = size * 1.14f;
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "CueEdge",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = RingTexture(),
-                Modulate = new Color(1f, 1f, 1f, 0.95f),
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = whiteSize,
-                Position = (size - whiteSize) * 0.5f,
-            });
-            var ringSize = size * 1.48f;
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Ring",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = RingTexture(),
-                Modulate = InkGreenHot,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = ringSize,
-                Position = (size - ringSize) * 0.5f,
-            });
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Sprite",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = InkBodyTexture(),
-                Modulate = Colors.White,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = size,
-            });
-        }
-        else
-        {
-            AddStandardInkSphere(node, size.X, size * 0.5f);
-        }
-
-        if (cue)
-        {
-            var mark = new Label
-            {
-                Name = "CueMark",
-                Text = "C",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Position = new Vector2(-6f, size.Y * 0.5f - 10f),
-                Size = new Vector2(size.X + 12f, 18f),
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            mark.AddThemeFontSizeOverride("font_size", 15);
-            mark.AddThemeColorOverride("font_color", Colors.White);
-            mark.AddThemeColorOverride("font_outline_color", new Color(0.02f, 0.08f, 0.04f));
-            mark.AddThemeConstantOverride("outline_size", 4);
-            node.AddChildSafely(mark);
-        }
-
-        if (runtime is { Number: > 0 })
-        {
-            var label = new Label
-            {
-                Name = "Num",
-                Text = runtime.Number.ToString(),
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Position = new Vector2(-6f, -16f),
-                Size = new Vector2(size.X + 12f, 16f),
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            label.AddThemeFontSizeOverride("font_size", 13);
-            label.AddThemeColorOverride("font_color", Colors.White);
-            label.AddThemeColorOverride("font_outline_color", Colors.Black);
-            label.AddThemeConstantOverride("outline_size", 4);
-            node.AddChildSafely(label);
-        }
+        AddStandardInkSphere(node, size.X, size * 0.5f);
+        if (runtime?.Cue == true)
+            AddCueFace(node, size);
+        else if (runtime is { Number: > 0 })
+            AddBallDigits(node, runtime.Number, size);
 
         AttachInkRim(node, runtime);
         return node;
@@ -529,21 +495,229 @@ internal static class DanmakuInkletBallBullet
             if (motion.Phase == DanmakuInkletBallPhase.Fall)
                 roll = Mathf.Max(roll, motion.Spawn.DistanceTo(motion.Target) / FallSeconds);
             SyncInkRim(node, roll);
-        }
-
-        if (data.InkletRuntime?.Cue == true)
-        {
-            if (node.GetNodeOrNull<CanvasItem>("Halo") is not { } halo)
-                return;
-
-            var wave = 0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 7.2f);
-            var alpha = 0.78f + 0.22f * wave;
-            halo.Modulate = new Color(0.92f, 1f, 0.96f, alpha);
-            return;
+            if (node.GetNodeOrNull<Control>("Digits") is { } digits)
+                digits.Rotation = -node.Rotation;
+            if (motion.Cue)
+                SyncCueFace(node, motion);
         }
 
         if (node.GetNodeOrNull<CanvasItem>("Glow") is { } sheen)
             sheen.Modulate = InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
+    }
+
+    private static void AddBallDigits(Control node, int number, Vector2 size)
+    {
+        var text = number.ToString();
+        var height = size.Y * BallDigitHeightRatio;
+        var glyph = new Vector2(height * BallDigitAspect, height);
+        var gap = size.X * BallDigitGapRatio;
+        var span = glyph.X * text.Length + gap * Mathf.Max(text.Length - 1, 0);
+        var x = (size.X - span) * 0.5f;
+        var y = (size.Y - glyph.Y) * 0.5f;
+        var host = new Control
+        {
+            Name = "Digits",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = size,
+            PivotOffset = size * 0.5f,
+            ZIndex = 6,
+        };
+        foreach (var ch in text)
+        {
+            var texture = DigitTexture(ch - '0');
+            if (texture == null)
+                continue;
+
+            host.AddChildSafely(new TextureRect
+            {
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = texture,
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = glyph,
+                Position = new Vector2(x, y),
+                Modulate = BallDigitColor,
+            });
+            x += glyph.X + gap;
+        }
+
+        node.AddChildSafely(host);
+    }
+
+    private static void AddCueFace(Control node, Vector2 size)
+    {
+        var open = new Control
+        {
+            Name = "CueEyes",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = size,
+            ZIndex = 6,
+        };
+        var hurt = new Control
+        {
+            Name = "CueHurtEyes",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = size,
+            Visible = false,
+            ZIndex = 6,
+        };
+        AddCueEye(open, size, left: true, hurtEye: false);
+        AddCueEye(open, size, left: false, hurtEye: false);
+        AddCueEye(hurt, size, left: true, hurtEye: true);
+        AddCueEye(hurt, size, left: false, hurtEye: true);
+        node.AddChildSafely(open);
+        node.AddChildSafely(hurt);
+    }
+
+    private static void AddCueEye(Control host, Vector2 size, bool left, bool hurtEye)
+    {
+        var spread = size.X * CueEyeSpreadRatio;
+        var center = new Vector2(
+            size.X * 0.5f + (left ? -spread : spread),
+            size.Y * 0.5f - size.Y * CueEyeLiftRatio);
+        var eyeSize = hurtEye
+            ? new Vector2(size.X * CueHurtEyeRatio, size.Y * CueHurtEyeRatio)
+            : new Vector2(size.X * CueEyeWidthRatio, size.Y * CueEyeHeightRatio);
+        host.AddChildSafely(new TextureRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = hurtEye ? CueHurtEyeTexture() : CueOpenEyeTexture(),
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = eyeSize,
+            Position = center - eyeSize * 0.5f,
+            PivotOffset = eyeSize * 0.5f,
+        });
+    }
+
+    private static void SyncCueFace(Control node, DanmakuInkletRuntime runtime)
+    {
+        var time = Time.GetTicksMsec() / 1000f;
+        var hurting = runtime.CueHurt > 0f;
+        if (hurting)
+        {
+            var punch = Mathf.Sin(Mathf.Clamp(runtime.CueHurt / CueHurtSeconds, 0f, 1f) * Mathf.Pi);
+            node.Scale = new Vector2(
+                Mathf.Lerp(1f, CueHurtSquashX, punch),
+                Mathf.Lerp(1f, CueHurtSquashY, punch));
+        }
+        else
+        {
+            var breath = 1f + Mathf.Sin(time * Mathf.Tau * CueIdleBreathHz) * CueIdleBreath;
+            node.Scale = new Vector2(breath, breath);
+        }
+
+        var shut = !hurting && time % CueBlinkEvery < CueBlinkSeconds;
+        if (node.GetNodeOrNull<Control>("CueEyes") is { } eyes)
+        {
+            eyes.Visible = !hurting;
+            var shutScale = shut ? CueBlinkShut : 1f;
+            foreach (var child in eyes.GetChildren())
+            {
+                if (child is Control eye)
+                    eye.Scale = new Vector2(1f, shutScale);
+            }
+        }
+
+        if (node.GetNodeOrNull<Control>("CueHurtEyes") is { } hurtEyes)
+            hurtEyes.Visible = hurting;
+    }
+
+    private static Texture2D? DigitTexture(int digit)
+    {
+        if ((uint)digit > 9)
+            return null;
+
+        var cached = _digits[digit];
+        if (cached != null && GodotObject.IsInstanceValid(cached))
+            return cached;
+
+        var path = DanmakuTpBarAssets.DigitPath(digit);
+        if (!ResourceLoader.Exists(path))
+            return null;
+
+        cached = GD.Load<Texture2D>(path);
+        _digits[digit] = cached;
+        return cached;
+    }
+
+    private static Texture2D CueOpenEyeTexture()
+    {
+        if (_cueOpenEye != null && GodotObject.IsInstanceValid(_cueOpenEye))
+            return _cueOpenEye;
+
+        const int width = 64;
+        const int height = 28;
+        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        var radius = height * 0.28f;
+        var halfStraight = width * 0.5f - radius - 2f;
+        var origin = new Vector2(width * 0.5f, height * 0.5f);
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var along = Mathf.Clamp(x - origin.X, -halfStraight, halfStraight);
+                var sd = new Vector2(x - origin.X - along, y - origin.Y).Length() - radius;
+                image.SetPixel(x, y, CueEyePixel(sd, 2.2f, 3.4f));
+            }
+        }
+
+        _cueOpenEye = ImageTexture.CreateFromImage(image);
+        return _cueOpenEye;
+    }
+
+    private static Texture2D CueHurtEyeTexture()
+    {
+        if (_cueHurtEye != null && GodotObject.IsInstanceValid(_cueHurtEye))
+            return _cueHurtEye;
+
+        const int size = 48;
+        var image = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
+        var pad = 7f;
+        var a = new Vector2(pad, pad);
+        var b = new Vector2(size - 1 - pad, size - 1 - pad);
+        var c = new Vector2(pad, size - 1 - pad);
+        var d = new Vector2(size - 1 - pad, pad);
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var point = new Vector2(x, y);
+                var sd = Mathf.Min(SegmentDistance(point, a, b), SegmentDistance(point, c, d)) - 3.1f;
+                image.SetPixel(x, y, CueEyePixel(sd, 1.6f, 2.6f));
+            }
+        }
+
+        _cueHurtEye = ImageTexture.CreateFromImage(image);
+        return _cueHurtEye;
+    }
+
+    private static Color CueEyePixel(float sd, float outline, float glow)
+    {
+        if (sd <= 0f)
+            return InkEyeCore;
+
+        if (sd <= outline)
+            return InkEyeEdge;
+
+        if (sd >= outline + glow)
+            return new Color(0f, 0f, 0f, 0f);
+
+        var fade = 1f - (sd - outline) / glow;
+        return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, 0.55f * fade * fade);
+    }
+
+    private static float SegmentDistance(Vector2 point, Vector2 from, Vector2 to)
+    {
+        var span = to - from;
+        var lengthSquared = span.LengthSquared();
+        if (lengthSquared < 0.001f)
+            return point.DistanceTo(from);
+
+        var t = Mathf.Clamp((point - from).Dot(span) / lengthSquared, 0f, 1f);
+        return point.DistanceTo(from + span * t);
     }
 
     private static DanmakuBullet Spawn(
@@ -573,6 +747,9 @@ internal static class DanmakuInkletBallBullet
 
     private static void TickBilliard(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
     {
+        if (runtime.CueHurt > 0f)
+            runtime.CueHurt = Mathf.Max(0f, runtime.CueHurt - delta);
+
         if (runtime.Sunk)
         {
             bullet.Consumed = true;
@@ -839,31 +1016,47 @@ internal static class DanmakuInkletBallBullet
 
         var bounds = WorldBounds;
         var radius = runtime.Radius;
+        var impact = 0f;
         if (runtime.Center.X < bounds.Position.X + radius)
         {
             runtime.Center = new Vector2(bounds.Position.X + radius, runtime.Center.Y);
             if (runtime.Velocity.X < 0f)
+            {
+                impact = Mathf.Max(impact, -runtime.Velocity.X);
                 runtime.Velocity = new Vector2(-runtime.Velocity.X * WallRestitution, runtime.Velocity.Y);
+            }
         }
         else if (runtime.Center.X > bounds.End.X - radius)
         {
             runtime.Center = new Vector2(bounds.End.X - radius, runtime.Center.Y);
             if (runtime.Velocity.X > 0f)
+            {
+                impact = Mathf.Max(impact, runtime.Velocity.X);
                 runtime.Velocity = new Vector2(-runtime.Velocity.X * WallRestitution, runtime.Velocity.Y);
+            }
         }
 
         if (runtime.Center.Y < bounds.Position.Y + radius)
         {
             runtime.Center = new Vector2(runtime.Center.X, bounds.Position.Y + radius);
             if (runtime.Velocity.Y < 0f)
+            {
+                impact = Mathf.Max(impact, -runtime.Velocity.Y);
                 runtime.Velocity = new Vector2(runtime.Velocity.X, -runtime.Velocity.Y * WallRestitution);
+            }
         }
         else if (runtime.Center.Y > bounds.End.Y - radius)
         {
             runtime.Center = new Vector2(runtime.Center.X, bounds.End.Y - radius);
             if (runtime.Velocity.Y > 0f)
+            {
+                impact = Mathf.Max(impact, runtime.Velocity.Y);
                 runtime.Velocity = new Vector2(runtime.Velocity.X, -runtime.Velocity.Y * WallRestitution);
+            }
         }
+
+        if (runtime.Cue && impact >= CueHurtMinSpeed)
+            runtime.CueHurt = CueHurtSeconds;
     }
 
     private static bool IsInPocketMouth(DanmakuInkletRuntime runtime)
