@@ -177,26 +177,29 @@ internal static class DanmakuInkletBallBullet
 
     internal static readonly Color InkSphereSpec = new(0.75f, 1f, 0.78f, 0.42f);
 
-    /// <summary>眼缝核心 #EBFFBB。只画在雨滴和爆开碎弹上。</summary>
+    /// <summary>月牙核心 #EBFFBB。只画在雨滴和爆开碎弹上。</summary>
     internal static readonly Color InkEyeCore = Color.FromHtml("EBFFBB");
 
-    /// <summary>眼缝描边和外圈淡光 #F4FFE0。</summary>
+    /// <summary>月牙描边和外圈淡光 #F4FFE0。</summary>
     internal static readonly Color InkEyeEdge = Color.FromHtml("F4FFE0");
 
-    /// <summary>眼缝长度占暗核显示直径的比例。</summary>
+    /// <summary>月牙尖到尖的宽度占暗核显示直径的比例。</summary>
     internal const float InkEyeSlitRatio = 0.6f;
 
-    /// <summary>眼缝核心高度占暗核显示直径的比例。</summary>
+    /// <summary>月牙正中最厚处占暗核显示直径的比例。两端收到尖。</summary>
     internal const float InkEyeThicknessRatio = 0.18f;
 
-    /// <summary>描边宽度，按弹幕像素。光晕在这圈外面，不进碰撞。</summary>
-    internal const float InkEyeOutlinePx = 2f;
+    /// <summary>月牙中线向下弯的幅度，占宽度的比例。开口朝上，不跟着弹道转。</summary>
+    internal const float InkEyeBendRatio = 0.26f;
 
-    /// <summary>描边外淡光的宽度。</summary>
-    internal const float InkEyeGlowPx = 2.5f;
+    /// <summary>描边宽度，按弹幕像素。比月牙本体窄，避免亮边盖住暗核。</summary>
+    internal const float InkEyeOutlinePx = 1f;
+
+    /// <summary>描边外淡光的宽度。光晕不进碰撞。</summary>
+    internal const float InkEyeGlowPx = 0.75f;
 
     /// <summary>淡光贴着描边时的不透明度。</summary>
-    internal const float InkEyeGlowAlpha = 0.45f;
+    internal const float InkEyeGlowAlpha = 0.13f;
 
     internal static Color InkSphereGlowLive(float bob) =>
         new(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
@@ -1090,25 +1093,36 @@ internal static class DanmakuInkletBallBullet
             return _eye;
 
         var length = Mathf.Max(diameter * InkEyeSlitRatio, 1f);
-        var thickness = Mathf.Min(diameter * InkEyeThicknessRatio, length);
+        var thickness = Mathf.Min(diameter * InkEyeThicknessRatio, length * 0.75f);
+        var half = length * 0.5f;
+        var sagitta = Mathf.Clamp(
+            length * InkEyeBendRatio,
+            thickness * 0.5f + 0.35f,
+            Mathf.Max(thickness * 0.5f + 0.35f, half * 0.9f - thickness * 0.5f));
+        var sagLow = sagitta + thickness * 0.5f;
+        var sagHigh = Mathf.Max(0.2f, sagitta - thickness * 0.5f);
+        var lowCenter = (half * half - sagLow * sagLow) / (2f * sagLow);
+        var lowRadius = lowCenter + sagLow;
+        var highCenter = (half * half - sagHigh * sagHigh) / (2f * sagHigh);
+        var highRadius = highCenter + sagHigh;
         const float edgePad = 1f;
         var pad = InkEyeOutlinePx + InkEyeGlowPx + edgePad;
-        var visual = new Vector2(length + pad * 2f, thickness + pad * 2f);
+        var visual = new Vector2(length + pad * 2f, sagLow + pad * 2f);
         const int sample = 4;
         var width = Mathf.Max(1, Mathf.CeilToInt(visual.X * sample));
         var height = Mathf.Max(1, Mathf.CeilToInt(visual.Y * sample));
         var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        var radius = thickness * 0.5f;
-        var halfStraight = (length - thickness) * 0.5f;
         var glowEnd = InkEyeOutlinePx + InkEyeGlowPx;
         for (var y = 0; y < height; y++)
         {
             var py = (y + 0.5f) / sample - visual.Y * 0.5f;
+            var chordY = py - sagLow * 0.5f;
             for (var x = 0; x < width; x++)
             {
                 var px = (x + 0.5f) / sample - visual.X * 0.5f;
-                var along = Mathf.Clamp(px, -halfStraight, halfStraight);
-                var sd = new Vector2(px - along, py).Length() - radius;
+                var sdLow = new Vector2(px, chordY - lowCenter).Length() - lowRadius;
+                var sdHigh = new Vector2(px, chordY - highCenter).Length() - highRadius;
+                var sd = Mathf.Max(sdLow, -sdHigh);
                 image.SetPixel(x, y, EyeSlitPixel(sd, glowEnd));
             }
         }
@@ -1134,14 +1148,15 @@ internal static class DanmakuInkletBallBullet
         if (sd <= InkEyeOutlinePx)
             return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, 1f);
 
-        if (sd >= glowEnd + 0.6f)
+        var feather = Mathf.Min(0.22f, InkEyeGlowPx * 0.3f);
+        if (sd >= glowEnd + feather)
             return new Color(0f, 0f, 0f, 0f);
 
         var glowT = Mathf.Clamp((sd - InkEyeOutlinePx) / InkEyeGlowPx, 0f, 1f);
         var fade = (1f - glowT) * (1f - glowT);
-        var intoEdge = Mathf.Clamp((InkEyeOutlinePx + 0.45f - sd) / 0.45f, 0f, 1f);
+        var intoEdge = Mathf.Clamp((InkEyeOutlinePx + feather - sd) / feather, 0f, 1f);
         var alpha = Mathf.Lerp(InkEyeGlowAlpha * fade, 1f, intoEdge);
-        var outer = Mathf.Clamp((glowEnd + 0.6f - sd) / 0.6f, 0f, 1f);
+        var outer = Mathf.Clamp((glowEnd + feather - sd) / feather, 0f, 1f);
         return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, alpha * outer);
     }
 
