@@ -317,6 +317,7 @@ internal static class DanmakuInkletRain
             if (node.GetNodeOrNull<CanvasItem>("Glow") is { } splinterGlow)
                 splinterGlow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
             DanmakuInkletBallBullet.SyncInkRim(node, runtime.Velocity.Length());
+            KeepEyeLevel(node);
             return;
         }
 
@@ -397,6 +398,7 @@ internal static class DanmakuInkletRain
         if (node.GetNodeOrNull<CanvasItem>("Glow") is { } dropGlow)
             dropGlow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
         DanmakuInkletBallBullet.SyncInkRim(node, rain.Speed / StepSeconds);
+        KeepEyeLevel(node);
     }
 
     private static void StepFrame(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
@@ -641,8 +643,19 @@ internal static class DanmakuInkletRain
         IsFinished = true;
     }
 
-    private static void AddRoundBulletLayers(Control node, Vector2 origin) =>
+    private static void AddRoundBulletLayers(Control node, Vector2 origin)
+    {
         DanmakuInkletBallBullet.AddStandardInkSphere(node, ScaledBulletDiameter, origin);
+        DanmakuInkletBallBullet.AddInkEyeSlit(node, ScaledBulletDiameter, origin);
+    }
+
+    private static void KeepEyeLevel(Control node)
+    {
+        if (node.GetNodeOrNull<Control>("Eye") is not { } eye)
+            return;
+
+        eye.Rotation = -node.Rotation;
+    }
 
     private static void SpawnDrop(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
     {

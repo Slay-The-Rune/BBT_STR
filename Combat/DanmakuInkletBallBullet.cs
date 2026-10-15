@@ -86,6 +86,12 @@ internal static class DanmakuInkletBallBullet
 
     private static Texture2D? _ring;
 
+    private static Texture2D? _eye;
+
+    private static float _eyeDiameter = -1f;
+
+    private static Vector2 _eyeSize;
+
     private static CanvasItemMaterial? _additive;
 
     private const float InkRimPad = 1.34f;
@@ -170,6 +176,27 @@ internal static class DanmakuInkletBallBullet
     internal static readonly Color InkSphereGlow = new(0.3f, 1f, 0.42f, 0.62f);
 
     internal static readonly Color InkSphereSpec = new(0.75f, 1f, 0.78f, 0.42f);
+
+    /// <summary>眼缝核心 #EBFFBB。只画在雨滴和爆开碎弹上。</summary>
+    internal static readonly Color InkEyeCore = Color.FromHtml("EBFFBB");
+
+    /// <summary>眼缝描边和外圈淡光 #F4FFE0。</summary>
+    internal static readonly Color InkEyeEdge = Color.FromHtml("F4FFE0");
+
+    /// <summary>眼缝长度占暗核显示直径的比例。</summary>
+    internal const float InkEyeSlitRatio = 0.6f;
+
+    /// <summary>眼缝核心高度占暗核显示直径的比例。</summary>
+    internal const float InkEyeThicknessRatio = 0.18f;
+
+    /// <summary>描边宽度，按弹幕像素。光晕在这圈外面，不进碰撞。</summary>
+    internal const float InkEyeOutlinePx = 2f;
+
+    /// <summary>描边外淡光的宽度。</summary>
+    internal const float InkEyeGlowPx = 2.5f;
+
+    /// <summary>淡光贴着描边时的不透明度。</summary>
+    internal const float InkEyeGlowAlpha = 0.45f;
 
     internal static Color InkSphereGlowLive(float bob) =>
         new(0.32f, 1f, 0.45f, 0.42f + 0.28f * bob);
@@ -1035,6 +1062,87 @@ internal static class DanmakuInkletBallBullet
 
         _ring = ImageTexture.CreateFromImage(image);
         return _ring;
+    }
+
+    internal static void AddInkEyeSlit(Control node, float diameter, Vector2 center)
+    {
+        var texture = EyeSlitTexture(diameter);
+        var size = _eyeSize;
+        node.AddChildSafely(new TextureRect
+        {
+            Name = "Eye",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            Size = size,
+            Position = center - size * 0.5f,
+            PivotOffset = size * 0.5f,
+            Rotation = 0f,
+            ZIndex = 4,
+        });
+    }
+
+    private static Texture2D EyeSlitTexture(float diameter)
+    {
+        if (_eye != null && GodotObject.IsInstanceValid(_eye) && Mathf.IsEqualApprox(_eyeDiameter, diameter))
+            return _eye;
+
+        var length = Mathf.Max(diameter * InkEyeSlitRatio, 1f);
+        var thickness = Mathf.Min(diameter * InkEyeThicknessRatio, length);
+        const float edgePad = 1f;
+        var pad = InkEyeOutlinePx + InkEyeGlowPx + edgePad;
+        var visual = new Vector2(length + pad * 2f, thickness + pad * 2f);
+        const int sample = 4;
+        var width = Mathf.Max(1, Mathf.CeilToInt(visual.X * sample));
+        var height = Mathf.Max(1, Mathf.CeilToInt(visual.Y * sample));
+        var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        var radius = thickness * 0.5f;
+        var halfStraight = (length - thickness) * 0.5f;
+        var glowEnd = InkEyeOutlinePx + InkEyeGlowPx;
+        for (var y = 0; y < height; y++)
+        {
+            var py = (y + 0.5f) / sample - visual.Y * 0.5f;
+            for (var x = 0; x < width; x++)
+            {
+                var px = (x + 0.5f) / sample - visual.X * 0.5f;
+                var along = Mathf.Clamp(px, -halfStraight, halfStraight);
+                var sd = new Vector2(px - along, py).Length() - radius;
+                image.SetPixel(x, y, EyeSlitPixel(sd, glowEnd));
+            }
+        }
+
+        _eyeSize = visual;
+        _eyeDiameter = diameter;
+        _eye = ImageTexture.CreateFromImage(image);
+        return _eye;
+    }
+
+    private static Color EyeSlitPixel(float sd, float glowEnd)
+    {
+        if (sd <= 0f)
+        {
+            var core = Mathf.Clamp(-sd / 0.45f, 0f, 1f);
+            return new Color(
+                Mathf.Lerp(InkEyeEdge.R, InkEyeCore.R, core),
+                Mathf.Lerp(InkEyeEdge.G, InkEyeCore.G, core),
+                Mathf.Lerp(InkEyeEdge.B, InkEyeCore.B, core),
+                1f);
+        }
+
+        if (sd <= InkEyeOutlinePx)
+            return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, 1f);
+
+        if (sd >= glowEnd + 0.6f)
+            return new Color(0f, 0f, 0f, 0f);
+
+        var glowT = Mathf.Clamp((sd - InkEyeOutlinePx) / InkEyeGlowPx, 0f, 1f);
+        var fade = (1f - glowT) * (1f - glowT);
+        var intoEdge = Mathf.Clamp((InkEyeOutlinePx + 0.45f - sd) / 0.45f, 0f, 1f);
+        var alpha = Mathf.Lerp(InkEyeGlowAlpha * fade, 1f, intoEdge);
+        var outer = Mathf.Clamp((glowEnd + 0.6f - sd) / 0.6f, 0f, 1f);
+        return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, alpha * outer);
     }
 
     internal static void AttachInkRim(Control root, DanmakuInkletRuntime? runtime)
