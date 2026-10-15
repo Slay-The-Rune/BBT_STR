@@ -46,7 +46,8 @@ internal static class DanmakuInkletRain
 
     internal const float StepSeconds = 1f / 30f;
 
-    private const int Threshold = 3;
+    /// <summary>雨滴生成间隔，帧。原来 3。弹变大后拉长，同时在场的大约少四成。</summary>
+    private const int DropSpawnIntervalFrames = 5;
 
     private const float SpawnDistance = 150f;
 
@@ -85,6 +86,12 @@ internal static class DanmakuInkletRain
     private const float WindSeconds = 0.9f;
 
     private const int BurstCount = 22;
+
+    /// <summary>爆开碎弹初速下限，像素/秒。原来 260，慢 35%。</summary>
+    private const float BurstSpeedMin = 169f;
+
+    /// <summary>爆开碎弹初速的随机加成，像素/秒。原来 300，慢 35%。</summary>
+    private const float BurstSpeedSpread = 195f;
 
     private const int DrainFrameCap = 180;
 
@@ -408,7 +415,7 @@ internal static class DanmakuInkletRain
         if (state.Frames < TotalFrames)
         {
             state.Timer++;
-            if (state.Timer >= Threshold)
+            if (state.Timer >= DropSpawnIntervalFrames)
                 SpawnDrop(field, ball, state);
         }
 
@@ -538,7 +545,7 @@ internal static class DanmakuInkletRain
         for (var i = 0; i < BurstCount; i++)
         {
             var angle = i * Mathf.Tau / BurstCount + (Random.Shared.NextSingle() - 0.5f) * 0.42f;
-            var speed = 260f + Random.Shared.NextSingle() * 300f;
+            var speed = BurstSpeedMin + Random.Shared.NextSingle() * BurstSpeedSpread;
             var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             var runtime = new DanmakuInkletRuntime
             {
