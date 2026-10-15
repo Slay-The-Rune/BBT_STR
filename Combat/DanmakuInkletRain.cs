@@ -60,22 +60,13 @@ internal static class DanmakuInkletRain
 
     private static readonly Vector2 BallOrigin = new(20f, 20f);
 
-    private static readonly Vector2 DropOrigin = new(16f, 4f);
-
-    private static readonly Vector2 DropSpriteSize = new(25f, 9f);
-
     private static readonly Vector2 SplashOrigin = new(24f, 48f);
 
     private static readonly Vector2 SplashSpriteSize = new(48f, 48f);
 
-    /// <summary>手调碰撞盒 (11,3)–(19,5)，相对原点 (16,4)，含两端像素。</summary>
-    private static readonly Rect2 DropMask = new(-5f, -1f, 9f, 3f);
-
     private static readonly List<Splash> Splashes = [];
 
     private static readonly List<Streak> BirthStreaks = [];
-
-    private static Texture2D? _dropTexture;
 
     private static readonly Texture2D?[] SplashTextures = new Texture2D?[DanmakuBulletAssets.InkletRainSplashFrames];
 
@@ -97,7 +88,22 @@ internal static class DanmakuInkletRain
 
     private const int DrainFrameCap = 180;
 
-    private const float SplinterRadius = 6f;
+    /// <summary>爆开碎弹原来的暗核直径。三只时的雨滴和碎弹都从这颗暗墨弹放大。</summary>
+    private const float InkBulletDiameter = 11f;
+
+    /// <summary>三只存活时，雨滴和爆开碎弹相对标准暗墨弹的显示直径倍率。</summary>
+    private const float ThreeAliveBulletScale = 1.5f;
+
+    /// <summary>碰撞直径占暗核显示直径的比例。外圈光晕不记为命中。</summary>
+    private const float ThreeAliveHitboxRatio = 0.75f;
+
+    private const float ScaledBulletDiameter = InkBulletDiameter * ThreeAliveBulletScale;
+
+    private const float ScaledHitDiameter = ScaledBulletDiameter * ThreeAliveHitboxRatio;
+
+    private const float ScaledHitRadius = ScaledHitDiameter * 0.5f;
+
+    private static readonly Vector2 BulletOrigin = new(ScaledBulletDiameter * 0.5f, ScaledBulletDiameter * 0.5f);
 
     private static bool _active;
 
@@ -208,14 +214,13 @@ internal static class DanmakuInkletRain
         if (runtime == null || rain == null)
             return false;
 
-        if (runtime.Kind == DanmakuInkletBallKind.Splinter)
+        if (runtime.Kind is DanmakuInkletBallKind.Splinter or DanmakuInkletBallKind.Raindrop)
             return CircleIntersects(runtime.Center, runtime.Radius, soul);
 
         if (runtime.Kind == DanmakuInkletBallKind.Rainball)
             return CircleIntersects(runtime.Center, HurtRadius(rain.Size), soul);
 
-        var angle = rain.Angle + 180f;
-        return ObbOverlapsAabb(runtime.Center, angle, DropMask, soul);
+        return false;
     }
 
     internal static void Tick(DanmakuBulletField field, float delta)
@@ -266,16 +271,13 @@ internal static class DanmakuInkletRain
     {
         var kind = data.InkletRuntime?.Kind;
         var rainball = kind == DanmakuInkletBallKind.Rainball;
-        var splinter = kind == DanmakuInkletBallKind.Splinter;
         var spriteSize = rainball
             ? new Vector2(BallSpriteWidth, BallSpriteWidth)
-            : splinter
-                ? new Vector2(18f, 18f)
-                : DropSpriteSize;
-        var origin = rainball ? BallOrigin : splinter ? new Vector2(9f, 9f) : DropOrigin;
+            : new Vector2(ScaledBulletDiameter, ScaledBulletDiameter);
+        var origin = rainball ? BallOrigin : BulletOrigin;
         var node = new Control
         {
-            Name = rainball ? "InkletRainball" : splinter ? "InkletSplinter" : "InkletRaindrop",
+            Name = rainball ? "InkletRainball" : kind == DanmakuInkletBallKind.Splinter ? "InkletSplinter" : "InkletRaindrop",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Size = spriteSize,
             PivotOffset = origin,
@@ -283,13 +285,10 @@ internal static class DanmakuInkletRain
         };
         if (rainball)
             AddRainballLayers(node);
-        else if (splinter)
-            AddSplinterLayers(node, origin);
         else
-            AddRaindropLayers(node, spriteSize);
+            AddRoundBulletLayers(node, origin);
 
-        if (rainball || splinter)
-            DanmakuInkletBallBullet.AttachInkRim(node, data.InkletRuntime);
+        DanmakuInkletBallBullet.AttachInkRim(node, data.InkletRuntime);
 
         SyncVisual(node, data);
         return node;
@@ -304,8 +303,7 @@ internal static class DanmakuInkletRain
 
         if (runtime.Kind == DanmakuInkletBallKind.Splinter)
         {
-            var origin = new Vector2(9f, 9f);
-            node.Position = runtime.Center - origin;
+            node.Position = runtime.Center - BulletOrigin;
             var splinterAlpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
             node.Modulate = new Color(1f, 1f, 1f, splinterAlpha);
             var born = Mathf.Clamp(runtime.FallT / 0.16f, 0f, 1f);
@@ -392,13 +390,13 @@ internal static class DanmakuInkletRain
         }
 
         node.Scale = Vector2.One;
-        node.Rotation = -Mathf.DegToRad(rain.Angle + 180f);
-        node.Position = runtime.Center - DropOrigin;
+        node.Rotation = 0f;
+        node.Position = runtime.Center - BulletOrigin;
         var alpha = Mathf.Clamp(rain.Alpha, 0f, 1f);
-        if (node.GetNodeOrNull<CanvasItem>("Sprite") is { } sprite)
-            sprite.Modulate = new Color(0.08f, 0.18f, 0.1f, alpha);
+        node.Modulate = new Color(1f, 1f, 1f, alpha);
         if (node.GetNodeOrNull<CanvasItem>("Glow") is { } dropGlow)
-            dropGlow.Modulate = new Color(0.32f, 1f, 0.45f, alpha * 0.95f);
+            dropGlow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
+        DanmakuInkletBallBullet.SyncInkRim(node, rain.Speed / StepSeconds);
     }
 
     private static void StepFrame(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
@@ -431,7 +429,7 @@ internal static class DanmakuInkletRain
             rain.Speed += Gravity;
             rain.Dist -= rain.Speed;
             dropRuntime.Center = BallCenter(ball) + LengthDir(rain.Dist, rain.Angle);
-            ApplyDropAabb(drop, dropRuntime.Center, rain.Angle + 180f);
+            ApplyRoundHitbox(drop, dropRuntime.Center, dropRuntime.Radius);
             if (rain.Dist <= AbsorbRadius(state.Size))
                 absorb = drop;
         }
@@ -534,7 +532,7 @@ internal static class DanmakuInkletRain
         if (ball.DamageSource is not { } source)
             return;
 
-        var size = new Vector2(18f, 18f);
+        var size = new Vector2(ScaledBulletDiameter, ScaledBulletDiameter);
         for (var i = 0; i < BurstCount; i++)
         {
             var angle = i * Mathf.Tau / BurstCount + (Random.Shared.NextSingle() - 0.5f) * 0.42f;
@@ -545,7 +543,7 @@ internal static class DanmakuInkletRain
                 Kind = DanmakuInkletBallKind.Splinter,
                 Center = center + direction * (10f + Random.Shared.NextSingle() * 8f),
                 Velocity = direction * speed,
-                Radius = SplinterRadius,
+                Radius = ScaledHitRadius,
                 Number = i,
                 Armed = true,
                 Rain = new DanmakuInkletRainState { Alpha = 1f },
@@ -629,9 +627,7 @@ internal static class DanmakuInkletRain
             if (runtime.Rain != null)
                 runtime.Rain.Alpha = alpha;
 
-            var size = bullet.VisualSize;
-            bullet.Position = runtime.Center - size * 0.5f;
-            bullet.HitboxSize = new Vector2(SplinterRadius * 2f, SplinterRadius * 2f);
+            ApplyRoundHitbox(bullet, runtime.Center, runtime.Radius);
         });
 
         if (_burstAge < BurstSeconds)
@@ -645,8 +641,8 @@ internal static class DanmakuInkletRain
         IsFinished = true;
     }
 
-    private static void AddSplinterLayers(Control node, Vector2 origin) =>
-        DanmakuInkletBallBullet.AddStandardInkSphere(node, 11f, origin);
+    private static void AddRoundBulletLayers(Control node, Vector2 origin) =>
+        DanmakuInkletBallBullet.AddStandardInkSphere(node, ScaledBulletDiameter, origin);
 
     private static void SpawnDrop(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
     {
@@ -669,6 +665,7 @@ internal static class DanmakuInkletRain
             {
                 Kind = DanmakuInkletBallKind.Raindrop,
                 Center = origin,
+                Radius = ScaledHitRadius,
                 Armed = true,
                 Rain = new DanmakuInkletRainState
                 {
@@ -678,9 +675,14 @@ internal static class DanmakuInkletRain
                     Alpha = 0f,
                 },
             };
-            var drop = DanmakuInkletBallBullet.TrySpawn(field, runtime, DropSpriteSize, ball.Damage, source);
+            var drop = DanmakuInkletBallBullet.TrySpawn(
+                field,
+                runtime,
+                new Vector2(ScaledBulletDiameter, ScaledBulletDiameter),
+                ball.Damage,
+                source);
             if (drop != null)
-                ApplyDropAabb(drop, origin, angle + 180f);
+                ApplyRoundHitbox(drop, origin, ScaledHitRadius);
         }
 
         state.Count++;
@@ -690,11 +692,11 @@ internal static class DanmakuInkletRain
     private static Vector2 BallCenter(DanmakuBullet ball) =>
         ball.InkletRuntime?.Center ?? Vector2.Zero;
 
-    private static void ApplyDropAabb(DanmakuBullet drop, Vector2 origin, float imageAngle)
+    private static void ApplyRoundHitbox(DanmakuBullet bullet, Vector2 center, float radius)
     {
-        var bounds = ObbAabb(origin, imageAngle, DropMask);
-        drop.Position = bounds.Position;
-        drop.HitboxSize = bounds.Size;
+        var hit = radius * 2f;
+        bullet.HitboxSize = new Vector2(hit, hit);
+        bullet.Position = center - bullet.HitboxSize * 0.5f;
     }
 
     private static void AddSplash(Vector2 origin, float gmAngle)
@@ -867,97 +869,8 @@ internal static class DanmakuInkletRain
         return center.DistanceSquaredTo(closest) <= radius * radius;
     }
 
-    private static bool ObbOverlapsAabb(Vector2 origin, float degrees, Rect2 local, Rect2 aabb)
-    {
-        var radians = Mathf.DegToRad(degrees);
-        var cos = Mathf.Cos(radians);
-        var sin = Mathf.Sin(radians);
-        var axisX = new Vector2(cos, -sin);
-        var axisY = new Vector2(sin, cos);
-        var localCenter = local.Position + local.Size * 0.5f;
-        var worldCenter = origin + axisX * localCenter.X + axisY * localCenter.Y;
-        var half = local.Size * 0.5f;
-        var aabbCenter = aabb.GetCenter();
-        var aabbHalf = aabb.Size * 0.5f;
-
-        bool Separated(Vector2 axis)
-        {
-            var length = axis.Length();
-            if (length < 0.0001f)
-                return false;
-
-            axis /= length;
-            var dist = Mathf.Abs((worldCenter - aabbCenter).Dot(axis));
-            var obb = half.X * Mathf.Abs(axisX.Dot(axis)) + half.Y * Mathf.Abs(axisY.Dot(axis));
-            var box = aabbHalf.X * Mathf.Abs(axis.X) + aabbHalf.Y * Mathf.Abs(axis.Y);
-            return dist > obb + box;
-        }
-
-        return !Separated(axisX)
-            && !Separated(axisY)
-            && !Separated(Vector2.Right)
-            && !Separated(Vector2.Down);
-    }
-
-    private static Rect2 ObbAabb(Vector2 origin, float degrees, Rect2 local)
-    {
-        var radians = Mathf.DegToRad(degrees);
-        var cos = Mathf.Cos(radians);
-        var sin = Mathf.Sin(radians);
-        var axisX = new Vector2(cos, -sin);
-        var axisY = new Vector2(sin, cos);
-        var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
-        var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
-        Span<Vector2> corners =
-        [
-            local.Position,
-            new Vector2(local.End.X, local.Position.Y),
-            local.End,
-            new Vector2(local.Position.X, local.End.Y),
-        ];
-        foreach (var corner in corners)
-        {
-            var world = origin + axisX * corner.X + axisY * corner.Y;
-            min = new Vector2(Mathf.Min(min.X, world.X), Mathf.Min(min.Y, world.Y));
-            max = new Vector2(Mathf.Max(max.X, world.X), Mathf.Max(max.Y, world.Y));
-        }
-
-        return new Rect2(min, max - min);
-    }
-
     private static void AddRainballLayers(Control node) =>
         DanmakuInkletBallBullet.AddStandardInkSphere(node, BallSpriteWidth, BallOrigin);
-
-    private static void AddRaindropLayers(Control node, Vector2 spriteSize)
-    {
-        var texture = DropTexture() ?? DanmakuInkletBallBullet.CircleTexture();
-        var pivot = new Vector2(16f, 4f);
-        var dropSize = new Vector2(spriteSize.X * 0.68f, spriteSize.Y * 1.55f);
-        var glowSize = dropSize + new Vector2(6f, 6f);
-        node.AddChildSafely(new TextureRect
-        {
-            Name = "Glow",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = texture,
-            Material = DanmakuInkletBallBullet.AdditiveMaterial(),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = glowSize,
-            Position = pivot - glowSize * 0.5f,
-            Modulate = new Color(0.32f, 1f, 0.45f, 0.95f),
-        });
-        node.AddChildSafely(new TextureRect
-        {
-            Name = "Sprite",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Texture = texture,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Size = dropSize,
-            Position = pivot - dropSize * 0.5f,
-            Modulate = new Color(0.08f, 0.18f, 0.1f, 1f),
-        });
-    }
 
     private static TextureRect MakeDisc(
         string name,
@@ -1092,8 +1005,6 @@ internal static class DanmakuInkletRain
         if (node != null && GodotObject.IsInstanceValid(node))
             node.QueueFree();
     }
-
-    private static Texture2D? DropTexture() => Load(DanmakuBulletAssets.InkletRaindrop, ref _dropTexture);
 
     private static Texture2D? SplashTexture(int frame)
     {

@@ -16,9 +16,6 @@ internal static class DanmakuInkletPattern
 
     internal const int WhirlwindPatternId = 75;
 
-    /// <summary>只在墨宝这场抬高战斗框底色，结束时还原。略亮于纯黑，避免发灰。</summary>
-    private static readonly Color InkletBoxFill = new(0.11f, 0.125f, 0.11f, 1f);
-
     private const float DiveAngleRadians = 32f * Mathf.Pi / 180f;
 
     private const int DiveBounces = 10;
@@ -130,7 +127,6 @@ internal static class DanmakuInkletPattern
         var simulating = false;
         try
         {
-            arena.SetInteriorFill(InkletBoxFill);
             var bounds = arena.BulletCoordinateBounds;
             field.ConfigureBounds(bounds);
             DanmakuInkletBallBullet.WorldBounds = bounds;
@@ -156,9 +152,6 @@ internal static class DanmakuInkletPattern
 
             foreach (var actor in actors)
                 actor.RestoreImmediate();
-
-            if (GodotObject.IsInstanceValid(arena.Node))
-                arena.SetInteriorFill(DanmakuArena.FrameInteriorFill);
         }
     }
 
