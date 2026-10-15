@@ -235,13 +235,13 @@ internal static class DanmakuInkletBallBullet
     internal static readonly Color InkEyeEdge = Color.FromHtml("F4FFE0");
 
     /// <summary>月牙尖到尖的宽度占暗核显示直径的比例。</summary>
-    internal const float InkEyeSlitRatio = 0.48f;
+    internal const float InkEyeSlitRatio = 0.36f;
 
     /// <summary>月牙正中最厚处占暗核显示直径的比例。两端收到尖。</summary>
-    internal const float InkEyeThicknessRatio = 0.14f;
+    internal const float InkEyeThicknessRatio = 0.1f;
 
     /// <summary>月牙中线的弯度，占宽度的比例。开口朝上，不跟着弹道转。</summary>
-    internal const float InkEyeBendRatio = 0.2f;
+    internal const float InkEyeBendRatio = 0.15f;
 
     /// <summary>描边宽度占暗核直径的比例。直径 16.5 时为 1 像素，随弹体放大。</summary>
     internal const float InkEyeOutlineRatio = 1f / 16.5f;
@@ -858,6 +858,21 @@ internal static class DanmakuInkletBallBullet
         return false;
     }
 
+    /// <summary>溅墨暗核直径相对原来 14 像素的倍率。</summary>
+    private const float SkidDisplayScale = 1.8f;
+
+    private const float SkidBaseDiameter = 14f;
+
+    private const float SkidDisplayDiameter = SkidBaseDiameter * SkidDisplayScale;
+
+    /// <summary>碰撞直径占暗核显示直径的比例。外圈光晕不记为命中。</summary>
+    private const float SkidHitboxRatio = 0.75f;
+
+    private const float SkidHitDiameter = SkidDisplayDiameter * SkidHitboxRatio;
+
+    /// <summary>每次撞墙溅出的墨球数。原来 2 或 3 颗。</summary>
+    private const int SkidSpawnCount = 1;
+
     internal static void SpawnSkids(
         DanmakuBulletField field,
         Vector2 impact,
@@ -869,24 +884,25 @@ internal static class DanmakuInkletBallBullet
             inward = Vector2.Down;
         inward = inward.Normalized();
         var tangent = new Vector2(-inward.Y, inward.X);
-        var count = 2 + Random.Shared.Next(2);
-        const float radius = 7f;
-        var size = new Vector2(radius * 2f, radius * 2f);
-        for (var i = 0; i < count; i++)
+        var displayRadius = SkidDisplayDiameter * 0.5f;
+        var hitRadius = SkidHitDiameter * 0.5f;
+        var size = new Vector2(SkidDisplayDiameter, SkidDisplayDiameter);
+        for (var i = 0; i < SkidSpawnCount; i++)
         {
-            var side = (i - (count - 1) * 0.5f) * 0.72f;
+            var side = (i - (SkidSpawnCount - 1) * 0.5f) * 0.72f;
             var direction = (inward + tangent * side).Normalized();
             var speed = 64f + Random.Shared.NextSingle() * 52f;
             var runtime = new DanmakuInkletRuntime
             {
                 Kind = DanmakuInkletBallKind.Skid,
-                Center = impact + direction * 8f,
+                Center = impact + direction * displayRadius,
                 Velocity = direction * speed,
-                Radius = radius,
+                Radius = hitRadius,
                 Phase = DanmakuInkletBallPhase.Live,
                 Armed = true,
             };
-            Spawn(field, runtime, size, damage, source);
+            var skid = Spawn(field, runtime, size, damage, source);
+            ApplySkidHitbox(skid, runtime);
         }
     }
 
@@ -907,7 +923,7 @@ internal static class DanmakuInkletBallBullet
             runtime.Velocity = Vector2.Zero;
             if (runtime.FallT >= SkidPopSeconds)
                 bullet.Consumed = true;
-            ApplyCenter(bullet, runtime);
+            ApplySkidHitbox(bullet, runtime);
             return;
         }
 
@@ -922,7 +938,7 @@ internal static class DanmakuInkletBallBullet
             runtime.Velocity = Vector2.Zero;
         }
 
-        ApplyCenter(bullet, runtime);
+        ApplySkidHitbox(bullet, runtime);
     }
 
     private static void SkidBounce(DanmakuInkletRuntime runtime)
@@ -931,7 +947,7 @@ internal static class DanmakuInkletBallBullet
         if (bounds.Size.X < 8f || bounds.Size.Y < 8f)
             return;
 
-        var radius = runtime.Radius;
+        var radius = SkidDisplayDiameter * 0.5f;
         if (runtime.Center.X < bounds.Position.X + radius)
         {
             runtime.Center = new Vector2(bounds.Position.X + radius, runtime.Center.Y);
@@ -961,7 +977,9 @@ internal static class DanmakuInkletBallBullet
 
     private static Control CreateSkidVisual(DanmakuBullet data)
     {
-        var skidSize = data.VisualSize.X < 2f ? new Vector2(14f, 14f) : data.VisualSize;
+        var skidSize = data.VisualSize.X < 2f
+            ? new Vector2(SkidDisplayDiameter, SkidDisplayDiameter)
+            : data.VisualSize;
         var skidNode = new Control
         {
             Name = "InkletSkid",
@@ -984,7 +1002,7 @@ internal static class DanmakuInkletBallBullet
         if (skid == null || !GodotObject.IsInstanceValid(node))
             return;
 
-        node.Position = data.Position;
+        node.Position = skid.Center - node.Size * 0.5f;
         SyncInkRim(node, skid.Velocity.Length());
         if (node.GetNodeOrNull<Control>("Eye") is { } skidEye)
             skidEye.Rotation = -node.Rotation;
@@ -1133,6 +1151,12 @@ internal static class DanmakuInkletBallBullet
 
     private static void ApplyCenter(DanmakuBullet bullet, DanmakuInkletRuntime runtime) =>
         bullet.Position = runtime.Center - bullet.VisualSize * 0.5f;
+
+    private static void ApplySkidHitbox(DanmakuBullet bullet, DanmakuInkletRuntime runtime)
+    {
+        bullet.HitboxSize = new Vector2(SkidHitDiameter, SkidHitDiameter);
+        bullet.Position = runtime.Center - bullet.HitboxSize * 0.5f;
+    }
 
     private static void RefreshRepeatHits(DanmakuBullet bullet, DanmakuInkletRuntime runtime)
     {

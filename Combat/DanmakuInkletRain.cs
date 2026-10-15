@@ -85,7 +85,8 @@ internal static class DanmakuInkletRain
 
     private const float WindSeconds = 0.9f;
 
-    private const int BurstCount = 22;
+    /// <summary>爆开碎弹颗数。原来 22。</summary>
+    private const int BurstCount = 13;
 
     /// <summary>爆开碎弹初速下限，像素/秒。原来 260，慢 35%。</summary>
     private const float BurstSpeedMin = 169f;
@@ -212,13 +213,20 @@ internal static class DanmakuInkletRain
     internal static bool UsesPreciseHit(DanmakuBullet bullet) =>
         bullet.InkletRuntime?.Kind is DanmakuInkletBallKind.Rainball
             or DanmakuInkletBallKind.Raindrop
-            or DanmakuInkletBallKind.Splinter;
+            or DanmakuInkletBallKind.Splinter
+            or DanmakuInkletBallKind.Skid;
 
     internal static bool Touches(DanmakuBullet bullet, Rect2 soul)
     {
         var runtime = bullet.InkletRuntime;
-        var rain = runtime?.Rain;
-        if (runtime == null || rain == null)
+        if (runtime == null)
+            return false;
+
+        if (runtime.Kind == DanmakuInkletBallKind.Skid)
+            return CircleIntersects(runtime.Center, runtime.Radius, soul);
+
+        var rain = runtime.Rain;
+        if (rain == null)
             return false;
 
         if (runtime.Kind is DanmakuInkletBallKind.Splinter or DanmakuInkletBallKind.Raindrop)
