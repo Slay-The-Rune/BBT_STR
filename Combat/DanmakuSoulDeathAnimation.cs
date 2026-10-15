@@ -110,6 +110,7 @@ internal static partial class DanmakuSoulDeathAnimation
         DanmakuTimeStopController.ForceEnd();
         DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
         DanmakuYellowSoulGameplay.ClearVisualsForDeath();
+        DanmakuOrangeSoulGameplay.ClearVisualsForDeath(soul);
         DanmakuBlueSoulDashFx.Reset();
         DanmakuGraze.SetLyingFlat(false);
         soul.GrazeAppear.SetLyingFlat(false);

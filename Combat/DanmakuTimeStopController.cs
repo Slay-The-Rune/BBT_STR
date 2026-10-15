@@ -212,6 +212,8 @@ internal static class DanmakuTimeStopController
                 DanmakuBlueSoulGameplay.Tick(soul, delta);
             else if (DanmakuCyanSoulGameplay.IsActive)
                 DanmakuCyanSoulGameplay.Tick(soul, delta);
+            else if (DanmakuOrangeSoulGameplay.IsActive)
+                DanmakuOrangeSoulGameplay.Tick(soul, delta);
             else
                 soul.TickMovementDuringTimeStop(delta);
         }

@@ -102,5 +102,6 @@ internal static class DanmakuPatternRegistry
         Register(999, 0, new DanmakuPatternRunner(DanmakuBlueSoulTestPattern.RunAsync));
         Register(1000, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
         Register(1001, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
+        Register(DanmakuOrangeSoulTestPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuOrangeSoulTestPattern.RunAsync));
     }
 }

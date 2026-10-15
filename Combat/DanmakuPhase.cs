@@ -71,6 +71,7 @@ internal static class DanmakuPhase
                     DanmakuBlueSoulGameplay.Reset();
                     DanmakuCyanSoulGameplay.Reset();
                     DanmakuGreenSoulGameplay.Reset();
+                    DanmakuOrangeSoulGameplay.Reset();
                     DanmakuInkletSlip.Clear();
                     DanmakuSoulColorOverride.ClearActive();
                     DanmakuInvulnerability.ResetHitDuration();

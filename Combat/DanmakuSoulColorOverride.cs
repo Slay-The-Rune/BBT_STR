@@ -77,6 +77,13 @@ internal static class DanmakuSoulColorOverride
             return;
         }
 
+        if (DanmakuDebugOverride.TryPeekConsumed(out patternId, out _)
+            && patternId == DanmakuOrangeSoulTestPattern.PatternId)
+        {
+            _active = DanmakuSoulColor.Orange;
+            return;
+        }
+
         _active = _pending;
         _pending = null;
     }

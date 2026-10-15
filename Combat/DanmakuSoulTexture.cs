@@ -81,6 +81,13 @@ internal static class DanmakuSoulTexture
                     return purple;
             }
 
+            if (soulColor == DanmakuSoulColor.Orange)
+            {
+                var orange = DanmakuOrangeSoulAssets.HeartFrame(0);
+                if (orange != null)
+                    return orange;
+            }
+
             if (DanmakuSoulColorPalette.UsesBaseTexture(soulColor))
                 return GetBaseTexture(texturePath);
 
@@ -89,9 +96,9 @@ internal static class DanmakuSoulTexture
 
         if (DanmakuSoulColorOverride.TryGetActive(out soulColor)
             && !DanmakuSoulColorPalette.UsesBaseTexture(soulColor)
-            && soulColor is not (DanmakuSoulColor.Yellow or DanmakuSoulColor.Blue or DanmakuSoulColor.Cyan or DanmakuSoulColor.Green))
+            && soulColor is not (DanmakuSoulColor.Yellow or DanmakuSoulColor.Blue or DanmakuSoulColor.Cyan or DanmakuSoulColor.Green or DanmakuSoulColor.Orange))
         {
-            // 绿/紫/橙等染色魂：碎裂素材也按填充色染色
+            // 紫等染色魂：碎裂素材也按填充色染色。橙魂有专用贴图，死亡演出走红底。
             return GetTinted(texturePath, DanmakuSoulColorPalette.GetFill(soulColor));
         }
 

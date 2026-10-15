@@ -788,6 +788,7 @@ internal sealed class DanmakuSoul
 
         _spriteTexture = DanmakuSoulTexture.GetForPlayer(player);
         _sprite.Texture = _spriteTexture;
+        DanmakuOrangeSoulGameplay.OnSoulTextureApplied(this);
     }
 
     internal void ApplyExternalSoulTexture(Texture2D texture)
@@ -1191,11 +1192,16 @@ internal sealed class DanmakuSoul
             }
             else if (DanmakuCyanSoulGameplay.IsActive)
                 DanmakuCyanSoulGameplay.Tick(this, delta);
+            else if (DanmakuOrangeSoulGameplay.IsActive)
+                DanmakuOrangeSoulGameplay.Tick(this, delta);
             else
                 TickMovement(delta);
         }
 
-        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive)
+        if (!ScriptedMotion
+            && HasPolygonPlayable
+            && !DanmakuBlueSoulGameplay.IsActive
+            && !DanmakuOrangeSoulGameplay.IsActive)
             ClampPolygonPlayable();
 
         TickDuckVisual(delta);
