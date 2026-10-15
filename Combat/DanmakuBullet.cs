@@ -118,6 +118,9 @@ internal sealed class DanmakuBullet
     /// <summary>藤蔓蹒跚者紧绕藤蔓专用运行时。</summary>
     internal DanmakuVineShamblerGraspingVinesRuntime? GraspingVinesRuntime { get; init; }
 
+    /// <summary>墨宝墨滴 / 台球 / 俯冲判定专用运行时。</summary>
+    internal DanmakuInkletRuntime? InkletRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {

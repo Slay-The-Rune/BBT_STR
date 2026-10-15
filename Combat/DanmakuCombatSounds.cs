@@ -60,6 +60,22 @@ internal static class DanmakuCombatSounds
 
     private const string GreenBlockFileName = "bell.wav";
 
+    private const string InkletCueHitFileName = "cue_hit.wav";
+
+    private const string InkletBallCollideFileName = "ball_collide.wav";
+
+    private const string InkletBallPocketFileName = "ball_pocket.wav";
+
+    private const string InkletPoolBreakFileName = "pool_break.wav";
+
+    private const float InkletCueHitVolume = 0.4f;
+
+    private const float InkletBallCollideVolume = 0.34f;
+
+    private const float InkletBallPocketVolume = 0.4f;
+
+    private const float InkletPoolBreakVolume = 0.32f;
+
     private const float SmashRumbleVolumeMultiplier = 0.5f;
 
     /// <summary><c>boost.wav</c> 实测时长，用于 colon_0 滞空与蓄力白边同步。</summary>
@@ -108,6 +124,14 @@ internal static class DanmakuCombatSounds
     private static string ColonArisePath => Path.Combine(ModAudiosDir, "sounds", ColonAriseFileName);
 
     private static string ScratchPath => Path.Combine(ModAudiosDir, "sounds", ScratchFileName);
+
+    private static string InkletCueHitPath => Path.Combine(ModAudiosDir, "sounds", InkletCueHitFileName);
+
+    private static string InkletBallCollidePath => Path.Combine(ModAudiosDir, "sounds", InkletBallCollideFileName);
+
+    private static string InkletBallPocketPath => Path.Combine(ModAudiosDir, "sounds", InkletBallPocketFileName);
+
+    private static string InkletPoolBreakPath => Path.Combine(ModAudiosDir, "sounds", InkletPoolBreakFileName);
 
     private static string KnightRotatingLinePath => Path.Combine(ModAudiosDir, "sounds", KnightRotatingLineFileName);
 
@@ -366,6 +390,18 @@ internal static class DanmakuCombatSounds
     /// <summary><c>colon_1</c>～<c>colon_4</c> 抛射时播放一次。</summary>
     internal static void PlayColonFragmentDrop() =>
         PlaySound(ColonFragmentDropPath, volumeMultiplier: ColonFragmentDropVolumeMultiplier);
+
+    internal static void PlayInkletCueHit() =>
+        PlaySound(InkletCueHitPath, volumeMultiplier: InkletCueHitVolume);
+
+    internal static void PlayInkletBallCollide() =>
+        PlaySound(InkletBallCollidePath, volumeMultiplier: InkletBallCollideVolume);
+
+    internal static void PlayInkletBallPocket() =>
+        PlaySound(InkletBallPocketPath, volumeMultiplier: InkletBallPocketVolume);
+
+    internal static void PlayInkletPoolBreak() =>
+        PlaySound(InkletPoolBreakPath, volumeMultiplier: InkletPoolBreakVolume);
 
     private static void StopKnifeSpawn()
     {

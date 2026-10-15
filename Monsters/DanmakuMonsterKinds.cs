@@ -9,6 +9,10 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuMonsterKinds
 {
+    internal static bool IsInklet(MonsterModel? monster) =>
+        monster is Inklet
+        || monster?.GetType().Name.Contains("Inklet", StringComparison.Ordinal) == true;
+
     internal static bool IsDanmakuMonster(MonsterModel? monster) =>
         monster switch
         {
@@ -32,6 +36,8 @@ internal static class DanmakuMonsterKinds
             VineShambler => true,
             Vantom => true,
             Byrdonis => true,
+            Inklet => true,
+            _ when IsInklet(monster) => true,
             _ => false,
         };
 }

@@ -142,11 +142,17 @@ internal static class DanmakuCyanSoulGameplay
 
     private static void TickMovement(DanmakuSoul soul, double delta)
     {
+        var speed = soul.GetColorScaledMoveSpeedPxPerSec(GetSpeedMultiplier());
+        if (DanmakuInkletSlip.TryMove(soul, speed, (float)delta))
+        {
+            ClampSoul(soul);
+            return;
+        }
+
         var direction = DanmakuInput.ReadMoveDirection();
         if (direction == Vector2.Zero)
             return;
 
-        var speed = soul.GetColorScaledMoveSpeedPxPerSec(GetSpeedMultiplier());
         soul.Node.Position += direction.Normalized() * speed * (float)delta;
         ClampSoul(soul);
     }

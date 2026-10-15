@@ -19,6 +19,7 @@ internal static class DanmakuBulletParticipation
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CanDamage(bullet),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CanDamage(bullet),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CanDamage(bullet),
+            DanmakuInkletBallBullet.TypeId => DanmakuInkletBallBullet.CanDamage(bullet),
             _ => bullet.Damage > 0,
         };
 
@@ -37,6 +38,7 @@ internal static class DanmakuBulletParticipation
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CanDamage(bullet),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CanGraze(bullet),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CanGraze(bullet),
+            DanmakuInkletBallBullet.TypeId => DanmakuInkletBallBullet.CanGraze(bullet),
             // 允许 0 伤害擦弹体（缩小光波、旧日雕像小像 / Z 等）。
             _ => true,
         };

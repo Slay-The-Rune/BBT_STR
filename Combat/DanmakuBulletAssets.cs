@@ -85,4 +85,14 @@ internal static class DanmakuBulletAssets
 
     internal static string MawlerStrike(int index) =>
         $"{Root}/mawler/strike_{index}.png";
+
+    /// <summary>饮水机雨 special 1：水球、雨滴、水花。白弹替身贴图。</summary>
+    internal const string InkletRainBall = Root + "/inklet/spr_ball.png";
+
+    internal const string InkletRaindrop = Root + "/inklet/spr_raindrop.png";
+
+    internal const int InkletRainSplashFrames = 5;
+
+    internal static string InkletRainSplash(int index) =>
+        $"{Root}/inklet/spr_raindrop_splash_{index}.png";
 }
