@@ -189,14 +189,14 @@ internal static class DanmakuInkletBallBullet
     /// <summary>月牙正中最厚处占暗核显示直径的比例。两端收到尖。</summary>
     internal const float InkEyeThicknessRatio = 0.18f;
 
-    /// <summary>月牙中线向下弯的幅度，占宽度的比例。开口朝上，不跟着弹道转。</summary>
+    /// <summary>月牙中线的弯度，占宽度的比例。开口朝下，不跟着弹道转。</summary>
     internal const float InkEyeBendRatio = 0.26f;
 
-    /// <summary>描边宽度，按弹幕像素。比月牙本体窄，避免亮边盖住暗核。</summary>
-    internal const float InkEyeOutlinePx = 1f;
+    /// <summary>描边宽度占暗核直径的比例。直径 16.5 时为 1 像素，随弹体放大。</summary>
+    internal const float InkEyeOutlineRatio = 1f / 16.5f;
 
-    /// <summary>描边外淡光的宽度。光晕不进碰撞。</summary>
-    internal const float InkEyeGlowPx = 0.75f;
+    /// <summary>淡光宽度占暗核直径的比例。直径 16.5 时为 0.75 像素，随弹体放大。不进碰撞。</summary>
+    internal const float InkEyeGlowRatio = 0.75f / 16.5f;
 
     /// <summary>淡光贴着描边时的不透明度。</summary>
     internal const float InkEyeGlowAlpha = 0.13f;
@@ -1105,14 +1105,14 @@ internal static class DanmakuInkletBallBullet
         var lowRadius = lowCenter + sagLow;
         var highCenter = (half * half - sagHigh * sagHigh) / (2f * sagHigh);
         var highRadius = highCenter + sagHigh;
-        const float edgePad = 1f;
-        var pad = InkEyeOutlinePx + InkEyeGlowPx + edgePad;
+        var outline = diameter * InkEyeOutlineRatio;
+        var glow = diameter * InkEyeGlowRatio;
+        var pad = outline + glow + outline;
         var visual = new Vector2(length + pad * 2f, sagLow + pad * 2f);
         const int sample = 4;
         var width = Mathf.Max(1, Mathf.CeilToInt(visual.X * sample));
         var height = Mathf.Max(1, Mathf.CeilToInt(visual.Y * sample));
         var image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
-        var glowEnd = InkEyeOutlinePx + InkEyeGlowPx;
         for (var y = 0; y < height; y++)
         {
             var py = (y + 0.5f) / sample - visual.Y * 0.5f;
@@ -1123,7 +1123,7 @@ internal static class DanmakuInkletBallBullet
                 var sdLow = new Vector2(px, chordY - lowCenter).Length() - lowRadius;
                 var sdHigh = new Vector2(px, chordY - highCenter).Length() - highRadius;
                 var sd = Mathf.Max(sdLow, -sdHigh);
-                image.SetPixel(x, y, EyeSlitPixel(sd, glowEnd));
+                image.SetPixel(x, y, EyeSlitPixel(sd, outline, glow));
             }
         }
 
@@ -1133,11 +1133,13 @@ internal static class DanmakuInkletBallBullet
         return _eye;
     }
 
-    private static Color EyeSlitPixel(float sd, float glowEnd)
+    private static Color EyeSlitPixel(float sd, float outline, float glow)
     {
+        var glowEnd = outline + glow;
         if (sd <= 0f)
         {
-            var core = Mathf.Clamp(-sd / 0.45f, 0f, 1f);
+            var coreBlend = Mathf.Max(outline * 0.45f, 0.01f);
+            var core = Mathf.Clamp(-sd / coreBlend, 0f, 1f);
             return new Color(
                 Mathf.Lerp(InkEyeEdge.R, InkEyeCore.R, core),
                 Mathf.Lerp(InkEyeEdge.G, InkEyeCore.G, core),
@@ -1145,16 +1147,16 @@ internal static class DanmakuInkletBallBullet
                 1f);
         }
 
-        if (sd <= InkEyeOutlinePx)
+        if (sd <= outline)
             return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, 1f);
 
-        var feather = Mathf.Min(0.22f, InkEyeGlowPx * 0.3f);
+        var feather = Mathf.Max(Mathf.Min(outline * 0.22f, glow * 0.3f), 0.01f);
         if (sd >= glowEnd + feather)
             return new Color(0f, 0f, 0f, 0f);
 
-        var glowT = Mathf.Clamp((sd - InkEyeOutlinePx) / InkEyeGlowPx, 0f, 1f);
+        var glowT = Mathf.Clamp((sd - outline) / Mathf.Max(glow, 0.01f), 0f, 1f);
         var fade = (1f - glowT) * (1f - glowT);
-        var intoEdge = Mathf.Clamp((InkEyeOutlinePx + feather - sd) / feather, 0f, 1f);
+        var intoEdge = Mathf.Clamp((outline + feather - sd) / feather, 0f, 1f);
         var alpha = Mathf.Lerp(InkEyeGlowAlpha * fade, 1f, intoEdge);
         var outer = Mathf.Clamp((glowEnd + feather - sd) / feather, 0f, 1f);
         return new Color(InkEyeEdge.R, InkEyeEdge.G, InkEyeEdge.B, alpha * outer);

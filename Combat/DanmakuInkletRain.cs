@@ -92,7 +92,7 @@ internal static class DanmakuInkletRain
     private const float InkBulletDiameter = 11f;
 
     /// <summary>三只存活时，雨滴和爆开碎弹相对标准暗墨弹的显示直径倍率。</summary>
-    private const float ThreeAliveBulletScale = 1.5f;
+    private const float ThreeAliveBulletScale = 3f;
 
     /// <summary>碰撞直径占暗核显示直径的比例。外圈光晕不记为命中。</summary>
     private const float ThreeAliveHitboxRatio = 0.75f;
