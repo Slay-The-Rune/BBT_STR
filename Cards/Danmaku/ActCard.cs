@@ -21,7 +21,9 @@ public sealed class ActCard : DanmakuActCardBase
     public override IEnumerable<CardKeyword> CanonicalKeywords =>
         [.. base.CanonicalKeywords, CardKeyword.Exhaust];
 
-    public override CardAssetProfile AssetProfile => new(PortraitPath: PlaceholderPortraitPath);
+    private const string ActPortraitPath = "res://BBT_STR/images/cards/ActCard.png";
+
+    public override CardAssetProfile AssetProfile => new(PortraitPath: ActPortraitPath);
 
     protected override void OnUpgrade() => DynamicVars.Cards.UpgradeValueBy(1m);
 
