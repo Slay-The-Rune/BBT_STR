@@ -10,8 +10,18 @@ internal static class DanmakuInkletSlip
 {
     internal const float LifetimeSeconds = 2f;
 
-    /// <summary>判定半宽。比可见墨迹略宽一圈，心正好压上墨迹就会滑。</summary>
+    /// <summary>判定半宽。比可见墨迹宽一圈，心正好压上墨迹就会滑。不跟线宽走。</summary>
     internal const float HalfWidthPx = 14f;
+
+    /// <summary>可见墨迹宽度。整条轨迹是一根连续折线，不再每段圆头叠成一串圆。</summary>
+    private const float TrailWidthPx = 2.6f;
+
+    /// <summary>墨迹外缘淡光宽度。比判定窄，只托住墨线。</summary>
+    private const float TrailGlowWidthPx = 6.5f;
+
+    private static readonly Color TrailInk = new(0.62f, 0.74f, 0.58f, 0.7f);
+
+    private static readonly Color TrailHaze = new(0.3f, 0.9f, 0.42f, 0.22f);
 
     private const float MinStepPx = 10f;
 
@@ -24,6 +34,10 @@ internal static class DanmakuInkletSlip
     private static readonly Dictionary<DanmakuSoul, Vector2> VelocityBySoul = [];
 
     private static Node2D? _host;
+
+    private static Line2D? _trail;
+
+    private static Line2D? _haze;
 
     private static Vector2? _last;
 
@@ -41,6 +55,8 @@ internal static class DanmakuInkletSlip
             ZIndex = 3,
         };
         parent.AddChildSafely(_host);
+        _haze = MakeRibbon(TrailGlowWidthPx, TrailHaze);
+        _trail = MakeRibbon(TrailWidthPx, TrailInk);
     }
 
     internal static void Clear()
@@ -52,6 +68,8 @@ internal static class DanmakuInkletSlip
         if (_host != null && GodotObject.IsInstanceValid(_host))
             _host.QueueFree();
         _host = null;
+        _trail = null;
+        _haze = null;
     }
 
     internal static void AddPoint(Vector2 fieldPoint)
@@ -63,7 +81,10 @@ internal static class DanmakuInkletSlip
             return;
 
         if (_last is { } from)
-            Segments.Add(CreateSegment(from, fieldPoint));
+        {
+            Segments.Add(new Segment(from, fieldPoint));
+            RebuildTrail();
+        }
 
         _last = fieldPoint;
     }
@@ -73,25 +94,20 @@ internal static class DanmakuInkletSlip
         if (!_active)
             return;
 
+        var expired = false;
         for (var i = Segments.Count - 1; i >= 0; i--)
         {
             var segment = Segments[i];
             segment.Age += delta;
-            var alpha = Mathf.Clamp(1f - segment.Age / LifetimeSeconds, 0f, 1f);
-            if (GodotObject.IsInstanceValid(segment.Line))
-                segment.Line.Modulate = new Color(1f, 1f, 1f, alpha);
-            if (GodotObject.IsInstanceValid(segment.Glow))
-                segment.Glow.Modulate = new Color(1f, 1f, 1f, alpha * 0.85f);
-
             if (segment.Age < LifetimeSeconds)
                 continue;
 
-            if (GodotObject.IsInstanceValid(segment.Line))
-                segment.Line.QueueFree();
-            if (GodotObject.IsInstanceValid(segment.Glow))
-                segment.Glow.QueueFree();
             Segments.RemoveAt(i);
+            expired = true;
         }
+
+        if (expired || Segments.Count > 0)
+            RebuildTrail();
     }
 
     /// <summary>最新一段轨迹还要多久才满 2 秒。</summary>
@@ -184,38 +200,85 @@ internal static class DanmakuInkletSlip
         return point.DistanceTo(a + span * t);
     }
 
-    private static Segment CreateSegment(Vector2 a, Vector2 b)
+    private static void RebuildTrail()
     {
-        var glow = MakeLine(a, b, 18f, new Color(0.5f, 0.58f, 0.5f, 0.2f));
-        var line = MakeLine(a, b, 5f, new Color(0.58f, 0.66f, 0.56f, 0.4f));
-        return new Segment(a, b, line, glow);
+        if (_trail == null || _haze == null
+            || !GodotObject.IsInstanceValid(_trail)
+            || !GodotObject.IsInstanceValid(_haze))
+            return;
+
+        _trail.ClearPoints();
+        _haze.ClearPoints();
+        if (Segments.Count == 0)
+            return;
+
+        var count = Segments.Count + 1;
+        var ages = new float[count];
+        _haze.AddPoint(Segments[0].A);
+        _trail.AddPoint(Segments[0].A);
+        ages[0] = Segments[0].Age;
+        for (var i = 0; i < Segments.Count; i++)
+        {
+            _haze.AddPoint(Segments[i].B);
+            _trail.AddPoint(Segments[i].B);
+            ages[i + 1] = Segments[i].Age;
+        }
+
+        var fade = FadeGradient(ages);
+        _haze.Gradient = fade;
+        _trail.Gradient = fade;
     }
 
-    private static Line2D MakeLine(Vector2 a, Vector2 b, float width, Color color)
+    private static Gradient FadeGradient(float[] ages)
+    {
+        var count = ages.Length;
+        var offsets = new float[count];
+        var colors = new Color[count];
+        var last = Mathf.Max(1, count - 1);
+        for (var i = 0; i < count; i++)
+        {
+            offsets[i] = i / (float)last;
+            var life = Mathf.Clamp(1f - ages[i] / LifetimeSeconds, 0f, 1f);
+            colors[i] = new Color(1f, 1f, 1f, life * life);
+        }
+
+        return new Gradient
+        {
+            Offsets = offsets,
+            Colors = colors,
+        };
+    }
+
+    private static Line2D MakeRibbon(float width, Color color)
     {
         var line = new Line2D
         {
             Width = width,
             DefaultColor = color,
-            BeginCapMode = Line2D.LineCapMode.Round,
-            EndCapMode = Line2D.LineCapMode.Round,
+            JointMode = Line2D.LineJointMode.Round,
+            BeginCapMode = Line2D.LineCapMode.None,
+            EndCapMode = Line2D.LineCapMode.None,
             Antialiased = true,
+            WidthCurve = TrailTaper(),
         };
-        line.AddPoint(a);
-        line.AddPoint(b);
         _host!.AddChildSafely(line);
         return line;
     }
 
-    private sealed class Segment(Vector2 a, Vector2 b, Line2D line, Line2D glow)
+    /// <summary>尾细头满。折线本身连续，拐角不会再冒出一颗圆。</summary>
+    private static Curve TrailTaper()
+    {
+        var curve = new Curve();
+        curve.AddPoint(new Vector2(0f, 0.22f));
+        curve.AddPoint(new Vector2(1f, 1f));
+        return curve;
+    }
+
+    private sealed class Segment(Vector2 a, Vector2 b)
     {
         internal Vector2 A { get; } = a;
 
         internal Vector2 B { get; } = b;
-
-        internal Line2D Line { get; } = line;
-
-        internal Line2D Glow { get; } = glow;
 
         internal float Age { get; set; }
     }

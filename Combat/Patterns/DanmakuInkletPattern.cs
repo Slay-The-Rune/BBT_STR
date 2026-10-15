@@ -789,6 +789,8 @@ internal static class DanmakuInkletPattern
         if (freshBreak)
             DanmakuCombatSounds.PlayInkletPoolBreak();
 
+        // 刺击不循环，time_scale 停在出手速度。球还在滚时就回到待机，避免贴成一张静图。
+        striker?.ResumeHomeIdle();
         return true;
     }
 
@@ -1104,7 +1106,7 @@ internal static class DanmakuInkletPattern
 
             actor.Place(pos, rot, shown);
             if (poseAura)
-                actor.SetDiveAura(150f);
+                actor.SetDiveAura(DanmakuInkletActor.DiveHazeDiameterPx);
             else
                 actor.ClearDiveAura();
         }
@@ -1205,7 +1207,7 @@ internal static class DanmakuInkletPattern
         bool armed)
     {
         actor.Place(center, rotation, scale);
-        actor.SetDiveAura(150f);
+        actor.SetDiveAura(DanmakuInkletActor.DiveHazeDiameterPx);
         if (runtime == null)
             return;
 

@@ -13,8 +13,6 @@ internal sealed class DanmakuInkletActor
 
     private Sprite2D? _diveGlow;
 
-    private Sprite2D? _diveRing;
-
     private DanmakuInkletActor(
         MonsterModel monster,
         Node2D body,
@@ -227,6 +225,12 @@ internal sealed class DanmakuInkletActor
         }
     }
 
+    /// <summary>俯冲蓄力、出手时贴身淡光的直径。不再套粗环。</summary>
+    internal const float DiveHazeDiameterPx = 78f;
+
+    /// <summary>淡光不透明度。加色，压低以免盖住身体。</summary>
+    internal const float DiveHazeAlpha = 0.3f;
+
     internal void SetDiveAura(float haloDiameterPx)
     {
         if (!GodotObject.IsInstanceValid(Body))
@@ -241,40 +245,24 @@ internal sealed class DanmakuInkletActor
                 Texture = DanmakuInkletBallBullet.GlowTexture(),
                 Centered = true,
                 Material = DanmakuInkletBallBullet.AdditiveMaterial(),
+                TextureFilter = CanvasItem.TextureFilterEnum.Linear,
                 ZIndex = -2,
             };
             _diveGlow = glow;
             Body.AddChild(glow);
         }
 
-        var ring = _diveRing;
-        if (ring == null || !GodotObject.IsInstanceValid(ring))
-        {
-            ring = new Sprite2D
-            {
-                Name = "InkletDiveRing",
-                Texture = DanmakuInkletBallBullet.RingTexture(),
-                Centered = true,
-                ZIndex = -1,
-                Modulate = new Color(0.25f, 0.95f, 0.38f, 0.95f),
-            };
-            _diveRing = ring;
-            Body.AddChild(ring);
-        }
-
         var parentScale = Mathf.Max(0.05f, Mathf.Abs(Body.Scale.X));
         const float tex = 64f;
-        glow.Scale = Vector2.One * (haloDiameterPx / tex / parentScale);
-        glow.Modulate = new Color(0.28f, 1f, 0.42f, 0.8f);
-        ring.Scale = Vector2.One * (haloDiameterPx * 0.64f / tex / parentScale);
+        var pulse = 0.94f + 0.06f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 8.5f);
+        glow.Scale = Vector2.One * (haloDiameterPx * pulse / tex / parentScale);
+        glow.Modulate = new Color(0.22f, 0.86f, 0.36f, DiveHazeAlpha);
     }
 
     internal void ClearDiveAura()
     {
         FreeSprite(_diveGlow);
-        FreeSprite(_diveRing);
         _diveGlow = null;
-        _diveRing = null;
     }
 
     internal void RestoreImmediate()

@@ -228,20 +228,20 @@ internal static class DanmakuInkletBallBullet
 
     internal static readonly Color InkSphereSpec = new(0.75f, 1f, 0.78f, 0.42f);
 
-    /// <summary>月牙核心 #EBFFBB。只画在雨滴和爆开碎弹上。</summary>
+    /// <summary>月牙核心 #EBFFBB。雨滴、爆开碎弹、单只俯冲溅出的墨球共用。</summary>
     internal static readonly Color InkEyeCore = Color.FromHtml("EBFFBB");
 
     /// <summary>月牙描边和外圈淡光 #F4FFE0。</summary>
     internal static readonly Color InkEyeEdge = Color.FromHtml("F4FFE0");
 
     /// <summary>月牙尖到尖的宽度占暗核显示直径的比例。</summary>
-    internal const float InkEyeSlitRatio = 0.6f;
+    internal const float InkEyeSlitRatio = 0.48f;
 
     /// <summary>月牙正中最厚处占暗核显示直径的比例。两端收到尖。</summary>
-    internal const float InkEyeThicknessRatio = 0.18f;
+    internal const float InkEyeThicknessRatio = 0.14f;
 
-    /// <summary>月牙中线的弯度，占宽度的比例。开口朝下，不跟着弹道转。</summary>
-    internal const float InkEyeBendRatio = 0.26f;
+    /// <summary>月牙中线的弯度，占宽度的比例。开口朝上，不跟着弹道转。</summary>
+    internal const float InkEyeBendRatio = 0.2f;
 
     /// <summary>描边宽度占暗核直径的比例。直径 16.5 时为 1 像素，随弹体放大。</summary>
     internal const float InkEyeOutlineRatio = 1f / 16.5f;
@@ -971,6 +971,7 @@ internal static class DanmakuInkletBallBullet
             Position = data.Position,
         };
         AddStandardInkSphere(skidNode, skidSize.X, skidSize * 0.5f);
+        AddInkEyeSlit(skidNode, skidSize.X, skidSize * 0.5f);
         if (skidNode.GetNodeOrNull<Control>("Ring") is { } skidRing)
             skidRing.PivotOffset = skidRing.Size * 0.5f;
         AttachInkRim(skidNode, data.InkletRuntime);
@@ -985,6 +986,8 @@ internal static class DanmakuInkletBallBullet
 
         node.Position = data.Position;
         SyncInkRim(node, skid.Velocity.Length());
+        if (node.GetNodeOrNull<Control>("Eye") is { } skidEye)
+            skidEye.Rotation = -node.Rotation;
         if (node.GetNodeOrNull<CanvasItem>("Glow") is { } skidGlow)
             skidGlow.Modulate = InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
         if (skid.Phase != DanmakuInkletBallPhase.Pop)
@@ -1309,7 +1312,8 @@ internal static class DanmakuInkletBallBullet
         for (var y = 0; y < height; y++)
         {
             var py = (y + 0.5f) / sample - visual.Y * 0.5f;
-            var chordY = py - sagLow * 0.5f;
+            // py 向下为正。肚在负弦坐标，取反后肚落到画面下方，两尖朝上。
+            var chordY = -py - sagLow * 0.5f;
             for (var x = 0; x < width; x++)
             {
                 var px = (x + 0.5f) / sample - visual.X * 0.5f;
