@@ -50,7 +50,6 @@
     <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent">
         <ItemGroup>
             <ModAudioFiles Include="$(MSBuildProjectDirectory)\BBT_STR\audios\**\*.*" />
-            <OrangeSfxFiles Include="$(MSBuildProjectDirectory)\BBT_STR\sfx\orange\**\*.*" />
         </ItemGroup>
 
         <Message Text="Copying .dll and mod_manifest.json to mods folder: $(ModsPath)$(MSBuildProjectName)/" Importance="high" />
@@ -59,9 +58,6 @@
         <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/" />
         <Copy SourceFiles="@(ModAudioFiles)"
               DestinationFiles="@(ModAudioFiles->'$(ModsPath)$(MSBuildProjectName)\audios\%(RecursiveDir)%(Filename)%(Extension)')" />
-        <MakeDir Directories="$(ModsPath)$(MSBuildProjectName)\sfx\orange" />
-        <Copy SourceFiles="@(OrangeSfxFiles)"
-              DestinationFiles="@(OrangeSfxFiles->'$(ModsPath)$(MSBuildProjectName)\sfx\orange\%(RecursiveDir)%(Filename)%(Extension)')" />
 
         <Message Text="Copying .dll and mod_manifest.json to steam staging: $(SteamStagingPath)" Importance="high" />
         <MakeDir Directories="$(SteamStagingPath)" />
@@ -69,9 +65,6 @@
         <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" />
         <Copy SourceFiles="@(ModAudioFiles)"
               DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')" />
-        <MakeDir Directories="$(SteamStagingPath)sfx\orange" />
-        <Copy SourceFiles="@(OrangeSfxFiles)"
-              DestinationFiles="@(OrangeSfxFiles->'$(SteamStagingPath)sfx\orange\%(RecursiveDir)%(Filename)%(Extension)')" />
     </Target>
 
     <ItemGroup>

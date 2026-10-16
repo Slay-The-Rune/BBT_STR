@@ -6,14 +6,14 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 橙魂音效。只播放用户放进约定目录的原作文件，缺文件时跳过并打一行日志。
-/// 目录：<c>res://BBT_STR/sfx/orange/&lt;原名&gt;.wav</c> 或 <c>.ogg</c>。
-/// 编译后同样会拷到模组目录 <c>sfx/orange/</c>，运行时两处都会找。
+/// 目录：<c>res://BBT_STR/audios/sounds/&lt;原名&gt;.wav</c> 或 <c>.ogg</c>。
+/// 编译后同样会拷到模组目录 <c>audios/sounds/</c>，运行时两处都会找。
 /// </summary>
 internal static class DanmakuOrangeSoulSounds
 {
-    internal const string ResourceDirectory = "res://BBT_STR/sfx/orange";
+    internal const string ResourceDirectory = "res://BBT_STR/audios/sounds";
 
-    internal const string DeployDirectoryName = "sfx/orange";
+    internal const string DeployDirectoryName = "audios/sounds";
 
     /// <summary>README 与魂脚本里点名的音效。扩展名由加载处补 <c>.wav</c> / <c>.ogg</c>。</summary>
     internal static readonly string[] CueNames =
