@@ -217,6 +217,9 @@ internal sealed class DanmakuSoul
 
     internal void ConfigurePlayableBounds(Rect2 bounds) => _playableBounds = bounds;
 
+    /// <summary>可玩区，坐标系与魂节点的父节点一致。橙魂用它锁横向并夹纵向。</summary>
+    internal Rect2 PlayableBounds => _playableBounds;
+
     internal void SetCirclePlayable(Vector2 center, float radius)
     {
         _circlePlayableCenter = center;
@@ -786,8 +789,49 @@ internal sealed class DanmakuSoul
         if (_sprite == null)
             return;
 
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
+        SetSpriteSelfModulate(Colors.White);
+
+        if (DanmakuSoulColorOverride.TryGetActive(out var color)
+            && color == DanmakuSoulColor.Orange
+            && DanmakuOrangeSoulAssets.HeartWhite(0) is Texture2D white)
+        {
+            // 原作白心是 20×20。入场时还没切到橙魂绘制，拉满现有 40×40 框并乘 c_orange。
+            _spriteTexture = white;
+            _sprite.Texture = white;
+            _sprite.StretchMode = TextureRect.StretchModeEnum.Scale;
+            _sprite.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
+            SetSpriteSelfModulate(DanmakuOrangeSoulAssets.GmOrange);
+            return;
+        }
+
         _spriteTexture = DanmakuSoulTexture.GetForPlayer(player);
         _sprite.Texture = _spriteTexture;
+    }
+
+    /// <summary>橙魂用原作精灵另画时藏起内置心图。藏起后受击框仍是这个节点。</summary>
+    internal void SetBuiltinSpriteVisible(bool visible)
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        _sprite.Visible = visible;
+    }
+
+    /// <summary>橙魂结束或碎裂前，把内置心图恢复成普通红心贴图。</summary>
+    internal void ShowBuiltinSoulSprite()
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        _sprite.Visible = true;
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
+        SetSpriteSelfModulate(Colors.White);
+        var texture = DanmakuSoulTexture.GetBaseSoulTexture();
+        _spriteTexture = texture;
+        _sprite.Texture = texture;
     }
 
     internal void ApplyExternalSoulTexture(Texture2D texture)
@@ -797,6 +841,8 @@ internal sealed class DanmakuSoul
 
         _spriteTexture = texture;
         _sprite.Texture = texture;
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
         var textureSize = texture.GetSize();
         var pivot = textureSize * 0.5f;
         _sprite.Size = textureSize;
@@ -1191,11 +1237,13 @@ internal sealed class DanmakuSoul
             }
             else if (DanmakuCyanSoulGameplay.IsActive)
                 DanmakuCyanSoulGameplay.Tick(this, delta);
+            else if (DanmakuOrangeSoulGameplay.IsActive)
+                DanmakuOrangeSoulGameplay.Tick(this, delta);
             else
                 TickMovement(delta);
         }
 
-        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive)
+        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive && !DanmakuOrangeSoulGameplay.IsActive)
             ClampPolygonPlayable();
 
         TickDuckVisual(delta);

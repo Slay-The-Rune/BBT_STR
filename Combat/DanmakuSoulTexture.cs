@@ -53,6 +53,13 @@ internal static class DanmakuSoulTexture
                     return yellow;
             }
 
+            if (soulColor == DanmakuSoulColor.Orange)
+            {
+                var orange = DanmakuOrangeSoulAssets.HeartWhite(0);
+                if (orange != null)
+                    return orange;
+            }
+
             if (soulColor == DanmakuSoulColor.Blue)
             {
                 var blue = DanmakuBlueSoulAssets.HeartForDashes(1);
