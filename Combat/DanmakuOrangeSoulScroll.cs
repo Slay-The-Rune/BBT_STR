@@ -5,33 +5,23 @@ using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 固定弹幕框里的横向滚屏。世界坐标每逻辑帧加上
-/// <c>fakecamxspeed = fakecamxspeedbase + fakecamxspeedadditional</c>（基础 -16）。
-/// 背景用 <c>spr_battlebg_tiny</c> 平铺，速度线用 <c>spr_pxwhite</c>，对齐控制器 Draw。
+/// 固定弹幕框里的横向滚屏。框内底色保持黑，不铺 <c>spr_battlebg_tiny</c>。
+/// 原作控制器 Draw 用 <c>spr_pxwhite</c> 画速度线：间距 136、大约五根铺满 680 宽的画面。
+/// 这里按当前框宽均分出同样疏密的灰竖杆，镜头仍用原作的 <c>fakecamx</c>（基础 −16，冲刺再叠加）。
 /// </summary>
 internal static class DanmakuOrangeSoulScroll
 {
-    private static Control? _root;
+    private const float ScriptSpacing = 136f;
 
-    private static Control? _tiles;
+    private const int RodsAcross = 5;
+
+    private static Control? _root;
 
     private static Control? _lines;
 
-    private static Control? _obstacles;
-
-    private static int _builtFrame = -1;
-
     private static Vector2 _builtSize;
 
-    private static float _builtScale;
-
-    internal static void Tick(
-        Control interior,
-        float cameraPixels,
-        float pixelScale,
-        int backgroundFrame,
-        float lineAlpha,
-        float scaleFactor)
+    internal static void Tick(Control interior, float cameraDr)
     {
         if (!GodotObject.IsInstanceValid(interior))
         {
@@ -39,19 +29,8 @@ internal static class DanmakuOrangeSoulScroll
             return;
         }
 
-        Ensure(interior, backgroundFrame, pixelScale, scaleFactor, lineAlpha);
-        if (_tiles != null && GodotObject.IsInstanceValid(_tiles))
-        {
-            var tile = TileSize(backgroundFrame, pixelScale);
-            // cameraPixels 随 fakecamx 变小。取 -camera 的正余数再取负，图向左滚，整格回绕看不出来。
-            var shift = tile.X <= 1f ? 0f : -Mathf.PosMod(-cameraPixels, tile.X);
-            _tiles.Position = new Vector2(shift, 0f);
-        }
-
-        LayoutLines(cameraPixels, pixelScale, lineAlpha);
-
-        if (_obstacles != null && GodotObject.IsInstanceValid(_obstacles))
-            _obstacles.Position = new Vector2(cameraPixels, 0f);
+        Ensure(interior);
+        LayoutLines(cameraDr, interior.Size);
     }
 
     internal static void Clear()
@@ -60,22 +39,17 @@ internal static class DanmakuOrangeSoulScroll
             _root.QueueFree();
 
         _root = null;
-        _tiles = null;
         _lines = null;
-        _obstacles = null;
-        _builtFrame = -1;
         _builtSize = Vector2.Zero;
     }
 
-    private static void Ensure(Control interior, int frame, float pixelScale, float scaleFactor, float lineAlpha)
+    private static void Ensure(Control interior)
     {
         var size = interior.Size;
         var rebuild = _root == null
                       || !GodotObject.IsInstanceValid(_root)
                       || _root.GetParent() != interior
-                      || _builtFrame != frame
-                      || _builtSize.DistanceSquaredTo(size) > 1f
-                      || !Mathf.IsEqualApprox(_builtScale, pixelScale);
+                      || _builtSize.DistanceSquaredTo(size) > 1f;
 
         if (!rebuild)
             return;
@@ -95,15 +69,6 @@ internal static class DanmakuOrangeSoulScroll
         interior.MoveChild(root, 0);
         _root = root;
 
-        _tiles = new Control
-        {
-            Name = "BattleBg",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-        };
-        root.AddChildSafely(_tiles);
-        BuildTiles(frame, size, pixelScale);
-
         _lines = new Control
         {
             Name = "SpeedLines",
@@ -111,54 +76,11 @@ internal static class DanmakuOrangeSoulScroll
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
         root.AddChildSafely(_lines);
-        BuildLines(size, pixelScale, scaleFactor, lineAlpha);
-
-        _obstacles = new Control
-        {
-            Name = "ObstacleLayer",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        root.AddChildSafely(_obstacles);
-
-        _builtFrame = frame;
+        BuildLines(size);
         _builtSize = size;
-        _builtScale = pixelScale;
     }
 
-    private static void BuildTiles(int frame, Vector2 view, float pixelScale)
-    {
-        if (_tiles == null)
-            return;
-
-        var texture = DanmakuOrangeSoulAssets.BattleBg(frame);
-        var tile = TileSize(frame, pixelScale);
-        if (texture == null || tile.X < 1f || tile.Y < 1f)
-            return;
-
-        var cols = Mathf.CeilToInt(view.X / tile.X) + 3;
-        var rows = Mathf.CeilToInt(view.Y / tile.Y) + 2;
-        for (var y = 0; y < rows; y++)
-        {
-            for (var x = 0; x < cols; x++)
-            {
-                var rect = new TextureRect
-                {
-                    Name = $"Bg_{x}_{y}",
-                    MouseFilter = Control.MouseFilterEnum.Ignore,
-                    Texture = texture,
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale,
-                    TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-                    Position = new Vector2(x * tile.X, y * tile.Y),
-                    Size = tile,
-                    Modulate = new Color(1f, 1f, 1f, 0.45f),
-                };
-                _tiles.AddChildSafely(rect);
-            }
-        }
-    }
-
-    private static void BuildLines(Vector2 view, float pixelScale, float scaleFactor, float lineAlpha)
+    private static void BuildLines(Vector2 view)
     {
         if (_lines == null)
             return;
@@ -167,10 +89,10 @@ internal static class DanmakuOrangeSoulScroll
         if (texture == null)
             return;
 
-        var spacing = 136f * pixelScale;
-        var count = Mathf.Max(3, Mathf.CeilToInt(view.X / Mathf.Max(1f, spacing)) + 2);
-        var height = (40f + 177f * scaleFactor) * pixelScale;
-        var width = 8f * pixelScale;
+        var spacing = Spacing(view.X);
+        // 整组最多向左移出将近一格，最右侧还要再留一根，否则每过一格右边会空一截。
+        var count = Mathf.CeilToInt(view.X / Mathf.Max(1f, spacing)) + 3;
+        var width = RodWidth(view.X);
         for (var i = 0; i < count; i++)
         {
             var rect = new TextureRect
@@ -181,43 +103,43 @@ internal static class DanmakuOrangeSoulScroll
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.Scale,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-                Size = new Vector2(width, height),
-                Modulate = new Color(1f, 1f, 1f, lineAlpha),
+                Size = new Vector2(width, Mathf.Max(1f, view.Y)),
+                // 脚本是近白再乘 do_lines 0.25，叠在旧格子上会看成暗条。附图里是均匀的中灰。
+                Modulate = new Color(0.42f, 0.42f, 0.42f, 1f),
             };
             _lines.AddChildSafely(rect);
         }
     }
 
-    private static void LayoutLines(float cameraPixels, float pixelScale, float lineAlpha)
+    private static void LayoutLines(float cameraDr, Vector2 view)
     {
         if (_lines == null || !GodotObject.IsInstanceValid(_lines))
             return;
 
-        var spacing = 136f * pixelScale;
-        var screenspace = 680f * pixelScale;
+        var spacing = Spacing(view.X);
         var count = _lines.GetChildCount();
         if (count == 0 || spacing < 1f)
             return;
 
-        var shift = -Mathf.PosMod(-cameraPixels, spacing);
+        // fakecamx 变小，杆向左走。用 -camera 的正余数，避免负坐标取模把方向弄反。
+        var cameraPx = cameraDr * PixelsPerDr(view.X);
+        var shift = -Mathf.PosMod(-cameraPx, spacing);
+        var width = RodWidth(view.X);
         for (var i = 0; i < count; i++)
         {
             if (_lines.GetChild(i) is not TextureRect rect)
                 continue;
 
-            rect.Position = new Vector2(shift + i * spacing - spacing, 4f * pixelScale);
-            var along = Mathf.PosMod(-cameraPixels + 640f * pixelScale + i * spacing, Mathf.Max(1f, screenspace));
-            var shade = Mathf.Clamp(along / screenspace, 0.2f, 1f);
-            rect.Modulate = new Color(shade, shade, shade, lineAlpha);
+            rect.Size = new Vector2(width, Mathf.Max(1f, view.Y));
+            rect.Position = new Vector2(shift + i * spacing - spacing, 0f);
         }
     }
 
-    private static Vector2 TileSize(int frame, float pixelScale)
-    {
-        var texture = DanmakuOrangeSoulAssets.BattleBg(frame);
-        if (texture == null)
-            return new Vector2(32f, 28f) * pixelScale;
+    private static float Spacing(float viewWidth) => Mathf.Max(1f, viewWidth / RodsAcross);
 
-        return texture.GetSize() * pixelScale;
-    }
+    /// <summary>原作每逻辑帧 −16，间距 136。按框宽放大后，一根杆穿过一格的时间和原作一样。</summary>
+    private static float PixelsPerDr(float viewWidth) => Spacing(viewWidth) / ScriptSpacing;
+
+    /// <summary>原作 <c>image_xscale = 8</c>。按间距同比放大后，杆宽仍约占一格的 8/136。</summary>
+    private static float RodWidth(float viewWidth) => Mathf.Max(2f, 8f * PixelsPerDr(viewWidth));
 }

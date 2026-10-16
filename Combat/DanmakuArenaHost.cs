@@ -296,6 +296,15 @@ internal static class DanmakuArenaHost
             return;
 
         _arena.ResetLayoutOffset();
+        _arena.SetOrangeFrame(false);
+
+        if (DanmakuOrangeSoulGameplay.IsActive)
+        {
+            ClearRequestedOuterSize();
+            _arena.SetOrangeFrame(true);
+            _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
+            return;
+        }
 
         if (DanmakuVantomInkArena.TryApplyPending(_arena))
         {

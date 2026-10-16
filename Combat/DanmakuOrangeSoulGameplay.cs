@@ -8,6 +8,7 @@ namespace BBT_STR.Combat;
 /// Deltarune 第五章 <c>obj_orangeheart</c>（<c>chargetype = 1</c>，推镜头）。
 /// 原魂节点仍是受击 / 擦弹判定，每逻辑帧把位置写回去；画面用原作精灵另画。
 /// 逻辑按 30fps 整帧推进，位移和镜头速度乘 <see cref="DanmakuOrangeSoulAssets.PixelScale"/>。
+/// 判定仍落在逻辑帧上；心、残影和灰杆的画面位置在两帧之间补间。
 /// </summary>
 internal static class DanmakuOrangeSoulGameplay
 {
@@ -28,6 +29,11 @@ internal static class DanmakuOrangeSoulGameplay
 
     private const int TrailCount = 10;
 
+    /// <summary>原作出生点是框中心再往左 75。640 宽画面上大约在 38% 处，宽框按这个比例锁。</summary>
+    private const float ReferenceCameraWidthDr = 640f;
+
+    private const float SpawnLeftOfCenterDr = 75f;
+
     private static readonly Vector2 HeartTopLeft =
         DanmakuSoul.HitboxSize * 0.5f
         - Vector2.One * (DanmakuOrangeSoulAssets.HeartSourceSize * DanmakuOrangeSoulAssets.PixelScale * 0.5f);
@@ -40,6 +46,10 @@ internal static class DanmakuOrangeSoulGameplay
     private static float _accum;
 
     private static float _nodeY;
+
+    private static float _fromY;
+
+    private static float _toY;
 
     private static int _chargeCon;
 
@@ -93,11 +103,16 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static float _heightFrames = 37f;
 
+    // 教学 type 637 才会改这两项。默认一直在滚，标记帧用不上；框高已经按橙魂固定，缩放保持 1。
+#pragma warning disable CS0414
     private static int _bgFrame;
 
     private static float _scaleFactor = 1f;
+#pragma warning restore CS0414
 
-    private static Vector2[] _prev = new Vector2[TrailCount];
+    private static readonly Vector2[] _prev = new Vector2[TrailCount];
+
+    private static readonly Vector2[] _prevFrom = new Vector2[TrailCount];
 
     private static Control? _fxRoot;
 
@@ -141,6 +156,9 @@ internal static class DanmakuOrangeSoulGameplay
         DanmakuOrangeSoulScroll.Clear();
         _ready = false;
         _accum = 0f;
+        _nodeY = 0f;
+        _fromY = 0f;
+        _toY = 0f;
         _chargeCon = 0;
         _chargeTimer = 0f;
         _dashState = 0;
@@ -169,6 +187,8 @@ internal static class DanmakuOrangeSoulGameplay
         _heightFrames = 37f;
         _bgFrame = 0;
         _scaleFactor = 1f;
+        Array.Clear(_prev);
+        Array.Clear(_prevFrom);
         DanmakuGraze.SetLyingFlat(false);
     }
 
@@ -190,7 +210,12 @@ internal static class DanmakuOrangeSoulGameplay
 
         if (soul.ScriptedMotion)
         {
-            Present(soul, 0f);
+            _nodeY = soul.Node.Position.Y;
+            _fromY = _nodeY;
+            _toY = _nodeY;
+            if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
+                _fxRoot.Position = Vector2.Zero;
+            Present(soul, 1f);
             return;
         }
 
@@ -217,12 +242,16 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         ClearFx();
-        _nodeY = soul.Node.Position.Y;
-        _nodeY = ClampNodeY(soul, _nodeY);
+        _nodeY = ClampNodeY(soul, soul.Node.Position.Y);
+        _fromY = _nodeY;
+        _toY = _nodeY;
         WritePosition(soul);
         var origin = VisualOrigin(soul);
         for (var i = 0; i < TrailCount; i++)
+        {
             _prev[i] = origin;
+            _prevFrom[i] = origin;
+        }
 
         _fxRoot = new Control
         {
@@ -251,6 +280,7 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void StepLogic(DanmakuSoul soul)
     {
+        _fromY = _nodeY;
         _time++;
         if (soul.BoundPlayerNetId is ulong netId)
             DanmakuInvulnerability.CapRemaining(netId, InvulnCapSeconds);
@@ -275,6 +305,7 @@ internal static class DanmakuOrangeSoulGameplay
         if (Mathf.IsEqualApprox(_doLines, 0.25f))
             _nodeY = ClampNodeY(soul, _nodeY);
 
+        _toY = _nodeY;
         WritePosition(soul);
         _heartCooldown = Approach(_heartCooldown, 0f, 1f);
 
@@ -390,6 +421,7 @@ internal static class DanmakuOrangeSoulGameplay
         if (!_drawAfterimages)
             return;
 
+        Array.Copy(_prev, _prevFrom, TrailCount);
         var camDr = Mathf.Min(_base * 0.25f + _additional * 2f, 0f);
         var camPx = camDr * DanmakuOrangeSoulAssets.PixelScale;
         for (var a = TrailCount - 1; a > 0; a--)
@@ -445,8 +477,15 @@ internal static class DanmakuOrangeSoulGameplay
         var parent = soul.Node.GetParent() as Control;
         if (parent != null)
         {
-            var visualCam = (_fakeCamX + _fakeCamSpeed * fraction) * DanmakuOrangeSoulAssets.PixelScale;
-            DanmakuOrangeSoulScroll.Tick(parent, visualCam, DanmakuOrangeSoulAssets.PixelScale, _bgFrame, _doLines, _scaleFactor);
+            // 刚走完一步时 fraction≈0，先画上一步的镜头，再滑向这一步。和心的 Y 同一套滞后。
+            var visualCamDr = _fakeCamX - _fakeCamSpeed * (1f - fraction);
+            DanmakuOrangeSoulScroll.Tick(parent, visualCamDr);
+        }
+
+        if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
+        {
+            var visualY = Mathf.Lerp(_fromY, _toY, fraction);
+            _fxRoot.Position = new Vector2(0f, visualY - soul.Node.Position.Y);
         }
 
         if (_heart == null || !GodotObject.IsInstanceValid(_heart))
@@ -464,7 +503,7 @@ internal static class DanmakuOrangeSoulGameplay
         PresentOrbs(top);
         PresentDash(top);
         PresentShadow(ground);
-        PresentTrails(soul);
+        PresentTrails(soul, fraction);
     }
 
     private static void PresentSlot(Vector2 top)
@@ -607,9 +646,10 @@ internal static class DanmakuOrangeSoulGameplay
         PlaceOrigin(_shadow, texture, anchor, texture.GetSize() * 0.5f, gm, DanmakuOrangeSoulAssets.ShadowTint);
     }
 
-    private static void PresentTrails(DanmakuSoul soul)
+    private static void PresentTrails(DanmakuSoul soul, float fraction)
     {
         var view = (soul.Node.GetParent() as Control)?.Size ?? Vector2.Zero;
+        var fx = _fxRoot != null && GodotObject.IsInstanceValid(_fxRoot) ? _fxRoot.Position : Vector2.Zero;
         for (var a = 0; a < TrailCount; a++)
         {
             var trail = Trails[a];
@@ -632,9 +672,12 @@ internal static class DanmakuOrangeSoulGameplay
                 }
             }
 
+            var drawn = new Vector2(
+                Mathf.Lerp(_prevFrom[a].X, _prev[a].X, fraction),
+                Mathf.Lerp(_prevFrom[a].Y, _prev[a].Y, fraction));
             var texture = DanmakuOrangeSoulAssets.HeartWhite((int)_imageIndex) ?? DanmakuOrangeSoulAssets.HeartWhite(0);
-            var local = _prev[a] - soul.Node.Position;
-            if (view != Vector2.Zero && (_prev[a].X < -48f || _prev[a].X > view.X + 48f))
+            var local = drawn - soul.Node.Position - fx;
+            if (view != Vector2.Zero && (drawn.X < -48f || drawn.X > view.X + 48f))
             {
                 trail.Visible = false;
                 continue;
@@ -671,6 +714,27 @@ internal static class DanmakuOrangeSoulGameplay
             Bursts.Add(Burst.Ripple(parent, corner, 2f + a * 2f));
     }
 
+    /// <summary>飞入动画的落点：判定中心，和 <see cref="PlaceLogicPosition"/> 同一颗心。</summary>
+    internal static Vector2 GetAppearCenterLocal(Vector2 interiorSize) =>
+        LogicNodePosition(new Rect2(Vector2.Zero, interiorSize)) + DanmakuSoul.HitboxSize * 0.5f;
+
+    /// <summary>出现结束时把逻辑坐标放到原作出生点，避免先落到几何中心再被拽走。</summary>
+    internal static void PlaceLogicPosition(DanmakuSoul soul)
+    {
+        if (!GodotObject.IsInstanceValid(soul.Node))
+            return;
+
+        var bounds = soul.PlayableBounds;
+        if (bounds.Size == Vector2.Zero && soul.Node.GetParent() is Control parent)
+            bounds = new Rect2(Vector2.Zero, parent.Size);
+
+        var node = LogicNodePosition(bounds);
+        _nodeY = node.Y;
+        _fromY = _nodeY;
+        _toY = _nodeY;
+        soul.Node.Position = node;
+    }
+
     private static void WritePosition(DanmakuSoul soul)
     {
         if (_chargeType == 1)
@@ -678,11 +742,21 @@ internal static class DanmakuOrangeSoulGameplay
     }
 
     private static float LockedX(DanmakuSoul soul) =>
-        soul.PlayableBounds.GetCenter().X - DanmakuSoul.HitboxSize.X * 0.5f;
+        HeartLeftIn(soul.PlayableBounds) - HeartTopLeft.X;
 
-    private static float ClampNodeY(DanmakuSoul soul, float y)
+    private static Vector2 LogicNodePosition(Rect2 bounds) =>
+        new(
+            HeartLeftIn(bounds) - HeartTopLeft.X,
+            ClampNodeY(bounds, bounds.GetCenter().Y - HeartTopLeft.Y));
+
+    /// <summary>精灵左缘。原作 <c>scr_get_box(4) - 75</c>，按 640 宽画面的比例落到当前框。</summary>
+    private static float HeartLeftIn(Rect2 bounds) =>
+        bounds.Position.X + bounds.Size.X * (0.5f - SpawnLeftOfCenterDr / ReferenceCameraWidthDr);
+
+    private static float ClampNodeY(DanmakuSoul soul, float y) => ClampNodeY(soul.PlayableBounds, y);
+
+    private static float ClampNodeY(Rect2 bounds, float y)
     {
-        var bounds = soul.PlayableBounds;
         var scale = DanmakuOrangeSoulAssets.PixelScale;
         var top = bounds.Position.Y + 5f * scale - HeartTopLeft.Y;
         var bottom = bounds.End.Y - 23f * scale - HeartTopLeft.Y;

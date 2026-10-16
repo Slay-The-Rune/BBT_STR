@@ -37,6 +37,9 @@ internal sealed partial class DanmakuArena
 
     private const float BorderWidth = 12f;
 
+    /// <summary>橙魂扁框的上下绿边。左右绿边藏到屏幕外，线本身要比默认方框细。</summary>
+    private const float OrangeBorderThickness = 6f;
+
     private const float MinOuterSize = BorderWidth * 2f + 64f;
 
     private static readonly Color GreenBorder = new("00ff00");
@@ -48,6 +51,11 @@ internal sealed partial class DanmakuArena
     private float _outerWidth = ArenaSize;
 
     private float _outerHeight = ArenaSize;
+
+    /// <summary>橙魂：屏宽扁框，只留上下绿边，左右绿边不画。</summary>
+    private bool _orangeFrame;
+
+    private bool _orangeFrameApplied;
 
     internal Control Node { get; }
 
@@ -247,7 +255,9 @@ internal sealed partial class DanmakuArena
 
     internal Vector2 GetPlayableCenterGlobal()
     {
-        var center = _interior.Size * 0.5f;
+        var center = DanmakuOrangeSoulGameplay.IsActive
+            ? DanmakuOrangeSoulGameplay.GetAppearCenterLocal(_interior.Size)
+            : _interior.Size * 0.5f;
         return _interior.GetGlobalTransformWithCanvas() * center;
     }
 
@@ -391,8 +401,30 @@ internal sealed partial class DanmakuArena
             _interior.ClipContents = clip;
     }
 
-    /// <summary>恢复默认 360 方框。</summary>
-    internal void ResetOuterSize() => SetOuterSize(ArenaSize, ArenaSize);
+    /// <summary>恢复默认 360 方框，四边绿框都画。</summary>
+    internal void ResetOuterSize()
+    {
+        _orangeFrame = false;
+        SetOuterSize(ArenaSize, ArenaSize);
+    }
+
+    /// <summary>
+    /// 橙魂战斗框：宽等于视口（原作 <c>image_xscale = camerawidth / 75</c>，左右绿边落到屏幕外），
+    /// 高按控制器里约 180px 的战斗区乘心的 2 倍像素。
+    /// </summary>
+    internal Vector2 ComputeOrangeSoulOuterSize()
+    {
+        var viewport = ResolveViewportSize();
+        var width = Mathf.Max(viewport.X, MinOuterSize);
+        var interiorH = 180f * DanmakuOrangeSoulAssets.PixelScale;
+        var height = interiorH + OrangeBorderThickness * 2f;
+        var maxH = Mathf.Max(OrangeBorderThickness * 2f + 120f, viewport.Y - HandReservedBottomPx - 16f);
+        height = Mathf.Clamp(height, OrangeBorderThickness * 2f + 120f, maxH);
+        return new Vector2(width, height);
+    }
+
+    /// <summary>开橙魂扁框或恢复四边方框。尺寸变化时由 <see cref="SetOuterSize"/> 套用。</summary>
+    internal void SetOrangeFrame(bool enabled) => _orangeFrame = enabled;
 
     /// <summary>
     /// 蓝魂测试框：高度接近原「近全屏」方框，宽度几乎拉满视口（左右仅留小边距）。
@@ -436,7 +468,10 @@ internal sealed partial class DanmakuArena
             ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
             : MinOuterSize;
         height = Mathf.Max(minHeight, height);
-        if (!Mathf.IsEqualApprox(_outerWidth, width) || !Mathf.IsEqualApprox(_outerHeight, height))
+        var frameChanged = _orangeFrameApplied != _orangeFrame;
+        if (frameChanged
+            || !Mathf.IsEqualApprox(_outerWidth, width)
+            || !Mathf.IsEqualApprox(_outerHeight, height))
         {
             _outerWidth = width;
             _outerHeight = height;
@@ -476,34 +511,48 @@ internal sealed partial class DanmakuArena
             ApplyBorderRectSizes(border, _outerWidth, _outerHeight);
         }
 
-        _interior.Position = new Vector2(BorderWidth, BorderWidth);
-        _interior.Size = new Vector2(_outerWidth - BorderWidth * 2f, _outerHeight - BorderWidth * 2f);
+        var thickness = _orangeFrame ? OrangeBorderThickness : BorderWidth;
+        var insetX = _orangeFrame ? 0f : BorderWidth;
+        _interior.Position = new Vector2(insetX, thickness);
+        _interior.Size = new Vector2(_outerWidth - insetX * 2f, _outerHeight - thickness * 2f);
+        if (_orangeFrame)
+        {
+            if (Node.GetNodeOrNull<Control>("Border") is { } chrome)
+                chrome.Visible = true;
+            if (_interior is ColorRect fill)
+                fill.Color = InteriorFill;
+            _interior.ClipContents = false;
+        }
+
+        SetSideBordersVisible(!_orangeFrame);
+        _orangeFrameApplied = _orangeFrame;
     }
 
-    private static void ApplyBorderRectSizes(Control border, float width, float height)
+    private void ApplyBorderRectSizes(Control border, float width, float height)
     {
+        var thickness = _orangeFrame ? OrangeBorderThickness : BorderWidth;
         if (border.GetNodeOrNull<Control>("Top") is { } top)
         {
             top.Position = Vector2.Zero;
-            top.Size = new Vector2(width, BorderWidth);
+            top.Size = new Vector2(width, thickness);
         }
 
         if (border.GetNodeOrNull<Control>("Bottom") is { } bottom)
         {
-            bottom.Position = new Vector2(0f, height - BorderWidth);
-            bottom.Size = new Vector2(width, BorderWidth);
+            bottom.Position = new Vector2(0f, height - thickness);
+            bottom.Size = new Vector2(width, thickness);
         }
 
         if (border.GetNodeOrNull<Control>("Left") is { } left)
         {
             left.Position = Vector2.Zero;
-            left.Size = new Vector2(BorderWidth, height);
+            left.Size = new Vector2(thickness, height);
         }
 
         if (border.GetNodeOrNull<Control>("Right") is { } right)
         {
-            right.Position = new Vector2(width - BorderWidth, 0f);
-            right.Size = new Vector2(BorderWidth, height);
+            right.Position = new Vector2(width - thickness, 0f);
+            right.Size = new Vector2(thickness, height);
         }
 
         // 程序化创建时子节点无名称：按顺序 Top/Bottom/Left/Right。
@@ -517,26 +566,42 @@ internal sealed partial class DanmakuArena
         if (children[0] is Control t)
         {
             t.Position = Vector2.Zero;
-            t.Size = new Vector2(width, BorderWidth);
+            t.Size = new Vector2(width, thickness);
         }
 
         if (children[1] is Control b)
         {
-            b.Position = new Vector2(0f, height - BorderWidth);
-            b.Size = new Vector2(width, BorderWidth);
+            b.Position = new Vector2(0f, height - thickness);
+            b.Size = new Vector2(width, thickness);
         }
 
         if (children[2] is Control l)
         {
             l.Position = Vector2.Zero;
-            l.Size = new Vector2(BorderWidth, height);
+            l.Size = new Vector2(thickness, height);
         }
 
         if (children[3] is Control r)
         {
-            r.Position = new Vector2(width - BorderWidth, 0f);
-            r.Size = new Vector2(BorderWidth, height);
+            r.Position = new Vector2(width - thickness, 0f);
+            r.Size = new Vector2(thickness, height);
         }
+    }
+
+    private void SetSideBordersVisible(bool visible)
+    {
+        if (Node.GetNodeOrNull<Control>("Border") is not { } border)
+            return;
+
+        if (border.GetNodeOrNull<CanvasItem>("Left") is { } left)
+            left.Visible = visible;
+        else if (border.GetChildCount() >= 4 && border.GetChild(2) is CanvasItem fallbackLeft)
+            fallbackLeft.Visible = visible;
+
+        if (border.GetNodeOrNull<CanvasItem>("Right") is { } right)
+            right.Visible = visible;
+        else if (border.GetChildCount() >= 4 && border.GetChild(3) is CanvasItem fallbackRight)
+            fallbackRight.Visible = visible;
     }
 
     internal void ResetSouls()

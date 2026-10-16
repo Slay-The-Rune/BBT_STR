@@ -973,7 +973,10 @@ internal sealed class DanmakuSoul
         var center = _playableBounds.GetCenter();
         ReparentTo(interior);
         ApplyInteriorZIndex();
-        Node.Position = center - HitboxSize * 0.5f;
+        if (DanmakuOrangeSoulGameplay.IsActive)
+            DanmakuOrangeSoulGameplay.PlaceLogicPosition(this);
+        else
+            Node.Position = center - HitboxSize * 0.5f;
         ClampToPlayable();
         _grazeAppear.Reset();
     }
