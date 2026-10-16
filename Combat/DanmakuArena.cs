@@ -32,6 +32,13 @@ internal sealed partial class DanmakuArena
     /// <summary>大框时减少下移，避免底部顶到手牌区。</summary>
     internal const float LargeArenaVerticalOffsetPx = 36f;
 
+    /// <summary>
+    /// 橙魂扁框在自动布局之外再下移的像素。扁框比 360 高，会被当成大框，只加
+    /// <see cref="LargeArenaVerticalOffsetPx"/>，结果偏上。这里再往下挪，给上方敌人和文字留空。
+    /// 加大 = 更靠下；超出手牌区的部分会夹回去。
+    /// </summary>
+    internal const float OrangeSoulExtraDownPx = 120f;
+
     /// <summary>框内底色 alpha。DR growtangle 为不透明黑；半透明会透过火焰/半框露场景。</summary>
     internal const float InteriorAlpha = 1f;
 
@@ -425,6 +432,16 @@ internal sealed partial class DanmakuArena
 
     /// <summary>开橙魂扁框或恢复四边方框。尺寸变化时由 <see cref="SetOuterSize"/> 套用。</summary>
     internal void SetOrangeFrame(bool enabled) => _orangeFrame = enabled;
+
+    /// <summary>橙魂扁框下移 <see cref="OrangeSoulExtraDownPx"/>，底部停在手牌区之上。</summary>
+    internal void ApplyOrangeSoulDownOffset()
+    {
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - _outerHeight;
+        var down = Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown));
+        ApplyLayoutOffset(new Vector2(0f, down));
+    }
 
     /// <summary>
     /// 蓝魂测试框：高度接近原「近全屏」方框，宽度几乎拉满视口（左右仅留小边距）。

@@ -122,6 +122,7 @@ internal static class DanmakuArenaHost
 
         ApplyOuterSizeForUpcomingPattern();
         _arena!.SyncLayoutToViewport();
+        SyncArenaLayerForOrangeBox();
 
         if (_arena.BulletField != null && GodotObject.IsInstanceValid(_arena.BulletField.Node))
             _arena.BulletField.ForceEndSimulation();
@@ -303,6 +304,7 @@ internal static class DanmakuArenaHost
             ClearRequestedOuterSize();
             _arena.SetOrangeFrame(true);
             _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
+            _arena.ApplyOrangeSoulDownOffset();
             return;
         }
 
@@ -396,6 +398,48 @@ internal static class DanmakuArenaHost
         _arena.ListenForViewportResize();
 
         return true;
+    }
+
+    /// <summary>
+    /// 橙魂扁框铺满屏宽，会盖住挂在房间 UI 上的 TP 条。
+    /// 只在橙魂把框插到 UI 前面：立绘仍在框下，TP 条和手牌仍在框上，层级关系与其它魂一致。
+    /// 其它魂把框放回房间末尾，方框本来就碰不到左侧 TP 条。
+    /// </summary>
+    private static void SyncArenaLayerForOrangeBox()
+    {
+        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+            return;
+
+        var room = NCombatRoom.Instance;
+        var node = _arena.Node;
+        if (room == null || node.GetParent() != room)
+            return;
+
+        if (!DanmakuOrangeSoulGameplay.IsActive)
+        {
+            MoveArenaToEnd(room, node);
+            return;
+        }
+
+        Node? uiBranch = room.Ui;
+        while (uiBranch != null && uiBranch.GetParent() != room)
+            uiBranch = uiBranch.GetParent();
+
+        if (uiBranch == null || uiBranch == node)
+        {
+            MoveArenaToEnd(room, node);
+            return;
+        }
+
+        if (node.GetIndex() > uiBranch.GetIndex())
+            room.MoveChildSafely(node, uiBranch.GetIndex());
+    }
+
+    private static void MoveArenaToEnd(Node room, Node arena)
+    {
+        var last = room.GetChildCount() - 1;
+        if (last >= 0 && arena.GetIndex() != last)
+            room.MoveChildSafely(arena, last);
     }
 
     private static void EnsureOverlayHooks()

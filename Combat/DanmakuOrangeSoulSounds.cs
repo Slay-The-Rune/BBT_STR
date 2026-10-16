@@ -31,22 +31,32 @@ internal static class DanmakuOrangeSoulSounds
 
     private static LoopVoice? _loop;
 
+    private static ChargeLoop? _charge;
+
     private static string DeployDirectory =>
         Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", DeployDirectoryName);
 
     internal static void BeginChargeLoop()
     {
         // 按下那一帧先把音高设成 0.25、音量 0.5。同一逻辑帧里按住分支会立刻改成爬升公式。
-        BeginLoop("snd_chargeshot_charge", 0.5f, 0.25f);
+        StopChargeLoop();
+        _charge = ChargeLoop.TryStart(0.5f, 0.25f);
     }
 
     internal static void SetChargeLoopPitch(float chargeTimer)
     {
         var pitch = Mathf.Min(0.5f + chargeTimer * 0.05f, 1f);
-        _loop?.SetPitch(pitch);
+        _charge?.SetPitch(pitch);
     }
 
-    internal static void StopChargeLoop() => StopLoop();
+    /// <summary>蓄力循环不靠 wav 自带循环点，按播放进度自己接上下一段。</summary>
+    internal static void TickChargeLoop(float delta) => _charge?.Tick(delta);
+
+    internal static void StopChargeLoop()
+    {
+        _charge?.Stop();
+        _charge = null;
+    }
 
     /// <summary><c>snd_play(snd_explosion_mmx3, volume, pitch)</c>。松开是 0.5 / 2；未在滚屏时再播一次 1 / 1。</summary>
     internal static void PlayExplosionMmx3(float volume, float pitch) =>
@@ -244,49 +254,335 @@ internal static class DanmakuOrangeSoulSounds
             _looping = loop && _player != null;
             return _player != null;
         }
+    }
 
-        private static AudioStreamPlayer? CreatePlayer(string resourcePath, float scriptVolume, float pitch, bool loop)
+    private static AudioStreamPlayer? CreatePlayer(string resourcePath, float scriptVolume, float pitch, bool loop)
+    {
+        var loaded = GD.Load<AudioStream>(resourcePath);
+        if (loaded == null)
+            return null;
+
+        // 缓存资源是共用的。改原件的 LoopMode 会波及黄魂等同名 wav，而且 loop_end 仍是 0 时根本不循环。
+        var stream = loaded.Duplicate() as AudioStream;
+        if (stream == null)
+            return null;
+
+        if (stream is AudioStreamWav wav)
+            ConfigureWavLoop(wav, loop);
+        else if (stream is AudioStreamOggVorbis ogg)
+            ogg.Loop = loop;
+
+        var tree = Engine.GetMainLoop() as SceneTree;
+        if (tree?.Root == null)
+            return null;
+
+        var volume = MixerVolume(scriptVolume);
+        var player = new AudioStreamPlayer
         {
-            var stream = GD.Load<AudioStream>(resourcePath);
-            if (stream == null)
-                return null;
-
-            if (stream is AudioStreamWav wav)
+            Name = "OrangeSoulSfx",
+            Stream = stream,
+            PitchScale = Mathf.Max(0.01f, pitch),
+            VolumeDb = volume <= 0.0001f ? -80f : Mathf.LinearToDb(volume),
+            Bus = "Master",
+        };
+        tree.Root.AddChild(player);
+        if (!loop)
+        {
+            player.Finished += () =>
             {
-                wav.LoopMode = loop
-                    ? AudioStreamWav.LoopModeEnum.Forward
-                    : AudioStreamWav.LoopModeEnum.Disabled;
-            }
-            else if (stream is AudioStreamOggVorbis ogg)
-            {
-                ogg.Loop = loop;
-            }
-
-            var tree = Engine.GetMainLoop() as SceneTree;
-            if (tree?.Root == null)
-                return null;
-
-            var volume = MixerVolume(scriptVolume);
-            var player = new AudioStreamPlayer
-            {
-                Name = "OrangeSoulSfx",
-                Stream = stream,
-                PitchScale = Mathf.Max(0.01f, pitch),
-                VolumeDb = volume <= 0.0001f ? -80f : Mathf.LinearToDb(volume),
-                Bus = "Master",
+                if (GodotObject.IsInstanceValid(player))
+                    player.QueueFree();
             };
-            tree.Root.AddChild(player);
-            if (!loop)
+        }
+
+        player.Play();
+        return player;
+    }
+
+    /// <summary>
+    /// 复制出来的 wav 才改循环。原作这支没有 smpl 循环点，<c>loop_end</c> 默认 0，只设 LoopMode 也不会循环。
+    /// </summary>
+    private static void ConfigureWavLoop(AudioStreamWav wav, bool loop)
+    {
+        if (!loop)
+        {
+            wav.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
+            return;
+        }
+
+        wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+        wav.LoopBegin = 0;
+        var frames = 1;
+        if (wav.MixRate > 0)
+        {
+            var seconds = wav.GetLength();
+            if (seconds > 0d)
+                frames = Mathf.Max(1, Mathf.RoundToInt((float)seconds * wav.MixRate));
+        }
+
+        if (frames <= 1 && wav.Data.Length > 0 && wav.Format != AudioStreamWav.FormatEnum.ImaAdpcm)
+        {
+            var channels = wav.Stereo ? 2 : 1;
+            var bytesPerSample = wav.Format == AudioStreamWav.FormatEnum.Format8Bits ? 1 : 2;
+            frames = Mathf.Max(1, wav.Data.Length / (bytesPerSample * channels));
+        }
+
+        wav.LoopEnd = frames;
+    }
+
+    private static bool TryReadWavDuration(string path, out float seconds)
+    {
+        seconds = 0f;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var reader = new BinaryReader(stream);
+            if (reader.ReadUInt32() != 0x46464952)
+                return false;
+
+            reader.ReadUInt32();
+            if (reader.ReadUInt32() != 0x45564157)
+                return false;
+
+            var channels = 0;
+            var rate = 0;
+            var bits = 0;
+            while (stream.Position + 8 <= stream.Length)
             {
-                player.Finished += () =>
+                var id = reader.ReadUInt32();
+                var size = reader.ReadInt32();
+                if (id == 0x20746D66)
                 {
-                    if (GodotObject.IsInstanceValid(player))
-                        player.QueueFree();
-                };
+                    var format = reader.ReadInt16();
+                    channels = reader.ReadInt16();
+                    rate = reader.ReadInt32();
+                    reader.ReadInt32();
+                    reader.ReadInt16();
+                    bits = reader.ReadInt16();
+                    if (size > 16)
+                        reader.ReadBytes(size - 16);
+                    if (format != 1)
+                        return false;
+                }
+                else if (id == 0x61746164)
+                {
+                    if (rate <= 0 || channels <= 0 || bits < 8)
+                        return false;
+
+                    var frames = size / (channels * (bits / 8));
+                    if (frames <= 0)
+                        return false;
+
+                    seconds = frames / (float)rate;
+                    return true;
+                }
+                else
+                {
+                    if (size < 0 || stream.Position + size > stream.Length)
+                        return false;
+
+                    reader.ReadBytes(size);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// <c>snd_chargeshot_charge</c> 没有循环点。FMOD 播磁盘文件时不会自己回头，
+    /// 按住超过大约 1.3 秒（音高升高后更短）就会停。这里按采样长度自己接上下一段，不改共享资源。
+    /// Godot 回退则用复制出的流，并把 <c>loop_end</c> 设成采样帧数。
+    /// </summary>
+    private sealed class ChargeLoop
+    {
+        private const float FallbackClipSeconds = 1.3093197f;
+
+        private const float CrossfadeSeconds = 0.07f;
+
+        private const string CueName = "snd_chargeshot_charge";
+
+        private IAudioHandle? _current;
+
+        private IAudioHandle? _next;
+
+        private AudioStreamPlayer? _player;
+
+        private float _pitch;
+
+        private float _scriptVolume;
+
+        private float _source;
+
+        private float _clip = FallbackClipSeconds;
+
+        private bool _nextAudible;
+
+        private float _nextStartedAt;
+
+        private string? _disk;
+
+        internal static ChargeLoop? TryStart(float scriptVolume, float pitch)
+        {
+            var loop = new ChargeLoop
+            {
+                _pitch = Mathf.Max(0.01f, pitch),
+                _scriptVolume = scriptVolume,
+            };
+            return loop.Start() ? loop : null;
+        }
+
+        internal void SetPitch(float pitch)
+        {
+            _pitch = Mathf.Max(0.01f, pitch);
+            _current?.TrySetPitch(_pitch);
+            _next?.TrySetPitch(_pitch);
+            if (_player != null && GodotObject.IsInstanceValid(_player))
+                _player.PitchScale = _pitch;
+        }
+
+        internal void Tick(float delta)
+        {
+            if (_player != null)
+                return;
+
+            if (_current is not { IsValid: true })
+            {
+                _current = CreateFmod(play: true);
+                _next = CreateFmod(play: false);
+                _source = 0f;
+                _nextAudible = false;
+                return;
             }
 
-            player.Play();
-            return player;
+            _source += Mathf.Clamp(delta, 0f, 0.1f) * _pitch;
+            var window = CrossfadeSeconds * _pitch;
+            var volume = MixerVolume(_scriptVolume);
+            if (!_nextAudible && _source >= _clip - window)
+            {
+                _next ??= CreateFmod(play: false);
+                _next?.TrySetPitch(_pitch);
+                _next?.TrySetVolume(0f);
+                if (_next?.TryPlay() == true)
+                {
+                    _nextAudible = true;
+                    _nextStartedAt = _source;
+                }
+            }
+
+            if (_nextAudible && _next is { IsValid: true })
+            {
+                var blend = Mathf.Clamp((_source - _nextStartedAt) / Mathf.Max(window, 0.001f), 0f, 1f);
+                _current.TrySetVolume(volume * (1f - blend));
+                _next.TrySetVolume(volume * blend);
+            }
+
+            if (_source < _clip)
+                return;
+
+            if (!_nextAudible || _next is not { IsValid: true })
+            {
+                _current.TryStop(allowFadeOut: false);
+                _current = CreateFmod(play: true);
+                _next = CreateFmod(play: false);
+                _source = 0f;
+                _nextAudible = false;
+                return;
+            }
+
+            _current.TryStop(allowFadeOut: false);
+            _current = _next;
+            _current.TrySetVolume(volume);
+            _current.TrySetPitch(_pitch);
+            _source = Mathf.Max(0f, _source - _nextStartedAt);
+            _next = CreateFmod(play: false);
+            _nextAudible = false;
+        }
+
+        internal void Stop()
+        {
+            _current?.TryStop(allowFadeOut: false);
+            if (_nextAudible)
+                _next?.TryStop(allowFadeOut: false);
+            else
+                _next?.TryRelease();
+
+            _current = null;
+            _next = null;
+            _nextAudible = false;
+            if (_player != null && GodotObject.IsInstanceValid(_player))
+            {
+                _player.Stop();
+                _player.QueueFree();
+            }
+
+            _player = null;
+        }
+
+        private bool Start()
+        {
+            if (!TryResolve(CueName, out var disk, out var resource))
+            {
+                LogMissing(CueName);
+                return false;
+            }
+
+            if (disk != null && TryReadWavDuration(disk, out var seconds))
+                _clip = seconds;
+
+            if (disk != null)
+            {
+                _disk = disk;
+                _current = CreateFmod(play: true);
+                if (_current is { IsValid: true })
+                {
+                    _next = CreateFmod(play: false);
+                    return true;
+                }
+            }
+
+            if (resource == null)
+            {
+                LogMissing(CueName);
+                return false;
+            }
+
+            _player = CreatePlayer(resource, _scriptVolume, _pitch, loop: true);
+            return _player != null;
+        }
+
+        private IAudioHandle? CreateFmod(bool play)
+        {
+            if (_disk == null)
+                return null;
+
+            var volume = play ? MixerVolume(_scriptVolume) : 0f;
+            var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
+                _disk,
+                new AudioPlaybackOptions
+                {
+                    Volume = volume,
+                    Pitch = _pitch,
+                    AutoPlay = false,
+                    UseVanillaRouting = true,
+                    Scope = AudioLifecycleScope.Manual,
+                    AllowFadeOutOnStop = false,
+                    DebugName = "Danmaku/OrangeCharge",
+                });
+
+            if (handle is not { IsValid: true })
+                return null;
+
+            handle.TrySetPitch(_pitch);
+            handle.TrySetVolume(volume);
+            if (play && handle.TryPlay() != true)
+                return null;
+
+            return handle;
         }
     }
 }

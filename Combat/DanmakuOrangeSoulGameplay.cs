@@ -215,6 +215,7 @@ internal static class DanmakuOrangeSoulGameplay
             _toY = _nodeY;
             if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
                 _fxRoot.Position = Vector2.Zero;
+            DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
             Present(soul, 1f);
             return;
         }
@@ -233,6 +234,7 @@ internal static class DanmakuOrangeSoulGameplay
         }
 
         var fraction = Mathf.Clamp(_accum / StepSeconds, 0f, 1f);
+        DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
         Present(soul, fraction);
     }
 
