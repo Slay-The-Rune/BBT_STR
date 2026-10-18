@@ -405,6 +405,8 @@ internal static class DanmakuArenaHost
     /// 只在橙魂把框插到 UI 前面：立绘仍在框下，TP 条和手牌仍在框上，层级关系与其它魂一致。
     /// 其它魂把框放回房间末尾，方框本来就碰不到左侧 TP 条。
     /// </summary>
+    internal static void RefreshOrangeLayer() => SyncArenaLayerForOrangeBox();
+
     private static void SyncArenaLayerForOrangeBox()
     {
         if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))

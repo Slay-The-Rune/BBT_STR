@@ -434,13 +434,16 @@ internal sealed partial class DanmakuArena
     internal void SetOrangeFrame(bool enabled) => _orangeFrame = enabled;
 
     /// <summary>橙魂扁框下移 <see cref="OrangeSoulExtraDownPx"/>，底部停在手牌区之上。</summary>
-    internal void ApplyOrangeSoulDownOffset()
+    internal void ApplyOrangeSoulDownOffset() =>
+        ApplyLayoutOffset(new Vector2(0f, OrangeSoulDownPx()));
+
+    /// <summary>当前外框尺寸下，橙魂框还能下移多少。展开动画按这个值插值。</summary>
+    internal float OrangeSoulDownPx()
     {
         var viewport = ResolveViewportSize();
         var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
         var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - _outerHeight;
-        var down = Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown));
-        ApplyLayoutOffset(new Vector2(0f, down));
+        return Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown));
     }
 
     /// <summary>

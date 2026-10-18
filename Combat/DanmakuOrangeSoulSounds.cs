@@ -93,6 +93,8 @@ internal static class DanmakuOrangeSoulSounds
     /// <summary>帮助花 <c>snd_play(snd_power)</c>。</summary>
     internal static void PlayPower() => Play("snd_power", 1f, 1f);
 
+    internal static void PlayCue(string name, float volume, float pitch) => Play(name, volume, pitch);
+
     private static void BeginLoop(string name, float scriptVolume, float pitch)
     {
         StopLoop();

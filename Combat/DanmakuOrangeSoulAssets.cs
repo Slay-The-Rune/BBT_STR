@@ -47,6 +47,10 @@ internal static class DanmakuOrangeSoulAssets
 
     internal static Texture2D? Pixel => Load($"{Root}/spr_pxwhite_0.png");
 
+    internal static Texture2D? ThrashSlash(int frame) => LoadFrame("spr_thrash_slash", frame, 3);
+
+    internal static Texture2D? ExplosiveShockwave(int frame) => LoadFrame("spr_explosive_shockwave", frame, 6);
+
     internal static Texture2D? BattleBg(int frame) => LoadFrame("spr_battlebg_tiny", frame, 2);
 
     internal static bool HasWhiteHeart => HeartWhite(0) != null;

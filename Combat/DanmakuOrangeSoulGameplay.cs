@@ -110,6 +110,12 @@ internal static class DanmakuOrangeSoulGameplay
     private static float _scaleFactor = 1f;
 #pragma warning restore CS0414
 
+    private static bool _lockX = true;
+
+    private static float _nodeX;
+
+    private static float _imageAngle;
+
     private static readonly Vector2[] _prev = new Vector2[TrailCount];
 
     private static readonly Vector2[] _prevFrom = new Vector2[TrailCount];
@@ -149,6 +155,98 @@ internal static class DanmakuOrangeSoulGameplay
 
     internal static bool IsDashing => _dashing;
 
+    /// <summary>蓄力比例，<c>chargetimer / 16</c>。Z 键圈用这个。</summary>
+    internal static float Charge01 => Mathf.Clamp(_chargeTimer / ChargeFull, 0f, 1f);
+
+    /// <summary>推镜头附加量。撞上时 <c>|值| &gt; 13</c> 算强撞。</summary>
+    internal static float Additional => _additional;
+
+    /// <summary>顿帧：逻辑步停住，画面留在这一帧。</summary>
+    internal static bool Hitstop { get; set; }
+
+    /// <summary>
+    /// 教学第一次松开时仍播第二下爆炸，但不把滚屏打开。
+    /// 框展开完再由 <see cref="ArmScroll"/> 接到 −16。
+    /// </summary>
+    internal static bool PreserveScrollHold { get; set; }
+
+    internal static void EnterSquareTutorial(DanmakuSoul soul)
+    {
+        PreserveScrollHold = true;
+        Hitstop = false;
+        _scrolling = false;
+        _doLines = 0f;
+        _canCharge = true;
+        _canMoveVertically = false;
+        _drawAfterimages = false;
+        _base = 0f;
+        _baseOriginal = 0f;
+        _additional = 0f;
+        _fakeCamSpeed = 0f;
+        _fakeCamX = 0f;
+        _lockX = false;
+        _chargeCon = 0;
+        _chargeTimer = 0f;
+        _dashState = 0;
+        _dashing = false;
+        _stopDashBuffer = 0f;
+        _imageAngle = 0f;
+        _shakeHeart = 0;
+        _nodeX = soul.Node.Position.X;
+        _nodeY = soul.Node.Position.Y;
+        _fromY = _nodeY;
+        _toY = _nodeY;
+        DanmakuOrangeSoulScroll.SetPresentation(0f, 1f);
+    }
+
+    internal static void ArmScroll(float baseDr)
+    {
+        PreserveScrollHold = false;
+        _scrolling = true;
+        _baseOriginal = baseDr;
+        _base = baseDr;
+        _canMoveVertically = true;
+        _drawAfterimages = true;
+        _lockX = true;
+        _doLines = 0.25f;
+        _fakeCamX = 0f;
+        _fakeCamSpeed = baseDr;
+    }
+
+    internal static void SetLogicPosition(DanmakuSoul soul, Vector2 nodePosition)
+    {
+        _nodeX = nodePosition.X;
+        _nodeY = nodePosition.Y;
+        _fromY = nodePosition.Y;
+        _toY = nodePosition.Y;
+        if (GodotObject.IsInstanceValid(soul.Node))
+            soul.Node.Position = nodePosition;
+    }
+
+    internal static Vector2 GetLockedNodePosition(DanmakuSoul soul)
+    {
+        var bounds = soul.PlayableBounds;
+        return new Vector2(
+            HeartLeftIn(bounds) - HeartTopLeft.X,
+            ClampNodeY(bounds, bounds.GetCenter().Y - HeartTopLeft.Y));
+    }
+
+    internal static void ClearDash()
+    {
+        _dashState = 0;
+        _dashing = false;
+        _chargeCon = 0;
+        _chargeTimer = 0f;
+        _additional = 0f;
+        _dashTimer = 0f;
+        _stopDashBuffer = 0f;
+        DanmakuOrangeSoulSounds.StopChargeLoop();
+    }
+
+    internal static void SetHeartShake(int frames) => _shakeHeart = Math.Max(0, frames);
+
+    internal static void SetImageAngleDegrees(float degrees) => _imageAngle = Mathf.DegToRad(degrees);
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
@@ -187,6 +285,11 @@ internal static class DanmakuOrangeSoulGameplay
         _heightFrames = 37f;
         _bgFrame = 0;
         _scaleFactor = 1f;
+        _lockX = true;
+        _nodeX = 0f;
+        _imageAngle = 0f;
+        Hitstop = false;
+        PreserveScrollHold = false;
         Array.Clear(_prev);
         Array.Clear(_prevFrom);
         DanmakuGraze.SetLyingFlat(false);
@@ -208,14 +311,18 @@ internal static class DanmakuOrangeSoulGameplay
         if (!GodotObject.IsInstanceValid(soul.Node))
             return;
 
-        if (soul.ScriptedMotion)
+        if (soul.ScriptedMotion || Hitstop)
         {
+            _nodeX = soul.Node.Position.X;
             _nodeY = soul.Node.Position.Y;
             _fromY = _nodeY;
             _toY = _nodeY;
+            if (_shakeHeart > 0)
+                _shakeHeart--;
             if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
                 _fxRoot.Position = Vector2.Zero;
-            DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
+            if (!Hitstop)
+                DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
             Present(soul, 1f);
             return;
         }
@@ -349,12 +456,15 @@ internal static class DanmakuOrangeSoulGameplay
             if (!_scrolling)
             {
                 DanmakuOrangeSoulSounds.PlayExplosionMmx3(1f, 1f);
-                _scrolling = true;
-                _baseOriginal = -11f;
-                _base = -11f;
-                _canMoveVertically = true;
-                _drawAfterimages = true;
-                _bgFrame = 1;
+                if (!PreserveScrollHold)
+                {
+                    _scrolling = true;
+                    _baseOriginal = -11f;
+                    _base = -11f;
+                    _canMoveVertically = true;
+                    _drawAfterimages = true;
+                    _bgFrame = 1;
+                }
             }
 
             _additional = -(2f + _chargeTimer);
@@ -487,7 +597,12 @@ internal static class DanmakuOrangeSoulGameplay
         if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
         {
             var visualY = Mathf.Lerp(_fromY, _toY, fraction);
-            _fxRoot.Position = new Vector2(0f, visualY - soul.Node.Position.Y);
+            var shake = _shakeHeart > 0
+                ? new Vector2(Rng.RandfRange(-2f, 2f), Rng.RandfRange(-2f, 2f))
+                : Vector2.Zero;
+            _fxRoot.PivotOffset = HeartTopLeft + HeartDrawSize * 0.5f;
+            _fxRoot.Rotation = _imageAngle;
+            _fxRoot.Position = new Vector2(0f, visualY - soul.Node.Position.Y) + shake;
         }
 
         if (_heart == null || !GodotObject.IsInstanceValid(_heart))
@@ -739,8 +854,11 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void WritePosition(DanmakuSoul soul)
     {
-        if (_chargeType == 1)
-            soul.Node.Position = new Vector2(LockedX(soul), _nodeY);
+        if (_chargeType != 1)
+            return;
+
+        var x = _lockX ? LockedX(soul) : _nodeX;
+        soul.Node.Position = new Vector2(x, _nodeY);
     }
 
     private static float LockedX(DanmakuSoul soul) =>

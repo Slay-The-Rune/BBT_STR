@@ -37,6 +37,7 @@ internal static class DanmakuMonsterKinds
             Vantom => true,
             Byrdonis => true,
             Inklet => true,
+            CeremonialBeast => true,
             _ when IsInklet(monster) => true,
             _ => false,
         };

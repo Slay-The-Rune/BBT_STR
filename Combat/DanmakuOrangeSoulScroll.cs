@@ -21,6 +21,18 @@ internal static class DanmakuOrangeSoulScroll
 
     private static Vector2 _builtSize;
 
+    private static float _alpha = 1f;
+
+    private static float _heightScale = 1f;
+
+    /// <summary>灰杆透明度（0～1，1 是平时的样子）和杆高倍率。</summary>
+    internal static void SetPresentation(float alpha, float heightScale)
+    {
+        _alpha = Mathf.Clamp(alpha, 0f, 1f);
+        _heightScale = Mathf.Max(0f, heightScale);
+        ApplyPresentation();
+    }
+
     internal static void Tick(Control interior, float cameraDr)
     {
         if (!GodotObject.IsInstanceValid(interior))
@@ -34,6 +46,13 @@ internal static class DanmakuOrangeSoulScroll
     }
 
     internal static void Clear()
+    {
+        FreeRoot();
+        _alpha = 1f;
+        _heightScale = 1f;
+    }
+
+    private static void FreeRoot()
     {
         if (_root != null && GodotObject.IsInstanceValid(_root))
             _root.QueueFree();
@@ -54,7 +73,11 @@ internal static class DanmakuOrangeSoulScroll
         if (!rebuild)
             return;
 
-        Clear();
+        var alpha = _alpha;
+        var heightScale = _heightScale;
+        FreeRoot();
+        _alpha = alpha;
+        _heightScale = heightScale;
         var root = new Control
         {
             Name = "OrangeSoulScroll",
@@ -78,6 +101,23 @@ internal static class DanmakuOrangeSoulScroll
         root.AddChildSafely(_lines);
         BuildLines(size);
         _builtSize = size;
+        ApplyPresentation();
+    }
+
+    private static void ApplyPresentation()
+    {
+        if (_root == null || !GodotObject.IsInstanceValid(_root))
+            return;
+
+        _root.Visible = _alpha > 0.01f;
+        _root.Modulate = Colors.White with { A = _alpha };
+        if (_lines == null || !GodotObject.IsInstanceValid(_lines))
+            return;
+
+        var height = Mathf.Max(1f, _root.Size.Y);
+        _lines.PivotOffset = new Vector2(0f, height * 0.5f);
+        _lines.Position = new Vector2(0f, height * 0.5f);
+        _lines.Scale = new Vector2(1f, _heightScale);
     }
 
     private static void BuildLines(Vector2 view)

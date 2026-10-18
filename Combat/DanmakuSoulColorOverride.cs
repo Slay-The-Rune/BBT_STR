@@ -100,6 +100,9 @@ internal static class DanmakuSoulColorOverride
         return false;
     }
 
+    /// <summary>弹幕回合中途改魂色。仪式兽教学在闪耀那一帧从红切到橙。</summary>
+    internal static void Activate(DanmakuSoulColor color) => _active = color;
+
     internal static void ClearActive() => _active = null;
 
     internal static void Clear()
