@@ -1,7 +1,10 @@
 using Godot;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using MegaCrit.Sts2.Core.Rooms;
 
 namespace BBT_STR.Combat;
 
@@ -17,8 +20,6 @@ internal sealed class DanmakuSoulCloseup
 
     internal const float TipRight = -Mathf.Pi / 2f;
 
-    internal const float SoulScale = 1f;
-
     private const float FrameSeconds = 0.75f;
 
     private const float FlashSeconds = 10f / 30f;
@@ -33,15 +34,19 @@ internal sealed class DanmakuSoulCloseup
 
     private const float ShineEnd = 42f;
 
+    private static readonly List<DanmakuSoulCloseup> Live = [];
+
+    private static CombatManager? _hookedCombat;
+
     private Node? _parent;
+
+    private CanvasLayer? _layer;
 
     private ColorRect? _cutout;
 
     private ShaderMaterial? _cutoutMaterial;
 
     private Node2D? _host;
-
-    private Control? _box;
 
     private Sprite2D? _ringFast;
 
@@ -77,11 +82,24 @@ internal sealed class DanmakuSoulCloseup
 
     private float _fadeAlpha = 1f;
 
+    private bool _dimFading;
+
+    private float _dimFade;
+
+    private float _dimFadeDuration = 0.45f;
+
+    private float _dimAlpha = 1f;
+
+    private bool _freed;
+
     private DanmakuSoul? _soul;
 
     private bool _raisedSoul;
 
     internal bool Running => _running;
+
+    /// <summary>压暗、收框、闪耀或淡出还没做完。</summary>
+    internal bool NeedsTick => !_freed && (_running || _fading || _dimFading);
 
     internal bool ShineStarted => _shineNotified;
 
@@ -89,10 +107,18 @@ internal sealed class DanmakuSoulCloseup
 
     internal bool FadeFinished => !_fading && _fadeAlpha <= 0.001f;
 
-    internal Rect2 BoxGlobalRect =>
-        _box != null && GodotObject.IsInstanceValid(_box)
-            ? _box.GetGlobalRect()
-            : new Rect2(FollowCenter(), Vector2.One * 64f);
+    /// <summary>特写不再套小战斗框。调用方用真正的弹幕框定位。</summary>
+    internal Rect2 BoxGlobalRect => new();
+
+    /// <summary>压暗层所在的画布，Z 键提示要画在它上面。</summary>
+    internal Node? OverlayRoot =>
+        _layer != null && GodotObject.IsInstanceValid(_layer) ? _layer : null;
+
+    internal static void FreeAll()
+    {
+        foreach (var closeup in Live.ToArray())
+            closeup.Free();
+    }
 
     internal bool TryBegin(Node parent, DanmakuSoul soul, Texture2D heart, float visualSize, Texture2D shineTexture, Color shineTint)
     {
@@ -103,6 +129,17 @@ internal sealed class DanmakuSoulCloseup
         _shineTint = shineTint;
         _visualSize = Mathf.Max(8f, visualSize);
         _spriteScale = _visualSize / Mathf.Max(heart.GetWidth(), 1f);
+        _freed = false;
+        _dimAlpha = 1f;
+        _dimFading = false;
+
+        _layer = new CanvasLayer
+        {
+            Name = "CeremonialCloseupLayer",
+            Layer = OverlayLayer(),
+            FollowViewportEnabled = false,
+        };
+        parent.AddChildSafely(_layer);
 
         _cutoutMaterial = new ShaderMaterial { Shader = CutoutShader };
         _cutoutMaterial.SetShaderParameter("soul_tex", heart);
@@ -113,26 +150,15 @@ internal sealed class DanmakuSoulCloseup
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Color = Colors.White,
             Material = _cutoutMaterial,
-            ZAsRelative = false,
-            ZIndex = 70,
         };
-        parent.AddChildSafely(_cutout);
-        _cutout.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _layer.AddChild(_cutout);
 
         _host = new Node2D
         {
             Name = "CeremonialCloseup",
-            ZAsRelative = false,
-            ZIndex = 85,
+            ZIndex = 10,
         };
-        parent.AddChildSafely(_host);
-
-        _box = GD.Load<PackedScene>(DanmakuArena.ScenePath).Instantiate<Control>();
-        _box.MouseFilter = Control.MouseFilterEnum.Ignore;
-        _box.ZIndex = 1;
-        _host.AddChild(_box);
-        if (_box.GetNodeOrNull<ColorRect>("Interior") is { } interior)
-            interior.Color = new Color(0f, 0f, 0f, 0f);
+        _layer.AddChild(_host);
 
         _ringSlow = HeartSprite(heart, 12);
         _ringFast = HeartSprite(heart, 13);
@@ -144,16 +170,32 @@ internal sealed class DanmakuSoulCloseup
         _running = true;
         _phase = 0;
         _phaseTime = 0f;
+        if (!Live.Contains(this))
+            Live.Add(this);
+        HookCombat();
         DanmakuTutorialSounds.PlayNoise();
-        LayoutBox(TangentOuter() * 2.35f);
+        FitOverlay();
         Follow();
         return true;
     }
 
     internal void Advance(float dt, Action? onShineStart, Action<float>? onRotate)
     {
-        if (_soul == null)
+        if (_freed || _soul == null)
             return;
+
+        if (_dimFading)
+        {
+            _dimFade += dt;
+            var dimU = Mathf.Clamp(_dimFade / Mathf.Max(0.001f, _dimFadeDuration), 0f, 1f);
+            _dimAlpha = 1f - dimU;
+            if (dimU >= 1f)
+            {
+                _dimFading = false;
+                _dimAlpha = 0f;
+                ReleaseCutout();
+            }
+        }
 
         if (_fading)
         {
@@ -208,6 +250,22 @@ internal sealed class DanmakuSoulCloseup
         _fade = 0f;
         _fading = true;
         _fadeAlpha = 1f;
+        if (!_dimFading && _cutout != null)
+            FadeDim(seconds);
+    }
+
+    /// <summary>变橙之后压暗退掉。战斗框那一层的黑幕不跟着灵魂一起留在场上。</summary>
+    internal void FadeDim(float seconds)
+    {
+        if (_freed || _cutout == null || !GodotObject.IsInstanceValid(_cutout))
+            return;
+
+        if (_dimFading && _dimAlpha <= 0.05f)
+            return;
+
+        _dimFadeDuration = Mathf.Max(0.05f, seconds);
+        _dimFade = 0f;
+        _dimFading = true;
     }
 
     internal void SetMask(Texture2D texture, float visualSize)
@@ -220,27 +278,34 @@ internal sealed class DanmakuSoulCloseup
 
     internal void Free()
     {
+        if (_freed)
+            return;
+
+        _freed = true;
+        _running = false;
+        _fading = false;
+        _dimFading = false;
+        _dimAlpha = 0f;
+        Live.Remove(this);
         if (_raisedSoul && _soul != null && GodotObject.IsInstanceValid(_soul.Node))
             _soul.SetDrawAboveWorldVfx(false);
 
         _raisedSoul = false;
+        ReleaseCutout();
         FreeNode(_flash);
         FreeNode(_host);
-        FreeNode(_cutout);
+        FreeNode(_layer);
         _flash = null;
         _host = null;
-        _cutout = null;
-        _box = null;
+        _layer = null;
         _ringFast = null;
         _ringSlow = null;
-        _running = false;
     }
 
     private void StepFrame()
     {
         var t = Mathf.Clamp(_phaseTime / FrameSeconds, 0f, 1f);
         var e = EaseOutCubic(t);
-        LayoutBox(Mathf.Lerp(TangentOuter() * 2.35f, TangentOuter(), e));
         SetDim(Mathf.Lerp(0f, CutoutDim, e));
         if (t >= 1f)
         {
@@ -360,6 +425,7 @@ internal sealed class DanmakuSoulCloseup
             return;
 
         _host.GlobalPosition = FollowCenter();
+        FitOverlay();
         SyncCutout();
     }
 
@@ -380,51 +446,13 @@ internal sealed class DanmakuSoulCloseup
         var center = FollowCenter();
         _cutoutMaterial.SetShaderParameter("soul_center_uv", (center - rect.Position) / rect.Size);
         _cutoutMaterial.SetShaderParameter("soul_size_uv", new Vector2(_visualSize, _visualSize) / rect.Size);
-        _cutoutMaterial.SetShaderParameter("dim", _dim * _fadeAlpha);
+        _cutoutMaterial.SetShaderParameter("dim", _dim * _fadeAlpha * _dimAlpha);
     }
 
     private void SetDim(float dim)
     {
         _dim = dim;
         SyncCutout();
-    }
-
-    private float TangentOuter() => _visualSize * SoulScale + DanmakuArena.FrameBorderWidth * 2f;
-
-    private void LayoutBox(float outer)
-    {
-        if (_box == null || !GodotObject.IsInstanceValid(_box))
-            return;
-
-        var border = DanmakuArena.FrameBorderWidth;
-        var size = new Vector2(outer, outer);
-        _box.CustomMinimumSize = size;
-        _box.Size = size;
-        _box.Position = -size * 0.5f;
-        if (_box.GetNodeOrNull<Control>("Border") is { } frame)
-        {
-            frame.Size = size;
-            SizeEdge(frame, "Top", Vector2.Zero, new Vector2(outer, border));
-            SizeEdge(frame, "Bottom", new Vector2(0f, outer - border), new Vector2(outer, border));
-            SizeEdge(frame, "Left", Vector2.Zero, new Vector2(border, outer));
-            SizeEdge(frame, "Right", new Vector2(outer - border, 0f), new Vector2(border, outer));
-        }
-
-        if (_box.GetNodeOrNull<ColorRect>("Interior") is { } interior)
-        {
-            interior.Position = new Vector2(border, border);
-            interior.Size = new Vector2(Mathf.Max(1f, outer - border * 2f), Mathf.Max(1f, outer - border * 2f));
-            interior.Color = new Color(0f, 0f, 0f, 0f);
-        }
-    }
-
-    private static void SizeEdge(Control frame, string name, Vector2 position, Vector2 size)
-    {
-        if (frame.GetNodeOrNull<Control>(name) is not { } edge)
-            return;
-
-        edge.Position = position;
-        edge.Size = size;
     }
 
     private Sprite2D HeartSprite(Texture2D texture, int z) =>
@@ -449,15 +477,84 @@ internal sealed class DanmakuSoulCloseup
 
     private void HidePresentation()
     {
-        if (_box != null)
-            _box.Visible = false;
         if (_ringFast != null)
             _ringFast.Visible = false;
         if (_ringSlow != null)
             _ringSlow.Visible = false;
-        if (_cutout != null)
-            _cutout.Visible = false;
+        ReleaseCutout();
     }
+
+    private void ReleaseCutout()
+    {
+        if (_cutout != null && GodotObject.IsInstanceValid(_cutout))
+        {
+            _cutout.Visible = false;
+            _cutout.QueueFree();
+        }
+
+        _cutout = null;
+        _cutoutMaterial = null;
+    }
+
+    private void FitOverlay()
+    {
+        if (_cutout == null || !GodotObject.IsInstanceValid(_cutout))
+            return;
+
+        var viewport = _cutout.GetViewport();
+        if (viewport == null)
+            return;
+
+        var visible = viewport.GetVisibleRect();
+        var size = visible.Size;
+        if (size.X < 2f || size.Y < 2f)
+        {
+            var window = viewport.GetWindow();
+            if (window == null)
+                return;
+
+            var win = window.Size;
+            size = new Vector2(win.X, win.Y);
+        }
+
+        _cutout.CustomMinimumSize = size;
+        _cutout.SetAnchorsPreset(Control.LayoutPreset.TopLeft);
+        _cutout.OffsetLeft = 0f;
+        _cutout.OffsetTop = 0f;
+        _cutout.OffsetRight = 0f;
+        _cutout.OffsetBottom = 0f;
+        _cutout.Position = visible.Position;
+        _cutout.Size = size;
+    }
+
+    private static int OverlayLayer()
+    {
+        var node = NCombatRoom.Instance?.Ui as Node;
+        while (node != null)
+        {
+            if (node is CanvasLayer canvas)
+                return Mathf.Clamp(canvas.Layer + 1, 1, 80);
+
+            node = node.GetParent();
+        }
+
+        return 20;
+    }
+
+    private static void HookCombat()
+    {
+        var combat = CombatManager.Instance;
+        if (combat == null || _hookedCombat == combat)
+            return;
+
+        if (_hookedCombat != null)
+            _hookedCombat.CombatEnded -= OnCombatEnded;
+
+        _hookedCombat = combat;
+        combat.CombatEnded += OnCombatEnded;
+    }
+
+    private static void OnCombatEnded(CombatRoom _) => FreeAll();
 
     private static void FreeNode(Node? node)
     {

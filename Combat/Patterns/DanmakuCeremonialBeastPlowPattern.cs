@@ -121,6 +121,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private bool _plowEnded;
 
+        private bool _leadReady;
+
+        private float _commandedLead;
+
         internal Charge(MonsterModel enemy, int damagePerBullet, bool tutorial)
         {
             _enemy = enemy;
@@ -152,10 +156,19 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
             finally
             {
-                FinishPlow();
-                _hits.Clear();
                 _closeup.Free();
                 _prompt.Free();
+                _actor?.FreeWindupLines();
+                try
+                {
+                    FinishPlow();
+                }
+                catch (Exception)
+                {
+                    // 收招失败也要把特写清掉，上面已经先放了。
+                }
+
+                _hits.Clear();
                 _actor?.RestoreImmediate();
                 DanmakuOrangeSoulGameplay.Hitstop = false;
                 DanmakuOrangeSoulGameplay.PreserveScrollHold = false;
@@ -192,8 +205,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 if (!frozen)
                 {
                     TickReal(dt);
-                    if (_phase == Phase.Charge)
-                        StepDeer(dt / Step * _worldScale);
+                    if (_phase is Phase.Windup or Phase.Warn or Phase.Charge)
+                        StepDeer(_phase == Phase.Charge ? dt / Step * _worldScale : 0f);
                 }
 
                 logicAcc += dt;
@@ -218,7 +231,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 _worldScale = Mathf.Lerp(1f, SlowScale, u);
             }
 
-            if (_closeup.Running || _closeup.FadeFinished == false)
+            if (_closeup.NeedsTick)
                 _closeup.Advance(dt, OnShine, OnRotate);
 
             TickPrompt(dt);
@@ -273,7 +286,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (_windup == 15 && _actor != null && !_linesSpawned)
             {
                 _linesSpawned = true;
-                DanmakuCeremonialBeastPresentation.SpawnWindupLines(_actor.Body);
+                _actor.SpawnWindupLines();
             }
 
             if (_windup < 30)
@@ -308,28 +321,53 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void StepDeer(float frames)
         {
-            if (_actor == null || _soul == null || _arena == null || frames <= 0f)
+            if (_actor == null || _soul == null || _arena == null)
                 return;
 
             var scale = DanmakuOrangeSoulAssets.PixelScale;
             var soul = SoulGlobal();
-            var hit = _actor.HitboxGlobal;
-            var dx = -ChargeSpeedDr * scale * frames;
-            if (_tutorial && !_slow)
+            if (!_leadReady)
             {
-                var gap = (hit.Position.X + dx - soul.End.X) / scale;
-                if (gap <= TriggerGapDr)
-                {
-                    _actor.MoveHitboxLeftTo(soul.End.X + TriggerGapDr * scale);
-                    TrackDeerY(soul.GetCenter().Y, frames);
-                    BeginSlow();
+                // 起手头几帧骨骼还在绑定时，不要把脚底锁成鹿头。
+                if (_actor.BonesPending && _actor.LeadSpread < 80f && _windup < 10 && _phase == Phase.Windup)
                     return;
+
+                _commandedLead = _actor.HitboxGlobal.Position.X;
+                _leadReady = true;
+            }
+
+            if (_phase == Phase.Charge && frames > 0f)
+                _commandedLead -= ChargeSpeedDr * scale * frames;
+
+            if (_tutorial && !_dashed)
+            {
+                var realHead = _actor.LeadSpread >= 80f;
+                var triggerX = soul.End.X + TriggerGapDr * scale;
+                if (!_slow && _commandedLead <= triggerX && (_phase == Phase.Charge || realHead))
+                {
+                    _commandedLead = triggerX;
+                    BeginSlow();
+                }
+
+                // 变橙之前头不能盖住魂。慢动作从 131 爬过来，正常碰不到这条。
+                if (!_shine && (_phase == Phase.Charge || realHead))
+                {
+                    var minLeft = soul.End.X + 8f * scale;
+                    if (_commandedLead < minLeft)
+                        _commandedLead = minLeft;
                 }
             }
 
-            _actor.MoveBy(new Vector2(dx, 0f));
-            TrackDeerY(soul.GetCenter().Y, frames);
-            hit = _actor.HitboxGlobal;
+            // 每帧把鹿头左缘钉在指令位置上，动画根运动和原点都不能抢先穿过魂。
+            _actor.MoveHitboxLeftTo(_commandedLead);
+            if (_phase == Phase.Charge && frames > 0f)
+                TrackDeerY(soul.GetCenter().Y, frames);
+            _actor.MoveHitboxLeftTo(_commandedLead);
+
+            if (_phase != Phase.Charge || (_tutorial && !_shine))
+                return;
+
+            var hit = _actor.HitboxGlobal;
             soul = SoulGlobal();
             if (hit.End.X < soul.Position.X - 40f * scale)
             {
@@ -361,6 +399,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _slow = true;
             _slowAge = 0f;
             _worldScale = 1f;
+            _actor?.FreeWindupLines();
+            _actor?.SetWorldTimeScale(1f);
             _soul?.SetInputEnabled(false);
             DanmakuTutorialSounds.PlayNoise();
             BeginCloseup();
@@ -396,6 +436,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             _shine = true;
             _soul.SetSpriteRotation(0f);
+            _closeup.FadeDim(0.45f);
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
             DanmakuOrangeSoulGameplay.EnterSquareTutorial(_soul);
             _soul.SetInputEnabled(true);
@@ -456,6 +497,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _actor.Trigger("PlowHit");
             _fogOff = true;
             _actor.ClearFog();
+            _actor.FreeWindupLines();
             DanmakuTensionPoints.AddInternal(12f, _soul.BoundPlayerNetId);
             var hit = (_actor.HitboxGlobal.GetCenter() + soul.GetCenter()) * 0.5f;
             _hits.Play(_room, hit, _strong);
@@ -515,6 +557,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _worldScale = 1f;
             _fogOff = true;
             _actor.ClearFog();
+            _actor.FreeWindupLines();
             _closeup.BeginFade(6f * Step);
             _dashed = true;
             DanmakuOrangeSoulGameplay.ClearDash();
@@ -701,7 +744,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 return;
 
             var interior = InteriorGlobal();
-            if (_actor.BodyGlobalRect.Intersects(interior))
+            if (_actor.VisualGlobalRect.Intersects(interior))
                 _actor.SetBlueFog();
             else if (_phase != Phase.Hitstop)
                 _actor.ClearFog();
@@ -725,18 +768,12 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             _promptBuilt = true;
             _prompt.Anchor = PromptAnchor;
-            _prompt.Build(_room, 110, zAsRelative: false);
+            var parent = _closeup.OverlayRoot ?? _room;
+            _prompt.Build(parent, 20, zAsRelative: true);
         }
 
         private Vector2 PromptAnchor()
         {
-            var box = _closeup.BoxGlobalRect;
-            if (box.Size.X > 16f
-                && _soul != null
-                && box.GetCenter().DistanceTo(_soul.GetGlobalHitboxCenter()) < 280f)
-                return new Vector2(box.GetCenter().X, box.Position.Y - 52f - 24f);
-
-
             if (_arena != null && GodotObject.IsInstanceValid(_arena.Node))
             {
                 var rect = _arena.Node.GetGlobalRect();
