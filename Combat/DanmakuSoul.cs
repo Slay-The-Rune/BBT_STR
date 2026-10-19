@@ -818,6 +818,14 @@ internal sealed class DanmakuSoul
         ApplySpriteLayout();
     }
 
+    /// <summary>演出转完心形后收回脚底对齐，避免之后一直绕中心画。</summary>
+    internal void ClearSpriteRotation()
+    {
+        _lockSpriteCenter = false;
+        _spriteRotation = 0f;
+        ApplySpriteLayout();
+    }
+
     internal bool TryGetSpriteTexture(out Texture2D? texture)
     {
         texture = _spriteTexture;
