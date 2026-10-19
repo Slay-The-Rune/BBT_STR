@@ -737,17 +737,17 @@ internal sealed class DanmakuCeremonialBeastActor
         if (_offsetLocked)
         {
             var head = _lockedHead + (origin - _lockedOrigin);
-            var min = new Vector2(
+            var lockedMin = new Vector2(
                 Mathf.Min(head.X, bounds.Position.X),
                 Mathf.Min(head.Y - 40f, bounds.Position.Y));
-            var max = new Vector2(
+            var lockedMax = new Vector2(
                 Mathf.Max(head.X + 80f, bounds.End.X),
                 Mathf.Max(head.Y + 40f, bounds.End.Y));
             return new DeerSample
             {
                 Lead = head,
                 SkeletonSpread = Mathf.Max(bounds.Size.X, 48f),
-                Visual = new Rect2(min, max - min),
+                Visual = new Rect2(lockedMin, lockedMax - lockedMin),
             };
         }
 
