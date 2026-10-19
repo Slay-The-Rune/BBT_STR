@@ -149,6 +149,18 @@ internal static class DanmakuOrangeSoulGameplay
 
     internal static bool IsDashing => _dashing;
 
+    /// <summary>正按住蓄力。只读，给外部按键提示用。</summary>
+    internal static bool IsChargeHeld => _chargeCon == 1;
+
+    /// <summary>蓄力进度 0..1，满蓄是 <see cref="ChargeFull"/>。只读，给外部按键提示用。</summary>
+    internal static float Charge01 => _chargeCon == 1 ? Mathf.Clamp(_chargeTimer / ChargeFull, 0f, 1f) : 0f;
+
+    /// <summary>
+    /// 冲刺中这一逻辑帧镜头额外前推多少 DR 像素（≥0，没在冲刺是 0）。
+    /// 心的 X 锁住，冲刺靠镜头推进表现；场上独立的物体按它往心这边挪就和冲刺对得上。只读。
+    /// </summary>
+    internal static float DashPushDr => _chargeCon == 3 ? Mathf.Max(0f, -_additional) : 0f;
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();

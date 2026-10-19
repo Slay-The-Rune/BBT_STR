@@ -100,6 +100,9 @@ internal static class DanmakuSoulColorOverride
         return false;
     }
 
+    /// <summary>弹幕回合中途改本阶段生效的魂色。仪式兽开局红魂在放慢时变橙魂用；阶段结束照常清掉。</summary>
+    internal static void Activate(DanmakuSoulColor color) => _active = color;
+
     internal static void ClearActive() => _active = null;
 
     internal static void Clear()

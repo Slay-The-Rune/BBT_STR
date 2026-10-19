@@ -401,6 +401,23 @@ internal static class DanmakuArenaHost
     }
 
     /// <summary>
+    /// 回合中途换成橙魂扁框（仪式兽被撞开那一下）。尺寸、下移和层级与开框时的橙魂分支一致，立即生效不做动画。
+    /// 调用前应已经把魂色切成橙魂。
+    /// </summary>
+    internal static void ExpandToOrangeFrame()
+    {
+        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+            return;
+
+        ClearRequestedOuterSize();
+        _arena.ResetLayoutOffset();
+        _arena.SetOrangeFrame(true);
+        _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
+        _arena.ApplyOrangeSoulDownOffset();
+        SyncArenaLayerForOrangeBox();
+    }
+
+    /// <summary>
     /// 橙魂扁框铺满屏宽，会盖住挂在房间 UI 上的 TP 条。
     /// 只在橙魂把框插到 UI 前面：立绘仍在框下，TP 条和手牌仍在框上，层级关系与其它魂一致。
     /// 其它魂把框放回房间末尾，方框本来就碰不到左侧 TP 条。

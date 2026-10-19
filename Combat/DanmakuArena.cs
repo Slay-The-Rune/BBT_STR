@@ -769,6 +769,20 @@ internal sealed partial class DanmakuArena
         return new Vector2(0f, Mathf.Clamp(desired, maxUp, maxDown));
     }
 
+    /// <summary>
+    /// 开框前（框可能还没建）算布局偏移：让外框 <paramref name="outerSize"/> 的中心落到房间坐标 <paramref name="center"/>。
+    /// 夹在屏幕内、手牌区之上。仪式兽开局小框用。
+    /// </summary>
+    internal static Vector2 ComputeLayoutOffsetForCenter(Vector2 viewport, Vector2 outerSize, Vector2 center)
+    {
+        const float margin = 8f;
+        var maxX = Mathf.Max(margin, viewport.X - outerSize.X - margin);
+        var maxY = Mathf.Max(margin, viewport.Y - HandReservedBottomPx - margin - outerSize.Y);
+        var topLeft = center - outerSize * 0.5f;
+        topLeft = new Vector2(Mathf.Clamp(topLeft.X, margin, maxX), Mathf.Clamp(topLeft.Y, margin, maxY));
+        return topLeft - ComputeDefaultLayoutPosition(viewport, outerSize.X, outerSize.Y);
+    }
+
     internal void ListenForViewportResize()
     {
         if (!Node.IsInsideTree())

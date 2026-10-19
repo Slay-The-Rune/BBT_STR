@@ -93,6 +93,9 @@ internal static class DanmakuOrangeSoulSounds
     /// <summary>帮助花 <c>snd_play(snd_power)</c>。</summary>
     internal static void PlayPower() => Play("snd_power", 1f, 1f);
 
+    /// <summary>按原名播一次 <c>audios/sounds</c> 里的音效，缺文件时跳过。给借用这套目录的招式用。</summary>
+    internal static void PlayCue(string name, float volume, float pitch) => Play(name, volume, pitch);
+
     private static void BeginLoop(string name, float scriptVolume, float pitch)
     {
         StopLoop();
