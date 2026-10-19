@@ -1,4 +1,3 @@
-using System.Linq;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -6,9 +5,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 
@@ -17,15 +14,16 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=61</c> 仪式兽横冲直撞。
 /// <para>
-/// <c>d=0</c> 教学：开局一个刚好包住灵魂的小框，贴在玩家这边。仪式兽从原位冲过来，
-/// 鹿头前缘离心只剩一次橙魂冲刺的距离时，时间几乎停住；心闪白、转成尖头朝右、变成橙魂，框上方出现长按 Z 提示。
+/// <c>d=0</c> 教学：开局一个刚好包住红心的小框（和建筑师黄魂 CG 的框一样大），贴在玩家这边、竖直居中。
+/// 鹿播原版冲撞动画从原位、原高度冲过来；正对着心的那截前缘离心还剩「一次冲刺 + 放慢期间要走的路」时，时间放慢、全屏压暗，
+/// 心闪白、转成尖头朝右、变橙魂，框上方出现长按 Z 提示。变完交出操作的那一刻，前缘离心正好是一次满蓄冲刺的距离。
 /// 橙魂冲刺撞上鹿：鹿播原版受伤动画被弹回原位，框立刻拉成橙魂扁框。一直不冲刺，鹿会慢慢顶上来，按意图伤害打中。
 /// </para>
 /// <para><c>d=1</c>：开局就是橙魂扁框，鹿冲一次，撞上与弹回同上。</para>
 /// <para>
-/// 鹿的横向位置只由本 pattern 的一个变量决定：搬的是鹿的 Spine 节点，动画保持原版待机（<c>Plow</c> 自带位移，不用）。
-/// 鹿头前缘只在开始时量一次，存成相对节点的偏移。放慢用本 pattern 自己的时钟，同时管鹿的位移和 Spine 播放速度；
-/// 心的逻辑照常 30 帧走，所以放慢期间照样能蓄力。
+/// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
+/// 放慢用本 pattern 自己的时钟：鹿的位移、场上所有 Spine / 粒子、框内滚屏都按它走；心的 30 帧逻辑、蓄力、按键提示照常。
+/// 碰撞用鹿真实画出来的网格，逐帧扫掠。
 /// </para>
 /// </summary>
 internal static class DanmakuCeremonialBeastPlowPattern
@@ -35,24 +33,26 @@ internal static class DanmakuCeremonialBeastPlowPattern
     /// <summary>关键状态写 <c>[BBT plow]</c> 日志，调手感用。</summary>
     private const bool DebugLog = true;
 
-    /// <summary>开局小框外框 120×88，可玩区 96×64。橙魂 40px 的心放得下，上下还能挪 8px。</summary>
-    internal static readonly Vector2 OpeningOuterSize = new(120f, 88f);
+    /// <summary>红心贴图 40px。</summary>
+    private const float RedHeartPx = 40f;
+
+    /// <summary>开局小框：和建筑师黄魂 CG 的框同一算法，心宽 + 两条边框（40 + 12×2 = 64）。</summary>
+    internal static readonly Vector2 OpeningOuterSize = Vector2.One * (RedHeartPx + DanmakuArena.FrameBorderWidth * 2f);
 
     /// <summary>小框左缘离玩家立绘右缘。</summary>
     private const float PlayerGapPx = 36f;
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
 
-    /// <summary>原作冲撞速度 20 DR px / 逻辑帧，按心的 2 倍像素换成屏幕 px / 秒。</summary>
+    /// <summary>原作冲撞速度 20 DR px / 逻辑帧，按心的 2 倍像素换成屏幕 px / 秒（1200）。</summary>
     private const float ChargeSpeedPx = 20f * PixelScale * DanmakuOrangeSoulGameplay.LogicFps;
 
     private const float ChargeAccelSec = 0.18f;
 
-    private const float WindupSec = 0.45f;
+    /// <summary>原版 <c>plow</c> 前 0.6 秒是扬身蓄势，之后才往前冲。</summary>
+    private const float WindupSec = 0.6f;
 
-    private const float SettleSec = 0.12f;
-
-    /// <summary>放慢后的时钟倍率。鹿每秒只挪约 40px，不冲刺大约 3.6 秒后顶到心。</summary>
+    /// <summary>放慢后的时钟倍率。鹿每秒只挪约 42px，不冲刺大约 3.6 秒后顶到心。</summary>
     private const float SlowScale = 0.035f;
 
     private const float SlowEaseSec = 0.08f;
@@ -62,6 +62,12 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float OrangeFlashSec = 0.3f;
 
+    private const float DimAlpha = 0.62f;
+
+    private const float DimInSec = 0.12f;
+
+    private const float DimOutSec = 0.3f;
+
     private const float KnockbackSec = 0.5f;
 
     private const float SoulSlideSec = 0.22f;
@@ -70,32 +76,27 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float MissOvershootPx = 220f;
 
-    private const float ReturnSec = 0.6f;
+    private const float ReturnSec = 0.9f;
 
-    private const float AfterMissSec = 0.5f;
+    private const float AfterMissSec = 0.6f;
 
     /// <summary>出了意外也不会卡住回合。</summary>
     private const float MaxRunSec = 14f;
 
-    /// <summary>原作鹿头判定 40×40 DR，换成屏幕 px 是 80×80：前缘往后 80，上下各 40。</summary>
-    private const float HeadDepthPx = 80f;
-
-    private const float HeadHalfHeightPx = 40f;
-
-    /// <summary>鹿头高度取绘制包围从上往下的这个比例。只在开始时量一次。</summary>
-    private const float HeadYFraction = 0.3f;
-
     /// <summary>橙魂心画 40×40，半宽 20。</summary>
     private const float HeartHalfPx = DanmakuOrangeSoulAssets.HeartSourceSize * PixelScale * 0.5f;
 
-    /// <summary>原作纵向每逻辑帧 lerp 0.4，折成每秒的指数速率。</summary>
-    private const float VerticalFollowPerSec = 15f;
+    /// <summary>暗幕的绝对层级。原版 UI 都在 0 附近，压得住。</summary>
+    private const int DimZ = 3000;
 
-    private const int BeastZ = 80;
+    /// <summary>暗幕期间战斗框（连同心）抬到暗幕上面。</summary>
+    private const int ArenaOverDimZ = DimZ + 1;
 
-    private const int FxZ = 85;
+    private const int BeastZ = DimZ + 10;
 
-    private const int PromptZ = 90;
+    private const int FxZ = DimZ + 12;
+
+    private const int PromptZ = DimZ + 20;
 
     private const float PromptGapPx = 30f;
 
@@ -106,7 +107,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
     private const string PlowEndSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_plow_end";
 
     /// <summary>
-    /// 满蓄一次冲刺比平时多推的距离，屏幕 px（约 152）。按 <see cref="DanmakuOrangeSoulGameplay"/> 推镜头冲刺的公式算出来。
+    /// 满蓄一次冲刺比平时多推的距离，屏幕 px（约 152.5）。按 <see cref="DanmakuOrangeSoulGameplay"/> 推镜头冲刺的公式算出来。
     /// </summary>
     internal static readonly float DashDistancePx =
         ComputeDashDistanceDr(DanmakuOrangeSoulGameplay.ChargeFull) * PixelScale;
@@ -117,15 +118,20 @@ internal static class DanmakuCeremonialBeastPlowPattern
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, tutorial: false);
 
-    /// <summary>
-    /// 开框前请求 <c>d=0</c> 的小框，并把它摆到玩家右边、和鹿头同高。框还没建也能算。
-    /// </summary>
+    /// <summary>开框前请求 <c>d=0</c> 的小框，摆到玩家右边、屏幕竖直正中。框还没建也能算。</summary>
     internal static void RequestOpeningBox(Creature beast)
     {
-        if (TryComputeOpeningOffset(beast, out var offset))
-            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize, layoutOffset: offset);
+        _ = beast;
+        if (TryComputeOpeningOffset(out var offset))
+            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize, layoutOffset: offset, allowTight: true);
         else
-            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize);
+            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize, allowTight: true);
+    }
+
+    internal static void Log(FormattableString message)
+    {
+        if (DebugLog)
+            MainFile.Logger.Info("[BBT plow] " + FormattableString.Invariant(message));
     }
 
     private static async Task RunAsync(MonsterModel enemy, int damagePerBullet, bool tutorial)
@@ -136,7 +142,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             return;
 
         var player = FindPlayerCreature(soul);
-        var rig = BeastRig.TryCreate(enemy);
+        var rig = DanmakuCeremonialBeastRig.TryCreate(enemy);
         if (player == null || rig == null)
         {
             Log($"skip: player={player != null} rig={rig != null}");
@@ -149,15 +155,11 @@ internal static class DanmakuCeremonialBeastPlowPattern
         await run.RunAsync();
     }
 
-    private static bool TryComputeOpeningOffset(Creature beast, out Vector2 offset)
+    private static bool TryComputeOpeningOffset(out Vector2 offset)
     {
         offset = Vector2.Zero;
         var room = NCombatRoom.Instance;
-        var beastNode = room?.GetCreatureNode(beast);
-        if (room == null || beastNode == null || !GodotObject.IsInstanceValid(beastNode))
-            return false;
-
-        if (!BeastRig.TryMeasureLeadGlobal(beastNode, out var lead, out _))
+        if (room == null)
             return false;
 
         var viewport = room.GetViewportRect().Size;
@@ -167,7 +169,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             ? playerNode.Visuals.Bounds.GetGlobalRect().End.X
             : viewport.X * 0.3f;
 
-        var centerGlobal = new Vector2(playerRight + PlayerGapPx + OpeningOuterSize.X * 0.5f, lead.Y);
+        var centerGlobal = new Vector2(playerRight + PlayerGapPx + OpeningOuterSize.X * 0.5f, viewport.Y * 0.5f);
         var centerRoom = room.GetGlobalTransform().AffineInverse() * centerGlobal;
         offset = DanmakuArena.ComputeLayoutOffsetForCenter(viewport, OpeningOuterSize, centerRoom);
         return true;
@@ -206,6 +208,26 @@ internal static class DanmakuCeremonialBeastPlowPattern
         return sum;
     }
 
+    /// <summary>放慢时钟：<see cref="SlowEaseSec"/> 内按 smoothstep 从 1 降到 <see cref="SlowScale"/>。</summary>
+    private static float SlowClock(float t)
+    {
+        var u = Mathf.Clamp(t / SlowEaseSec, 0f, 1f);
+        return 1f - (1f - SlowScale) * u * u * (3f - 2f * u);
+    }
+
+    /// <summary><see cref="SlowClock"/> 从 0 积到 t，就是这段时间里鹿按原速要走的「秒数」。</summary>
+    private static float SlowIntegral(float t)
+    {
+        t = Mathf.Max(0f, t);
+        if (t <= SlowEaseSec)
+        {
+            var u = t / SlowEaseSec;
+            return t - (1f - SlowScale) * SlowEaseSec * (u * u * u - 0.5f * u * u * u * u);
+        }
+
+        return SlowEaseSec * (1f + SlowScale) * 0.5f + SlowScale * (t - SlowEaseSec);
+    }
+
     private static float EaseOutCubic(float t) => 1f - Mathf.Pow(1f - Mathf.Clamp(t, 0f, 1f), 3f);
 
     private static float EaseInOutCubic(float t)
@@ -214,14 +236,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
         return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) * 0.5f;
     }
 
-    private static void Log(FormattableString message)
-    {
-        if (DebugLog)
-            MainFile.Logger.Info("[BBT plow] " + FormattableString.Invariant(message));
-    }
-
     private enum Stage
     {
+        Windup,
         Charge,
         Slow,
         Released,
@@ -242,20 +259,22 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private readonly Creature _player;
 
-        private readonly BeastRig _rig;
+        private readonly DanmakuCeremonialBeastRig _rig;
 
         private readonly int _damage;
 
         private readonly bool _tutorial;
 
-        private Stage _stage = Stage.Charge;
+        private Stage _stage = Stage.Windup;
 
         /// <summary>鹿相对原位的横向位移（往左为负）。鹿的横向只看这一个数。</summary>
         private float _x;
 
-        private float _dy;
+        private float _prevX;
 
-        /// <summary>本 pattern 的时钟倍率。只管鹿，不管心。</summary>
+        private float _speed;
+
+        /// <summary>本 pattern 的时钟倍率。管鹿和场景，不管心。</summary>
         private float _clock = 1f;
 
         private float _stageTime;
@@ -266,9 +285,14 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private bool _control;
 
-        private float _fromX;
+        private bool _controlDue;
 
-        private float _fromDy;
+        /// <summary>放慢开始时鹿的位置和到闸线还差的距离；变身期间按时钟积分把这段路走完。</summary>
+        private float _slowFromX;
+
+        private float _slowRemain;
+
+        private float _fromX;
 
         private bool _ownsScriptedMotion;
 
@@ -286,6 +310,20 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private ImpactBurst? _burst;
 
+        private DanmakuScreenDim? _dim;
+
+        private float _dimWeight;
+
+        private bool _dimFading;
+
+        private bool _arenaLifted;
+
+        private int _arenaZ;
+
+        private bool _arenaZRelative;
+
+        private DanmakuWorldSlowMotion? _slow;
+
         private Task? _hitTask;
 
         internal PlowRun(
@@ -293,7 +331,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             DanmakuSoul soul,
             MonsterModel enemy,
             Creature player,
-            BeastRig rig,
+            DanmakuCeremonialBeastRig rig,
             int damage,
             bool tutorial)
         {
@@ -315,19 +353,15 @@ internal static class DanmakuCeremonialBeastPlowPattern
             try
             {
                 if (_tutorial)
-                {
-                    ApplyOpeningBox();
-                    await SettleRedSoulAsync();
-                }
+                    PrepareOpeningBox();
                 else
-                {
                     EnsureOrangeFrame();
-                }
 
-                Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} lead=({_rig.HomeLead.X:0.0},{_rig.HomeLead.Y:0.0}) soulFront={HeartRect().End.X:0.0}");
-                _rig.Lift();
+                var box = _arena.Node.GetGlobalRect();
+                Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
+                _rig.Lift(BeastZ);
+                _rig.PlayCharge();
                 SfxCmd.Play(PlowSfx);
-                await DanmakuFrameWait.WaitSecondsAsync(WindupSec);
                 await LoopAsync();
                 if (_hitTask != null)
                     await _hitTask;
@@ -340,14 +374,22 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
         }
 
-        /// <summary>开框时没拿到请求（例如别的怪身上 <c>dm 61 0</c>）也在这里补上同一个小框。</summary>
-        private void ApplyOpeningBox()
+        /// <summary>
+        /// 小框：开框时没拿到请求（例如别的怪身上 <c>dm 61 0</c>）也在这里补上。
+        /// 红心放到框正中、不让动，等变橙魂。
+        /// </summary>
+        private void PrepareOpeningBox()
         {
             if (!_arena.OuterSize.IsEqualApprox(OpeningOuterSize))
-                _arena.SetOuterSize(OpeningOuterSize);
+            {
+                _arena.SetOuterSize(OpeningOuterSize, allowTight: true);
+                if (TryComputeOpeningOffset(out var offset))
+                    _arena.ApplyLayoutOffset(offset);
+            }
 
-            if (TryComputeOpeningOffset(_enemy.Creature, out var offset))
-                _arena.ApplyLayoutOffset(offset);
+            _soul.ScriptedMotion = true;
+            _ownsScriptedMotion = true;
+            _soul.Node.Position = _soul.PlayableBounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
         }
 
         /// <summary><c>d=1</c> 从别处进来时魂色可能不是橙魂，补成橙魂扁框。</summary>
@@ -359,26 +401,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
             DanmakuArenaHost.ExpandToOrangeFrame();
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-        }
-
-        /// <summary>红心挪到之后橙魂出生的位置，变身时不跳。红心阶段不让动。</summary>
-        private async Task SettleRedSoulAsync()
-        {
-            _soul.ScriptedMotion = true;
-            _ownsScriptedMotion = true;
-            var from = _soul.Node.Position;
-            var to = DanmakuOrangeSoulGameplay.GetAppearCenterLocal(_soul.PlayableBounds.Size)
-                     + _soul.PlayableBounds.Position
-                     - DanmakuSoul.HitboxSize * 0.5f;
-            var t = 0f;
-            while (t < SettleSec)
-            {
-                t += await DanmakuFrameWait.NextClampedDeltaAsync();
-                if (!GodotObject.IsInstanceValid(_soul.Node))
-                    return;
-
-                _soul.Node.Position = from.Lerp(to, EaseOutCubic(t / SettleSec));
-            }
         }
 
         private async Task LoopAsync()
@@ -394,36 +416,60 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 }
 
                 var heart = HeartRect();
-                var prevLead = LeadX();
+                _prevX = _x;
                 _stageTime += dt;
                 switch (_stage)
                 {
+                    case Stage.Windup:
+                        if (_stageTime >= WindupSec)
+                            SetStage(Stage.Charge);
+                        break;
                     case Stage.Charge:
-                        TickCharge(dt, heart);
+                        _chargeTime += dt;
+                        _speed = ChargeSpeedPx * Mathf.Clamp(_chargeTime / ChargeAccelSec, 0.15f, 1f);
+                        _x -= (_speed + DashPushPxPerSec()) * dt;
                         break;
                     case Stage.Slow:
-                        TickSlow(dt, heart);
+                        TickSlow(dt);
                         break;
                     case Stage.Released:
                         _x -= (ChargeSpeedPx + DashPushPxPerSec()) * dt;
-                        FollowY(dt, heart);
                         break;
                     case Stage.Recoil:
-                        TickRecoil();
+                        _x = Mathf.Lerp(_fromX, 0f, EaseOutCubic(_stageTime / KnockbackSec));
+                        if (_stageTime >= KnockbackSec + AfterHitSec)
+                            SetStage(Stage.Done);
                         break;
                     case Stage.PassThrough:
-                        TickPassThrough(dt, heart);
+                        _x -= ChargeSpeedPx * dt;
                         break;
                     case Stage.Return:
-                        TickReturn();
+                        _x = Mathf.Lerp(_fromX, 0f, EaseInOutCubic(_stageTime / ReturnSec));
+                        if (_stageTime >= ReturnSec + AfterMissSec)
+                            SetStage(Stage.Done);
                         break;
                 }
 
-                if (_control && _stage is Stage.Charge or Stage.Slow or Stage.Released)
-                    TestContact(prevLead, heart);
+                _rig.Place(_x);
+                _rig.UpdateShape();
+                if (_controlDue)
+                    GiveControl(heart);
 
-                _rig.SetTimeScale(_clock);
-                _rig.Place(_x, _dy);
+                switch (_stage)
+                {
+                    case Stage.Charge when !_control:
+                        CheckSlowTrigger(heart);
+                        break;
+                    case Stage.Charge or Stage.Slow or Stage.Released when _control:
+                        TestContact(heart);
+                        break;
+                    case Stage.PassThrough:
+                        CheckPassedFar(heart);
+                        break;
+                }
+
+                ApplyClock();
+                TickDim(dt);
                 TickSlide(dt);
                 TickFlash(dt);
                 TickPrompt(dt);
@@ -431,88 +477,70 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
         }
 
-        private void TickCharge(float dt, Rect2 heart)
+        /// <summary>
+        /// 放慢触发：正对着心的前缘离心 ≤ 一次冲刺 + 变身期间按放慢时钟要走的路。
+        /// 这样变身走完、交出操作的那一刻正好停在闸线上。
+        /// </summary>
+        private void CheckSlowTrigger(Rect2 heart)
         {
-            _chargeTime += dt;
-            var speed = ChargeSpeedPx * Mathf.Clamp(_chargeTime / ChargeAccelSec, 0.15f, 1f);
-            _x -= (speed + DashPushPxPerSec()) * dt;
-            FollowY(dt, heart);
-            if (!_tutorial)
+            var gap = LeadGap(heart);
+            var travel = _speed * SlowIntegral(WhiteTurnSec);
+            if (gap > DashDistancePx + travel)
                 return;
 
-            var gate = Gate(heart);
-            if (LeadX() > gate)
-                return;
-
-            _x = gate - _rig.HomeLead.X;
+            _slowFromX = _x;
+            _slowRemain = Mathf.Max(0f, gap - DashDistancePx);
             SetStage(Stage.Slow);
-            BeginWhiteTurn();
-            Log($"slow gate={gate:0.0} lead={LeadX():0.0}");
+            BeginSlowPresentation();
+            Log($"slow gap={gap:0.0} predictedTravel={travel:0.0} remain={_slowRemain:0.0} speed={_speed:0}");
         }
 
-        private void TickSlow(float dt, Rect2 heart)
+        private void TickSlow(float dt)
         {
-            _clock = Mathf.Lerp(1f, SlowScale, Mathf.SmoothStep(0f, 1f, _stageTime / SlowEaseSec));
-            _x -= ChargeSpeedPx * _clock * dt;
-            FollowY(dt, heart);
-
             if (!_control)
             {
-                // 交出操作之前鹿绝不越过闸线（心前缘 + 一次冲刺）。
-                _x = Mathf.Max(_x, Gate(heart) - _rig.HomeLead.X);
+                _clock = SlowClock(_stageTime);
+                var t = Mathf.Min(_stageTime, WhiteTurnSec);
+                _x = _slowFromX - _slowRemain * (SlowIntegral(t) / SlowIntegral(WhiteTurnSec));
                 _flash?.SetTurn(EaseOutCubic(_stageTime / WhiteTurnSec), TipRight);
                 if (_stageTime >= WhiteTurnSec)
-                    BecomeOrange();
+                    _controlDue = true;
                 return;
             }
 
+            _clock = SlowScale;
+            _x -= (ChargeSpeedPx * _clock + DashPushPxPerSec()) * dt;
             if (!DanmakuOrangeSoulGameplay.IsDashing)
                 return;
 
-            _clock = 1f;
+            Log($"dash gap={LeadGap(HeartRect()):0.0} t={_runTime:0.00}");
+            RestoreClock();
             _prompt?.Retire();
             SetStage(Stage.Released);
-            Log($"dash gap={LeadX() - heart.End.X:0.0}");
         }
 
-        private void TickRecoil()
+        /// <summary>变身走完：把前缘精确放到闸线上（补掉帧长造成的零头），再变橙魂、交出操作。</summary>
+        private void GiveControl(Rect2 heart)
         {
-            var u = _stageTime / KnockbackSec;
-            _x = Mathf.Lerp(_fromX, 0f, EaseOutCubic(u));
-            _dy = Mathf.Lerp(_fromDy, 0f, EaseOutCubic(u));
-            if (_stageTime >= KnockbackSec + AfterHitSec)
-                SetStage(Stage.Done);
+            _controlDue = false;
+            BecomeOrange();
+            heart = HeartRect();
+            var before = LeadGap(heart);
+            _x += DashDistancePx - before;
+            _rig.Place(_x);
+            _rig.UpdateShape();
+            var after = LeadGap(heart);
+            Log($"control gap={after:0.00} (dash={DashDistancePx:0.00}, before snap {before:0.00}) t={_runTime:0.00}");
         }
 
-        private void TickPassThrough(float dt, Rect2 heart)
+        /// <summary>
+        /// 扫掠判定：这一帧鹿往左走了 s，相当于心相对鹿往右扫了 s，把心的矩形往右拉长 s 再和鹿的网格求交，快也穿不过去。
+        /// </summary>
+        private void TestContact(Rect2 heart)
         {
-            _x -= ChargeSpeedPx * dt;
-            if (LeadX() > heart.Position.X - MissOvershootPx)
-                return;
-
-            _fromX = _x;
-            _fromDy = _dy;
-            SetStage(Stage.Return);
-        }
-
-        private void TickReturn()
-        {
-            var u = _stageTime / ReturnSec;
-            _x = Mathf.Lerp(_fromX, 0f, EaseInOutCubic(u));
-            _dy = Mathf.Lerp(_fromDy, 0f, EaseInOutCubic(u));
-            if (_stageTime >= ReturnSec + AfterMissSec)
-                SetStage(Stage.Done);
-        }
-
-        /// <summary>扫掠判定：这一帧鹿头从上一帧前缘扫到这一帧前缘，扫过的条带碰到心就算撞上，快也穿不过去。</summary>
-        private void TestContact(float prevLead, Rect2 heart)
-        {
-            var curLead = LeadX();
-            var sweptLeft = Mathf.Min(prevLead, curLead);
-            var sweptRight = Mathf.Max(prevLead, curLead) + HeadDepthPx;
-            var overlapX = sweptLeft <= heart.End.X && sweptRight >= heart.Position.X;
-            var overlapY = Mathf.Abs(LeadY() - heart.GetCenter().Y) <= HeadHalfHeightPx + heart.Size.Y * 0.5f;
-            if (overlapX && overlapY)
+            var step = _prevX - _x;
+            var swept = step > 0f ? new Rect2(heart.Position, heart.Size + new Vector2(step, 0f)) : heart;
+            if (_rig.Overlaps(swept))
             {
                 if (DanmakuOrangeSoulGameplay.IsDashing)
                     OnRepelled(heart);
@@ -521,19 +549,28 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 return;
             }
 
-            if (curLead + HeadDepthPx < heart.Position.X)
+            if (_rig.Bounds.End.X < heart.Position.X)
             {
-                Log($"passed without contact headY={LeadY():0.0} heartY={heart.GetCenter().Y:0.0}");
+                Log($"passed without contact heartY={heart.GetCenter().Y:0.0} beastY=({_rig.Bounds.Position.Y:0}..{_rig.Bounds.End.Y:0})");
                 EndSlowPresentation();
                 SetStage(Stage.PassThrough);
             }
         }
 
+        private void CheckPassedFar(Rect2 heart)
+        {
+            if (_rig.Bounds.End.X > heart.Position.X - MissOvershootPx && _rig.Bounds.End.X > 0f)
+                return;
+
+            _fromX = _x;
+            _rig.PlayEndCharge();
+            SetStage(Stage.Return);
+        }
+
         private void OnRepelled(Rect2 heart)
         {
-            Log($"repelled lead={LeadX():0.0} heartFront={heart.End.X:0.0}");
+            Log($"repelled gap={LeadGap(heart):0.0} t={_runTime:0.00}");
             _fromX = _x;
-            _fromDy = _dy;
             EndSlowPresentation();
             _rig.PlayHurt();
             DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1f);
@@ -547,19 +584,31 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void OnStruck(Rect2 heart)
         {
-            Log($"struck damage={_damage} lead={LeadX():0.0} heartFront={heart.End.X:0.0}");
+            Log($"struck damage={_damage} gap={LeadGap(heart):0.0} t={_runTime:0.00}");
             EndSlowPresentation();
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             _hitTask = DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _damage);
             SetStage(Stage.PassThrough);
         }
 
-        private void BeginWhiteTurn()
+        /// <summary>放慢开始：心闪白、全屏压暗（框和心抬到暗幕上面）、场景里会动的东西记下来准备放慢。</summary>
+        private void BeginSlowPresentation()
         {
             DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
             _flash = SoulFlash.Create(_soul);
             if (_flash != null)
                 _soul.SetBuiltinSpriteVisible(false);
+
+            var room = NCombatRoom.Instance;
+            if (room == null)
+                return;
+
+            _dim = DanmakuScreenDim.Create(room, DimZ);
+            _dimWeight = 0f;
+            _dimFading = false;
+            LiftArena();
+            _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
+            Log($"slowmo captured={_slow.Count}");
         }
 
         /// <summary>闪白转完那一刻：切橙魂、交出操作、出 Z 提示。心的位置不变。</summary>
@@ -573,21 +622,96 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
 
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
+            CenterOrangeInOpeningBox();
             _flash?.SwitchToOrange();
             _orangeFlashTime = 0f;
             _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
             PlacePrompt();
             _control = true;
-            Log($"orange control t={_runTime:0.00}");
         }
 
-        /// <summary>撞开、被撞或擦过之后：时钟回 1，提示淡出，没走完的变身直接收尾。</summary>
+        /// <summary>
+        /// 橙魂按原作把心锁在框宽的固定比例处，放进 40px 宽的小框会探出右边框。
+        /// 小框阶段把心的可活动范围整体平移，让锁定位置正好落在框中心；框拉大时 <c>SetOuterSize</c> 会重设范围。
+        /// </summary>
+        private void CenterOrangeInOpeningBox()
+        {
+            var bounds = _soul.PlayableBounds;
+            var heartCenter = _soul.Node.Position + DanmakuSoul.HitboxSize * 0.5f;
+            var shift = bounds.GetCenter() - heartCenter;
+            if (shift.LengthSquared() < 0.01f)
+                return;
+
+            _soul.ConfigurePlayableBounds(new Rect2(bounds.Position + shift, bounds.Size));
+            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
+        }
+
+        /// <summary>撞开、被撞或擦过之后：时钟回 1，提示淡出，暗幕淡出，没走完的变身直接收尾。</summary>
         private void EndSlowPresentation()
         {
-            _clock = 1f;
+            RestoreClock();
             _prompt?.Retire();
+            _dimFading = true;
             if (!_control && _tutorial)
                 BecomeOrange();
+        }
+
+        private void ApplyClock()
+        {
+            _slow?.Apply(_clock);
+            DanmakuOrangeSoulGameplay.WorldTimeScale = _clock;
+        }
+
+        private void RestoreClock()
+        {
+            _clock = 1f;
+            _slow?.Restore();
+            _slow = null;
+            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+        }
+
+        private void TickDim(float dt)
+        {
+            if (_dim == null)
+                return;
+
+            _dimWeight = _dimFading
+                ? _dimWeight - dt / DimOutSec
+                : Mathf.Min(1f, _dimWeight + dt / DimInSec);
+            if (_dimFading && _dimWeight <= 0f)
+            {
+                FreeDim();
+                return;
+            }
+
+            _dim.Tick(DimAlpha * Mathf.SmoothStep(0f, 1f, _dimWeight));
+        }
+
+        private void LiftArena()
+        {
+            if (_arenaLifted || !GodotObject.IsInstanceValid(_arena.Node))
+                return;
+
+            _arenaZ = _arena.Node.ZIndex;
+            _arenaZRelative = _arena.Node.ZAsRelative;
+            _arena.Node.ZAsRelative = false;
+            _arena.Node.ZIndex = ArenaOverDimZ;
+            _arenaLifted = true;
+        }
+
+        private void FreeDim()
+        {
+            _dim?.Free();
+            _dim = null;
+            if (!_arenaLifted)
+                return;
+
+            _arenaLifted = false;
+            if (!GodotObject.IsInstanceValid(_arena.Node))
+                return;
+
+            _arena.Node.ZIndex = _arenaZ;
+            _arena.Node.ZAsRelative = _arenaZRelative;
         }
 
         /// <summary>框立刻拉成橙魂扁框。心从原来的屏幕位置滑到扁框里的出生点，滑的时候不跑心的逻辑。</summary>
@@ -667,22 +791,19 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _burst = ImpactBurst.Create(_arena.GetSoulTransitionParent(), global);
         }
 
-        private void FollowY(float dt, Rect2 heart)
-        {
-            var target = heart.GetCenter().Y - _rig.HomeLead.Y;
-            _dy += (target - _dy) * (1f - Mathf.Exp(-VerticalFollowPerSec * _clock * dt));
-        }
-
         private float DashPushPxPerSec() =>
             DanmakuOrangeSoulGameplay.IsActive
                 ? DanmakuOrangeSoulGameplay.DashPushDr * PixelScale * DanmakuOrangeSoulGameplay.LogicFps
                 : 0f;
 
-        private static float Gate(Rect2 heart) => heart.End.X + DashDistancePx;
-
-        private float LeadX() => _rig.HomeLead.X + _x;
-
-        private float LeadY() => _rig.HomeLead.Y + _dy;
+        /// <summary>心前缘到鹿「正对着心那一截」前缘的水平距离。心的高度上没有鹿时退回整只鹿的最左边。</summary>
+        private float LeadGap(Rect2 heart)
+        {
+            var lead = _rig.TryLeadInBand(heart.Position.Y, heart.End.Y, out var bandLead)
+                ? bandLead
+                : _rig.Bounds.Position.X;
+            return lead - heart.End.X;
+        }
 
         /// <summary>心画出来的 40×40，中心是判定中心。</summary>
         private Rect2 HeartRect()
@@ -707,6 +828,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void Cleanup()
         {
+            RestoreClock();
+            FreeDim();
             _rig.Restore();
             _prompt?.Free();
             _prompt = null;
@@ -736,162 +859,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             return GodotObject.IsInstanceValid(node) && node.IsInsideTree();
         }
     }
-
-    /// <summary>
-    /// 鹿的 Spine 节点：记下原位与层级，按一个横向位移搬动，抬到战斗框上面画。
-    /// 鹿头前缘只量一次，存成相对节点原位的偏移。
-    /// </summary>
-    private sealed class BeastRig
-    {
-        private readonly NCreature _node;
-
-        private readonly Node2D _body;
-
-        private readonly Vector2 _homeGlobal;
-
-        private readonly int _homeZ;
-
-        private readonly bool _homeZRelative;
-
-        private readonly Vector2 _leadOffset;
-
-        private readonly string _hurtTrigger;
-
-        private float _timeScale = 1f;
-
-        private bool _lifted;
-
-        private BeastRig(NCreature node, Node2D body, Vector2 leadOffset, string hurtTrigger)
-        {
-            _node = node;
-            _body = body;
-            _homeGlobal = body.GlobalPosition;
-            _homeZ = body.ZIndex;
-            _homeZRelative = body.ZAsRelative;
-            _leadOffset = leadOffset;
-            _hurtTrigger = hurtTrigger;
-        }
-
-        internal Vector2 HomeLead => _homeGlobal + _leadOffset;
-
-        internal bool IsValid => GodotObject.IsInstanceValid(_node) && GodotObject.IsInstanceValid(_body);
-
-        internal static BeastRig? TryCreate(MonsterModel enemy)
-        {
-            var node = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
-            if (node == null || !GodotObject.IsInstanceValid(node))
-                return null;
-
-            var body = node.Body;
-            if (body == null || !GodotObject.IsInstanceValid(body))
-                return null;
-
-            if (!TryMeasureLeadGlobal(node, out var lead, out var drawn))
-                return null;
-
-            var trigger = enemy is CeremonialBeast ? "PlowHit" : "Hit";
-            Log($"measure drawn=({drawn.Position.X:0.0},{drawn.Position.Y:0.0} {drawn.Size.X:0.0}x{drawn.Size.Y:0.0}) body=({body.GlobalPosition.X:0.0},{body.GlobalPosition.Y:0.0})");
-            return new BeastRig(node, body, lead - body.GlobalPosition, trigger);
-        }
-
-        /// <summary>
-        /// 当前待机姿势的绘制包围：优先 Spine 骨架的 <c>get_bounds</c>（含所有附件），量不到用 <c>%Bounds</c>。
-        /// 骨架包围的 Y 方向可能和节点相反，取和 <c>%Bounds</c> 竖向重叠更多的那一个。
-        /// 前缘是包围左边，鹿头高度按 <see cref="HeadYFraction"/>。
-        /// </summary>
-        internal static bool TryMeasureLeadGlobal(NCreature node, out Vector2 lead, out Rect2 drawn)
-        {
-            lead = default;
-            var bounds = GodotObject.IsInstanceValid(node.Visuals.Bounds) ? node.Visuals.Bounds.GetGlobalRect() : default;
-            drawn = default;
-            var body = node.Body;
-            using (var skeleton = node.Visuals.SpineBody?.GetSkeleton())
-            {
-                if (skeleton != null && GodotObject.IsInstanceValid(body))
-                {
-                    var local = skeleton.GetBounds();
-                    if (local.Size.X > 1f && local.Size.Y > 1f)
-                    {
-                        var xf = body.GetGlobalTransform();
-                        var asIs = TransformRect(xf, local);
-                        var flipped = TransformRect(xf, new Rect2(local.Position.X, -local.End.Y, local.Size));
-                        drawn = VerticalOverlap(flipped, bounds) > VerticalOverlap(asIs, bounds) ? flipped : asIs;
-                    }
-                }
-            }
-
-            if (drawn.Size.X < 1f || drawn.Size.Y < 1f)
-                drawn = bounds;
-
-            if (drawn.Size.X < 1f || drawn.Size.Y < 1f)
-                return false;
-
-            lead = new Vector2(drawn.Position.X, drawn.Position.Y + drawn.Size.Y * HeadYFraction);
-            return true;
-        }
-
-        internal void Lift()
-        {
-            if (!IsValid)
-                return;
-
-            _body.ZAsRelative = false;
-            _body.ZIndex = BeastZ;
-            _lifted = true;
-        }
-
-        internal void Place(float x, float dy)
-        {
-            if (IsValid)
-                _body.GlobalPosition = _homeGlobal + new Vector2(x, dy);
-        }
-
-        internal void SetTimeScale(float scale)
-        {
-            if (Mathf.Abs(scale - _timeScale) < 0.0005f || !IsValid)
-                return;
-
-            _timeScale = scale;
-            _node.Visuals.SpineBody?.TryGetAnimationState()?.SetTimeScale(scale);
-        }
-
-        /// <summary>原版受伤：仪式兽是 <c>PlowHit</c>（任意状态进 <c>hurt</c>，播完回 <c>idle_loop</c>）。</summary>
-        internal void PlayHurt()
-        {
-            SetTimeScale(1f);
-            if (IsValid)
-                _node.SetAnimationTrigger(_hurtTrigger);
-        }
-
-        internal void Restore()
-        {
-            if (!IsValid)
-                return;
-
-            SetTimeScale(1f);
-            _body.GlobalPosition = _homeGlobal;
-            if (_lifted)
-            {
-                _body.ZIndex = _homeZ;
-                _body.ZAsRelative = _homeZRelative;
-                _lifted = false;
-            }
-        }
-
-        private static Rect2 TransformRect(Transform2D xf, Rect2 rect)
-        {
-            var a = xf * rect.Position;
-            var result = new Rect2(a, Vector2.Zero);
-            result = result.Expand(xf * new Vector2(rect.End.X, rect.Position.Y));
-            result = result.Expand(xf * rect.End);
-            result = result.Expand(xf * new Vector2(rect.Position.X, rect.End.Y));
-            return result;
-        }
-
-        private static float VerticalOverlap(Rect2 a, Rect2 b) =>
-            Mathf.Max(0f, Mathf.Min(a.End.Y, b.End.Y) - Mathf.Max(a.Position.Y, b.Position.Y));
-    }
-
     /// <summary>心的白色剪影：先盖住红心闪白并转向，变橙魂时换成橙心剪影再淡掉。挂在心节点下，跟着心走。</summary>
     private sealed class SoulFlash
     {

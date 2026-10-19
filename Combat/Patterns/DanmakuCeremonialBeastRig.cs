@@ -1,0 +1,561 @@
+using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+
+namespace BBT_STR.Combat.Patterns;
+
+/// <summary>
+/// 横冲直撞里的鹿：位置、动画、碰撞形状。
+/// <para>
+/// 位置：鹿的 Spine 节点只按 <see cref="Place"/> 给的一个横向位移搬，纵向和原位一样。
+/// </para>
+/// <para>
+/// 动画：照原版播 <c>Plow</c>（冲撞）、<c>PlowHit</c>（受伤）、<c>EndPlow</c>（收步）。
+/// 原版的位移在骨架里：<c>plow</c> / <c>plow_end</c> 给 <c>root_adjust</c> 骨骼打横向关键帧，
+/// 再用 <c>plow_start_const</c> / <c>plow_end_const</c> 两个变换约束把它拽到场景里钉死的目标点。
+/// 这里接 SpineSprite 的 <c>before_world_transforms_change</c>（动画已套用、世界矩阵还没算）：
+/// 每帧把 <c>root_adjust</c> 的平移清零、两个约束的混合清零，只去掉这段位移，身体动作照旧。
+/// </para>
+/// <para>
+/// 碰撞：用 <see cref="DanmakuCeremonialBeastHitShape"/>（从原版骨架和贴图生成的网格三角形），
+/// 每帧按骨骼当前世界矩阵蒙皮成屏幕坐标。别的怪（<c>dm</c> 借用时）退回成立绘包围盒。
+/// </para>
+/// </summary>
+internal sealed class DanmakuCeremonialBeastRig
+{
+    /// <summary>画出碰撞三角形和前缘，调判定用。</summary>
+    private const bool DebugDrawHitShape = false;
+
+    private const string RootMotionBone = "root_adjust";
+
+    private static readonly string[] RootMotionConstraints = ["plow_start_const", "plow_end_const"];
+
+    private const string ChargeTrigger = "Plow";
+
+    private const string EndChargeTrigger = "EndPlow";
+
+    private const string BeastHurtTrigger = "PlowHit";
+
+    private const string GenericHurtTrigger = "Hit";
+
+    private const string ChargeAnim = "plow";
+
+    private const string EndChargeAnim = "plow_end";
+
+    private readonly NCreature _node;
+
+    private readonly Creature _creature;
+
+    private readonly Node2D _body;
+
+    private readonly bool _isBeast;
+
+    private readonly Vector2 _homeGlobal;
+
+    private readonly int _homeZ;
+
+    private readonly bool _homeZRelative;
+
+    private readonly MegaSkeleton? _skeleton;
+
+    private readonly List<MegaSpineBinding> _bindings = new();
+
+    private readonly GodotObject? _rootBone;
+
+    private readonly GodotObject[] _constraints;
+
+    /// <summary>形状用到的骨骼，下标对应 <see cref="DanmakuCeremonialBeastHitShape.Bones"/>；找不到的为 null。</summary>
+    private readonly GodotObject?[] _shapeBones;
+
+    private readonly float[] _boneMatrix;
+
+    private readonly Vector2[] _verts;
+
+    /// <summary>非仪式兽时的形状：相对节点原位的立绘包围盒。</summary>
+    private readonly Rect2 _fallbackRect;
+
+    private readonly Callable _neutralizeCallable;
+
+    private bool _hooked;
+
+    private bool _unhookWhenSettled;
+
+    private bool _lifted;
+
+    private float _x;
+
+    private Rect2 _bounds;
+
+    private bool _shapeValid;
+
+    private Node2D? _debug;
+
+    private DanmakuCeremonialBeastRig(NCreature node, Creature creature, Node2D body, bool isBeast, Rect2 fallbackRect)
+    {
+        _node = node;
+        _creature = creature;
+        _body = body;
+        _isBeast = isBeast;
+        _homeGlobal = body.GlobalPosition;
+        _homeZ = body.ZIndex;
+        _homeZRelative = body.ZAsRelative;
+        _fallbackRect = fallbackRect;
+        _constraints = [];
+        _shapeBones = [];
+        _boneMatrix = [];
+        _verts = [];
+        _neutralizeCallable = Callable.From<GodotObject>(OnBeforeWorldTransforms);
+        if (!isBeast)
+            return;
+
+        _skeleton = node.Visuals.SpineBody?.GetSkeleton();
+        if (_skeleton == null)
+            return;
+
+        _bindings.Add(_skeleton);
+        _rootBone = FindBone(RootMotionBone);
+        var constraints = new List<GodotObject>();
+        foreach (var name in RootMotionConstraints)
+        {
+            var native = _skeleton.BoundObject.Call("find_transform_constraint", name);
+            if (native.AsGodotObject() is { } constraint)
+                constraints.Add(constraint);
+        }
+
+        _constraints = constraints.ToArray();
+        var boneNames = DanmakuCeremonialBeastHitShape.Bones;
+        _shapeBones = new GodotObject?[boneNames.Length];
+        for (var i = 0; i < boneNames.Length; i++)
+            _shapeBones[i] = FindBone(boneNames[i]);
+
+        _boneMatrix = new float[boneNames.Length * 6];
+        _verts = new Vector2[DanmakuCeremonialBeastHitShape.VertexStart.Length - 1];
+    }
+
+    internal bool IsValid => GodotObject.IsInstanceValid(_node) && GodotObject.IsInstanceValid(_body);
+
+    /// <summary>当前形状的屏幕包围盒（<see cref="UpdateShape"/> 之后有效）。</summary>
+    internal Rect2 Bounds => _bounds;
+
+    internal bool UsesSkeletonShape => _isBeast && _rootBone != null && _shapeBones.Length > 0;
+
+    internal static DanmakuCeremonialBeastRig? TryCreate(MonsterModel enemy)
+    {
+        var node = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
+        if (node == null || !GodotObject.IsInstanceValid(node))
+            return null;
+
+        var body = node.Body;
+        if (body == null || !GodotObject.IsInstanceValid(body))
+            return null;
+
+        var bounds = GodotObject.IsInstanceValid(node.Visuals.Bounds) ? node.Visuals.Bounds.GetGlobalRect() : default;
+        var fallback = new Rect2(bounds.Position - body.GlobalPosition, bounds.Size);
+        var rig = new DanmakuCeremonialBeastRig(node, enemy.Creature, body, enemy is CeremonialBeast, fallback);
+        if (!rig.UsesSkeletonShape && (fallback.Size.X < 1f || fallback.Size.Y < 1f))
+        {
+            rig.Dispose();
+            return null;
+        }
+
+        var found = rig._shapeBones.Count(b => b != null);
+        DanmakuCeremonialBeastPlowPattern.Log(
+            $"rig beast={rig._isBeast} rootBone={rig._rootBone != null} constraints={rig._constraints.Length} shapeBones={found}/{rig._shapeBones.Length} home=({rig._homeGlobal.X:0.0},{rig._homeGlobal.Y:0.0}) scale={body.GlobalScale.X:0.000}");
+        rig.Hook();
+        rig.UpdateShape();
+        return rig;
+    }
+
+    /// <summary>抬到战斗框和暗幕上面画（绝对层级）。</summary>
+    internal void Lift(int zIndex)
+    {
+        if (!IsValid)
+            return;
+
+        _body.ZAsRelative = false;
+        _body.ZIndex = zIndex;
+        _lifted = true;
+    }
+
+    /// <summary>鹿相对原位的横向位移（往左为负）。纵向不动。</summary>
+    internal void Place(float x)
+    {
+        _x = x;
+        if (IsValid)
+            _body.GlobalPosition = _homeGlobal + new Vector2(x, 0f);
+    }
+
+    internal void PlayCharge()
+    {
+        if (IsValid)
+            _node.SetAnimationTrigger(_isBeast ? ChargeTrigger : GenericHurtTrigger);
+    }
+
+    /// <summary>原版受伤：仪式兽是 <c>PlowHit</c>（任意状态进 <c>hurt</c>，播完回 <c>idle_loop</c>）。</summary>
+    internal void PlayHurt()
+    {
+        if (IsValid)
+            _node.SetAnimationTrigger(_isBeast ? BeastHurtTrigger : GenericHurtTrigger);
+    }
+
+    /// <summary>冲过头之后收步（<c>plow_end</c>，播完回待机）。位移照样被清掉。</summary>
+    internal void PlayEndCharge()
+    {
+        if (IsValid && _isBeast)
+            _node.SetAnimationTrigger(EndChargeTrigger);
+    }
+
+    /// <summary>
+    /// 按骨骼当前世界矩阵算出这一帧的碰撞形状（屏幕坐标）。骨骼是上一次 Spine 更新的姿势，节点位置是刚放的。
+    /// </summary>
+    internal void UpdateShape()
+    {
+        _shapeValid = false;
+        if (!IsValid)
+            return;
+
+        var xf = _body.GetGlobalTransform();
+        if (!UsesSkeletonShape)
+        {
+            var r = new Rect2(_homeGlobal + new Vector2(_x, 0f) + _fallbackRect.Position, _fallbackRect.Size);
+            _bounds = r;
+            _shapeValid = true;
+            RedrawDebug();
+            return;
+        }
+
+        for (var i = 0; i < _shapeBones.Length; i++)
+        {
+            var bone = _shapeBones[i];
+            var o = i * 6;
+            if (bone == null || !GodotObject.IsInstanceValid(bone))
+            {
+                _boneMatrix[o] = 0f;
+                _boneMatrix[o + 1] = 0f;
+                _boneMatrix[o + 2] = 0f;
+                _boneMatrix[o + 3] = 0f;
+                _boneMatrix[o + 4] = 0f;
+                _boneMatrix[o + 5] = 0f;
+                continue;
+            }
+
+            _boneMatrix[o] = bone.Call("get_a").AsSingle();
+            _boneMatrix[o + 1] = bone.Call("get_b").AsSingle();
+            _boneMatrix[o + 2] = bone.Call("get_c").AsSingle();
+            _boneMatrix[o + 3] = bone.Call("get_d").AsSingle();
+            _boneMatrix[o + 4] = bone.Call("get_world_x").AsSingle();
+            _boneMatrix[o + 5] = bone.Call("get_world_y").AsSingle();
+        }
+
+        var starts = DanmakuCeremonialBeastHitShape.VertexStart;
+        var infBone = DanmakuCeremonialBeastHitShape.InfluenceBone;
+        var xyw = DanmakuCeremonialBeastHitShape.InfluenceXyw;
+        var min = new Vector2(float.MaxValue, float.MaxValue);
+        var max = new Vector2(float.MinValue, float.MinValue);
+        for (var v = 0; v < _verts.Length; v++)
+        {
+            var sx = 0f;
+            var sy = 0f;
+            for (var k = starts[v]; k < starts[v + 1]; k++)
+            {
+                var o = infBone[k] * 6;
+                var lx = xyw[k * 3];
+                var ly = xyw[k * 3 + 1];
+                var w = xyw[k * 3 + 2];
+                sx += w * (_boneMatrix[o] * lx + _boneMatrix[o + 1] * ly + _boneMatrix[o + 4]);
+                sy += w * (_boneMatrix[o + 2] * lx + _boneMatrix[o + 3] * ly + _boneMatrix[o + 5]);
+            }
+
+            // Spine 骨架 Y 朝上，SpineSprite 本地 Y 朝下。
+            var p = xf * new Vector2(sx, -sy);
+            _verts[v] = p;
+            min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
+            max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
+        }
+
+        _bounds = new Rect2(min, max - min);
+        _shapeValid = _verts.Length > 0;
+        RedrawDebug();
+    }
+
+    /// <summary>形状和矩形有没有重叠（矩形是屏幕坐标，扫掠由调用方把矩形拉长）。</summary>
+    internal bool Overlaps(Rect2 rect)
+    {
+        if (!_shapeValid || !_bounds.Intersects(rect, includeBorders: true))
+            return false;
+
+        if (!UsesSkeletonShape)
+            return true;
+
+        var tris = DanmakuCeremonialBeastHitShape.Triangles;
+        for (var i = 0; i + 2 < tris.Length; i += 3)
+        {
+            if (TriangleOverlapsRect(_verts[tris[i]], _verts[tris[i + 1]], _verts[tris[i + 2]], rect))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 形状在 [<paramref name="top"/>, <paramref name="bottom"/>] 这条横带里最靠左的 X，也就是正对着心的那一截前缘。
+    /// 横带里没有鹿的部分时返回 false。
+    /// </summary>
+    internal bool TryLeadInBand(float top, float bottom, out float leadX)
+    {
+        leadX = float.MaxValue;
+        if (!_shapeValid || _bounds.End.Y < top || _bounds.Position.Y > bottom)
+            return false;
+
+        if (!UsesSkeletonShape)
+        {
+            leadX = _bounds.Position.X;
+            return true;
+        }
+
+        var tris = DanmakuCeremonialBeastHitShape.Triangles;
+        for (var i = 0; i + 2 < tris.Length; i += 3)
+        {
+            var a = _verts[tris[i]];
+            var b = _verts[tris[i + 1]];
+            var c = _verts[tris[i + 2]];
+            if (Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) < top || Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)) > bottom)
+                continue;
+
+            if (Mathf.Min(a.X, Mathf.Min(b.X, c.X)) >= leadX)
+                continue;
+
+            leadX = Mathf.Min(leadX, MinXInBand(a, b, top, bottom));
+            leadX = Mathf.Min(leadX, MinXInBand(b, c, top, bottom));
+            leadX = Mathf.Min(leadX, MinXInBand(c, a, top, bottom));
+        }
+
+        return leadX < float.MaxValue;
+    }
+
+    /// <summary>位置、层级复原；动画还在冲撞里时收步，等它离开 <c>plow</c>/<c>plow_end</c> 再松开清位移的钩子，免得最后一帧跳走。</summary>
+    internal void Restore()
+    {
+        FreeDebug();
+        if (!IsValid)
+        {
+            Unhook();
+            Dispose();
+            return;
+        }
+
+        _x = 0f;
+        _body.GlobalPosition = _homeGlobal;
+        if (_lifted)
+        {
+            _body.ZIndex = _homeZ;
+            _body.ZAsRelative = _homeZRelative;
+            _lifted = false;
+        }
+
+        if (!_hooked)
+        {
+            Dispose();
+            return;
+        }
+
+        if (CurrentAnimation() == ChargeAnim && !_creature.IsDead)
+            _node.SetAnimationTrigger(EndChargeTrigger);
+
+        _unhookWhenSettled = true;
+        if (!IsInRootMotionAnimation())
+            Unhook();
+    }
+
+    private void Hook()
+    {
+        if (!UsesSkeletonShape || _node.Visuals.SpineBody is not { } sprite)
+            return;
+
+        _hooked = sprite.ConnectBeforeWorldTransformsChange(_neutralizeCallable) == Error.Ok;
+    }
+
+    private void Unhook()
+    {
+        if (!_hooked)
+            return;
+
+        _hooked = false;
+        _unhookWhenSettled = false;
+        if (IsValid && _node.Visuals.SpineBody is { } sprite)
+            sprite.DisconnectBeforeWorldTransformsChange(_neutralizeCallable);
+
+        Dispose();
+    }
+
+    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。</summary>
+    private void OnBeforeWorldTransforms(GodotObject _)
+    {
+        if (_rootBone != null && GodotObject.IsInstanceValid(_rootBone))
+        {
+            _rootBone.Call("set_x", 0f);
+            _rootBone.Call("set_y", 0f);
+        }
+
+        foreach (var constraint in _constraints)
+        {
+            if (!GodotObject.IsInstanceValid(constraint))
+                continue;
+
+            constraint.Call("set_mix_rotate", 0f);
+            constraint.Call("set_mix_x", 0f);
+            constraint.Call("set_mix_y", 0f);
+        }
+
+        if (_unhookWhenSettled && !IsInRootMotionAnimation())
+            Callable.From(Unhook).CallDeferred();
+    }
+
+    private bool IsInRootMotionAnimation()
+    {
+        var name = CurrentAnimation();
+        return name is ChargeAnim or EndChargeAnim;
+    }
+
+    private string? CurrentAnimation()
+    {
+        if (!IsValid)
+            return null;
+
+        using var state = _node.Visuals.SpineBody?.TryGetAnimationState();
+        return state?.GetCurrentAnimationName();
+    }
+
+    private GodotObject? FindBone(string name)
+    {
+        var bone = _skeleton?.FindBone(name);
+        if (bone == null)
+            return null;
+
+        _bindings.Add(bone);
+        return bone.BoundObject;
+    }
+
+    private void Dispose()
+    {
+        if (_hooked)
+            return;
+
+        foreach (var binding in _bindings)
+            binding.Dispose();
+
+        _bindings.Clear();
+    }
+
+    private static float MinXInBand(Vector2 p, Vector2 q, float top, float bottom)
+    {
+        var lo = Mathf.Min(p.Y, q.Y);
+        var hi = Mathf.Max(p.Y, q.Y);
+        if (hi < top || lo > bottom)
+            return float.MaxValue;
+
+        if (Mathf.IsEqualApprox(p.Y, q.Y))
+            return Mathf.Min(p.X, q.X);
+
+        var y0 = Mathf.Max(lo, top);
+        var y1 = Mathf.Min(hi, bottom);
+        var x0 = Mathf.Lerp(p.X, q.X, (y0 - p.Y) / (q.Y - p.Y));
+        var x1 = Mathf.Lerp(p.X, q.X, (y1 - p.Y) / (q.Y - p.Y));
+        return Mathf.Min(x0, x1);
+    }
+
+    /// <summary>三角形对轴对齐矩形的分离轴测试：两条坐标轴加三条边的法线。</summary>
+    private static bool TriangleOverlapsRect(Vector2 a, Vector2 b, Vector2 c, Rect2 rect)
+    {
+        if (Mathf.Max(a.X, Mathf.Max(b.X, c.X)) < rect.Position.X
+            || Mathf.Min(a.X, Mathf.Min(b.X, c.X)) > rect.End.X
+            || Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) < rect.Position.Y
+            || Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)) > rect.End.Y)
+            return false;
+
+        return !SeparatedByEdge(a, b, c, rect) && !SeparatedByEdge(b, c, a, rect) && !SeparatedByEdge(c, a, b, rect);
+    }
+
+    private static bool SeparatedByEdge(Vector2 p, Vector2 q, Vector2 other, Rect2 rect)
+    {
+        var n = new Vector2(q.Y - p.Y, p.X - q.X);
+        if (n.LengthSquared() < 1e-6f)
+            return false;
+
+        var triSide = n.Dot(other - p);
+        var r0 = n.Dot(rect.Position - p);
+        var r1 = n.Dot(new Vector2(rect.End.X, rect.Position.Y) - p);
+        var r2 = n.Dot(rect.End - p);
+        var r3 = n.Dot(new Vector2(rect.Position.X, rect.End.Y) - p);
+        var rMin = Mathf.Min(Mathf.Min(r0, r1), Mathf.Min(r2, r3));
+        var rMax = Mathf.Max(Mathf.Max(r0, r1), Mathf.Max(r2, r3));
+        return triSide >= 0f ? rMax < 0f : rMin > 0f;
+    }
+
+    // DebugDrawHitShape 是开关常量，关着时后面的代码编译器认为走不到。
+#pragma warning disable CS0162
+    private void RedrawDebug()
+    {
+        if (!DebugDrawHitShape)
+            return;
+
+        if (_debug == null || !GodotObject.IsInstanceValid(_debug))
+        {
+            var room = NCombatRoom.Instance;
+            if (room == null)
+                return;
+
+            _debug = new Node2D { Name = "PlowHitShapeDebug", TopLevel = true, ZAsRelative = false, ZIndex = 4000 };
+            _debug.Draw += DrawDebug;
+            room.AddChildSafely(_debug);
+        }
+
+        _debug.QueueRedraw();
+    }
+#pragma warning restore CS0162
+
+    private void DrawDebug()
+    {
+        if (_debug == null || !_shapeValid)
+            return;
+
+        var line = new Color(0.2f, 1f, 0.4f, 0.8f);
+        if (!UsesSkeletonShape)
+        {
+            _debug.DrawRect(_bounds, line, filled: false, width: 2f);
+            return;
+        }
+
+        var tris = DanmakuCeremonialBeastHitShape.Triangles;
+        var points = new Vector2[tris.Length * 2];
+        for (var i = 0; i + 2 < tris.Length; i += 3)
+        {
+            var a = _verts[tris[i]];
+            var b = _verts[tris[i + 1]];
+            var c = _verts[tris[i + 2]];
+            var o = i * 2;
+            points[o] = a;
+            points[o + 1] = b;
+            points[o + 2] = b;
+            points[o + 3] = c;
+            points[o + 4] = c;
+            points[o + 5] = a;
+        }
+
+        _debug.DrawMultiline(points, line, 1f);
+        _debug.DrawRect(_bounds, new Color(1f, 1f, 0.2f, 0.6f), filled: false, width: 1f);
+    }
+
+    private void FreeDebug()
+    {
+        if (_debug != null && GodotObject.IsInstanceValid(_debug))
+            _debug.QueueFree();
+
+        _debug = null;
+    }
+}
