@@ -22,14 +22,18 @@ namespace BBT_STR.Combat.Patterns;
 /// 每帧把 <c>root_adjust</c> 的平移清零、两个约束的混合清零，只去掉这段位移，身体动作照旧。
 /// </para>
 /// <para>
-/// 碰撞：用 <see cref="DanmakuCeremonialBeastHitShape"/>（从原版骨架和贴图生成的网格三角形），
-/// 每帧按骨骼当前世界矩阵蒙皮成屏幕坐标。别的怪（<c>dm</c> 借用时）退回成立绘包围盒。
+/// 碰撞：用 <see cref="DanmakuCeremonialBeastHitShape"/>（从原版骨架和贴图生成，按贴图透明度只留不透明的部分），
+/// 每帧按骨骼当前世界矩阵蒙皮成屏幕坐标；控制台 <c>hb</c> 开着时画出来。别的怪（<c>dm</c> 借用时）退回成立绘包围盒。
 /// </para>
 /// </summary>
 internal sealed class DanmakuCeremonialBeastRig
 {
-    /// <summary>画出碰撞三角形和前缘，调判定用。</summary>
+    /// <summary>常开碰撞形状调试画（不用 <c>hb</c> 也画）。平时用控制台 <c>hb</c> 开关。</summary>
     private const bool DebugDrawHitShape = false;
+
+    private static readonly Color DebugFill = new(1f, 0.1f, 0.85f, 0.5f);
+
+    private static readonly Color DebugBounds = new(1f, 0.15f, 0.15f, 0.9f);
 
     private const string RootMotionBone = "root_adjust";
 
@@ -61,6 +65,8 @@ internal sealed class DanmakuCeremonialBeastRig
 
     private readonly bool _homeZRelative;
 
+    private readonly Color _homeModulate;
+
     private readonly MegaSkeleton? _skeleton;
 
     private readonly List<MegaSpineBinding> _bindings = new();
@@ -74,7 +80,13 @@ internal sealed class DanmakuCeremonialBeastRig
 
     private readonly float[] _boneMatrix;
 
+    /// <summary>蒙皮后的源顶点（屏幕坐标）。</summary>
+    private readonly Vector2[] _srcVerts;
+
+    /// <summary>判定块顶点（屏幕坐标），<see cref="DanmakuCeremonialBeastHitShape.Triangles"/> 指向这里。</summary>
     private readonly Vector2[] _verts;
+
+    private Color[]? _debugColors;
 
     /// <summary>非仪式兽时的形状：相对节点原位的立绘包围盒。</summary>
     private readonly Rect2 _fallbackRect;
@@ -104,10 +116,12 @@ internal sealed class DanmakuCeremonialBeastRig
         _homeGlobal = body.GlobalPosition;
         _homeZ = body.ZIndex;
         _homeZRelative = body.ZAsRelative;
+        _homeModulate = body.Modulate;
         _fallbackRect = fallbackRect;
         _constraints = [];
         _shapeBones = [];
         _boneMatrix = [];
+        _srcVerts = [];
         _verts = [];
         _neutralizeCallable = Callable.From<GodotObject>(OnBeforeWorldTransforms);
         if (!isBeast)
@@ -134,7 +148,8 @@ internal sealed class DanmakuCeremonialBeastRig
             _shapeBones[i] = FindBone(boneNames[i]);
 
         _boneMatrix = new float[boneNames.Length * 6];
-        _verts = new Vector2[DanmakuCeremonialBeastHitShape.VertexStart.Length - 1];
+        _srcVerts = new Vector2[DanmakuCeremonialBeastHitShape.VertexStart.Length - 1];
+        _verts = new Vector2[DanmakuCeremonialBeastHitShape.PieceSource.Length];
     }
 
     internal bool IsValid => GodotObject.IsInstanceValid(_node) && GodotObject.IsInstanceValid(_body);
@@ -188,6 +203,16 @@ internal sealed class DanmakuCeremonialBeastRig
         _x = x;
         if (IsValid)
             _body.GlobalPosition = _homeGlobal + new Vector2(x, 0f) + jitter;
+    }
+
+    /// <summary>闪白（0 原色，1 接近纯白），冲之前的警告用。</summary>
+    internal void SetFlash(float weight)
+    {
+        if (!IsValid)
+            return;
+
+        var w = Mathf.Clamp(weight, 0f, 1f);
+        _body.Modulate = _homeModulate.Lerp(new Color(2.6f, 2.6f, 2.6f, _homeModulate.A), w);
     }
 
     internal void PlayCharge()
@@ -255,9 +280,7 @@ internal sealed class DanmakuCeremonialBeastRig
         var starts = DanmakuCeremonialBeastHitShape.VertexStart;
         var infBone = DanmakuCeremonialBeastHitShape.InfluenceBone;
         var xyw = DanmakuCeremonialBeastHitShape.InfluenceXyw;
-        var min = new Vector2(float.MaxValue, float.MaxValue);
-        var max = new Vector2(float.MinValue, float.MinValue);
-        for (var v = 0; v < _verts.Length; v++)
+        for (var v = 0; v < _srcVerts.Length; v++)
         {
             var sx = 0f;
             var sy = 0f;
@@ -272,7 +295,22 @@ internal sealed class DanmakuCeremonialBeastRig
             }
 
             // spine-godot 启动时 Bone::setYDown(true)：骨骼世界矩阵本来就是 Y 朝下的 SpineSprite 本地坐标，不能再翻。
-            var p = xf * new Vector2(sx, sy);
+            _srcVerts[v] = xf * new Vector2(sx, sy);
+        }
+
+        // 判定块顶点：蒙皮在源三角形内是线性的，按重心坐标插值就是精确位置。
+        var src = DanmakuCeremonialBeastHitShape.SourceTriangles;
+        var pieceSource = DanmakuCeremonialBeastHitShape.PieceSource;
+        var bary = DanmakuCeremonialBeastHitShape.PieceBary;
+        var min = new Vector2(float.MaxValue, float.MaxValue);
+        var max = new Vector2(float.MinValue, float.MinValue);
+        for (var v = 0; v < _verts.Length; v++)
+        {
+            var t = pieceSource[v] * 3;
+            var a = _srcVerts[src[t]];
+            var b1 = bary[v * 2];
+            var b2 = bary[v * 2 + 1];
+            var p = a + b1 * (_srcVerts[src[t + 1]] - a) + b2 * (_srcVerts[src[t + 2]] - a);
             _verts[v] = p;
             min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
             max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
@@ -375,6 +413,7 @@ internal sealed class DanmakuCeremonialBeastRig
 
         _x = 0f;
         _body.GlobalPosition = _homeGlobal;
+        _body.Modulate = _homeModulate;
         if (_lifted)
         {
             _body.ZIndex = _homeZ;
@@ -521,12 +560,14 @@ internal sealed class DanmakuCeremonialBeastRig
         return triSide >= 0f ? rMax < 0f : rMin > 0f;
     }
 
-    // DebugDrawHitShape 是开关常量，关着时后面的代码编译器认为走不到。
-#pragma warning disable CS0162
+    /// <summary>控制台 <c>hb</c> 开着（或常量开着）时，把判定形状画在鹿和暗幕上面；关掉就收走。</summary>
     private void RedrawDebug()
     {
-        if (!DebugDrawHitShape)
+        if (!DebugDrawHitShape && !DanmakuHitboxDebug.IsEnabled)
+        {
+            FreeDebug();
             return;
+        }
 
         if (_debug == null || !GodotObject.IsInstanceValid(_debug))
         {
@@ -541,38 +582,28 @@ internal sealed class DanmakuCeremonialBeastRig
 
         _debug.QueueRedraw();
     }
-#pragma warning restore CS0162
 
     private void DrawDebug()
     {
         if (_debug == null || !_shapeValid)
             return;
 
-        var line = new Color(0.2f, 1f, 0.4f, 0.8f);
         if (!UsesSkeletonShape)
         {
-            _debug.DrawRect(_bounds, line, filled: false, width: 2f);
+            _debug.DrawRect(_bounds, DebugFill, filled: true);
+            _debug.DrawRect(_bounds, DebugBounds, filled: false, width: 2f);
             return;
         }
 
-        var tris = DanmakuCeremonialBeastHitShape.Triangles;
-        var points = new Vector2[tris.Length * 2];
-        for (var i = 0; i + 2 < tris.Length; i += 3)
+        // 一万多个小三角形一次提交；半透明洋红叠在浅色的鹿上看得清。
+        if (_debugColors == null || _debugColors.Length != _verts.Length)
         {
-            var a = _verts[tris[i]];
-            var b = _verts[tris[i + 1]];
-            var c = _verts[tris[i + 2]];
-            var o = i * 2;
-            points[o] = a;
-            points[o + 1] = b;
-            points[o + 2] = b;
-            points[o + 3] = c;
-            points[o + 4] = c;
-            points[o + 5] = a;
+            _debugColors = new Color[_verts.Length];
+            Array.Fill(_debugColors, DebugFill);
         }
 
-        _debug.DrawMultiline(points, line, 1f);
-        _debug.DrawRect(_bounds, new Color(1f, 1f, 0.2f, 0.6f), filled: false, width: 1f);
+        RenderingServer.CanvasItemAddTriangleArray(_debug.GetCanvasItem(), DanmakuCeremonialBeastHitShape.Triangles, _verts, _debugColors);
+        _debug.DrawRect(_bounds, DebugBounds, filled: false, width: 1.5f);
     }
 
     private void FreeDebug()

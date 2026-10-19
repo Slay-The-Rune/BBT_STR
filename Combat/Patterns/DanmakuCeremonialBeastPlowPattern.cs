@@ -52,6 +52,11 @@ internal static class DanmakuCeremonialBeastPlowPattern
     /// <summary>原版 <c>plow</c> 前 0.6 秒是扬身蓄势，之后才往前冲。</summary>
     private const float WindupSec = 0.6f;
 
+    /// <summary><c>d=1</c> 没有变身教学，冲之前鹿先闪两下白提醒（原作敌人攻击前的闪白），然后才扬身。</summary>
+    private const float WarnSec = 0.6f;
+
+    private const int WarnFlashes = 2;
+
     /// <summary>放慢后的时钟倍率。鹿每秒只挪约 42px，不冲刺大约 3.6 秒后顶到心。</summary>
     private const float SlowScale = 0.035f;
 
@@ -324,9 +329,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private bool _controlDue;
 
-        /// <summary>放慢开始时鹿的位置和到闸线还差的距离；变身期间按时钟积分把这段路走完。</summary>
-        private float _slowFromX;
+        private bool _chargeStarted;
 
+        /// <summary>放慢开始时前缘到闸线还差的距离；变身期间按时钟积分把这段路走完。</summary>
         private float _slowRemain;
 
         private float _fromX;
@@ -408,8 +413,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 var box = _arena.Node.GetGlobalRect();
                 Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} transform={TransformSec:0.00}s box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
                 _rig.Lift(BeastZ);
-                _rig.PlayCharge();
-                SfxCmd.Play(PlowSfx);
+                if (_tutorial)
+                    StartCharge();
                 await LoopAsync();
                 if (_hitTask != null)
                     await _hitTask;
@@ -469,8 +474,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 switch (_stage)
                 {
                     case Stage.Windup:
-                        if (_stageTime >= WindupSec)
-                            SetStage(Stage.Charge);
+                        TickWindup();
                         break;
                     case Stage.Charge:
                         _chargeTime += dt;
@@ -524,6 +528,34 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
         }
 
+        private void StartCharge()
+        {
+            _chargeStarted = true;
+            _rig.PlayCharge();
+            SfxCmd.Play(PlowSfx);
+        }
+
+        /// <summary><c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，再扬身 <see cref="WindupSec"/>，然后冲。</summary>
+        private void TickWindup()
+        {
+            if (!_chargeStarted)
+            {
+                var u = Mathf.Clamp(_stageTime / WarnSec, 0f, 1f);
+                _rig.SetFlash(Mathf.Abs(Mathf.Sin(u * WarnFlashes * Mathf.Pi)));
+                if (_stageTime < WarnSec)
+                    return;
+
+                _rig.SetFlash(0f);
+                _stageTime = 0f;
+                StartCharge();
+                Log($"warned t={_runTime:0.00}");
+                return;
+            }
+
+            if (_stageTime >= WindupSec)
+                SetStage(Stage.Charge);
+        }
+
         /// <summary>
         /// 放慢触发：正对着心的前缘离心 ≤ 一次冲刺 + 变身期间按放慢时钟要走的路。
         /// 这样变身走完、交出操作的那一刻正好停在闸线上。
@@ -535,7 +567,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (gap > DashDistancePx + travel)
                 return;
 
-            _slowFromX = _x;
             _slowRemain = Mathf.Max(0f, gap - DashDistancePx);
             SetStage(Stage.Slow);
             BeginSlowPresentation();
@@ -548,7 +579,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             {
                 _clock = SlowClock(_stageTime);
                 var t = Mathf.Min(_stageTime, TransformSec);
-                _x = _slowFromX - _slowRemain * (SlowIntegral(t) / SlowIntegral(TransformSec));
+                ApproachGate(GateTargetGap(t));
                 TickTransform(_stageTime);
                 if (_stageTime >= TransformSec)
                     _controlDue = true;
@@ -564,6 +595,22 @@ internal static class DanmakuCeremonialBeastPlowPattern
             RestoreClock();
             _prompt?.Retire();
             SetStage(Stage.Released);
+        }
+
+        /// <summary>变身第 t 秒时前缘该离心多远：从触发时的距离沿放慢时钟的积分收到正好一次冲刺。</summary>
+        private float GateTargetGap(float t) => DashDistancePx + _slowRemain * (1f - SlowIntegral(t) / SlowIntegral(TransformSec));
+
+        /// <summary>
+        /// 闭环逼近闸线：按这一帧的真实姿势量前缘，把鹿放到目标距离上。
+        /// 冲撞动画本身会让头和角往前探（上次实测漂了 54px），只按位移曲线走会越过闸线、交出操作时再被拉回去，看着像鹿弹回去。
+        /// 这里只许往前（往左）走、不许后退，所以姿势往前探时鹿就停着等。
+        /// </summary>
+        private void ApproachGate(float targetGap)
+        {
+            _rig.Place(_x);
+            _rig.UpdateShape();
+            var gap = LeadGap(HeartRect());
+            _x = Mathf.Min(_x, _x - (gap - targetGap));
         }
 
         /// <summary>变身的画面和音效，节奏同建筑师黄魂 CG。</summary>
@@ -592,7 +639,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
             BecomeOrange();
             var heart = HeartRect();
             var before = LeadGap(heart);
-            _x += DashDistancePx - before;
+            // 只许往前补（离得比一次冲刺远时补上零头），绝不往回拉。
+            if (before > DashDistancePx)
+                _x -= before - DashDistancePx;
             _rig.Place(_x);
             _rig.UpdateShape();
             var after = LeadGap(heart);

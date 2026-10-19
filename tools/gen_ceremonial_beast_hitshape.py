@@ -1,6 +1,6 @@
 # 生成 Combat/Patterns/DanmakuCeremonialBeastHitShape.cs：仪式兽横冲直撞的碰撞形状。
 # 读原版 animations/monsters/ceremonial_beast 的 .skel（Spine 4.2 二进制）、.atlas、.png。
-# 网格附件导出骨骼权重和三角形；鹿角两张区域贴图按不透明像素切成横条矩形。光晕/影子/特效/冲刺目标不算。
+# 网格附件和区域贴图按贴图透明度切开，只留不透明部分；光晕/影子/特效/冲刺目标不算。可选参数：检查图输出路径。
 # 路径是本机 D:\modding\workspace 布局，换机器改 base 和输出路径。依赖 Pillow。
 import struct,json,os
 d=open(r"D:\modding\workspace\somethingmaybeuseful\sts2\animations\monsters\ceremonial_beast\ceremonial_beast.skel","rb").read()
@@ -94,7 +94,7 @@ def rattach(slot,aname):
         if fl&64: vi();vi();vi();vi()
         rot=rf() if fl&128 else 0.0
         x,y,sx,sy,w,h=[rf() for _ in range(6)]
-        atts.append(dict(slot=slot,name=name,type="region",rot=rot,x=x,y=y,sx=sx,sy=sy,w=w,h=h))
+        atts.append(dict(slot=slot,name=name,path=path,type="region",rot=rot,x=x,y=y,sx=sx,sy=sy,w=w,h=h))
     elif t==1:
         v,wv=rverts(fl&16!=0)
         if ne: ri()
@@ -105,11 +105,11 @@ def rattach(slot,aname):
         if fl&64: vi();vi();vi();vi()
         hull=vi(); v,wv=rverts(fl&128!=0)
         n=len(v) if v else len(wv)
-        [rf() for _ in range(2*n)]
+        uvs=[rf() for _ in range(2*n)]
         tris=[vi() for _ in range((2*n-hull-2)*3)]
         if ne:
             [vi() for _ in range(vi())]; rf(); rf()
-        atts.append(dict(slot=slot,name=name,type="mesh",v=v,wv=wv,hull=hull,tris=tris))
+        atts.append(dict(slot=slot,name=name,path=path,type="mesh",v=v,wv=wv,hull=hull,tris=tris,uvs=uvs))
     elif t==3:
         if fl&16: rref()
         if fl&32: ri()
@@ -134,10 +134,12 @@ for i in range(sc):
     si=vi()
     for ii in range(vi()):
         an=rref(); rattach(si,an)
-import math
-from PIL import Image
+import math, sys
+from PIL import Image, ImageDraw
 base=r"D:\modding\workspace\somethingmaybeuseful\sts2\animations\monsters\ceremonial_beast"
-# atlas
+# 贴图上的判定格：C 个图集像素一格，格里不透明（alpha>ALPHA）的像素占到 FILL 才算实心。
+# 图集 scale 0.32、鹿缩放约 0.39，一格图集像素约 1.2 屏幕像素。
+C=2; ALPHA=64; FILL=0.5
 regions={}; cur=None
 for line in open(base+r"\ceremonial_beast.atlas",encoding="utf8"):
     line=line.rstrip("\n")
@@ -147,9 +149,33 @@ for line in open(base+r"\ceremonial_beast.atlas",encoding="utf8"):
     elif cur:
         k,v=line.split(":",1); regions[cur][k.strip()]=[s.strip() for s in v.split(",")]
 img=Image.open(base+r"\ceremonial_beast.png").convert("RGBA")
+PW,PH=img.size
+alpha=img.getchannel("A").load()
+GW=(PW+C-1)//C; GH=(PH+C-1)//C
+solid=[[False]*GW for _ in range(GH)]
+for gy in range(GH):
+    for gx in range(GW):
+        tot=on=0
+        for yy in range(gy*C,min(gy*C+C,PH)):
+            for xx in range(gx*C,min(gx*C+C,PW)):
+                tot+=1; on+=alpha[xx,yy]>ALPHA
+        solid[gy][gx]=on>=FILL*tot
 EXCL=("glow","shadow","blastwave","death_glow","FreezeFrame","plow","shine_line","slide_puff","eye anim")
-verts=[]  # list of influences [(bone,x,y,w)]
-tris=[]
+
+def page_xy(reg,ru,rv):
+    """区域归一化 UV（rv 朝下，含裁掉的透明边）→ 图集页像素，照 spine-csharp MeshAttachment.UpdateRegion。"""
+    bx,by,bw,bh=map(int,reg['bounds'])
+    ox,oy,ow,oh=map(int,reg.get('offsets',[0,0,bw,bh]))
+    rot=reg.get('rotate',['0'])[0]
+    if rot in ('90','true'):
+        # 页里占 bh×bw；packedWidth=bh, packedHeight=bw
+        return (bx-(oh-oy-bh)+rv*oh, by-(ow-ox-bw)+(1-ru)*ow)
+    assert rot in ('0','false'), rot
+    return (bx-ox+ru*ow, by-(oh-oy-bh)+rv*oh)
+
+verts=[]   # 源顶点：[(bone,x,y,w)]
+src=[]     # 源三角形 (i0,i1,i2)
+pages=[]   # 每个源三角形在图集页上的三个点
 used={}
 def bidx(b):
     if b not in used: used[b]=len(used)
@@ -159,56 +185,86 @@ for a in atts:
     s=slots[a['slot']]
     if s['att']!=a['name']: continue
     if any(e in s['name'] or e in a['name'] for e in EXCL): continue
+    reg=regions[a['path'] or a['name']]
+    b0=len(verts)
     if a['type']=='mesh':
-        b0=len(verts)
         if a['wv']:
             for inf in a['wv']: verts.append([(bidx(b),x,y,w) for b,x,y,w in inf])
         else:
             for x,y in a['v']: verts.append([(bidx(s['bone']),x,y,1.0)])
         n=len(verts)-b0
-        assert max(a['tris'])<n, (s['name'],max(a['tris']),n)
-        tris += [b0+t for t in a['tris']]
-        report.append((s['name'],'mesh',n,len(a['tris'])//3))
+        pts=[page_xy(reg,a['uvs'][2*i],a['uvs'][2*i+1]) for i in range(n)]
+        t=a['tris']
+        for k in range(0,len(t),3):
+            src.append((b0+t[k],b0+t[k+1],b0+t[k+2])); pages.append((pts[t[k]],pts[t[k+1]],pts[t[k+2]]))
     elif a['type']=='region':
-        r=regions[a['name']]
-        bx,by,bw,bh=map(int,r['bounds'])
-        ox,oy,ow,oh=map(int,r.get('offsets',[0,0,bw,bh]))
-        assert 'rotate' not in r
-        rsx=a['w']/ow*a['sx']; rsy=a['h']/oh*a['sy']
-        lx0=-a['w']/2*a['sx']+ox*rsx; ly0=-a['h']/2*a['sy']+oy*rsy
+        hw=a['w']/2*a['sx']; hh=a['h']/2*a['sy']
         cr=math.cos(math.radians(a['rot'])); sr=math.sin(math.radians(a['rot']))
-        def loc(px,py):
-            lx=lx0+px*rsx; ly=ly0+(bh-py)*rsy
-            return (a['x']+lx*cr-ly*sr, a['y']+lx*sr+ly*cr)
-        C=6; crop=img.crop((bx,by,bx+bw,by+bh)); al=crop.getchannel("A").load()
-        rows=0; nq=0
-        for cy in range(0,bh,C):
-            run=None
-            cols=list(range(0,bw,C))
-            filled=[]
-            for cx in cols:
-                tot=0; on=0
-                for yy in range(cy,min(cy+C,bh)):
-                    for xx in range(cx,min(cx+C,bw)):
-                        tot+=1; on+= al[xx,yy]>64
-                filled.append(on/tot>=0.3)
-            i=0
-            while i<len(cols):
-                if not filled[i]: i+=1; continue
-                j=i
-                while j+1<len(cols) and filled[j+1]: j+=1
-                x0=cols[i]; x1=min(cols[j]+C,bw); y0=cy; y1=min(cy+C,bh)
-                b0=len(verts); bi=bidx(s['bone'])
-                for (px,py) in ((x0,y0),(x1,y0),(x1,y1),(x0,y1)):
-                    X,Y=loc(px,py); verts.append([(bi,X,Y,1.0)])
-                tris += [b0,b0+1,b0+2,b0,b0+2,b0+3]; nq+=1
-                i=j+1
-        report.append((s['name'],'region',nq*4,nq*2))
-for r_ in report: print(r_)
+        corners=[(-hw,hh,0,0),(hw,hh,1,0),(hw,-hh,1,1),(-hw,-hh,0,1)]  # 本地 Y 朝上：上边是 rv=0
+        pts=[]
+        for lx,ly,ru,rv in corners:
+            verts.append([(bidx(s['bone']),a['x']+lx*cr-ly*sr,a['y']+lx*sr+ly*cr,1.0)])
+            pts.append(page_xy(reg,ru,rv))
+        for (i,j,k) in ((0,1,2),(0,2,3)):
+            src.append((b0+i,b0+j,b0+k)); pages.append((pts[i],pts[j],pts[k]))
+    else:
+        continue
+    report.append(s['name'])
+
+def clip(poly,axis,val,keep_ge):
+    out=[]
+    n=len(poly)
+    for i in range(n):
+        p=poly[i]; q=poly[(i+1)%n]
+        pin=(p[axis]>=val) if keep_ge else (p[axis]<=val)
+        qin=(q[axis]>=val) if keep_ge else (q[axis]<=val)
+        if pin: out.append(p)
+        if pin!=qin:
+            t=(val-p[axis])/(q[axis]-p[axis])
+            out.append(tuple(p[m]+(q[m]-p[m])*t for m in range(len(p))))
+    return out
+
+def area(poly):
+    s=0
+    for i in range(len(poly)):
+        x0,y0=poly[i][0],poly[i][1]; x1,y1=poly[(i+1)%len(poly)][0],poly[(i+1)%len(poly)][1]
+        s+=x0*y1-x1*y0
+    return abs(s)/2
+
+pv=[]; pkey={}; ptris=[]
+def pvert(ti,b1,b2):
+    k=(ti,round(b1,4),round(b2,4))
+    if k not in pkey: pkey[k]=len(pv); pv.append(k)
+    return pkey[k]
+tot_area=0; kept_area=0
+for ti,(P0,P1,P2) in enumerate(pages):
+    tri=[(P0[0],P0[1],0.0,0.0),(P1[0],P1[1],1.0,0.0),(P2[0],P2[1],0.0,1.0)]
+    A=area(tri)
+    if A<1e-6: continue
+    tot_area+=A
+    ys=[p[1] for p in tri]
+    for gy in range(max(0,int(min(ys)//C)),min(GH,int(max(ys)//C)+1)):
+        band=clip(clip(tri,1,gy*C,True),1,gy*C+C,False)
+        if len(band)<3: continue
+        xs=[p[0] for p in band]
+        gx=max(0,int(min(xs)//C)); gx1=min(GW-1,int(max(xs)//C))
+        while gx<=gx1:
+            if not solid[gy][gx]: gx+=1; continue
+            g0=gx
+            while gx+1<=gx1 and solid[gy][gx+1]: gx+=1
+            piece=clip(clip(band,0,g0*C,True),0,gx*C+C,False)
+            gx+=1
+            if len(piece)<3 or area(piece)<1e-3: continue
+            kept_area+=area(piece)
+            ids=[pvert(ti,p[2],p[3]) for p in piece]
+            for m in range(1,len(ids)-1):
+                if len({ids[0],ids[m],ids[m+1]})==3: ptris += [ids[0],ids[m],ids[m+1]]
+print("slots",len(report),"src verts",len(verts),"src tris",len(src))
+print("pieces verts",len(pv),"tris",len(ptris)//3,"kept area %.1f%%"%(100*kept_area/tot_area))
+# 骨骼名
 names=[None]*len(used)
 for b,i in used.items(): names[i]=bones[b]['name']
-print("bones used",len(names),"verts",len(verts),"tris",len(tris)//3)
-# setup world for sanity
+# 原姿势下画一张检查图：灰=源网格，红=实心判定
 W=[None]*len(bones)
 for i,b in enumerate(bones):
     r=math.radians(b['rot']); la=math.cos(r)*b['sx']; lb=math.cos(r+math.pi/2)*b['sy']; lc=math.sin(r)*b['sx']; ld=math.sin(r+math.pi/2)*b['sy']
@@ -217,33 +273,47 @@ for i,b in enumerate(bones):
         pa,pb,pc,pd,px,py=W[b['parent']]
         W[i]=(pa*la+pb*lc,pa*lb+pb*ld,pc*la+pd*lc,pc*lb+pd*ld,pa*b['x']+pb*b['y']+px,pc*b['x']+pd*b['y']+py)
 rev={i:b for b,i in used.items()}
-xs=[];ys=[]
+sv=[]
 for inf in verts:
     X=Y=0
     for bi,x,y,w in inf:
         a_,b_,c_,d_,wx,wy=W[rev[bi]]; X+=w*(a_*x+b_*y+wx); Y+=w*(c_*x+d_*y+wy)
-    xs.append(X); ys.append(Y)
-print("setup aabb x",round(min(xs)),round(max(xs)),"y",round(min(ys)),round(max(ys)))
-for nm in ("head","face","eye","antler_twist","neck","cog","arm_hoof_f","leg_hoof_b","root_adjust"):
-    i=[k for k,b in enumerate(bones) if b['name']==nm][0]; print(nm,[round(v) for v in W[i][4:]])
+    sv.append((X,-Y))
+def piece_xy(k):
+    ti,b1,b2=k; i0,i1,i2=src[ti]; b0=1-b1-b2
+    return (b0*sv[i0][0]+b1*sv[i1][0]+b2*sv[i2][0], b0*sv[i0][1]+b1*sv[i1][1]+b2*sv[i2][1])
+pp=[piece_xy(k) for k in pv]
+xs=[p[0] for p in sv]; ys=[p[1] for p in sv]
+S=0.5; ox=-min(xs)+10; oy=-min(ys)+10
+im=Image.new("RGB",(int((max(xs)-min(xs))*S)+20,int((max(ys)-min(ys))*S)+20),(255,255,255))
+dr=ImageDraw.Draw(im)
+for i0,i1,i2 in src:
+    dr.polygon([((sv[i][0]+ox)*S,(sv[i][1]+oy)*S) for i in (i0,i1,i2)],outline=(190,190,190))
+for k in range(0,len(ptris),3):
+    dr.polygon([((pp[i][0]+ox)*S,(pp[i][1]+oy)*S) for i in ptris[k:k+3]],fill=(230,40,90))
+if len(sys.argv)>1: im.save(sys.argv[1]); print("preview",sys.argv[1])
 # emit C#
 starts=[0]; ib=[]; xyw=[]
 for inf in verts:
     for bi,x,y,w in inf: ib.append(bi); xyw += [x,y,w]
     starts.append(len(ib))
-def fl(v): 
-    s=("%.2f"%v).rstrip('0').rstrip('.'); return (s if s not in ("-0","") else "0")+"f"
+def fl(v,f="%.2f"):
+    s=(f%v).rstrip('0').rstrip('.'); return (s if s not in ("-0","") else "0")+"f"
 def chunk(items,per=24):
     return "\n".join("        "+", ".join(items[i:i+per])+"," for i in range(0,len(items),per))
+srcflat=[i for t in src for i in t]
 cs=[]
 cs.append("// <auto-generated>\n// 由 tools/gen_ceremonial_beast_hitshape.py 从原版 ceremonial_beast.skel / .atlas / .png 生成，不要手改。\n// </auto-generated>\n")
 cs.append("namespace BBT_STR.Combat.Patterns;\n")
-cs.append("/// <summary>\n/// 仪式兽画出来的形状，用作横冲直撞的碰撞。\n/// 网格附件照原样带骨骼权重和三角形；鹿角两张贴图按不透明像素切成横条小矩形。光晕、影子、特效、冲刺目标不算。\n/// 坐标是骨骼本地坐标（Spine 单位，Y 朝上），运行时按骨骼当前世界矩阵蒙皮。\n/// </summary>\ninternal static class DanmakuCeremonialBeastHitShape\n{")
+cs.append("/// <summary>\n/// 仪式兽画出来的形状，用作横冲直撞的碰撞。\n/// 源网格：网格附件照原样带骨骼权重和三角形，鹿角等区域贴图是两个三角形的方片；光晕、影子、特效、冲刺目标不算。\n/// 判定块：把每个源三角形按贴图透明度切开，只留不透明的部分（%d×%d 图集像素一格），透明边全去掉。\n/// 每个判定块顶点记成所在源三角形里的重心坐标：蒙皮在三角形内是线性的，蒙完源顶点再插值就是精确位置。\n/// 源顶点坐标是骨骼本地坐标（Spine 单位，Y 朝上），运行时按骨骼当前世界矩阵蒙皮。\n/// </summary>\ninternal static class DanmakuCeremonialBeastHitShape\n{" % (C,C))
 cs.append("    internal static readonly string[] Bones =\n    [\n"+chunk(['"%s"'%n for n in names],8)+"\n    ];\n")
-cs.append("    /// <summary>第 i 个顶点的影响在 <see cref=\"InfluenceBone\"/> 里占 [VertexStart[i], VertexStart[i+1])。</summary>\n    internal static readonly int[] VertexStart =\n    [\n"+chunk([str(v) for v in starts],32)+"\n    ];\n")
+cs.append("    /// <summary>第 i 个源顶点的影响在 <see cref=\"InfluenceBone\"/> 里占 [VertexStart[i], VertexStart[i+1])。</summary>\n    internal static readonly int[] VertexStart =\n    [\n"+chunk([str(v) for v in starts],32)+"\n    ];\n")
 cs.append("    internal static readonly int[] InfluenceBone =\n    [\n"+chunk([str(v) for v in ib],32)+"\n    ];\n")
 cs.append("    /// <summary>每个影响三个数：骨骼本地 x、y、权重。</summary>\n    internal static readonly float[] InfluenceXyw =\n    [\n"+chunk([fl(v) for v in xyw],24)+"\n    ];\n")
-cs.append("    internal static readonly int[] Triangles =\n    [\n"+chunk([str(v) for v in tris],36)+"\n    ];\n}\n")
+cs.append("    /// <summary>源三角形，三个一组，指向源顶点。</summary>\n    internal static readonly int[] SourceTriangles =\n    [\n"+chunk([str(v) for v in srcflat],36)+"\n    ];\n")
+cs.append("    /// <summary>判定块顶点所在的源三角形。</summary>\n    internal static readonly int[] PieceSource =\n    [\n"+chunk([str(k[0]) for k in pv],32)+"\n    ];\n")
+cs.append("    /// <summary>判定块顶点在源三角形里的重心坐标 (b1, b2)，b0 = 1 - b1 - b2。</summary>\n    internal static readonly float[] PieceBary =\n    [\n"+chunk([fl(v,"%.4f") for k in pv for v in (k[1],k[2])],24)+"\n    ];\n")
+cs.append("    /// <summary>判定三角形，三个一组，指向判定块顶点。</summary>\n    internal static readonly int[] Triangles =\n    [\n"+chunk([str(v) for v in ptris],36)+"\n    ];\n}\n")
 out="\n".join(cs)
 open(r"D:\modding\workspace\BBT_STR\Combat\Patterns\DanmakuCeremonialBeastHitShape.cs","w",encoding="utf8",newline="\n").write(out)
 print("written", len(out))

@@ -375,10 +375,8 @@ internal sealed class DanmakuZHoldPrompt
             void fragment() {
                 float t = clamp(press, 0.0, 1.0) * travel;
                 float y = UV.y;
-                if (y < t) {
-                    COLOR = vec4(0.0);
-                    return;
-                }
+                // Godot 4 不许在 fragment() 里 return，压下去露出的顶部在最后清空。
+                bool gone = y < t;
                 vec2 uv = UV;
                 float cap_bottom = t + cap_end;
                 if (y < cap_bottom) {
@@ -404,7 +402,7 @@ internal sealed class DanmakuZHoldPrompt
                 tex.rgb += rim * edge * (0.45 + g * 0.85);
                 tex.rgb += rim * tex.a * g * 0.16;
                 tex.rgb = mix(tex.rgb, vec3(1.0), clamp(flash, 0.0, 1.0) * tex.a);
-                COLOR = tex * COLOR;
+                COLOR = gone ? vec4(0.0) : tex * COLOR;
             }
             """,
     };
