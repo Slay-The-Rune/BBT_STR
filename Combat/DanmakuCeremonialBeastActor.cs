@@ -88,13 +88,13 @@ internal sealed class DanmakuCeremonialBeastActor
 
     private bool _loopArmed;
 
-    private bool _anchorSet;
+    private bool _offsetLocked;
 
-    private bool _anchorMode;
+    private int _lockAttempts;
 
-    private Vector2 _anchorOrigin;
+    private Vector2 _lockedOrigin;
 
-    private Vector2 _anchorHead;
+    private Vector2 _lockedHead;
 
     internal float LastMeshX { get; private set; } = float.NaN;
 
@@ -508,77 +508,22 @@ internal sealed class DanmakuCeremonialBeastActor
             return;
 
         TryFlattenRootMotion();
-        if (!_hasPose)
+        if (!_offsetLocked || !_hasPose)
         {
             PlaceCanvasOrigin(node, _holdOrigin);
-            LastMeshX = TryMeasureCloud(out var held, out _, out _) ? held : float.NaN;
-            _sampleFrame = ulong.MaxValue;
-            return;
-        }
-
-        if (_anchorMode)
-        {
-            PlaceCanvasOrigin(node, AnchorCanvas());
-            LastMeshX = _targetX;
-            _sampleFrame = ulong.MaxValue;
-            return;
-        }
-
-        if (!TryMeasureCloud(out var head, out var headY, out _))
-        {
-            LastMeshX = float.NaN;
-            EnterAnchorMode(node.GetGlobalTransformWithCanvas().Origin, new Vector2(_targetX, _targetY));
-            PlaceCanvasOrigin(node, AnchorCanvas());
-            _sampleFrame = ulong.MaxValue;
-            return;
-        }
-
-        var origin = node.GetGlobalTransformWithCanvas().Origin;
-        if (!_anchorSet)
-        {
-            _anchorSet = true;
-            _anchorOrigin = origin;
-            _anchorHead = new Vector2(head, headY);
-        }
-
-        var applied = new Vector2(_targetX - head, _targetY - headY);
-        PlaceCanvasOrigin(node, origin + applied);
-        if (!TryMeasureCloud(out var head2, out var headY2, out _))
-        {
             LastMeshX = float.NaN;
             _sampleFrame = ulong.MaxValue;
             return;
         }
 
-        var followed = new Vector2(head2 - head, headY2 - headY);
-        if (applied.LengthSquared() > 36f && followed.Dot(applied) < applied.LengthSquared() * 0.4f)
-        {
-            GD.Print("[BBT plow] bone sample did not follow the sprite; pinning the sprite origin");
-            EnterAnchorMode(_anchorOrigin, _anchorHead);
-            PlaceCanvasOrigin(node, AnchorCanvas());
-            LastMeshX = _targetX;
-            _sampleFrame = ulong.MaxValue;
-            return;
-        }
-
-        var error = new Vector2(_targetX - head2, _targetY - headY2);
-        if (error.LengthSquared() > 0.25f)
-            PlaceCanvasOrigin(node, node.GetGlobalTransformWithCanvas().Origin + error);
-
-        LastMeshX = TryMeasureCloud(out var pinned, out _, out _) ? pinned : _targetX;
+        // 头相对身体的偏移在起手量一次。之后只挪身体，不再每帧重采骨骼。
+        PlaceCanvasOrigin(node, AnchorCanvas());
+        LastMeshX = _targetX;
         _sampleFrame = ulong.MaxValue;
     }
 
-    private void EnterAnchorMode(Vector2 origin, Vector2 head)
-    {
-        _anchorMode = true;
-        _anchorSet = true;
-        _anchorOrigin = origin;
-        _anchorHead = head;
-    }
-
     private Vector2 AnchorCanvas() =>
-        _anchorOrigin + new Vector2(_targetX - _anchorHead.X, _targetY - _anchorHead.Y);
+        _lockedOrigin + new Vector2(_targetX - _lockedHead.X, _targetY - _lockedHead.Y);
 
     private Node2D Motion() =>
         GodotObject.IsInstanceValid(_motion) ? _motion : Body;
@@ -789,6 +734,23 @@ internal sealed class DanmakuCeremonialBeastActor
     {
         var origin = CanvasOrigin();
         var bounds = new Rect2(origin + _boundsOffset, _boundsSize);
+        if (_offsetLocked)
+        {
+            var head = _lockedHead + (origin - _lockedOrigin);
+            var min = new Vector2(
+                Mathf.Min(head.X, bounds.Position.X),
+                Mathf.Min(head.Y - 40f, bounds.Position.Y));
+            var max = new Vector2(
+                Mathf.Max(head.X + 80f, bounds.End.X),
+                Mathf.Max(head.Y + 40f, bounds.End.Y));
+            return new DeerSample
+            {
+                Lead = head,
+                SkeletonSpread = Mathf.Max(bounds.Size.X, 48f),
+                Visual = new Rect2(min, max - min),
+            };
+        }
+
         if (!TryMeasureCloud(out var headX, out var headY, out var visual))
         {
             return new DeerSample
@@ -813,10 +775,56 @@ internal sealed class DanmakuCeremonialBeastActor
         };
     }
 
-    internal bool TryMeasureHead(out float headLeft, out float headY)
+    /// <summary>
+    /// 把绘制节点按回进场时的站位，量一次头相对身体原点的偏移，然后锁死。
+    /// 冲刺过程不再重采骨骼，避免 <c>via=rejected</c> 把身子来回拽。
+    /// </summary>
+    internal bool TryLockHead(out float headLeft, out float headY)
     {
-        var ok = TryMeasureCloud(out headLeft, out headY, out _);
-        return ok;
+        if (_offsetLocked)
+        {
+            headLeft = _lockedHead.X;
+            headY = _lockedHead.Y;
+            return true;
+        }
+
+        headLeft = 0f;
+        headY = 0f;
+        var node = Motion();
+        if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree())
+            return false;
+
+        PlaceCanvasOrigin(node, _holdOrigin);
+        TryFlattenRootMotion();
+        var measured = TryMeasureCloud(out headLeft, out headY, out _);
+        if (!measured)
+        {
+            _lockAttempts++;
+            if (BonesPending || _lockAttempts < 8)
+                return false;
+
+            headLeft = _holdOrigin.X + _boundsOffset.X;
+            headY = _holdOrigin.Y + _boundsOffset.Y + _boundsSize.Y * 0.5f;
+            MeasureNote = "bounds";
+        }
+
+        var origin = node.GetGlobalTransformWithCanvas().Origin;
+        _offsetLocked = true;
+        _lockedOrigin = origin;
+        _lockedHead = new Vector2(headLeft, headY);
+        _sampleFrame = ulong.MaxValue;
+        GD.Print(
+            "[BBT plow] lock headX="
+            + headLeft.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " originX="
+            + origin.X.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " offX="
+            + (headLeft - origin.X).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " boundsX="
+            + (_holdOrigin.X + _boundsOffset.X).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " via="
+            + MeasureNote);
+        return true;
     }
 
     private bool TryMeasureCloud(out float headLeft, out float headY, out Rect2 visual)

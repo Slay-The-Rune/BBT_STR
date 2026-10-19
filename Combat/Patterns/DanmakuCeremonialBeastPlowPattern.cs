@@ -128,6 +128,11 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private bool _gated;
 
+        /// <summary>闪耀演完、输入打开。在这之前大门不放，时钟也不许回到 1。</summary>
+        private bool _control;
+
+        private bool _closeupFailed;
+
         private float _headLeftPx;
 
         private float _headY;
@@ -265,12 +270,14 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             if (_closeup.NeedsTick)
                 _closeup.Advance(dt, OnShine, OnRotate);
+            if (_shine && !_control && (_closeupFailed || _closeup.Finished))
+                GrantControl();
 
             TickPrompt(dt);
             if (_room != null)
                 _hits.Tick(_room, dt);
 
-            if (_shine && !_dashed && _tutorial)
+            if (_control && !_dashed && _tutorial)
             {
                 var held = DanmakuInput.IsShootHeld();
                 if (!held)
@@ -356,7 +363,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (_poseReady || _actor == null)
                 return;
 
-            if (!_actor.TryMeasureHead(out var headLeft, out var headY))
+            if (!_actor.TryLockHead(out var headLeft, out var headY))
                 return;
 
             _headLeftPx = headLeft;
@@ -370,65 +377,85 @@ internal static class DanmakuCeremonialBeastPlowPattern
         /// 鹿头左缘是图案唯一的位移。画布像素，和 <see cref="SoulGlobal"/> 同一套
         /// <c>GetGlobalTransformWithCanvas</c>。鹿朝左，所以头坐标每帧减少。
         /// 间距 DR px = (头左缘 − 魂判定框右缘) / <see cref="DanmakuOrangeSoulAssets.PixelScale"/>。
-        /// 变橙完成前，头左缘不得小于魂右缘 + 100 DR px。
+        /// 起手停在进场站位。只有冲刺阶段头第一次到达 131 DR 才慢放。
+        /// 慢放之后、玩家能操作之前，头左缘不得小于魂右缘 + 100 DR px。
         /// </summary>
         private void AdvanceCharge(float dt)
         {
             if (_actor == null || _soul == null || _arena == null)
                 return;
 
+            var prevX = _headLeftPx;
+            var prevY = _headY;
             var scale = DanmakuOrangeSoulAssets.PixelScale;
-            var frames = _phase == Phase.Charge ? dt / Step * _worldScale : 0f;
-            if (frames > 0f)
+            if (_phase == Phase.Charge)
             {
-                _headLeftPx -= ChargeSpeedDr * scale * frames;
-                var remain = Mathf.Pow(0.6f, frames);
-                var targetY = SoulGlobal().GetCenter().Y;
-                _headY = targetY + (_headY - targetY) * remain;
+                var frames = dt / Step * _worldScale;
+                if (frames > 0f)
+                {
+                    _headLeftPx -= ChargeSpeedDr * scale * frames;
+                    var remain = Mathf.Pow(0.6f, frames);
+                    var targetY = SoulGlobal().GetCenter().Y;
+                    _headY = targetY + (_headY - targetY) * remain;
+                }
             }
 
             var soul = SoulGlobal();
             var soulRight = soul.End.X;
             _gated = false;
-            if (_tutorial && !_dashed)
+            if (_phase == Phase.Charge && _tutorial && !_dashed)
             {
                 var triggerX = soulRight + TriggerGapDr * scale;
-                if (!_slow && _phase == Phase.Charge && _headLeftPx <= triggerX)
+                if (!_slow && _headLeftPx <= triggerX)
                 {
                     _headLeftPx = triggerX;
                     BeginSlow();
                 }
 
-                if (!_shine)
+                // 起手不夹。慢放开始后才把身子按在一个冲刺距离外，直到闪耀结束、输入打开。
+                if (_slow && !_control)
                 {
                     var gateX = soulRight + DashDistanceDr * scale;
                     if (_headLeftPx < gateX)
                     {
                         _headLeftPx = gateX;
                         _gated = true;
-                        if (!_slow)
-                            BeginSlow();
                     }
                 }
             }
 
-            if (_phase != Phase.Charge || (_tutorial && !_shine))
+            if (_phase == Phase.Charge)
+                ResolveContact(prevX, prevY, soul);
+        }
+
+        /// <summary>
+        /// 40×40 DR 的头判定沿本帧位移扫过魂。钟回到 1 时一步能跨过 16px 的魂，单帧相交会漏。
+        /// </summary>
+        private void ResolveContact(float prevX, float prevY, Rect2 soul)
+        {
+            // 慢放前头还在 131 以外。松手冲刺会清掉 _slow，这一帧和之后仍要检测。
+            if (_tutorial && !_slow && !_dashed)
                 return;
 
-            var size = 40f * scale;
-            var hit = new Rect2(new Vector2(_headLeftPx, _headY - size * 0.5f), new Vector2(size, size));
-            if (hit.End.X < soul.Position.X - 40f * scale)
+            var size = 40f * DanmakuOrangeSoulAssets.PixelScale;
+            // 被大门或 131 线拉回去的那一下不算穿过去，避免起手测到魂。
+            var left = _headLeftPx;
+            var right = _headLeftPx + size;
+            if (_headLeftPx < prevX)
+                right = prevX + size;
+            var top = Mathf.Min(prevY, _headY) - size * 0.5f;
+            var bottom = Mathf.Max(prevY, _headY) + size * 0.5f;
+            var swept = new Rect2(left, top, Mathf.Max(0f, right - left), Mathf.Max(0f, bottom - top));
+            if (swept.Intersects(soul) && left <= soul.End.X)
             {
-                BeginPlayerHit();
+                if (DanmakuOrangeSoulGameplay.IsDashing && (!_tutorial || _control))
+                    BeginDeflect();
+                else
+                    BeginPlayerHit();
                 return;
             }
 
-            if (!hit.Intersects(soul))
-                return;
-
-            if (DanmakuOrangeSoulGameplay.IsDashing)
-                BeginDeflect();
-            else if (!_tutorial || _slow)
+            if (right < soul.Position.X)
                 BeginPlayerHit();
         }
 
@@ -448,6 +475,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 state += "/shine";
             if (_gated)
                 state += "/gate";
+            if (_control)
+                state += "/ready";
             if (!_poseReady)
                 state += "/nomeasure";
 
@@ -484,6 +513,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             var shine = DanmakuOrangeSoulAssets.HeartWhite(0);
             if (heart == null || shine == null)
             {
+                _closeupFailed = true;
                 OnShine();
                 return;
             }
@@ -493,7 +523,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 visual = Mathf.Max(8f, size.X * Mathf.Abs(spriteScale.X));
 
             if (!_closeup.TryBegin(_room, _soul, heart, visual, shine, DanmakuOrangeSoulAssets.GmOrange))
+            {
+                _closeupFailed = true;
                 OnShine();
+            }
         }
 
         private void OnRotate(float radians) => _soul?.SetSpriteRotation(radians);
@@ -507,6 +540,17 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _soul.SetSpriteRotation(0f);
             _closeup.FadeDim(0.45f);
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+            _soul.SetDrawAboveWorldVfx(true);
+        }
+
+        /// <summary>闪耀播完才给操作。Z 提示的 2.15 秒空闲从这个时刻起算。</summary>
+        private void GrantControl()
+        {
+            if (_control || _soul == null)
+                return;
+
+            _control = true;
+            _idle = 0f;
             DanmakuOrangeSoulGameplay.EnterSquareTutorial(_soul);
             _soul.SetInputEnabled(true);
             _soul.SetDrawAboveWorldVfx(true);
@@ -515,7 +559,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void TickPrompt(float dt)
         {
-            if (!_shine || _soul == null)
+            if (!_control || _soul == null)
                 return;
 
             EnsurePrompt();
@@ -543,12 +587,14 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void NoteDash()
         {
-            if (_dashed)
+            if (_dashed || !_control)
                 return;
 
             _dashed = true;
             _slow = false;
             _worldScale = 1f;
+            if (_soul != null && _arena != null)
+                _headY = SoulGlobal().GetCenter().Y;
             _closeup.BeginFade(6f * Step);
         }
 

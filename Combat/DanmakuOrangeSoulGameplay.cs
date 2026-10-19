@@ -59,6 +59,12 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static bool _dashing;
 
+    /// <summary>本渲染帧的蓄力键。逻辑步里不再各读一次，避免一帧内松紧不一致。</summary>
+    private static bool _shootDown;
+
+    /// <summary>连续多少个渲染帧没按住蓄力键。按住时冲刺残光不许出现。</summary>
+    private static int _shootUpFrames;
+
     private static float _heartCooldown;
 
     private static float _dashTimer;
@@ -189,6 +195,8 @@ internal static class DanmakuOrangeSoulGameplay
         _chargeTimer = 0f;
         _dashState = 0;
         _dashing = false;
+        _shootDown = false;
+        _shootUpFrames = 0;
         _stopDashBuffer = 0f;
         _imageAngle = 0f;
         _shakeHeart = 0;
@@ -235,6 +243,8 @@ internal static class DanmakuOrangeSoulGameplay
     {
         _dashState = 0;
         _dashing = false;
+        _shootDown = false;
+        _shootUpFrames = 0;
         _chargeCon = 0;
         _chargeTimer = 0f;
         _additional = 0f;
@@ -261,6 +271,8 @@ internal static class DanmakuOrangeSoulGameplay
         _chargeTimer = 0f;
         _dashState = 0;
         _dashing = false;
+        _shootDown = false;
+        _shootUpFrames = 0;
         _heartCooldown = 0f;
         _dashTimer = 0f;
         _stopDashBuffer = 0f;
@@ -330,6 +342,12 @@ internal static class DanmakuOrangeSoulGameplay
         Ensure(soul);
         soul.GrazeAppear.SetLyingFlat(true);
         DanmakuGraze.SetLyingFlat(true);
+
+        _shootDown = DanmakuInput.IsShootHeld();
+        if (_shootDown)
+            _shootUpFrames = 0;
+        else if (_shootUpFrames < 8)
+            _shootUpFrames++;
 
         _accum += (float)delta;
         var steps = 0;
@@ -418,8 +436,8 @@ internal static class DanmakuOrangeSoulGameplay
         WritePosition(soul);
         _heartCooldown = Approach(_heartCooldown, 0f, 1f);
 
-        var shoot = DanmakuInput.IsShootHeld();
-        if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && shoot)
+        // 按住 = dashstate 1（只有蓄力环）。松手要连续两帧都松开，避免按键抖一下就进入冲刺把残光画出来。
+        if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && _shootDown)
         {
             _chargeCon = 1;
             DanmakuOrangeSoulSounds.BeginChargeLoop();
@@ -429,13 +447,16 @@ internal static class DanmakuOrangeSoulGameplay
 
         if (_chargeCon == 1)
         {
-            if (shoot)
+            if (_shootDown || _shootUpFrames < 2)
             {
                 _dashState = 1;
-                _chargeTimer = Approach(_chargeTimer, ChargeFull, 1f);
-                DanmakuOrangeSoulSounds.SetChargeLoopPitch(_chargeTimer);
-                if (_scrolling)
-                    _additional = Mathf.Min(_chargeTimer, 8f) * 0.5f;
+                if (_shootDown)
+                {
+                    _chargeTimer = Approach(_chargeTimer, ChargeFull, 1f);
+                    DanmakuOrangeSoulSounds.SetChargeLoopPitch(_chargeTimer);
+                    if (_scrolling)
+                        _additional = Mathf.Min(_chargeTimer, 8f) * 0.5f;
+                }
             }
             else
             {
@@ -712,7 +733,9 @@ internal static class DanmakuOrangeSoulGameplay
         if (_dash == null || _dashFog == null || _heartFog == null)
             return;
 
-        if (_dashState != 2)
+        // obj_orangeheart Draw：spr_orangeheart_dash 只在 dashstate == 2（松手后的冲刺）。
+        // dashstate == 1 只画 spr_yheart_charge 四向环，蓄满再叠一层描边脉冲，不画这颗弹头。
+        if (_dashState != 2 || _chargeCon != 3 || _shootDown)
         {
             _dash.Visible = false;
             _dashFog.Visible = false;
