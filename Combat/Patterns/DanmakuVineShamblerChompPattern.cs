@@ -272,7 +272,8 @@ internal static class DanmakuVineShamblerChompPattern
 
             hit.Soul.ScriptedMotion = true;
             hit.Soul.SetInputEnabled(false);
-            hit.Soul.SetSoulVisible(false);
+            // 从被吃进嘴里到开始吐出都看不见。只藏画面，判定和无敌照旧。
+            hit.Soul.SetScriptHidden(true);
             HaltLocalMotion(hit.Soul);
         }
     }
@@ -285,16 +286,15 @@ internal static class DanmakuVineShamblerChompPattern
                 continue;
 
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (GodotObject.IsInstanceValid(hit.Soul.Node))
-                hit.Soul.SetSoulVisible(true);
-
             hit.Landed |= await DanmakuBulletHit.TryApplyHitAsync(
                 hit.Creature,
                 enemy,
                 damage,
                 ignoreInvulnerability: ignoreInvulnerability);
-            if (!hit.Creature.IsDead && GodotObject.IsInstanceValid(hit.Soul.Node))
-                hit.Soul.SetSoulVisible(false);
+
+            // 被这一口咬死时把心交还给死亡演出，不再藏着。
+            if (hit.Creature.IsDead && GodotObject.IsInstanceValid(hit.Soul.Node))
+                hit.Soul.SetScriptHidden(false);
         }
     }
 
@@ -465,6 +465,7 @@ internal static class DanmakuVineShamblerChompPattern
         // 横穿整框时不吃藤、不擦弹，伤害仍只有啃中一下和撞边一下。
         hit.Soul.SetDanmakuParticipation(false);
         hit.Soul.SetSpriteRotation(hit.Tilt);
+        hit.Soul.SetScriptHidden(false);
         hit.Soul.SetSoulVisible(true);
     }
 
@@ -537,6 +538,7 @@ internal static class DanmakuVineShamblerChompPattern
         hit.Soul.SetDanmakuParticipation(true);
         hit.Soul.ScriptedMotion = false;
         hit.Soul.ClampPolygonPlayable();
+        hit.Soul.SetScriptHidden(false);
         hit.Soul.SetSoulVisible(true);
         if (hit.Soul.IsBoundToLocalPlayer())
             hit.Soul.SetInputEnabled(true);
@@ -588,6 +590,7 @@ internal static class DanmakuVineShamblerChompPattern
             {
                 hit.Soul.ClearSpriteRotation();
                 hit.Soul.ScriptedMotion = false;
+                hit.Soul.SetScriptHidden(false);
             }
 
             return;
@@ -599,6 +602,7 @@ internal static class DanmakuVineShamblerChompPattern
             hit.Soul.SetDanmakuParticipation(true);
         hit.Soul.ScriptedMotion = false;
         hit.Soul.ClampPolygonPlayable();
+        hit.Soul.SetScriptHidden(false);
         hit.Soul.SetSoulVisible(true);
         if (hit.Soul.IsBoundToLocalPlayer())
             hit.Soul.SetInputEnabled(true);
@@ -646,6 +650,8 @@ internal static class DanmakuVineShamblerChompPattern
             if (!GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
+            // 中途退出（敌人死了、某一口抛错）时也一定把心露出来。
+            soul.SetScriptHidden(false);
             var wasScripted = soul.ScriptedMotion;
             soul.ScriptedMotion = false;
             if (!wasScripted || !soul.ParticipatesInDanmaku)

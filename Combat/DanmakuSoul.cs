@@ -156,6 +156,12 @@ internal sealed class DanmakuSoul
     /// <summary>联机显示用不透明度（0–1）；本地自机通常为 1。</summary>
     private float _displayOpacity = 1f;
 
+    /// <summary>
+    /// 脚本让心暂时看不见（被吃进嘴里）。只把画面透明度压到 0，节点照常可见，
+    /// 判定、无敌和擦弹都不受影响；<see cref="DanmakuSoulVisibility"/> 每帧设回可见也盖不掉它。
+    /// </summary>
+    private bool _scriptHidden;
+
     private DanmakuSoul(Control node) => Node = node;
 
     internal static DanmakuSoul Create()
@@ -903,6 +909,19 @@ internal sealed class DanmakuSoul
         Node.Visible = visible;
     }
 
+    internal bool IsScriptHidden => _scriptHidden;
+
+    /// <summary>见 <see cref="_scriptHidden"/>。调用方负责在每条退出路径上设回 false。</summary>
+    internal void SetScriptHidden(bool hidden)
+    {
+        if (_scriptHidden == hidden)
+            return;
+
+        _scriptHidden = hidden;
+        if (GodotObject.IsInstanceValid(Node))
+            ApplySoulModulate(Time.GetTicksMsec());
+    }
+
     /// <summary>显示透明度（联机其他灵魂）；不影响可见性开关，与无敌闪烁共存。</summary>
     internal void SetDisplayOpacity(float alpha)
     {
@@ -998,6 +1017,7 @@ internal sealed class DanmakuSoul
     private async Task PlayTransitionAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
     {
         _isTransitioning = true;
+        SetScriptHidden(false);
         SetInputEnabled(false);
         SetSoulVisible(true);
         ClearAfterimages();
@@ -1240,7 +1260,7 @@ internal sealed class DanmakuSoul
         else
             baseColor = Colors.White;
 
-        Node.Modulate = baseColor with { A = baseColor.A * _displayOpacity };
+        Node.Modulate = baseColor with { A = _scriptHidden ? 0f : baseColor.A * _displayOpacity };
     }
 
     private void TryDebugSimulateBulletHit()

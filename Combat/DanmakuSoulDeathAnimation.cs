@@ -139,6 +139,7 @@ internal static partial class DanmakuSoulDeathAnimation
         soul.ReparentTo(animationParent);
         soul.Node.ZIndex = DanmakuDeathPresentationHost.AnimationZIndex + 1;
         soul.SetGlobalHitboxCenter(centerGlobal);
+        soul.SetScriptHidden(false);
         soul.SetSoulVisible(true);
     }
 
