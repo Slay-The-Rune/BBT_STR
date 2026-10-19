@@ -33,6 +33,8 @@ internal static class DanmakuArenaHost
 
     private static bool _pendingAllowThinHeight;
 
+    private static bool _pendingAllowTight;
+
     private static Vector2? _pendingLayoutOffset;
 
     /// <summary>离场动画把框藏起来、布局也复位之后再跑。大啃在这里才拆掉啃过的多边形。</summary>
@@ -274,17 +276,20 @@ internal static class DanmakuArenaHost
     internal static void RequestOuterSize(
         Vector2 size,
         bool allowThinHeight = false,
-        Vector2? layoutOffset = null)
+        Vector2? layoutOffset = null,
+        bool allowTight = false)
     {
         _pendingOuterSize = size;
         _pendingAllowThinHeight = allowThinHeight;
         _pendingLayoutOffset = layoutOffset;
+        _pendingAllowTight = allowTight;
     }
 
     internal static void ClearRequestedOuterSize()
     {
         _pendingOuterSize = null;
         _pendingAllowThinHeight = false;
+        _pendingAllowTight = false;
         _pendingLayoutOffset = null;
     }
 
@@ -317,7 +322,7 @@ internal static class DanmakuArenaHost
         if (_pendingOuterSize is Vector2 pending)
         {
             var extra = _pendingLayoutOffset;
-            _arena.SetOuterSize(pending, _pendingAllowThinHeight);
+            _arena.SetOuterSize(pending, _pendingAllowThinHeight, _pendingAllowTight);
             if (extra is Vector2 offset && offset != Vector2.Zero)
                 _arena.ApplyLayoutOffset(offset);
             ClearRequestedOuterSize();

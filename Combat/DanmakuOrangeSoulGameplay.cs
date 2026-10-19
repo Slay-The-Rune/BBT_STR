@@ -81,6 +81,9 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static float _fakeCamSpeed;
 
+    /// <summary>这一逻辑帧镜头实际走了多少（乘过 <see cref="WorldTimeScale"/>）。</summary>
+    private static float _fakeCamStep;
+
     private static bool _canCharge = true;
 
     private static bool _canMoveVertically = true;
@@ -161,6 +164,12 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     internal static float DashPushDr => _chargeCon == 3 ? Mathf.Max(0f, -_additional) : 0f;
 
+    /// <summary>
+    /// 框内滚屏（镜头）的时间倍率，默认 1。招式放慢「世界」时设小；心自己的逻辑、蓄力、冲刺照常走。
+    /// <see cref="Reset"/> 时回到 1。
+    /// </summary>
+    internal static float WorldTimeScale { get; set; } = 1f;
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
@@ -186,6 +195,8 @@ internal static class DanmakuOrangeSoulGameplay
         _additional = 0f;
         _fakeCamX = 0f;
         _fakeCamSpeed = 0f;
+        _fakeCamStep = 0f;
+        WorldTimeScale = 1f;
         _canCharge = true;
         _canMoveVertically = true;
         _drawAfterimages = true;
@@ -427,7 +438,8 @@ internal static class DanmakuOrangeSoulGameplay
     private static void StepCamera()
     {
         _fakeCamSpeed = _base + _additional;
-        _fakeCamX += _fakeCamSpeed;
+        _fakeCamStep = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f);
+        _fakeCamX += _fakeCamStep;
     }
 
     private static void StepTrail(DanmakuSoul soul)
@@ -492,7 +504,7 @@ internal static class DanmakuOrangeSoulGameplay
         if (parent != null)
         {
             // 刚走完一步时 fraction≈0，先画上一步的镜头，再滑向这一步。和心的 Y 同一套滞后。
-            var visualCamDr = _fakeCamX - _fakeCamSpeed * (1f - fraction);
+            var visualCamDr = _fakeCamX - _fakeCamStep * (1f - fraction);
             DanmakuOrangeSoulScroll.Tick(parent, visualCamDr);
         }
 

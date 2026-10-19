@@ -477,13 +477,19 @@ internal sealed partial class DanmakuArena
     /// <summary>设置正方形外框边长。</summary>
     internal void SetOuterSize(float outerSize) => SetOuterSize(outerSize, outerSize);
 
-    /// <summary>设置外框宽高，同步边框 / 可玩区 / 灵魂边界 / 弹场坐标，并重新居中布局。</summary>
-    internal void SetOuterSize(float width, float height, bool allowThinHeight = false)
+    /// <summary>
+    /// 设置外框宽高，同步边框 / 可玩区 / 灵魂边界 / 弹场坐标，并重新居中布局。
+    /// <paramref name="allowTight"/>：宽高都只保证放得下判定框（仪式兽开局那种刚好包住心的小框）。
+    /// </summary>
+    internal void SetOuterSize(float width, float height, bool allowThinHeight = false, bool allowTight = false)
     {
-        width = Mathf.Max(MinOuterSize, width);
-        var minHeight = allowThinHeight
-            ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
-            : MinOuterSize;
+        var tightMin = BorderWidth * 2f + Mathf.Max(DanmakuSoul.HitboxSize.X, DanmakuSoul.HitboxSize.Y);
+        width = Mathf.Max(allowTight ? tightMin : MinOuterSize, width);
+        var minHeight = allowTight
+            ? tightMin
+            : allowThinHeight
+                ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
+                : MinOuterSize;
         height = Mathf.Max(minHeight, height);
         var frameChanged = _orangeFrameApplied != _orangeFrame;
         if (frameChanged
@@ -512,8 +518,8 @@ internal sealed partial class DanmakuArena
     }
 
     /// <summary>设置外框尺寸。</summary>
-    internal void SetOuterSize(Vector2 size, bool allowThinHeight = false) =>
-        SetOuterSize(size.X, size.Y, allowThinHeight);
+    internal void SetOuterSize(Vector2 size, bool allowThinHeight = false, bool allowTight = false) =>
+        SetOuterSize(size.X, size.Y, allowThinHeight, allowTight);
 
     private void ApplyOuterSizeToNodes()
     {
