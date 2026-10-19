@@ -20,12 +20,19 @@ internal sealed class DanmakuCeremonialBeastActor
 
     private const int BoneAttempts = 20;
 
-    /// <summary>
-    /// 意图框经常贴在脚底，不含鹿头。骨骼还没展开时，从前缘再往左留出的屏幕像素。
-    /// </summary>
-    private const float FallbackHeadReachPx = 460f;
-
     private readonly Node _visuals;
+
+    private readonly Node? _creature;
+
+    private readonly Node2D _motion;
+
+    private readonly Vector2 _motionHomePosition;
+
+    private readonly Vector2 _bodyHomePosition;
+
+    private readonly int _motionHomeZ;
+
+    private readonly bool _motionHomeZRelative;
 
     private readonly Vector2 _boundsOffset;
 
@@ -47,17 +54,61 @@ internal sealed class DanmakuCeremonialBeastActor
 
     private int _boneAttempts;
 
+    private bool _bonesFetched;
+
     private Node? _windupLines;
 
     private ulong _sampleFrame = ulong.MaxValue;
 
     private DeerSample _sample;
 
+    private readonly List<(AnimationPlayer Player, float Speed)> _players = new();
+
+    private Callable? _deferredPin;
+
+    private SceneTree? _pinTree;
+
+    private bool _owned;
+
+    private bool _hasPose;
+
+    private float _targetX;
+
+    private float _targetY;
+
+    private float _clock = 1f;
+
+    private Vector2 _holdOrigin;
+
+    private int _rootAttempts;
+
+    private GodotObject? _rootBone;
+
+    private bool _loggedMeasure;
+
+    private bool _loopArmed;
+
+    private bool _anchorSet;
+
+    private bool _anchorMode;
+
+    private Vector2 _anchorOrigin;
+
+    private Vector2 _anchorHead;
+
+    internal float LastMeshX { get; private set; } = float.NaN;
+
+    internal string MeasureNote { get; private set; } = "none";
+
     private DanmakuCeremonialBeastActor(
         MonsterModel monster,
         Node2D body,
+        Node2D motion,
+        Node? creature,
         Node visuals,
         Vector2 homeGlobal,
+        Vector2 motionHomePosition,
+        Vector2 bodyHomePosition,
         Vector2 homeScale,
         float homeRotation,
         Color homeModulate,
@@ -68,8 +119,14 @@ internal sealed class DanmakuCeremonialBeastActor
     {
         Monster = monster;
         Body = body;
+        _motion = motion;
+        _creature = creature;
         _visuals = visuals;
         HomeGlobal = homeGlobal;
+        _motionHomePosition = motionHomePosition;
+        _bodyHomePosition = bodyHomePosition;
+        _motionHomeZ = motion.ZIndex;
+        _motionHomeZRelative = motion.ZAsRelative;
         HomeScale = homeScale;
         HomeRotation = homeRotation;
         HomeModulate = homeModulate;
@@ -103,7 +160,9 @@ internal sealed class DanmakuCeremonialBeastActor
         if (body == null || !GodotObject.IsInstanceValid(body))
             return null;
 
-        var canvasOrigin = body.GetGlobalTransformWithCanvas().Origin;
+        var spine = FindSpine(body) as Node2D ?? FindSpine(visuals) as Node2D;
+        var motion = spine != null && GodotObject.IsInstanceValid(spine) ? spine : body;
+        var canvasOrigin = motion.GetGlobalTransformWithCanvas().Origin;
         var bounds = visuals!.Bounds;
         Rect2 rect;
         if (bounds is Control control && GodotObject.IsInstanceValid(control))
@@ -114,8 +173,12 @@ internal sealed class DanmakuCeremonialBeastActor
         return new DanmakuCeremonialBeastActor(
             monster,
             body,
+            motion,
+            creatureNode,
             visuals,
             body.GlobalPosition,
+            motion.Position,
+            body.Position,
             body.Scale,
             body.Rotation,
             body.Modulate,
@@ -133,6 +196,12 @@ internal sealed class DanmakuCeremonialBeastActor
         Body.ZAsRelative = false;
         Body.ZIndex = BodyZ;
         Body.Visible = true;
+        if (_motion != Body && GodotObject.IsInstanceValid(_motion))
+        {
+            _motion.ZAsRelative = false;
+            _motion.ZIndex = BodyZ;
+            _motion.Visible = true;
+        }
     }
 
     internal Rect2 BodyGlobalRect
@@ -152,13 +221,16 @@ internal sealed class DanmakuCeremonialBeastActor
     /// <summary>骨骼或挂点在屏幕上的横向跨度。回退距离不算。</summary>
     internal float LeadSpread => Sample().SkeletonSpread;
 
-    /// <summary>朝左的鹿头，40×40 DR px。左缘贴骨骼最前端，不是脚底原点。</summary>
+    /// <summary>朝左的鹿头，40×40 DR px。冲刺期间用图案自己的头坐标，不读动画根运动。</summary>
     internal Rect2 HitboxGlobal
     {
         get
         {
-            var lead = Sample().Lead;
             var size = 40f * DanmakuOrangeSoulAssets.PixelScale;
+            if (_owned && _hasPose)
+                return new Rect2(new Vector2(_targetX, _targetY - size * 0.5f), new Vector2(size, size));
+
+            var lead = Sample().Lead;
             return new Rect2(new Vector2(lead.X, lead.Y - size * 0.5f), new Vector2(size, size));
         }
     }
@@ -168,27 +240,77 @@ internal sealed class DanmakuCeremonialBeastActor
 
     internal void MoveBy(Vector2 canvasDelta)
     {
-        if (!GodotObject.IsInstanceValid(Body) || canvasDelta == Vector2.Zero)
+        if (canvasDelta == Vector2.Zero)
             return;
 
-        if (Body.GetParent() is CanvasItem parent && parent.IsInsideTree())
-        {
-            var parentXf = parent.GetGlobalTransformWithCanvas();
-            var origin = Body.GetGlobalTransformWithCanvas().Origin;
-            Body.Position = parentXf.AffineInverse() * (origin + canvasDelta);
-        }
-        else
-        {
-            Body.GlobalPosition += canvasDelta;
-        }
+        var node = Motion();
+        if (!GodotObject.IsInstanceValid(node))
+            return;
 
+        var origin = node.GetGlobalTransformWithCanvas().Origin;
+        PlaceCanvasOrigin(node, origin + canvasDelta);
         _sampleFrame = ulong.MaxValue;
     }
 
     internal void MoveHitboxLeftTo(float canvasX)
     {
+        if (_owned && _hasPose)
+        {
+            _targetX = canvasX;
+            ApplyPin();
+            return;
+        }
+
         var hit = HitboxGlobal;
         MoveBy(new Vector2(canvasX - hit.Position.X, 0f));
+    }
+
+    /// <summary>
+    /// 冲刺期间每帧都把绘制节点钉回图案坐标。
+    /// ProcessFrame 往往早于 Spine / Tween 的 _process，所以再挂一个延迟回调，画之前重钉一次。
+    /// </summary>
+    internal void BeginOwnedMotion()
+    {
+        if (_owned)
+            return;
+
+        _owned = true;
+        _hasPose = false;
+        _clock = 1f;
+        _holdOrigin = MotionOrigin();
+        _spine = FindSpine(_motion) ?? FindSpine(Body);
+        CaptureAnimPlayers(_creature);
+        CaptureAnimPlayers(_visuals);
+        TryFlattenRootMotion();
+        SetWorldTimeScale(1f);
+
+        if (!GodotObject.IsInstanceValid(_motion) || !_motion.IsInsideTree())
+            return;
+
+        _pinTree = _motion.GetTree();
+        _deferredPin = Callable.From(DeferredPin);
+        if (_pinTree != null && !_pinTree.IsConnected(SceneTree.SignalName.ProcessFrame, _deferredPin.Value))
+        {
+            _pinTree.Connect(
+                SceneTree.SignalName.ProcessFrame,
+                _deferredPin.Value,
+                (uint)GodotObject.ConnectFlags.Deferred);
+        }
+    }
+
+    internal void SetChargeTarget(bool hasPose, float headLeft, float headY, float clockScale)
+    {
+        _hasPose = hasPose;
+        _targetX = headLeft;
+        _targetY = headY;
+        _clock = Mathf.Max(0f, clockScale);
+        if (!_owned)
+            return;
+
+        SetWorldTimeScale(_clock);
+        ApplyPlayerClock(_clock);
+        TryLoopChargeAnim();
+        ApplyPin();
     }
 
     internal void MoveHitboxCenterYTo(float globalY)
@@ -308,25 +430,349 @@ internal sealed class DanmakuCeremonialBeastActor
 
     internal void RestoreImmediate()
     {
+        EndOwnedMotion();
         ClearFog();
         FreeWindupLines();
         SetWorldTimeScale(1f);
+        if (GodotObject.IsInstanceValid(_motion))
+        {
+            _motion.Position = _motionHomePosition;
+            if (_motion != Body)
+            {
+                _motion.ZIndex = _motionHomeZ;
+                _motion.ZAsRelative = _motionHomeZRelative;
+            }
+        }
+
         if (!GodotObject.IsInstanceValid(Body))
             return;
 
         Body.Visible = true;
-        Body.GlobalPosition = HomeGlobal;
+        Body.Position = _bodyHomePosition;
+        if (_motion == Body)
+            Body.GlobalPosition = HomeGlobal;
+
         Body.Scale = HomeScale;
         Body.Rotation = HomeRotation;
         Body.Modulate = HomeModulate;
         Body.ZIndex = HomeZ;
         Body.ZAsRelative = HomeZRelative;
+        _sampleFrame = ulong.MaxValue;
     }
 
-    private Vector2 CanvasOrigin() =>
-        GodotObject.IsInstanceValid(Body)
-            ? Body.GetGlobalTransformWithCanvas().Origin
+    private void EndOwnedMotion()
+    {
+        _owned = false;
+        _hasPose = false;
+        if (_pinTree != null && _deferredPin is { } pin && GodotObject.IsInstanceValid(_pinTree))
+        {
+            if (_pinTree.IsConnected(SceneTree.SignalName.ProcessFrame, pin))
+                _pinTree.Disconnect(SceneTree.SignalName.ProcessFrame, pin);
+        }
+
+        _pinTree = null;
+        _deferredPin = null;
+        foreach (var (player, speed) in _players)
+        {
+            if (GodotObject.IsInstanceValid(player))
+                player.SpeedScale = speed;
+        }
+
+        _players.Clear();
+    }
+
+    private void DeferredPin()
+    {
+        if (!_owned)
+            return;
+
+        SetWorldTimeScale(_clock);
+        ApplyPlayerClock(_clock);
+        ApplyPin();
+        if (!_hasPose || float.IsNaN(LastMeshX) || Mathf.Abs(LastMeshX - _targetX) <= 24f)
+            return;
+
+        GD.Print(
+            "[BBT plow] pin-miss meshX="
+            + LastMeshX.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " targetX="
+            + _targetX.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+            + " via="
+            + MeasureNote);
+    }
+
+    private void ApplyPin()
+    {
+        var node = Motion();
+        if (!GodotObject.IsInstanceValid(node))
+            return;
+
+        TryFlattenRootMotion();
+        if (!_hasPose)
+        {
+            PlaceCanvasOrigin(node, _holdOrigin);
+            LastMeshX = TryMeasureCloud(out var held, out _, out _) ? held : float.NaN;
+            _sampleFrame = ulong.MaxValue;
+            return;
+        }
+
+        if (_anchorMode)
+        {
+            PlaceCanvasOrigin(node, AnchorCanvas());
+            LastMeshX = _targetX;
+            _sampleFrame = ulong.MaxValue;
+            return;
+        }
+
+        if (!TryMeasureCloud(out var head, out var headY, out _))
+        {
+            LastMeshX = float.NaN;
+            EnterAnchorMode(node.GetGlobalTransformWithCanvas().Origin, new Vector2(_targetX, _targetY));
+            PlaceCanvasOrigin(node, AnchorCanvas());
+            _sampleFrame = ulong.MaxValue;
+            return;
+        }
+
+        var origin = node.GetGlobalTransformWithCanvas().Origin;
+        if (!_anchorSet)
+        {
+            _anchorSet = true;
+            _anchorOrigin = origin;
+            _anchorHead = new Vector2(head, headY);
+        }
+
+        var applied = new Vector2(_targetX - head, _targetY - headY);
+        PlaceCanvasOrigin(node, origin + applied);
+        if (!TryMeasureCloud(out var head2, out var headY2, out _))
+        {
+            LastMeshX = float.NaN;
+            _sampleFrame = ulong.MaxValue;
+            return;
+        }
+
+        var followed = new Vector2(head2 - head, headY2 - headY);
+        if (applied.LengthSquared() > 36f && followed.Dot(applied) < applied.LengthSquared() * 0.4f)
+        {
+            GD.Print("[BBT plow] bone sample did not follow the sprite; pinning the sprite origin");
+            EnterAnchorMode(_anchorOrigin, _anchorHead);
+            PlaceCanvasOrigin(node, AnchorCanvas());
+            LastMeshX = _targetX;
+            _sampleFrame = ulong.MaxValue;
+            return;
+        }
+
+        var error = new Vector2(_targetX - head2, _targetY - headY2);
+        if (error.LengthSquared() > 0.25f)
+            PlaceCanvasOrigin(node, node.GetGlobalTransformWithCanvas().Origin + error);
+
+        LastMeshX = TryMeasureCloud(out var pinned, out _, out _) ? pinned : _targetX;
+        _sampleFrame = ulong.MaxValue;
+    }
+
+    private void EnterAnchorMode(Vector2 origin, Vector2 head)
+    {
+        _anchorMode = true;
+        _anchorSet = true;
+        _anchorOrigin = origin;
+        _anchorHead = head;
+    }
+
+    private Vector2 AnchorCanvas() =>
+        _anchorOrigin + new Vector2(_targetX - _anchorHead.X, _targetY - _anchorHead.Y);
+
+    private Node2D Motion() =>
+        GodotObject.IsInstanceValid(_motion) ? _motion : Body;
+
+    private Vector2 MotionOrigin()
+    {
+        var node = Motion();
+        return GodotObject.IsInstanceValid(node)
+            ? node.GetGlobalTransformWithCanvas().Origin
             : HomeGlobal;
+    }
+
+    private static void PlaceCanvasOrigin(Node2D node, Vector2 canvasOrigin)
+    {
+        if (!GodotObject.IsInstanceValid(node))
+            return;
+
+        if (!node.TopLevel && node.GetParent() is CanvasItem parent && parent.IsInsideTree())
+        {
+            node.Position = parent.GetGlobalTransformWithCanvas().AffineInverse() * canvasOrigin;
+            return;
+        }
+
+        var before = node.GetGlobalTransformWithCanvas().Origin;
+        node.GlobalPosition += canvasOrigin - before;
+    }
+
+    private void CaptureAnimPlayers(Node? root)
+    {
+        if (root == null || !GodotObject.IsInstanceValid(root))
+            return;
+
+        if (root is AnimationPlayer player && _players.TrueForAll(pair => pair.Player != player))
+            _players.Add((player, player.SpeedScale));
+
+        foreach (var child in root.GetChildren())
+        {
+            if (child is Node node)
+                CaptureAnimPlayers(node);
+        }
+    }
+
+    private void TryLoopChargeAnim()
+    {
+        if (_loopArmed || _animState == null || !_animState.HasMethod("get_current"))
+            return;
+
+        try
+        {
+            var track = _animState.Call("get_current", 0).AsGodotObject();
+            if (track == null || !track.HasMethod("get_animation"))
+                return;
+
+            var anim = track.Call("get_animation").AsGodotObject();
+            if (anim == null || !anim.HasMethod("get_name"))
+                return;
+
+            var name = anim.Call("get_name").AsString().ToLowerInvariant();
+            if (name.Contains("hit") || name.Contains("end") || name.Contains("idle"))
+                return;
+
+            if (!name.Contains("plow") && !name.Contains("run") && !name.Contains("walk") && !name.Contains("charge"))
+                return;
+
+            if (track.HasMethod("set_loop"))
+                track.Call("set_loop", true);
+
+            _loopArmed = true;
+        }
+        catch (Exception)
+        {
+            // 读不到动画名就让原片段播完，位移仍然由图案接管。
+        }
+    }
+
+    private void ApplyPlayerClock(float clock)
+    {
+        foreach (var (player, _) in _players)
+        {
+            if (GodotObject.IsInstanceValid(player))
+                player.SpeedScale = clock;
+        }
+    }
+
+    /// <summary>
+    /// 只在能重建网格时把根骨打回 setup。否则网格仍是冲刺姿势，测量会和画面脱节。
+    /// </summary>
+    private bool TryFlattenRootMotion()
+    {
+        var spine = _spine ?? FindSpine(_motion) ?? FindSpine(Body);
+        _spine = spine;
+        if (spine == null || !GodotObject.IsInstanceValid(spine))
+            return false;
+
+        if (!spine.HasMethod("update_mesh") && !spine.HasMethod("update_meshes"))
+            return false;
+
+        try
+        {
+            EnsureSkeleton(spine);
+            if (_skeleton == null)
+                return false;
+
+            if (_skeleton.HasMethod("set_x"))
+                _skeleton.Call("set_x", 0f);
+            if (_skeleton.HasMethod("set_y"))
+                _skeleton.Call("set_y", 0f);
+
+            EnsureRootBone();
+            if (_rootBone != null && _rootBone.HasMethod("set_to_setup_pose"))
+                _rootBone.Call("set_to_setup_pose");
+
+            if (_skeleton.HasMethod("update_world_transform"))
+                _skeleton.Call("update_world_transform");
+
+            if (spine.HasMethod("update_mesh"))
+                spine.Call("update_mesh");
+            else
+                spine.Call("update_meshes");
+
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private void EnsureRootBone()
+    {
+        if (_rootBone != null && GodotObject.IsInstanceValid(_rootBone))
+            return;
+
+        if (_skeleton == null || _rootAttempts >= BoneAttempts)
+            return;
+
+        _rootAttempts++;
+        try
+        {
+            if (_skeleton.HasMethod("get_root_bone"))
+                _rootBone = _skeleton.Call("get_root_bone").AsGodotObject();
+            else if (_skeleton.HasMethod("find_bone"))
+                _rootBone = _skeleton.Call("find_bone", "root").AsGodotObject();
+        }
+        catch (Exception)
+        {
+            _rootBone = null;
+        }
+    }
+
+    private void EnsureSkeleton(Node spine)
+    {
+        try
+        {
+            if ((_skeleton == null || !GodotObject.IsInstanceValid(_skeleton))
+                && _boneAttempts < BoneAttempts
+                && spine.HasMethod("get_skeleton"))
+            {
+                _boneAttempts++;
+                _skeleton = spine.Call("get_skeleton").AsGodotObject();
+            }
+
+            if (!_bonesFetched
+                && _skeleton != null
+                && GodotObject.IsInstanceValid(_skeleton)
+                && _skeleton.HasMethod("get_bones")
+                && _boneAttempts < BoneAttempts)
+            {
+                var bones = _skeleton.Call("get_bones").AsGodotArray();
+                if (bones != null)
+                {
+                    _bonesFetched = true;
+                    _bones = bones;
+                }
+                else
+                {
+                    _boneAttempts++;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            _skeleton = null;
+            _bones = null;
+        }
+    }
+
+    private Vector2 CanvasOrigin()
+    {
+        var node = Motion();
+        return GodotObject.IsInstanceValid(node)
+            ? node.GetGlobalTransformWithCanvas().Origin
+            : HomeGlobal;
+    }
 
     private DeerSample Sample()
     {
@@ -343,101 +789,95 @@ internal sealed class DanmakuCeremonialBeastActor
     {
         var origin = CanvasOrigin();
         var bounds = new Rect2(origin + _boundsOffset, _boundsSize);
-        var points = new List<Vector2>(48);
-        CollectBonePoints(points);
-        CollectVisualPoints(points, origin);
-
-        var minX = float.MaxValue;
-        var maxX = float.MinValue;
-        var minY = float.MaxValue;
-        var maxY = float.MinValue;
-        var count = 0;
-        var near = bounds.Grow(700f);
-        foreach (var point in points)
+        if (!TryMeasureCloud(out var headX, out var headY, out var visual))
         {
-            if (!near.HasPoint(point))
-                continue;
-
-            count++;
-            minX = Mathf.Min(minX, point.X);
-            maxX = Mathf.Max(maxX, point.X);
-            minY = Mathf.Min(minY, point.Y);
-            maxY = Mathf.Max(maxY, point.Y);
+            return new DeerSample
+            {
+                Lead = new Vector2(bounds.Position.X, bounds.GetCenter().Y),
+                SkeletonSpread = 0f,
+                Visual = bounds,
+            };
         }
 
-        var skeletonSpread = count >= 2 ? maxX - minX : 0f;
-        if (count == 0)
-        {
-            minX = bounds.Position.X;
-            maxX = bounds.End.X;
-            minY = bounds.Position.Y;
-            maxY = bounds.End.Y;
-        }
-
-        // 意图框贴在原点上时，鹿头还在更左边。骨骼跨度够了就用骨骼，不再加这段。
-        if (origin.X - minX < 100f && skeletonSpread < 80f)
-            minX = origin.X - Mathf.Max(FallbackHeadReachPx, _boundsSize.X * 0.65f);
-
-        var front = minX + 64f;
-        var ySum = 0f;
-        var yCount = 0;
-        foreach (var point in points)
-        {
-            if (point.X < minX - 1f || point.X > front || !near.HasPoint(point))
-                continue;
-
-            ySum += point.Y;
-            yCount++;
-        }
-
-        var leadY = yCount > 0 ? ySum / yCount : bounds.GetCenter().Y;
-        if (yCount <= 1)
-            leadY = Mathf.Lerp(leadY, bounds.GetCenter().Y, 0.35f);
-
-        var visualMin = new Vector2(Mathf.Min(minX, bounds.Position.X), Mathf.Min(minY, bounds.Position.Y));
-        var visualMax = new Vector2(Mathf.Max(maxX, bounds.End.X), Mathf.Max(maxY, bounds.End.Y));
+        var min = new Vector2(
+            Mathf.Min(visual.Position.X, bounds.Position.X),
+            Mathf.Min(visual.Position.Y, bounds.Position.Y));
+        var max = new Vector2(
+            Mathf.Max(visual.End.X, bounds.End.X),
+            Mathf.Max(visual.End.Y, bounds.End.Y));
         return new DeerSample
         {
-            Lead = new Vector2(minX, leadY),
-            SkeletonSpread = skeletonSpread,
-            Visual = new Rect2(visualMin, visualMax - visualMin),
+            Lead = new Vector2(headX, headY),
+            SkeletonSpread = visual.Size.X,
+            Visual = new Rect2(min, max - min),
         };
     }
 
-    private void CollectBonePoints(List<Vector2> points)
+    internal bool TryMeasureHead(out float headLeft, out float headY)
     {
-        var spine = _spine ?? FindSpine(Body);
-        _spine = spine;
-        if (spine is not Node2D sprite || !GodotObject.IsInstanceValid(sprite) || !sprite.IsInsideTree())
-            return;
+        var ok = TryMeasureCloud(out headLeft, out headY, out _);
+        return ok;
+    }
 
-        if (_bones == null && _boneAttempts < BoneAttempts)
+    private bool TryMeasureCloud(out float headLeft, out float headY, out Rect2 visual)
+    {
+        headLeft = 0f;
+        headY = 0f;
+        visual = default;
+        var sprite = Motion();
+        if (!GodotObject.IsInstanceValid(sprite) || !sprite.IsInsideTree())
+            return false;
+
+        var bones = new List<Vector2>(48);
+        CollectBoneLocals(sprite, bones);
+        var boundLocals = new List<Vector2>(4);
+        CollectBoundLocals(boundLocals);
+        var origin = sprite.GetGlobalTransformWithCanvas().Origin;
+        var xf = sprite.GetGlobalTransformWithCanvas();
+        HeadCloud cloud = default;
+        var found = false;
+        if (bones.Count >= 2)
+            found = TryPickCloud(bones, origin, xf, out cloud);
+        if (!found && boundLocals.Count >= 2)
+            found = TryPickCloud(boundLocals, origin, xf, out cloud);
+        if (!found)
         {
-            _boneAttempts++;
-            try
-            {
-                if (_skeleton == null || !GodotObject.IsInstanceValid(_skeleton))
-                {
-                    if (!spine.HasMethod("get_skeleton"))
-                        return;
-
-                    _skeleton = spine.Call("get_skeleton").AsGodotObject();
-                }
-
-                if (_skeleton != null && _skeleton.HasMethod("get_bones"))
-                    _bones = _skeleton.Call("get_bones").AsGodotArray();
-            }
-            catch (Exception)
-            {
-                _skeleton = null;
-                _bones = null;
-            }
+            var children = new List<Vector2>(8);
+            CollectVisualPoints(children, origin);
+            found = TryCloud(children, origin, point => point, "child", out cloud);
         }
 
+        if (!found)
+        {
+            MeasureNote = bones.Count == 0 ? "nobones" : "rejected";
+            return false;
+        }
+
+        headLeft = cloud.MinX;
+        headY = cloud.LeadY;
+        visual = cloud.Visual;
+        MeasureNote = string.IsNullOrEmpty(cloud.Via) ? "cloud" : cloud.Via;
+        if (!_loggedMeasure)
+        {
+            _loggedMeasure = true;
+            GD.Print(
+                $"[BBT plow] measure via={cloud.Via} spread={cloud.Spread.ToString("0", System.Globalization.CultureInfo.InvariantCulture)} bones={bones.Count}");
+        }
+
+        return true;
+    }
+
+    private void CollectBoneLocals(Node2D sprite, List<Vector2> locals)
+    {
+        var spine = _spine ?? FindSpine(sprite) ?? FindSpine(Body);
+        _spine = spine;
+        if (spine == null || !GodotObject.IsInstanceValid(spine))
+            return;
+
+        EnsureSkeleton(spine);
         if (_bones == null)
             return;
 
-        var xf = sprite.GetGlobalTransformWithCanvas();
         foreach (var item in _bones)
         {
             var bone = item.AsGodotObject();
@@ -446,16 +886,130 @@ internal sealed class DanmakuCeremonialBeastActor
 
             try
             {
-                var local = new Vector2(
+                locals.Add(new Vector2(
                     bone.Call("get_world_x").AsSingle(),
-                    bone.Call("get_world_y").AsSingle());
-                points.Add(xf * local);
+                    bone.Call("get_world_y").AsSingle()));
             }
             catch (Exception)
             {
-                // 这根骨骼失效就跳过，下一帧再试别的。
+                // 这根骨骼失效就跳过。
             }
         }
+    }
+
+    private void CollectBoundLocals(List<Vector2> locals)
+    {
+        if (_skeleton == null || !_skeleton.HasMethod("get_bounds"))
+            return;
+
+        try
+        {
+            var bounds = _skeleton.Call("get_bounds").AsRect2();
+            if (bounds.Size.X < 1f && bounds.Size.Y < 1f)
+                return;
+
+            locals.Add(bounds.Position);
+            locals.Add(new Vector2(bounds.End.X, bounds.Position.Y));
+            locals.Add(bounds.End);
+            locals.Add(new Vector2(bounds.Position.X, bounds.End.Y));
+        }
+        catch (Exception)
+        {
+            // 没有包围盒就只用骨骼。
+        }
+    }
+
+    private static bool TryPickCloud(
+        List<Vector2> locals,
+        Vector2 origin,
+        Transform2D canvas,
+        out HeadCloud cloud)
+    {
+        cloud = default;
+        if (TryCloud(locals, origin, p => canvas * p, "xf", out cloud))
+            return true;
+        if (TryCloud(locals, origin, p => canvas * new Vector2(p.X, -p.Y), "xf-y", out cloud))
+            return true;
+        if (TryCloud(locals, origin, p => origin + p, "local", out cloud))
+            return true;
+        if (TryCloud(locals, origin, p => origin + new Vector2(p.X, -p.Y), "local-y", out cloud))
+            return true;
+        return TryCloud(locals, origin, p => p, "raw", out cloud);
+    }
+
+    private static bool TryCloud(
+        List<Vector2> locals,
+        Vector2 origin,
+        Func<Vector2, Vector2> map,
+        string via,
+        out HeadCloud cloud)
+    {
+        cloud = default;
+        var minX = float.MaxValue;
+        var maxX = float.MinValue;
+        var minY = float.MaxValue;
+        var maxY = float.MinValue;
+        var sum = Vector2.Zero;
+        var count = 0;
+        foreach (var local in locals)
+        {
+            var point = map(local);
+            if (!float.IsFinite(point.X) || !float.IsFinite(point.Y))
+                continue;
+
+            count++;
+            sum += point;
+            minX = Mathf.Min(minX, point.X);
+            maxX = Mathf.Max(maxX, point.X);
+            minY = Mathf.Min(minY, point.Y);
+            maxY = Mathf.Max(maxY, point.Y);
+        }
+
+        if (count < 2)
+            return false;
+
+        var spread = maxX - minX;
+        var centroid = sum / count;
+        // 鹿可以很高很宽，但头仍应落在身体附近。双重画布变换会把点甩到屏幕外。
+        var nearBody = Mathf.Abs(minX - origin.X) <= 2800f && Mathf.Abs(centroid.Y - origin.Y) <= 2800f;
+        if (spread < 48f || spread > 6000f || !nearBody)
+            return false;
+
+        var front = minX + 64f;
+        var ySum = 0f;
+        var yCount = 0;
+        foreach (var local in locals)
+        {
+            var point = map(local);
+            if (point.X < minX - 1f || point.X > front)
+                continue;
+
+            ySum += point.Y;
+            yCount++;
+        }
+
+        cloud = new HeadCloud
+        {
+            MinX = minX,
+            LeadY = yCount > 0 ? ySum / yCount : centroid.Y,
+            Spread = spread,
+            Visual = new Rect2(minX, minY, maxX - minX, maxY - minY),
+            Via = via,
+        };
+        return true;
+    }
+
+    private readonly struct HeadCloud
+    {
+        internal float MinX { get; init; }
+
+        internal float LeadY { get; init; }
+
+        internal float Spread { get; init; }
+
+        internal Rect2 Visual { get; init; }
+
+        internal string Via { get; init; }
     }
 
     private void CollectVisualPoints(List<Vector2> points, Vector2 origin)

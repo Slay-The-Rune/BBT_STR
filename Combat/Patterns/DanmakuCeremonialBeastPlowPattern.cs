@@ -1,3 +1,4 @@
+using System.Globalization;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -23,7 +24,13 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float TriggerGapDr = 131f;
 
+    /// <summary>DR <c>minimumdistance 40 + chargedistance 60</c>。</summary>
+    private const float DashDistanceDr = 100f;
+
     private const float ChargeSpeedDr = 20f;
+
+    /// <summary>冲刺每帧打一行。先开着，方便对局失败时把输出贴回来。</summary>
+    private const bool ChargeDebugLog = true;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         new Charge(enemy, damagePerBullet, tutorial: true).RunAsync();
@@ -107,23 +114,31 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private float _friction;
 
-        private Vector2 _returnFrom;
-
         private Vector2 _hurtOrigin;
 
         private Vector2 _boxStart;
 
         private Vector2 _soulStartGlobal;
 
-        private Vector2 _hitstopAnchor;
-
         private Task? _hurtTask;
 
         private bool _plowEnded;
 
-        private bool _leadReady;
+        private bool _poseReady;
 
-        private float _commandedLead;
+        private bool _gated;
+
+        private float _headLeftPx;
+
+        private float _headY;
+
+        private float _homeHeadLeft;
+
+        private float _homeHeadY;
+
+        private Vector2 _returnFromHead;
+
+        private Vector2 _hitstopJitter;
 
         internal Charge(MonsterModel enemy, int damagePerBullet, bool tutorial)
         {
@@ -145,7 +160,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
             field.BeginSimulation(_enemy, _soul);
             _actor = DanmakuCeremonialBeastActor.TryCapture(_enemy);
             _actor?.Lift();
-            _actor?.SetWorldTimeScale(1f);
+            _actor?.BeginOwnedMotion();
+            EnsurePose();
+            _actor?.SetChargeTarget(_poseReady, _headLeftPx, _headY, 1f);
             if (_soul != null)
                 _soul.SetDrawAboveWorldVfx(true);
 
@@ -205,8 +222,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 if (!frozen)
                 {
                     TickReal(dt);
-                    if (_phase is Phase.Windup or Phase.Warn or Phase.Charge)
-                        StepDeer(_phase == Phase.Charge ? dt / Step * _worldScale : 0f);
+                    EnsurePose();
+                    if (_poseReady && _phase is Phase.Windup or Phase.Warn or Phase.Charge)
+                        AdvanceCharge(dt);
                 }
 
                 logicAcc += dt;
@@ -216,7 +234,21 @@ internal static class DanmakuCeremonialBeastPlowPattern
                     StepLogic();
                 }
 
-                _actor?.SetWorldTimeScale(_phase == Phase.Hitstop ? 0f : _worldScale);
+                var clock = frozen ? 0f : _worldScale;
+                var drawX = _headLeftPx;
+                var drawY = _headY;
+                if (frozen)
+                {
+                    drawX += _hitstopJitter.X;
+                    drawY += _hitstopJitter.Y;
+                }
+
+                if (_actor == null)
+                    break;
+
+                _actor.SetChargeTarget(_poseReady, drawX, drawY, clock);
+                if (_phase is Phase.Windup or Phase.Warn or Phase.Charge)
+                    LogCharge(clock);
                 KeepSoulAboveDeer();
             }
         }
@@ -319,56 +351,72 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 _phase = Phase.Charge;
         }
 
-        private void StepDeer(float frames)
+        private void EnsurePose()
+        {
+            if (_poseReady || _actor == null)
+                return;
+
+            if (!_actor.TryMeasureHead(out var headLeft, out var headY))
+                return;
+
+            _headLeftPx = headLeft;
+            _headY = headY;
+            _homeHeadLeft = headLeft;
+            _homeHeadY = headY;
+            _poseReady = true;
+        }
+
+        /// <summary>
+        /// 鹿头左缘是图案唯一的位移。画布像素，和 <see cref="SoulGlobal"/> 同一套
+        /// <c>GetGlobalTransformWithCanvas</c>。鹿朝左，所以头坐标每帧减少。
+        /// 间距 DR px = (头左缘 − 魂判定框右缘) / <see cref="DanmakuOrangeSoulAssets.PixelScale"/>。
+        /// 变橙完成前，头左缘不得小于魂右缘 + 100 DR px。
+        /// </summary>
+        private void AdvanceCharge(float dt)
         {
             if (_actor == null || _soul == null || _arena == null)
                 return;
 
             var scale = DanmakuOrangeSoulAssets.PixelScale;
-            var soul = SoulGlobal();
-            if (!_leadReady)
+            var frames = _phase == Phase.Charge ? dt / Step * _worldScale : 0f;
+            if (frames > 0f)
             {
-                // 起手头几帧骨骼还在绑定时，不要把脚底锁成鹿头。
-                if (_actor.BonesPending && _actor.LeadSpread < 80f && _windup < 10 && _phase == Phase.Windup)
-                    return;
-
-                _commandedLead = _actor.HitboxGlobal.Position.X;
-                _leadReady = true;
+                _headLeftPx -= ChargeSpeedDr * scale * frames;
+                var remain = Mathf.Pow(0.6f, frames);
+                var targetY = SoulGlobal().GetCenter().Y;
+                _headY = targetY + (_headY - targetY) * remain;
             }
 
-            if (_phase == Phase.Charge && frames > 0f)
-                _commandedLead -= ChargeSpeedDr * scale * frames;
-
+            var soul = SoulGlobal();
+            var soulRight = soul.End.X;
+            _gated = false;
             if (_tutorial && !_dashed)
             {
-                var realHead = _actor.LeadSpread >= 80f;
-                var triggerX = soul.End.X + TriggerGapDr * scale;
-                if (!_slow && _commandedLead <= triggerX && (_phase == Phase.Charge || realHead))
+                var triggerX = soulRight + TriggerGapDr * scale;
+                if (!_slow && _phase == Phase.Charge && _headLeftPx <= triggerX)
                 {
-                    _commandedLead = triggerX;
+                    _headLeftPx = triggerX;
                     BeginSlow();
                 }
 
-                // 变橙之前头不能盖住魂。慢动作从 131 爬过来，正常碰不到这条。
-                if (!_shine && (_phase == Phase.Charge || realHead))
+                if (!_shine)
                 {
-                    var minLeft = soul.End.X + 8f * scale;
-                    if (_commandedLead < minLeft)
-                        _commandedLead = minLeft;
+                    var gateX = soulRight + DashDistanceDr * scale;
+                    if (_headLeftPx < gateX)
+                    {
+                        _headLeftPx = gateX;
+                        _gated = true;
+                        if (!_slow)
+                            BeginSlow();
+                    }
                 }
             }
-
-            // 每帧把鹿头左缘钉在指令位置上，动画根运动和原点都不能抢先穿过魂。
-            _actor.MoveHitboxLeftTo(_commandedLead);
-            if (_phase == Phase.Charge && frames > 0f)
-                TrackDeerY(soul.GetCenter().Y, frames);
-            _actor.MoveHitboxLeftTo(_commandedLead);
 
             if (_phase != Phase.Charge || (_tutorial && !_shine))
                 return;
 
-            var hit = _actor.HitboxGlobal;
-            soul = SoulGlobal();
+            var size = 40f * scale;
+            var hit = new Rect2(new Vector2(_headLeftPx, _headY - size * 0.5f), new Vector2(size, size));
             if (hit.End.X < soul.Position.X - 40f * scale)
             {
                 BeginPlayerHit();
@@ -384,15 +432,36 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 BeginPlayerHit();
         }
 
-        private void TrackDeerY(float targetY, float frames)
+        private void LogCharge(float clock)
         {
-            if (_actor == null)
+            if (!ChargeDebugLog || _soul == null || _arena == null)
                 return;
 
-            var current = _actor.HitboxGlobal.GetCenter().Y;
-            var remain = Mathf.Pow(0.6f, frames);
-            _actor.MoveHitboxCenterYTo(targetY + (current - targetY) * remain);
+            var scale = DanmakuOrangeSoulAssets.PixelScale;
+            var soulRight = _poseReady ? SoulGlobal().End.X : 0f;
+            var gapDr = _poseReady ? (_headLeftPx - soulRight) / scale : 0f;
+            var mesh = _actor?.LastMeshX ?? float.NaN;
+            var state = _phase.ToString();
+            if (_slow)
+                state += "/slow";
+            if (_shine)
+                state += "/shine";
+            if (_gated)
+                state += "/gate";
+            if (!_poseReady)
+                state += "/nomeasure";
+
+            GD.Print(
+                "[BBT plow] headX=" + F(_headLeftPx)
+                + " soulX=" + F(soulRight)
+                + " gapDr=" + F(gapDr)
+                + " clock=" + clock.ToString("0.000", CultureInfo.InvariantCulture)
+                + " state=" + state
+                + " meshX=" + (float.IsNaN(mesh) ? "na" : F(mesh))
+                + " via=" + (_actor?.MeasureNote ?? "none"));
         }
+
+        private static string F(float value) => value.ToString("0.0", CultureInfo.InvariantCulture);
 
         private void BeginSlow()
         {
@@ -489,7 +558,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 return;
 
             var soul = SoulGlobal();
-            _actor.MoveHitboxLeftTo(soul.End.X);
+            _headLeftPx = soul.End.X;
             _additional = DanmakuOrangeSoulGameplay.Additional;
             _strong = Mathf.Abs(_additional) > 13f;
             DanmakuOrangeSoulGameplay.ClearDash();
@@ -499,11 +568,11 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _actor.ClearFog();
             _actor.FreeWindupLines();
             DanmakuTensionPoints.AddInternal(12f, _soul.BoundPlayerNetId);
-            var hit = (_actor.HitboxGlobal.GetCenter() + soul.GetCenter()) * 0.5f;
+            var hit = (new Vector2(_headLeftPx, _headY) + soul.GetCenter()) * 0.5f;
             _hits.Play(_room, hit, _strong);
             NGame.Instance?.ScreenShake(_strong ? ShakeStrength.Medium : ShakeStrength.Weak, ShakeDuration.Short);
             _hitstop = _strong ? 8 : 6;
-            _hitstopAnchor = _actor.Body.GlobalPosition;
+            _hitstopJitter = Vector2.Zero;
             _phase = Phase.Hitstop;
             DanmakuOrangeSoulGameplay.Hitstop = true;
             _worldScale = 0f;
@@ -512,22 +581,14 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private void StepHitstop()
         {
-            if (_actor != null && GodotObject.IsInstanceValid(_actor.Body))
-            {
-                var jitter = 4f * DanmakuOrangeSoulAssets.PixelScale;
-                _actor.Body.GlobalPosition = _hitstopAnchor + new Vector2(
-                    _rng.RandfRange(-jitter, jitter),
-                    _rng.RandfRange(-jitter, jitter));
-            }
-
+            var jitter = 4f * DanmakuOrangeSoulAssets.PixelScale;
+            _hitstopJitter = new Vector2(_rng.RandfRange(-jitter, jitter), _rng.RandfRange(-jitter, jitter));
             _hitstop--;
             if (_hitstop > 0)
                 return;
 
             DanmakuOrangeSoulGameplay.Hitstop = false;
-            if (_actor != null && GodotObject.IsInstanceValid(_actor.Body))
-                _actor.Body.GlobalPosition = _hitstopAnchor;
-
+            _hitstopJitter = Vector2.Zero;
             _flash = 8;
             DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1.2f);
             if (_strong)
@@ -633,7 +694,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (_actor == null)
                 return;
 
-            _actor.MoveBy(_recoil);
+            _headLeftPx += _recoil.X;
+            _headY += _recoil.Y;
             var speed = _recoil.Length();
             var next = Mathf.Max(0f, speed - _friction);
             _recoil = speed <= 0.001f ? Vector2.Zero : _recoil / speed * next;
@@ -641,7 +703,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _return = 0;
-            _returnFrom = _actor.Body.GlobalPosition;
+            _returnFromHead = new Vector2(_headLeftPx, _headY);
             _phase = Phase.Return;
         }
 
@@ -652,15 +714,14 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             _return++;
             var t = EaseOut(Mathf.Clamp(_return / 30f, 0f, 1f));
-            if (GodotObject.IsInstanceValid(_actor.Body))
-                _actor.Body.GlobalPosition = _returnFrom.Lerp(_actor.HomeGlobal, t);
+            _headLeftPx = Mathf.Lerp(_returnFromHead.X, _homeHeadLeft, t);
+            _headY = Mathf.Lerp(_returnFromHead.Y, _homeHeadY, t);
 
             if (_return < 30)
                 return;
 
-            if (GodotObject.IsInstanceValid(_actor.Body))
-                _actor.Body.GlobalPosition = _actor.HomeGlobal;
-
+            _headLeftPx = _homeHeadLeft;
+            _headY = _homeHeadY;
             FinishPlow();
             _tail = 0;
             _phase = Phase.Tail;
