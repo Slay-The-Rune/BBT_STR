@@ -182,12 +182,12 @@ internal sealed class DanmakuCeremonialBeastRig
         _lifted = true;
     }
 
-    /// <summary>鹿相对原位的横向位移（往左为负）。纵向不动。</summary>
-    internal void Place(float x)
+    /// <summary>鹿相对原位的横向位移（往左为负）。纵向不动；<paramref name="jitter"/> 只给顿帧抖动用。</summary>
+    internal void Place(float x, Vector2 jitter = default)
     {
         _x = x;
         if (IsValid)
-            _body.GlobalPosition = _homeGlobal + new Vector2(x, 0f);
+            _body.GlobalPosition = _homeGlobal + new Vector2(x, 0f) + jitter;
     }
 
     internal void PlayCharge()
@@ -271,8 +271,8 @@ internal sealed class DanmakuCeremonialBeastRig
                 sy += w * (_boneMatrix[o + 2] * lx + _boneMatrix[o + 3] * ly + _boneMatrix[o + 5]);
             }
 
-            // Spine 骨架 Y 朝上，SpineSprite 本地 Y 朝下。
-            var p = xf * new Vector2(sx, -sy);
+            // spine-godot 启动时 Bone::setYDown(true)：骨骼世界矩阵本来就是 Y 朝下的 SpineSprite 本地坐标，不能再翻。
+            var p = xf * new Vector2(sx, sy);
             _verts[v] = p;
             min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
             max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
@@ -284,8 +284,12 @@ internal sealed class DanmakuCeremonialBeastRig
     }
 
     /// <summary>形状和矩形有没有重叠（矩形是屏幕坐标，扫掠由调用方把矩形拉长）。</summary>
-    internal bool Overlaps(Rect2 rect)
+    internal bool Overlaps(Rect2 rect) => Overlaps(rect, out _);
+
+    /// <summary>同上；<paramref name="tested"/> 是过了包围盒粗筛、真正做了分离轴测试的三角形数，日志用。</summary>
+    internal bool Overlaps(Rect2 rect, out int tested)
     {
+        tested = 0;
         if (!_shapeValid || !_bounds.Intersects(rect, includeBorders: true))
             return false;
 
@@ -295,11 +299,31 @@ internal sealed class DanmakuCeremonialBeastRig
         var tris = DanmakuCeremonialBeastHitShape.Triangles;
         for (var i = 0; i + 2 < tris.Length; i += 3)
         {
-            if (TriangleOverlapsRect(_verts[tris[i]], _verts[tris[i + 1]], _verts[tris[i + 2]], rect))
+            var a = _verts[tris[i]];
+            var b = _verts[tris[i + 1]];
+            var c = _verts[tris[i + 2]];
+            if (Mathf.Max(a.X, Mathf.Max(b.X, c.X)) < rect.Position.X
+                || Mathf.Min(a.X, Mathf.Min(b.X, c.X)) > rect.End.X
+                || Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) < rect.Position.Y
+                || Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)) > rect.End.Y)
+                continue;
+
+            tested++;
+            if (TriangleOverlapsRect(a, b, c, rect))
                 return true;
         }
 
         return false;
+    }
+
+    /// <summary>冻住 / 放开鹿自己的 Spine（顿帧用）。放慢期间别调，放慢由 <see cref="DanmakuWorldSlowMotion"/> 管。</summary>
+    internal void SetSpineTimeScale(float scale)
+    {
+        if (!IsValid)
+            return;
+
+        using var state = _node.Visuals.SpineBody?.TryGetAnimationState();
+        state?.SetTimeScale(scale);
     }
 
     /// <summary>

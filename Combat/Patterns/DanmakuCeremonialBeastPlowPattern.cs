@@ -57,10 +57,42 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float SlowEaseSec = 0.08f;
 
-    /// <summary>放慢后心闪白并转向用的真实时间，结束那一刻变橙魂、交出操作。</summary>
-    private const float WhiteTurnSec = 0.18f;
+    // 红心变橙魂的节奏照建筑师黄魂 CG（Events/ArchitectYellowCg）：闪白 10 帧、停 0.45 秒、转 10 帧、停 14 帧、闪耀（siner 0→42，每秒 52）。
+    // 全部真实时间。闪耀走完那一刻变橙魂、交出操作。
 
-    private const float OrangeFlashSec = 0.3f;
+    private const float FlashWhiteSec = 10f / 30f;
+
+    private const float FlashHoldSec = 0.45f;
+
+    private const float TurnSec = 10f / 30f;
+
+    private const float TurnHoldSec = 14f / 30f;
+
+    private const float ShineSiner = 42f;
+
+    private const float ShineSinerPerSec = 52f;
+
+    private const float ShineRingSpread = 0.38f;
+
+    private const float TurnStartSec = FlashWhiteSec + FlashHoldSec;
+
+    private const float ShineStartSec = TurnStartSec + TurnSec + TurnHoldSec;
+
+    /// <summary>放慢开始到交出操作的真实时间（约 2.39 秒）。</summary>
+    private const float TransformSec = ShineStartSec + ShineSiner / ShineSinerPerSec;
+
+    /// <summary>原作 <c>do_hitstop</c>：强冲刺 8 帧，否则 6 帧。</summary>
+    private const int HitstopFrames = 6;
+
+    private const int StrongHitstopFrames = 8;
+
+    /// <summary>原作强冲刺的门槛：<c>abs(fakecamxspeedadditional) &gt; 13</c>。</summary>
+    private const float StrongDashDr = 13f;
+
+    private const float HitstopJitterPx = 4f * PixelScale;
+
+    /// <summary>心被撞时鹿在接触点开始刹车，这么久内匀减速停下（多走约 70px）。</summary>
+    private const float BrakeSec = 0.12f;
 
     private const float DimAlpha = 0.62f;
 
@@ -74,7 +106,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float AfterHitSec = 0.9f;
 
-    private const float MissOvershootPx = 220f;
 
     private const float ReturnSec = 0.9f;
 
@@ -94,6 +125,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const int BeastZ = DimZ + 10;
 
+    /// <summary>打击特效在暗幕、框和鹿之上。</summary>
     private const int FxZ = DimZ + 12;
 
     private const int PromptZ = DimZ + 20;
@@ -242,8 +274,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
         Charge,
         Slow,
         Released,
+        Hitstop,
         Recoil,
-        PassThrough,
+        Brake,
         Return,
         Done,
     }
@@ -264,6 +297,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
         private readonly int _damage;
 
         private readonly bool _tutorial;
+
+        private readonly DanmakuCeremonialBeastHitFx _hitFx = new();
+
+        private readonly RandomNumberGenerator _rng = new();
 
         private Stage _stage = Stage.Windup;
 
@@ -294,6 +331,20 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private float _fromX;
 
+        private float _brakeSpeed;
+
+        private int _hitstopFrames;
+
+        private bool _strong;
+
+        private Vector2 _jitter;
+
+        private float _jitterClock;
+
+        private bool _turnSoundPlayed;
+
+        private bool _shineSoundPlayed;
+
         private bool _ownsScriptedMotion;
 
         private float _slideTime = -1f;
@@ -302,13 +353,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private Vector2 _slideTo;
 
-        private float _orangeFlashTime = -1f;
-
-        private SoulFlash? _flash;
+        private SoulTransform? _transform;
 
         private DanmakuZHoldPrompt? _prompt;
-
-        private ImpactBurst? _burst;
 
         private DanmakuScreenDim? _dim;
 
@@ -343,6 +390,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _damage = damage;
             _tutorial = tutorial;
             _control = !tutorial;
+            _rng.Randomize();
         }
 
         internal async Task RunAsync()
@@ -358,7 +406,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                     EnsureOrangeFrame();
 
                 var box = _arena.Node.GetGlobalRect();
-                Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
+                Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} transform={TransformSec:0.00}s box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
                 _rig.Lift(BeastZ);
                 _rig.PlayCharge();
                 SfxCmd.Play(PlowSfx);
@@ -435,13 +483,16 @@ internal static class DanmakuCeremonialBeastPlowPattern
                     case Stage.Released:
                         _x -= (ChargeSpeedPx + DashPushPxPerSec()) * dt;
                         break;
+                    case Stage.Hitstop:
+                        TickHitstop(dt);
+                        break;
                     case Stage.Recoil:
                         _x = Mathf.Lerp(_fromX, 0f, EaseOutCubic(_stageTime / KnockbackSec));
                         if (_stageTime >= KnockbackSec + AfterHitSec)
                             SetStage(Stage.Done);
                         break;
-                    case Stage.PassThrough:
-                        _x -= ChargeSpeedPx * dt;
+                    case Stage.Brake:
+                        TickBrake(dt);
                         break;
                     case Stage.Return:
                         _x = Mathf.Lerp(_fromX, 0f, EaseInOutCubic(_stageTime / ReturnSec));
@@ -450,10 +501,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
                         break;
                 }
 
-                _rig.Place(_x);
+                _rig.Place(_x, _stage == Stage.Hitstop ? _jitter : Vector2.Zero);
                 _rig.UpdateShape();
                 if (_controlDue)
-                    GiveControl(heart);
+                    GiveControl();
 
                 switch (_stage)
                 {
@@ -461,19 +512,15 @@ internal static class DanmakuCeremonialBeastPlowPattern
                         CheckSlowTrigger(heart);
                         break;
                     case Stage.Charge or Stage.Slow or Stage.Released when _control:
-                        TestContact(heart);
-                        break;
-                    case Stage.PassThrough:
-                        CheckPassedFar(heart);
+                        TestContact(HeartRect());
                         break;
                 }
 
                 ApplyClock();
                 TickDim(dt);
                 TickSlide(dt);
-                TickFlash(dt);
                 TickPrompt(dt);
-                _burst?.Tick(dt);
+                _hitFx.Tick(dt);
             }
         }
 
@@ -484,7 +531,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
         private void CheckSlowTrigger(Rect2 heart)
         {
             var gap = LeadGap(heart);
-            var travel = _speed * SlowIntegral(WhiteTurnSec);
+            var travel = _speed * SlowIntegral(TransformSec);
             if (gap > DashDistancePx + travel)
                 return;
 
@@ -500,10 +547,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (!_control)
             {
                 _clock = SlowClock(_stageTime);
-                var t = Mathf.Min(_stageTime, WhiteTurnSec);
-                _x = _slowFromX - _slowRemain * (SlowIntegral(t) / SlowIntegral(WhiteTurnSec));
-                _flash?.SetTurn(EaseOutCubic(_stageTime / WhiteTurnSec), TipRight);
-                if (_stageTime >= WhiteTurnSec)
+                var t = Mathf.Min(_stageTime, TransformSec);
+                _x = _slowFromX - _slowRemain * (SlowIntegral(t) / SlowIntegral(TransformSec));
+                TickTransform(_stageTime);
+                if (_stageTime >= TransformSec)
                     _controlDue = true;
                 return;
             }
@@ -513,91 +560,211 @@ internal static class DanmakuCeremonialBeastPlowPattern
             if (!DanmakuOrangeSoulGameplay.IsDashing)
                 return;
 
-            Log($"dash gap={LeadGap(HeartRect()):0.0} t={_runTime:0.00}");
+            Log($"dash gap={LeadGap(HeartRect()):0.0} push={DanmakuOrangeSoulGameplay.DashPushDr:0.0}dr t={_runTime:0.00}");
             RestoreClock();
             _prompt?.Retire();
             SetStage(Stage.Released);
         }
 
-        /// <summary>变身走完：把前缘精确放到闸线上（补掉帧长造成的零头），再变橙魂、交出操作。</summary>
-        private void GiveControl(Rect2 heart)
+        /// <summary>变身的画面和音效，节奏同建筑师黄魂 CG。</summary>
+        private void TickTransform(float t)
+        {
+            _transform?.Apply(t);
+            if (!_turnSoundPlayed && t >= TurnStartSec)
+            {
+                _turnSoundPlayed = true;
+                DanmakuTutorialSounds.PlayNoise();
+            }
+
+            if (!_shineSoundPlayed && t >= ShineStartSec)
+            {
+                _shineSoundPlayed = true;
+                DanmakuCombatSounds.PlayGreatShine(0.8f);
+                DanmakuCombatSounds.PlayGreatShine(1f);
+                DanmakuTutorialSounds.PlayClosetImpact();
+            }
+        }
+
+        /// <summary>变身走完：变橙魂，再把前缘精确放到闸线上（补掉帧长造成的零头），交出操作。</summary>
+        private void GiveControl()
         {
             _controlDue = false;
             BecomeOrange();
-            heart = HeartRect();
+            var heart = HeartRect();
             var before = LeadGap(heart);
             _x += DashDistancePx - before;
             _rig.Place(_x);
             _rig.UpdateShape();
             var after = LeadGap(heart);
-            Log($"control gap={after:0.00} (dash={DashDistancePx:0.00}, before snap {before:0.00}) t={_runTime:0.00}");
+            Log($"control gap={after:0.00} (dash={DashDistancePx:0.00}, before snap {before:0.00}) band={_rig.TryLeadInBand(heart.Position.Y, heart.End.Y, out _)} t={_runTime:0.00}");
         }
 
         /// <summary>
         /// 扫掠判定：这一帧鹿往左走了 s，相当于心相对鹿往右扫了 s，把心的矩形往右拉长 s 再和鹿的网格求交，快也穿不过去。
+        /// 撞上时把鹿退回到刚好碰到的位置，鹿不会再往心里多走。
         /// </summary>
         private void TestContact(Rect2 heart)
         {
             var step = _prevX - _x;
             var swept = step > 0f ? new Rect2(heart.Position, heart.Size + new Vector2(step, 0f)) : heart;
-            if (_rig.Overlaps(swept))
+            if (_rig.Overlaps(swept, out var tested))
             {
-                if (DanmakuOrangeSoulGameplay.IsDashing)
-                    OnRepelled(heart);
+                var dashing = DanmakuOrangeSoulGameplay.IsDashing;
+                var push = DanmakuOrangeSoulGameplay.DashPushDr;
+                var back = FirstContactBackoff(heart, step);
+                _x += back;
+                _rig.Place(_x);
+                _rig.UpdateShape();
+                var lead = _rig.TryLeadInBand(heart.Position.Y, heart.End.Y, out var bandLead) ? bandLead : _rig.Bounds.Position.X;
+                var center = heart.GetCenter();
+                // 原作 last_hit_x = mean(敌人 x + 20, 心 x + 10)：敌人前缘往里 20 DR 像素和心中心的中点。
+                var point = new Vector2((lead + 20f * PixelScale + center.X) * 0.5f, center.Y);
+                Log($"hit dashing={dashing} push={push:0.0}dr step={step:0.0} back={back:0.0} tested={tested} lead={lead:0.0} heart=({heart.Position.X:0.0},{heart.Position.Y:0.0} {heart.Size.X:0}x{heart.Size.Y:0}) point=({point.X:0.0},{point.Y:0.0}) t={_runTime:0.00}");
+                if (dashing)
+                    OnRepelled(point, push);
                 else
-                    OnStruck(heart);
+                    OnStruck();
                 return;
             }
 
             if (_rig.Bounds.End.X < heart.Position.X)
             {
-                Log($"passed without contact heartY={heart.GetCenter().Y:0.0} beastY=({_rig.Bounds.Position.Y:0}..{_rig.Bounds.End.Y:0})");
+                Log($"miss passed without contact tested={tested} heart=({heart.Position.X:0.0},{heart.Position.Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0}..{_rig.Bounds.End.X:0},{_rig.Bounds.End.Y:0})");
                 EndSlowPresentation();
-                SetStage(Stage.PassThrough);
+                BeginBrake(ChargeSpeedPx);
             }
         }
 
-        private void CheckPassedFar(Rect2 heart)
+        /// <summary>
+        /// 这一帧鹿从 <c>x + step</c> 走到 <c>x</c>，找第一次碰到心时离当前位置还差多少（≥0）。
+        /// 鹿只平移，等价于把心往左挪同样的距离再测；先 16 段粗找，再二分 8 次。
+        /// </summary>
+        private float FirstContactBackoff(Rect2 heart, float step)
         {
-            if (_rig.Bounds.End.X > heart.Position.X - MissOvershootPx && _rig.Bounds.End.X > 0f)
-                return;
+            if (step <= 0f)
+                return 0f;
 
-            _fromX = _x;
-            _rig.PlayEndCharge();
-            SetStage(Stage.Return);
+            const int samples = 16;
+            var free = step;
+            var hit = -1f;
+            for (var k = 0; k <= samples; k++)
+            {
+                var d = step * (1f - k / (float)samples);
+                if (OverlapsAtBackoff(heart, d))
+                {
+                    hit = d;
+                    break;
+                }
+
+                free = d;
+            }
+
+            if (hit < 0f)
+                return 0f;
+
+            for (var i = 0; i < 8 && free - hit > 0.25f; i++)
+            {
+                var mid = (free + hit) * 0.5f;
+                if (OverlapsAtBackoff(heart, mid))
+                    hit = mid;
+                else
+                    free = mid;
+            }
+
+            return hit;
         }
 
-        private void OnRepelled(Rect2 heart)
+        private bool OverlapsAtBackoff(Rect2 heart, float backoff) =>
+            _rig.Overlaps(new Rect2(heart.Position - new Vector2(backoff, 0f), heart.Size));
+
+        /// <summary>
+        /// 冲刺撞开：照原作 <c>do_hit_event</c> 出特效、<c>snd_swing</c>，鹿播原版受伤，顿帧 6/8 帧（心和鹿都停住，鹿抖），
+        /// 顿帧完 <c>snd_punchheavythunder</c>（音高 1.2），强冲刺再加 <c>snd_parry_fast_nodelay</c>，然后弹回。
+        /// </summary>
+        private void OnRepelled(Vector2 point, float pushDr)
         {
-            Log($"repelled gap={LeadGap(heart):0.0} t={_runTime:0.00}");
             _fromX = _x;
+            _strong = pushDr > StrongDashDr;
             EndSlowPresentation();
             _rig.PlayHurt();
-            DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1f);
+            _rig.SetSpineTimeScale(0f);
+            DanmakuOrangeSoulSounds.PlayCue("snd_swing", 1f, 1f);
+            if (NCombatRoom.Instance is { } room)
+                _hitFx.Play(room, point, _strong, FxZ);
+
+            NGame.Instance?.ScreenShake(_strong ? ShakeStrength.Medium : ShakeStrength.Weak, ShakeDuration.Short);
+            _hitstopFrames = _strong ? StrongHitstopFrames : HitstopFrames;
+            _jitterClock = 0f;
+            DanmakuOrangeSoulGameplay.Hitstop = true;
+            SetStage(Stage.Hitstop);
+            Log($"repelled strong={_strong} hitstop={_hitstopFrames}f");
+        }
+
+        private void TickHitstop(float dt)
+        {
+            _jitterClock += dt;
+            if (_jitterClock >= 1f / DanmakuOrangeSoulGameplay.LogicFps)
+            {
+                _jitterClock = 0f;
+                _jitter = new Vector2(
+                    _rng.RandfRange(-HitstopJitterPx, HitstopJitterPx),
+                    _rng.RandfRange(-HitstopJitterPx, HitstopJitterPx));
+            }
+
+            if (_stageTime < _hitstopFrames / DanmakuOrangeSoulGameplay.LogicFps)
+                return;
+
+            _jitter = Vector2.Zero;
+            DanmakuOrangeSoulGameplay.Hitstop = false;
+            _rig.SetSpineTimeScale(1f);
+            DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1.2f);
+            if (_strong)
+                DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
             SfxCmd.Play(PlowEndSfx);
-            NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
-            SpawnBurst(new Vector2(heart.End.X, heart.GetCenter().Y));
             if (_tutorial)
                 ExpandToOrangeBox();
             SetStage(Stage.Recoil);
         }
 
-        private void OnStruck(Rect2 heart)
+        /// <summary>没冲刺被撞：扣血，鹿就在接触点开始刹车（原版收步动画），停下后退回原位。</summary>
+        private void OnStruck()
         {
-            Log($"struck damage={_damage} gap={LeadGap(heart):0.0} t={_runTime:0.00}");
+            Log($"struck damage={_damage} t={_runTime:0.00}");
             EndSlowPresentation();
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
+            DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
             _hitTask = DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _damage);
-            SetStage(Stage.PassThrough);
+            BeginBrake(ChargeSpeedPx);
         }
 
-        /// <summary>放慢开始：心闪白、全屏压暗（框和心抬到暗幕上面）、场景里会动的东西记下来准备放慢。</summary>
+        private void BeginBrake(float speed)
+        {
+            _brakeSpeed = speed;
+            _rig.PlayEndCharge();
+            SetStage(Stage.Brake);
+        }
+
+        private void TickBrake(float dt)
+        {
+            var u = Mathf.Clamp(_stageTime / BrakeSec, 0f, 1f);
+            _x -= _brakeSpeed * (1f - u) * dt;
+            if (u < 1f)
+                return;
+
+            _fromX = _x;
+            SetStage(Stage.Return);
+        }
+
+        /// <summary>放慢开始：心开始变身、全屏压暗（框和心抬到暗幕上面）、场景里会动的东西记下来准备放慢。</summary>
         private void BeginSlowPresentation()
         {
             DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
-            _flash = SoulFlash.Create(_soul);
-            if (_flash != null)
+            _transform = SoulTransform.Create(_soul);
+            if (_transform != null)
+            {
                 _soul.SetBuiltinSpriteVisible(false);
+                _transform.Apply(0f);
+            }
 
             var room = NCombatRoom.Instance;
             if (room == null)
@@ -611,7 +778,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             Log($"slowmo captured={_slow.Count}");
         }
 
-        /// <summary>闪白转完那一刻：切橙魂、交出操作、出 Z 提示。心的位置不变。</summary>
+        /// <summary>闪耀走完那一刻：切橙魂、交出操作、出 Z 提示。心的位置不变。</summary>
         private void BecomeOrange()
         {
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
@@ -623,8 +790,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
             CenterOrangeInOpeningBox();
-            _flash?.SwitchToOrange();
-            _orangeFlashTime = 0f;
+            _transform?.Free();
+            _transform = null;
             _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
             PlacePrompt();
             _control = true;
@@ -745,21 +912,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _ownsScriptedMotion = false;
         }
 
-        private void TickFlash(float dt)
-        {
-            if (_flash == null || _orangeFlashTime < 0f)
-                return;
-
-            _orangeFlashTime += dt;
-            var u = _orangeFlashTime / OrangeFlashSec;
-            _flash.SetOrangeFade(u);
-            if (u < 1f)
-                return;
-
-            _flash.Free();
-            _flash = null;
-        }
-
         private void TickPrompt(float dt)
         {
             if (_prompt == null)
@@ -783,12 +935,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _prompt.SetAnchorGlobal(new Vector2(
                 box.GetCenter().X,
                 box.Position.Y - PromptGapPx - DanmakuZHoldPrompt.KeyHalfHeight));
-        }
-
-        private void SpawnBurst(Vector2 global)
-        {
-            _burst?.Free();
-            _burst = ImpactBurst.Create(_arena.GetSoulTransitionParent(), global);
         }
 
         private float DashPushPxPerSec() =>
@@ -830,13 +976,15 @@ internal static class DanmakuCeremonialBeastPlowPattern
         {
             RestoreClock();
             FreeDim();
+            DanmakuOrangeSoulGameplay.Hitstop = false;
+            if (_stage == Stage.Hitstop)
+                _rig.SetSpineTimeScale(1f);
             _rig.Restore();
             _prompt?.Free();
             _prompt = null;
-            _flash?.Free();
-            _flash = null;
-            _burst?.Free();
-            _burst = null;
+            _transform?.Free();
+            _transform = null;
+            _hitFx.Clear();
             if (GodotObject.IsInstanceValid(_soul.Node))
             {
                 if (_ownsScriptedMotion)
@@ -859,163 +1007,146 @@ internal static class DanmakuCeremonialBeastPlowPattern
             return GodotObject.IsInstanceValid(node) && node.IsInsideTree();
         }
     }
-    /// <summary>心的白色剪影：先盖住红心闪白并转向，变橙魂时换成橙心剪影再淡掉。挂在心节点下，跟着心走。</summary>
-    private sealed class SoulFlash
+
+    /// <summary>
+    /// 红心变橙魂的画面，挂在心节点下跟着心走，节奏同建筑师黄魂 CG：
+    /// 红心闪白淡回（10 帧）→ 停 → 转成尖头朝右（10 帧）→ 停 → 换成橙心，两圈橙心光环一快一慢往外扩、淡掉（<c>great_shine</c>）。
+    /// </summary>
+    private sealed class SoulTransform
     {
-        private readonly TextureRect _overlay;
+        private readonly TextureRect _heart;
 
-        private SoulFlash(TextureRect overlay) => _overlay = overlay;
+        private readonly ShaderMaterial _material;
 
-        internal static SoulFlash? Create(DanmakuSoul soul)
+        private readonly TextureRect? _ringFast;
+
+        private readonly TextureRect? _ringSlow;
+
+        private readonly Texture2D? _orange;
+
+        private bool _shining;
+
+        private SoulTransform(TextureRect heart, ShaderMaterial material, TextureRect? ringFast, TextureRect? ringSlow, Texture2D? orange)
+        {
+            _heart = heart;
+            _material = material;
+            _ringFast = ringFast;
+            _ringSlow = ringSlow;
+            _orange = orange;
+        }
+
+        internal static SoulTransform? Create(DanmakuSoul soul)
         {
             if (!soul.TryGetSpriteTexture(out var texture) || texture == null)
                 return null;
 
-            var overlay = new TextureRect
+            var material = new ShaderMaterial { Shader = WhiteMixShader };
+            material.SetShaderParameter("white", 1f);
+            var heart = MakeRect(soul, texture, 10, material);
+            Fit(heart, texture.GetSize());
+            var orange = DanmakuOrangeSoulAssets.HeartWhite(0);
+            TextureRect? ringFast = null;
+            TextureRect? ringSlow = null;
+            if (orange != null)
             {
-                Name = "PlowWhiteFlash",
+                ringSlow = MakeRect(soul, orange, 11, null);
+                ringFast = MakeRect(soul, orange, 12, null);
+                Fit(ringSlow, Vector2.One * HeartHalfPx * 2f);
+                Fit(ringFast, Vector2.One * HeartHalfPx * 2f);
+                ringSlow.Visible = false;
+                ringFast.Visible = false;
+            }
+
+            return new SoulTransform(heart, material, ringFast, ringSlow, orange);
+        }
+
+        /// <summary><paramref name="t"/> 是变身开始后的真实秒数。</summary>
+        internal void Apply(float t)
+        {
+            if (!GodotObject.IsInstanceValid(_heart))
+                return;
+
+            if (t < ShineStartSec)
+            {
+                _material.SetShaderParameter("white", Mathf.Clamp(1f - t / FlashWhiteSec, 0f, 1f));
+                var turn = Mathf.Clamp((t - TurnStartSec) / TurnSec, 0f, 1f);
+                _heart.Rotation = Mathf.Lerp(0f, TipRight, EaseOutCubic(turn));
+                return;
+            }
+
+            if (!_shining)
+            {
+                _shining = true;
+                if (_orange != null)
+                {
+                    _heart.Texture = _orange;
+                    _heart.Material = null;
+                    _heart.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
+                    _heart.Rotation = 0f;
+                    _heart.SelfModulate = DanmakuOrangeSoulAssets.GmOrange;
+                    Fit(_heart, Vector2.One * HeartHalfPx * 2f);
+                }
+            }
+
+            var siner = Mathf.Min((t - ShineStartSec) * ShineSinerPerSec, ShineSiner);
+            Ring(_ringFast, 1f + (siner / 4f - 1f) * ShineRingSpread, 1.6f - siner / 16f, siner < ShineSiner);
+            Ring(_ringSlow, 1f + (siner / 8f - 1f) * ShineRingSpread, 1.6f - siner / 24f, siner < ShineSiner);
+        }
+
+        internal void Free()
+        {
+            foreach (var node in new Node?[] { _heart, _ringFast, _ringSlow })
+            {
+                if (node != null && GodotObject.IsInstanceValid(node))
+                    node.QueueFree();
+            }
+        }
+
+        private static void Ring(TextureRect? ring, float scale, float alpha, bool visible)
+        {
+            if (ring == null || !GodotObject.IsInstanceValid(ring))
+                return;
+
+            ring.Visible = visible && alpha > 0f;
+            ring.Scale = Vector2.One * scale;
+            ring.Modulate = DanmakuOrangeSoulAssets.GmOrange with { A = Mathf.Clamp(alpha, 0f, 1f) };
+        }
+
+        private static TextureRect MakeRect(DanmakuSoul soul, Texture2D texture, int z, Material? material)
+        {
+            var rect = new TextureRect
+            {
+                Name = "PlowSoulTransform",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Texture = texture,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.Scale,
-                Material = new ShaderMaterial { Shader = WhiteShader },
-                ZIndex = 10,
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                Material = material,
+                ZIndex = z,
             };
-            soul.Node.AddChildSafely(overlay);
-            var flash = new SoulFlash(overlay);
-            flash.Fit(texture.GetSize());
-            return flash;
+            soul.Node.AddChildSafely(rect);
+            return rect;
         }
 
-        internal void SetTurn(float t, float targetRotation)
+        private static void Fit(TextureRect rect, Vector2 size)
         {
-            if (!GodotObject.IsInstanceValid(_overlay))
-                return;
-
-            _overlay.Rotation = Mathf.Lerp(0f, targetRotation, t);
-            _overlay.Scale = Vector2.One * (1f + 0.18f * Mathf.Sin(Mathf.Clamp(t, 0f, 1f) * Mathf.Pi));
+            rect.Size = size;
+            rect.PivotOffset = size * 0.5f;
+            rect.Position = DanmakuSoul.HitboxSize * 0.5f - size * 0.5f;
         }
 
-        internal void SwitchToOrange()
-        {
-            if (!GodotObject.IsInstanceValid(_overlay))
-                return;
-
-            var heart = DanmakuOrangeSoulAssets.HeartWhite(0);
-            if (heart != null)
-                _overlay.Texture = heart;
-
-            _overlay.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
-            _overlay.Rotation = 0f;
-            _overlay.Scale = Vector2.One;
-            Fit(Vector2.One * HeartHalfPx * 2f);
-        }
-
-        internal void SetOrangeFade(float u)
-        {
-            if (!GodotObject.IsInstanceValid(_overlay))
-                return;
-
-            u = Mathf.Clamp(u, 0f, 1f);
-            _overlay.Modulate = Colors.White with { A = 1f - u };
-            _overlay.Scale = Vector2.One * (1f + 0.25f * EaseOutCubic(u));
-        }
-
-        internal void Free()
-        {
-            if (GodotObject.IsInstanceValid(_overlay))
-                _overlay.QueueFree();
-        }
-
-        private void Fit(Vector2 size)
-        {
-            _overlay.Size = size;
-            _overlay.PivotOffset = size * 0.5f;
-            _overlay.Position = DanmakuSoul.HitboxSize * 0.5f - size * 0.5f;
-        }
-
-        private static Shader WhiteShader { get; } = new()
+        private static Shader WhiteMixShader { get; } = new()
         {
             Code =
                 """
                 shader_type canvas_item;
+                uniform float white = 0.0;
                 void fragment() {
-                    float mask = texture(TEXTURE, UV).a;
-                    COLOR = vec4(1.0, 1.0, 1.0, mask * COLOR.a);
+                    vec4 tex = texture(TEXTURE, UV);
+                    COLOR = vec4(mix(tex.rgb, vec3(1.0), clamp(white, 0.0, 1.0)), tex.a) * COLOR;
                 }
                 """,
         };
-    }
-
-    /// <summary>撞上那一下的冲击波，原作 <c>spr_explosive_shockwave</c> 6 帧，2 倍像素。</summary>
-    private sealed class ImpactBurst
-    {
-        private const int FrameCount = 6;
-
-        private const float FrameSec = 0.05f;
-
-        private static readonly Texture2D?[] Frames = new Texture2D?[FrameCount];
-
-        private readonly Sprite2D _sprite;
-
-        private float _time;
-
-        private ImpactBurst(Sprite2D sprite) => _sprite = sprite;
-
-        internal static ImpactBurst? Create(Node parent, Vector2 global)
-        {
-            var first = Frame(0);
-            if (first == null)
-                return null;
-
-            var sprite = new Sprite2D
-            {
-                Name = "PlowImpact",
-                Texture = first,
-                Centered = true,
-                Scale = Vector2.One * PixelScale,
-                ZAsRelative = false,
-                ZIndex = FxZ,
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-            };
-            parent.AddChildSafely(sprite);
-            sprite.GlobalPosition = global;
-            return new ImpactBurst(sprite);
-        }
-
-        internal void Tick(float dt)
-        {
-            if (!GodotObject.IsInstanceValid(_sprite))
-                return;
-
-            _time += dt;
-            var index = (int)(_time / FrameSec);
-            if (index >= FrameCount)
-            {
-                _sprite.Visible = false;
-                return;
-            }
-
-            _sprite.Texture = Frame(index) ?? _sprite.Texture;
-        }
-
-        internal void Free()
-        {
-            if (GodotObject.IsInstanceValid(_sprite))
-                _sprite.QueueFree();
-        }
-
-        private static Texture2D? Frame(int index)
-        {
-            if (Frames[index] is { } cached && GodotObject.IsInstanceValid(cached))
-                return cached;
-
-            var path = $"{DanmakuOrangeSoulAssets.Root}/spr_explosive_shockwave_{index}.png";
-            if (!ResourceLoader.Exists(path))
-                return null;
-
-            Frames[index] = GD.Load<Texture2D>(path);
-            return Frames[index];
-        }
     }
 }

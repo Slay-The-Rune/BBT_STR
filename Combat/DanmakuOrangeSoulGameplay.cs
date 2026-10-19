@@ -170,6 +170,12 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     internal static float WorldTimeScale { get; set; } = 1f;
 
+    /// <summary>
+    /// 顿帧（原作 <c>do_hitstop</c> 给 <c>obj_orangeheart.hitstop</c>）：为真时逻辑步不走，画面停在当前这一帧。
+    /// <see cref="Reset"/> 时清掉。
+    /// </summary>
+    internal static bool Hitstop { get; set; }
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
@@ -197,6 +203,7 @@ internal static class DanmakuOrangeSoulGameplay
         _fakeCamSpeed = 0f;
         _fakeCamStep = 0f;
         WorldTimeScale = 1f;
+        Hitstop = false;
         _canCharge = true;
         _canMoveVertically = true;
         _drawAfterimages = true;
@@ -246,6 +253,12 @@ internal static class DanmakuOrangeSoulGameplay
         Ensure(soul);
         soul.GrazeAppear.SetLyingFlat(true);
         DanmakuGraze.SetLyingFlat(true);
+
+        if (Hitstop)
+        {
+            Present(soul, Mathf.Clamp(_accum / StepSeconds, 0f, 1f));
+            return;
+        }
 
         _accum += (float)delta;
         var steps = 0;
