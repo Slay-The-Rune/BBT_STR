@@ -41,18 +41,7 @@ internal sealed class DanmakuScreenDim
         if (!GodotObject.IsInstanceValid(_rect))
             return;
 
-        var viewport = _rect.GetViewport();
-        if (viewport != null)
-        {
-            var toCanvas = viewport.GetCanvasTransform().AffineInverse();
-            var visible = viewport.GetVisibleRect();
-            var a = toCanvas * visible.Position;
-            var b = toCanvas * visible.End;
-            var topLeft = new Vector2(Mathf.Min(a.X, b.X), Mathf.Min(a.Y, b.Y)) - Vector2.One * BleedPx;
-            var size = (b - a).Abs() + Vector2.One * BleedPx * 2f;
-            _rect.Position = topLeft;
-            _rect.Size = size;
-        }
+        DanmakuViewportFit.Fit(_rect, BleedPx);
 
         _rect.Color = new Color(0f, 0f, 0f, Mathf.Clamp(alpha, 0f, 1f));
         _rect.Visible = alpha > 0.001f;
