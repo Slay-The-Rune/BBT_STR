@@ -21,6 +21,9 @@ internal static class DanmakuOrangeSoulScroll
 
     private static Vector2 _builtSize;
 
+    /// <summary>灰杆整体透明度（仪式兽框拉开后淡入用），默认 1。</summary>
+    internal static float Alpha { get; set; } = 1f;
+
     internal static void Tick(Control interior, float cameraDr)
     {
         if (!GodotObject.IsInstanceValid(interior))
@@ -30,6 +33,8 @@ internal static class DanmakuOrangeSoulScroll
         }
 
         Ensure(interior);
+        if (_root != null && GodotObject.IsInstanceValid(_root))
+            _root.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(Alpha, 0f, 1f));
         LayoutLines(cameraDr, interior.Size);
     }
 

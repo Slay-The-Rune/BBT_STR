@@ -302,6 +302,7 @@ internal static class DanmakuArenaHost
             return;
 
         _arena.ResetLayoutOffset();
+        _arena.ClearFrameOverrides();
         _arena.SetOrangeFrame(false);
 
         if (DanmakuOrangeSoulGameplay.IsActive)
@@ -406,7 +407,8 @@ internal static class DanmakuArenaHost
     }
 
     /// <summary>
-    /// 回合中途换成橙魂扁框（仪式兽被撞开那一下）。尺寸、下移和层级与开框时的橙魂分支一致，立即生效不做动画。
+    /// 回合中途换成橙魂扁框（仪式兽被撞开那一下）。尺寸、下移和层级与开框时的橙魂分支一致，立即生效；
+    /// 要动画就先用 <see cref="DanmakuArena.SetTweenFrame"/> 补到目标尺寸和位置再调这里收尾。
     /// 调用前应已经把魂色切成橙魂。
     /// </summary>
     internal static void ExpandToOrangeFrame()
@@ -416,6 +418,7 @@ internal static class DanmakuArenaHost
 
         ClearRequestedOuterSize();
         _arena.ResetLayoutOffset();
+        _arena.ClearFrameOverrides();
         _arena.SetOrangeFrame(true);
         _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
         _arena.ApplyOrangeSoulDownOffset();

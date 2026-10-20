@@ -64,6 +64,21 @@ internal sealed partial class DanmakuArena
 
     private bool _orangeFrameApplied;
 
+    /// <summary>补间时临时指定的边框粗细（方框 12 → 橙魂 6）；null 时按框型。</summary>
+    private float? _thicknessOverride;
+
+    /// <summary>右边绿边打开的程度：0 完整，1 全开。中间时从中点往上下两端缩回。</summary>
+    private float _rightOpen;
+
+    /// <summary>补间时左边绿边的透明度。</summary>
+    private float _leftAlpha = 1f;
+
+    private ColorRect? _splitTop;
+
+    private ColorRect? _splitBottom;
+
+    private float FrameThickness => _thicknessOverride ?? (_orangeFrame ? OrangeBorderThickness : BorderWidth);
+
     internal Control Node { get; }
 
     /// <summary>当前外框尺寸（宽×高）。</summary>
@@ -382,6 +397,8 @@ internal sealed partial class DanmakuArena
     /// <summary>绿框边宽（半框切开时与默认框一致）。</summary>
     internal static float FrameBorderWidth => BorderWidth;
 
+    internal static float OrangeFrameBorderWidth => OrangeBorderThickness;
+
     internal static Color FrameGreen => GreenBorder;
 
     internal static Color FrameInteriorFill => InteriorFill;
@@ -501,6 +518,13 @@ internal sealed partial class DanmakuArena
             ApplyOuterSizeToNodes();
         }
 
+        ConfigureContentBounds();
+        _layoutViewportInitialized = false;
+        SyncLayoutToViewport();
+    }
+
+    private void ConfigureContentBounds()
+    {
         var playableBounds = new Rect2(Vector2.Zero, _interior.Size);
         foreach (var soul in _souls.Values)
         {
@@ -512,9 +536,6 @@ internal sealed partial class DanmakuArena
 
         if (_bulletField != null && GodotObject.IsInstanceValid(_bulletField.Node))
             _bulletField.ConfigureBounds(BulletCoordinateBounds);
-
-        _layoutViewportInitialized = false;
-        SyncLayoutToViewport();
     }
 
     /// <summary>设置外框尺寸。</summary>
@@ -534,8 +555,8 @@ internal sealed partial class DanmakuArena
             ApplyBorderRectSizes(border, _outerWidth, _outerHeight);
         }
 
-        var thickness = _orangeFrame ? OrangeBorderThickness : BorderWidth;
-        var insetX = _orangeFrame ? 0f : BorderWidth;
+        var thickness = FrameThickness;
+        var insetX = _orangeFrame ? 0f : thickness;
         _interior.Position = new Vector2(insetX, thickness);
         _interior.Size = new Vector2(_outerWidth - insetX * 2f, _outerHeight - thickness * 2f);
         if (_orangeFrame)
@@ -549,11 +570,104 @@ internal sealed partial class DanmakuArena
 
         SetSideBordersVisible(!_orangeFrame);
         _orangeFrameApplied = _orangeFrame;
+        ApplyEdgeOverrides();
+    }
+
+    /// <summary>
+    /// 打开 / 合上右边绿边（仪式兽开局小框，橙魂冲出去那一下）。0 完整，1 全开；
+    /// 中间值时右边分成上下两截，从中点往两端缩回。橙魂扁框本来就没有左右边，不受影响。
+    /// </summary>
+    internal void SetRightEdgeOpen(float open)
+    {
+        _rightOpen = Mathf.Clamp(open, 0f, 1f);
+        ApplyEdgeOverrides();
+    }
+
+    internal float RightEdgeOpen => _rightOpen;
+
+    /// <summary>
+    /// 补间里的一帧：外框尺寸、左上角（房间坐标）、边框粗细、左边透明度一次设好，灵魂边界和弹场坐标跟着更新。
+    /// 不改框型；补间结束后由调用方切到目标框型并 <see cref="ClearFrameOverrides"/>。
+    /// </summary>
+    internal void SetTweenFrame(Vector2 size, Vector2 topLeft, float thickness, float leftAlpha)
+    {
+        _thicknessOverride = thickness;
+        _leftAlpha = Mathf.Clamp(leftAlpha, 0f, 1f);
+        _outerWidth = Mathf.Max(thickness * 2f + 1f, size.X);
+        _outerHeight = Mathf.Max(thickness * 2f + 1f, size.Y);
+        ApplyOuterSizeToNodes();
+        ConfigureContentBounds();
+        LayoutOffset = topLeft - ComputeDefaultLayoutPosition(ResolveViewportSize(), _outerWidth, _outerHeight);
+        if (Node.IsInsideTree())
+            UpdatePositionFromLayoutOffset(ResolveViewportSize());
+    }
+
+    /// <summary>清掉补间和开边留下的临时状态（粗细、左边透明度、右边开口）。</summary>
+    internal void ClearFrameOverrides()
+    {
+        _thicknessOverride = null;
+        _leftAlpha = 1f;
+        _rightOpen = 0f;
+        ApplyEdgeOverrides();
+    }
+
+    /// <summary>橙魂扁框按 <paramref name="size"/> 摆好后的左上角（房间坐标），与 <see cref="ApplyOrangeSoulDownOffset"/> 同一套下移。</summary>
+    internal Vector2 ComputeOrangeFrameTopLeft(Vector2 size)
+    {
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, size.X, size.Y);
+        var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - size.Y;
+        return defaultPos + new Vector2(0f, Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown)));
+    }
+
+    private void ApplyEdgeOverrides()
+    {
+        if (Node.GetNodeOrNull<Control>("Border") is not { } border || border.GetChildCount() < 4)
+            return;
+
+        var square = !_orangeFrame;
+        if (border.GetChild(2) is CanvasItem left)
+            left.Modulate = new Color(1f, 1f, 1f, square ? _leftAlpha : 1f);
+        if (border.GetChild(3) is CanvasItem right)
+            right.Visible = square && _rightOpen <= 0f;
+
+        var split = square && _rightOpen > 0f && _rightOpen < 1f;
+        if (!split)
+        {
+            if (_splitTop != null && GodotObject.IsInstanceValid(_splitTop))
+                _splitTop.Visible = false;
+            if (_splitBottom != null && GodotObject.IsInstanceValid(_splitBottom))
+                _splitBottom.Visible = false;
+            return;
+        }
+
+        if (_splitTop == null || !GodotObject.IsInstanceValid(_splitTop))
+        {
+            _splitTop = CreateBorderRect(0f, 0f, 1f, 1f);
+            _splitTop.Name = "RightSplitTop";
+            border.AddChildSafely(_splitTop);
+        }
+
+        if (_splitBottom == null || !GodotObject.IsInstanceValid(_splitBottom))
+        {
+            _splitBottom = CreateBorderRect(0f, 0f, 1f, 1f);
+            _splitBottom.Name = "RightSplitBottom";
+            border.AddChildSafely(_splitBottom);
+        }
+
+        var t = FrameThickness;
+        var half = Mathf.Max(t, _outerHeight * 0.5f * (1f - _rightOpen));
+        _splitTop.Visible = true;
+        _splitTop.Position = new Vector2(_outerWidth - t, 0f);
+        _splitTop.Size = new Vector2(t, half);
+        _splitBottom.Visible = true;
+        _splitBottom.Position = new Vector2(_outerWidth - t, _outerHeight - half);
+        _splitBottom.Size = new Vector2(t, half);
     }
 
     private void ApplyBorderRectSizes(Control border, float width, float height)
     {
-        var thickness = _orangeFrame ? OrangeBorderThickness : BorderWidth;
+        var thickness = FrameThickness;
         if (border.GetNodeOrNull<Control>("Top") is { } top)
         {
             top.Position = Vector2.Zero;

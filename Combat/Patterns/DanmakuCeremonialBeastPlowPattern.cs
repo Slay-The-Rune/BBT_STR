@@ -107,9 +107,24 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float KnockbackSec = 0.5f;
 
-    private const float SoulSlideSec = 0.22f;
+    /// <summary>原作脚本按 30 帧/秒数帧；框的补间、开边、灰杆淡入都按真实时间换算。</summary>
+    private const float DrFps = 30f;
 
-    private const float AfterHitSec = 0.9f;
+    private const float ExpandWidthFrames = 12f;
+
+    private const float ExpandSettleFrames = 4f;
+
+    private const float ExpandHeightOvershoot = 1.1f;
+
+    private const float ExpandSec = (ExpandWidthFrames + ExpandSettleFrames) / DrFps;
+
+    private const float BarsDelayFrames = 16f;
+
+    private const float BarsFadeFrames = 30f;
+
+    private const float GapFrames = 4f;
+
+    private const float AfterHitSec = 1.1f;
 
 
     private const float ReturnSec = 0.9f;
@@ -352,11 +367,28 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         private bool _ownsScriptedMotion;
 
-        private float _slideTime = -1f;
+        private float _expandTime = -1f;
 
-        private Vector2 _slideFrom;
+        private Vector2 _expandFromSize;
 
-        private Vector2 _slideTo;
+        private Vector2 _expandFromTopLeft;
+
+        private Vector2 _expandToSize;
+
+        private Vector2 _expandToTopLeft;
+
+        /// <summary>小框里为了让心居中给可活动范围加的平移，补间时随宽度收掉。</summary>
+        private Vector2 _expandShift;
+
+        private float _barsTime = -1f;
+
+        private float _gapTime = -1f;
+
+        private bool _gapOpening;
+
+        private float _gapFrom;
+
+        private float _dimOutSec = DimOutSec;
 
         private SoulTransform? _transform;
 
@@ -521,8 +553,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 }
 
                 ApplyClock();
+                TickGap(dt);
+                TickExpand(dt);
+                TickBars(dt);
                 TickDim(dt);
-                TickSlide(dt);
                 TickPrompt(dt);
                 _hitFx.Tick(dt);
             }
@@ -594,6 +628,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             Log($"dash gap={LeadGap(HeartRect()):0.0} push={DanmakuOrangeSoulGameplay.DashPushDr:0.0}dr t={_runTime:0.00}");
             RestoreClock();
             _prompt?.Retire();
+            OpenRightEdge(true);
             SetStage(Stage.Released);
         }
 
@@ -680,6 +715,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             {
                 Log($"miss passed without contact tested={tested} heart=({heart.Position.X:0.0},{heart.Position.Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0}..{_rig.Bounds.End.X:0},{_rig.Bounds.End.Y:0})");
                 EndSlowPresentation();
+                OpenRightEdge(false);
                 BeginBrake(ChargeSpeedPx);
             }
         }
@@ -735,6 +771,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _fromX = _x;
             _strong = pushDr > StrongDashDr;
             EndSlowPresentation();
+            // 教学里暗幕留到框拉开时一起淡出。
+            if (_tutorial)
+                _dimFading = false;
             _rig.PlayHurt();
             _rig.SetSpineTimeScale(0f);
             DanmakuOrangeSoulSounds.PlayCue("snd_swing", 1f, 1f);
@@ -780,6 +819,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
         {
             Log($"struck damage={_damage} t={_runTime:0.00}");
             EndSlowPresentation();
+            OpenRightEdge(false);
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
             _hitTask = DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _damage);
@@ -839,6 +879,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
             CenterOrangeInOpeningBox();
+            // 小框里不铺灰杆，框拉开后再淡入。
+            if (_tutorial)
+                DanmakuOrangeSoulScroll.Alpha = 0f;
             _transform?.Free();
             _transform = null;
             _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
@@ -892,7 +935,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _dimWeight = _dimFading
-                ? _dimWeight - dt / DimOutSec
+                ? _dimWeight - dt / _dimOutSec
                 : Mathf.Min(1f, _dimWeight + dt / DimInSec);
             if (_dimFading && _dimWeight <= 0f)
             {
@@ -930,37 +973,128 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _arena.Node.ZAsRelative = _arenaZRelative;
         }
 
-        /// <summary>框立刻拉成橙魂扁框。心从原来的屏幕位置滑到扁框里的出生点，滑的时候不跑心的逻辑。</summary>
+        /// <summary>
+        /// 撞开后框拉成橙魂扁框，照原作的节奏补间（30 帧/秒）：宽度和位置 12 帧缓出，高度同时冲到 1.1 倍、再 4 帧回落；
+        /// 边框从方框 12px 渐变到橙魂 6px，左边淡掉（右边早已打开），暗幕同步淡出；灰杆 16 帧后 30 帧淡入。
+        /// 心跟着框走：每帧按当前框重放到橙魂出生点，小框里为居中做的平移随宽度一起收掉。补间期间不跑心的移动。
+        /// </summary>
         private void ExpandToOrangeBox()
         {
-            var fromGlobal = _soul.Node.GlobalPosition;
-            DanmakuArenaHost.ExpandToOrangeFrame();
-            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-            _slideTo = _soul.Node.Position;
-            _soul.Node.GlobalPosition = fromGlobal;
-            _slideFrom = _soul.Node.Position;
+            _expandFromSize = _arena.OuterSize;
+            _expandFromTopLeft = _arena.Node.Position;
+            _expandToSize = _arena.ComputeOrangeSoulOuterSize();
+            _expandToTopLeft = _arena.ComputeOrangeFrameTopLeft(_expandToSize);
+            _expandShift = _soul.PlayableBounds.Position;
+            if (_arena.RightEdgeOpen < 1f)
+                OpenRightEdge(true);
             _soul.ScriptedMotion = true;
             _ownsScriptedMotion = true;
-            _slideTime = 0f;
-            Log($"expand outer={_arena.OuterSize.X:0}x{_arena.OuterSize.Y:0}");
+            _expandTime = 0f;
+            _barsTime = 0f;
+            DanmakuOrangeSoulScroll.Alpha = 0f;
+            _dimFading = true;
+            _dimOutSec = ExpandSec;
+            Log($"expand from={_expandFromSize.X:0}x{_expandFromSize.Y:0} to={_expandToSize.X:0}x{_expandToSize.Y:0}");
         }
 
-        private void TickSlide(float dt)
+        private void TickExpand(float dt)
         {
-            if (_slideTime < 0f || !GodotObject.IsInstanceValid(_soul.Node))
+            if (_expandTime < 0f || !GodotObject.IsInstanceValid(_arena.Node))
                 return;
 
-            _slideTime += dt;
-            var u = _slideTime / SoulSlideSec;
-            _soul.Node.Position = _slideFrom.Lerp(_slideTo, EaseOutCubic(u));
-            if (u < 1f)
+            _expandTime += dt;
+            var f = _expandTime * DrFps;
+            if (f >= ExpandWidthFrames + ExpandSettleFrames)
+            {
+                FinishExpand();
                 return;
+            }
 
-            _slideTime = -1f;
-            _soul.ScriptedMotion = false;
-            _ownsScriptedMotion = false;
+            var uw = EaseOutCubic(f / ExpandWidthFrames);
+            var peakH = _expandToSize.Y * ExpandHeightOvershoot;
+            var height = f < ExpandWidthFrames
+                ? Mathf.Lerp(_expandFromSize.Y, peakH, uw)
+                : Mathf.Lerp(peakH, _expandToSize.Y, Mathf.SmoothStep(0f, 1f, (f - ExpandWidthFrames) / ExpandSettleFrames));
+            var size = new Vector2(Mathf.Lerp(_expandFromSize.X, _expandToSize.X, uw), height);
+            var fromCenter = _expandFromTopLeft + _expandFromSize * 0.5f;
+            var toCenter = _expandToTopLeft + _expandToSize * 0.5f;
+            var center = fromCenter.Lerp(toCenter, uw);
+            var thickness = Mathf.Lerp(DanmakuArena.FrameBorderWidth, DanmakuArena.OrangeFrameBorderWidth, uw);
+            _arena.SetTweenFrame(size, center - size * 0.5f, thickness, 1f - uw);
+            PlaceSoulInFrame(_expandShift * (1f - uw));
         }
 
+        /// <summary>补间收尾：切成真正的橙魂扁框（层级修正一并做），心放回出生点，交还心的移动。</summary>
+        private void FinishExpand()
+        {
+            if (_expandTime < 0f)
+                return;
+
+            _expandTime = -1f;
+            DanmakuArenaHost.ExpandToOrangeFrame();
+            PlaceSoulInFrame(Vector2.Zero);
+            if (_ownsScriptedMotion && GodotObject.IsInstanceValid(_soul.Node))
+            {
+                _soul.ScriptedMotion = false;
+                _ownsScriptedMotion = false;
+            }
+
+            Log($"expanded outer={_arena.OuterSize.X:0}x{_arena.OuterSize.Y:0}");
+        }
+
+        private void PlaceSoulInFrame(Vector2 shift)
+        {
+            if (!GodotObject.IsInstanceValid(_soul.Node))
+                return;
+
+            if (shift != Vector2.Zero)
+            {
+                var bounds = _soul.PlayableBounds;
+                _soul.ConfigurePlayableBounds(new Rect2(bounds.Position + shift, bounds.Size));
+            }
+
+            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
+        }
+
+        /// <summary>灰杆在框拉开 16 帧后用 30 帧淡入。</summary>
+        private void TickBars(float dt)
+        {
+            if (_barsTime < 0f)
+                return;
+
+            _barsTime += dt;
+            var f = _barsTime * DrFps;
+            DanmakuOrangeSoulScroll.Alpha = Mathf.Clamp((f - BarsDelayFrames) / BarsFadeFrames, 0f, 1f);
+            if (f >= BarsDelayFrames + BarsFadeFrames)
+                _barsTime = -1f;
+        }
+
+        /// <summary>开局小框的右边：橙魂冲出去时 4 帧从中间往上下两端缩开；没撞开（被撞 / 擦过）再 4 帧合上。</summary>
+        private void OpenRightEdge(bool open)
+        {
+            if (!_tutorial || _gapOpening == open && _gapTime >= 0f)
+                return;
+
+            if (!open && _arena.RightEdgeOpen <= 0f)
+                return;
+
+            _gapOpening = open;
+            _gapFrom = _arena.RightEdgeOpen;
+            _gapTime = 0f;
+            Log($"edge {(open ? "open" : "close")}");
+        }
+
+        private void TickGap(float dt)
+        {
+            if (_gapTime < 0f || !GodotObject.IsInstanceValid(_arena.Node))
+                return;
+
+            _gapTime += dt;
+            var u = Mathf.Clamp(_gapTime * DrFps / GapFrames, 0f, 1f);
+            _arena.SetRightEdgeOpen(Mathf.Lerp(_gapFrom, _gapOpening ? 1f : 0f, EaseOutCubic(u)));
+            if (u >= 1f)
+                _gapTime = -1f;
+        }
         private void TickPrompt(float dt)
         {
             if (_prompt == null)
@@ -1024,6 +1158,10 @@ internal static class DanmakuCeremonialBeastPlowPattern
         private void Cleanup()
         {
             RestoreClock();
+            FinishExpand();
+            DanmakuOrangeSoulScroll.Alpha = 1f;
+            if (GodotObject.IsInstanceValid(_arena.Node))
+                _arena.ClearFrameOverrides();
             FreeDim();
             DanmakuOrangeSoulGameplay.Hitstop = false;
             if (_stage == Stage.Hitstop)
