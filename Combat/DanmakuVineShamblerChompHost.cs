@@ -164,6 +164,16 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         DanmakuVineShamblerGraspingVinesBullet.SnapRootsToEdge(_arena.BulletField, _poly);
     }
 
+    /// <summary>灵魂撞上框边时把描边闪一下，和咬中的那下同一套。</summary>
+    internal void FlashBorder()
+    {
+        if (_disposed)
+            return;
+
+        _borderFlash = 1f;
+        Tick(0f);
+    }
+
     /// <summary>
     /// 挥击已经开播。框先停一停，再只朝逆时针拧：起手慢，冲过落点。
     /// 弹簧往回荡的那一段是顺时针，不跟着走，停在逆时针最远的角度。
