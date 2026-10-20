@@ -107,7 +107,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float KnockbackSec = 0.5f;
 
-    /// <summary>原作脚本按 30 帧/秒数帧；框的补间、开边、灰杆淡入都按真实时间换算。</summary>
+    /// <summary>原作脚本按 30 帧/秒数帧；框的补间、开边都按真实时间换算。</summary>
     private const float DrFps = 30f;
 
     private const float ExpandWidthFrames = 12f;
@@ -118,9 +118,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     private const float ExpandSec = (ExpandWidthFrames + ExpandSettleFrames) / DrFps;
 
-    private const float BarsDelayFrames = 16f;
-
-    private const float BarsFadeFrames = 30f;
 
     private const float GapFrames = 4f;
 
@@ -380,8 +377,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
         /// <summary>小框里为了让心居中给可活动范围加的平移，补间时随宽度收掉。</summary>
         private Vector2 _expandShift;
 
-        private float _barsTime = -1f;
-
         private float _gapTime = -1f;
 
         private bool _gapOpening;
@@ -555,7 +550,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
                 ApplyClock();
                 TickGap(dt);
                 TickExpand(dt);
-                TickBars(dt);
                 TickDim(dt);
                 TickPrompt(dt);
                 _hitFx.Tick(dt);
@@ -879,7 +873,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
             CenterOrangeInOpeningBox();
-            // 小框里不铺灰杆，框拉开后再淡入。
+            // 小框里不铺灰杆，框拉成扁框后再从右边滚进来。
             if (_tutorial)
                 DanmakuOrangeSoulScroll.Alpha = 0f;
             _transform?.Free();
@@ -975,7 +969,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
         /// <summary>
         /// 撞开后框拉成橙魂扁框，照原作的节奏补间（30 帧/秒）：宽度和位置 12 帧缓出，高度同时冲到 1.1 倍、再 4 帧回落；
-        /// 边框从方框 12px 渐变到橙魂 6px，左边淡掉（右边早已打开），暗幕同步淡出；灰杆 16 帧后 30 帧淡入。
+        /// 边框从方框 12px 渐变到橙魂 6px，左边淡掉（右边早已打开），暗幕同步淡出；拉完灰杆从右边随滚屏铺进来。
         /// 心跟着框走：每帧按当前框重放到橙魂出生点，小框里为居中做的平移随宽度一起收掉。补间期间不跑心的移动。
         /// </summary>
         private void ExpandToOrangeBox()
@@ -990,7 +984,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _soul.ScriptedMotion = true;
             _ownsScriptedMotion = true;
             _expandTime = 0f;
-            _barsTime = 0f;
             DanmakuOrangeSoulScroll.Alpha = 0f;
             _dimFading = true;
             _dimOutSec = ExpandSec;
@@ -1033,6 +1026,8 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _expandTime = -1f;
             DanmakuArenaHost.ExpandToOrangeFrame();
             PlaceSoulInFrame(Vector2.Zero);
+            DanmakuOrangeSoulScroll.Restart();
+            DanmakuOrangeSoulScroll.Alpha = 1f;
             if (_ownsScriptedMotion && GodotObject.IsInstanceValid(_soul.Node))
             {
                 _soul.ScriptedMotion = false;
@@ -1054,19 +1049,6 @@ internal static class DanmakuCeremonialBeastPlowPattern
             }
 
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-        }
-
-        /// <summary>灰杆在框拉开 16 帧后用 30 帧淡入。</summary>
-        private void TickBars(float dt)
-        {
-            if (_barsTime < 0f)
-                return;
-
-            _barsTime += dt;
-            var f = _barsTime * DrFps;
-            DanmakuOrangeSoulScroll.Alpha = Mathf.Clamp((f - BarsDelayFrames) / BarsFadeFrames, 0f, 1f);
-            if (f >= BarsDelayFrames + BarsFadeFrames)
-                _barsTime = -1f;
         }
 
         /// <summary>开局小框的右边：橙魂冲出去时 4 帧从中间往上下两端缩开；没撞开（被撞 / 擦过）再 4 帧合上。</summary>

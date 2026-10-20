@@ -11,7 +11,8 @@ internal static class DanmakuOrangeSoulAssets
     internal const string Root = "res://BBT_STR/images/danmaku/soul/orange";
 
     /// <summary>GameMaker <c>c_orange</c>（<c>#FF8000</c>）。白心乘这个颜色。</summary>
-    internal static readonly Color GmOrange = Color.Color8(255, 128, 0);
+    /// <summary>GameMaker <c>c_orange</c> = 4235519（BGR 0x40A0FF），即 RGB(255, 160, 64)。原作心和残影的 <c>image_blend</c>。</summary>
+    internal static readonly Color GmOrange = Color.Color8(255, 160, 64);
 
     /// <summary>GameMaker <c>c_yellow</c>。</summary>
     internal static readonly Color GmYellow = Color.Color8(255, 255, 0);

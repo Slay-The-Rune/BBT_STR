@@ -24,6 +24,14 @@ internal static class DanmakuOrangeSoulScroll
     /// <summary>灰杆整体透明度（仪式兽框拉开后淡入用），默认 1。</summary>
     internal static float Alpha { get; set; } = 1f;
 
+    /// <summary>
+    /// 开场时的镜头位置（DR 单位）。杆只有开场后从右边界外被滚屏带进来的才画，框从右往左铺满，
+    /// 速度就是正常滚屏，不会突然冒出来。null = 下一次 Tick 记下。
+    /// </summary>
+    private static float? _entryCameraDr;
+
+    private static bool _entryDone;
+
     internal static void Tick(Control interior, float cameraDr)
     {
         if (!GodotObject.IsInstanceValid(interior))
@@ -39,6 +47,19 @@ internal static class DanmakuOrangeSoulScroll
     }
 
     internal static void Clear()
+    {
+        DestroyNodes();
+        Restart();
+    }
+
+    /// <summary>重新从右边铺进来（仪式兽框拉成扁框后用）。</summary>
+    internal static void Restart()
+    {
+        _entryCameraDr = null;
+        _entryDone = false;
+    }
+
+    private static void DestroyNodes()
     {
         if (_root != null && GodotObject.IsInstanceValid(_root))
             _root.QueueFree();
@@ -59,7 +80,7 @@ internal static class DanmakuOrangeSoulScroll
         if (!rebuild)
             return;
 
-        Clear();
+        DestroyNodes();
         var root = new Control
         {
             Name = "OrangeSoulScroll",
@@ -130,13 +151,21 @@ internal static class DanmakuOrangeSoulScroll
         var cameraPx = cameraDr * PixelsPerDr(view.X);
         var shift = -Mathf.PosMod(-cameraPx, spacing);
         var width = RodWidth(view.X);
+        // 进场前沿：开场时在右边界，之后和杆同速往左。前沿左边的杆开场时就在框里，不画；右边的是滚进来的。
+        _entryCameraDr ??= cameraDr;
+        var front = _entryDone ? float.MinValue : view.X - (_entryCameraDr.Value - cameraDr) * PixelsPerDr(view.X);
+        if (front < -spacing * 2f)
+            _entryDone = true;
+
         for (var i = 0; i < count; i++)
         {
             if (_lines.GetChild(i) is not TextureRect rect)
                 continue;
 
+            var x = shift + i * spacing - spacing;
             rect.Size = new Vector2(width, Mathf.Max(1f, view.Y));
-            rect.Position = new Vector2(shift + i * spacing - spacing, 0f);
+            rect.Position = new Vector2(x, 0f);
+            rect.Visible = _entryDone || x >= front - 0.5f;
         }
     }
 

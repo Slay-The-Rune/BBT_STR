@@ -300,7 +300,8 @@ internal static class DanmakuOrangeSoulGameplay
         soul.Node.AddChildSafely(_fxRoot);
 
         _shadow = MakeRect(_fxRoot, "Shadow", -4);
-        for (var i = 0; i < TrailCount; i++)
+        // 原作从最旧的 a=9 画到最新的 a=0，新的盖在旧的上面：同层级按加入顺序画，所以倒着建。
+        for (var i = TrailCount - 1; i >= 0; i--)
             Trails[i] = MakeRect(_fxRoot, $"Trail{i}", -3);
         for (var i = 0; i < Orbs.Length; i++)
             Orbs[i] = MakeRect(_fxRoot, $"Charge{i}", -2);
