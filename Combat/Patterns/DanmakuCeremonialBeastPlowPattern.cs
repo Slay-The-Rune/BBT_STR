@@ -21,12 +21,16 @@ namespace BBT_STR.Combat.Patterns;
 /// </para>
 /// <para><c>d=1</c>：开局就是橙魂扁框，鹿冲一次，撞上与弹回同上。</para>
 /// <para>
+/// <c>d=2</c> 连撞：开场框、黑幕、灰杆和橙色都走 <c>d=1</c> 这套，不重做。
+/// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。
+/// </para>
+/// <para>
 /// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
 /// 放慢用本 pattern 自己的时钟：鹿的位移、场上所有 Spine / 粒子、框内滚屏都按它走；心的 30 帧逻辑、蓄力、按键提示照常。
 /// 碰撞用鹿真实画出来的网格，逐帧扫掠。
 /// </para>
 /// </summary>
-internal static class DanmakuCeremonialBeastPlowPattern
+internal static partial class DanmakuCeremonialBeastPlowPattern
 {
     internal const int PatternId = 61;
 
@@ -93,6 +97,9 @@ internal static class DanmakuCeremonialBeastPlowPattern
 
     /// <summary>原作强冲刺的门槛：<c>abs(fakecamxspeedadditional) &gt; 13</c>。</summary>
     private const float StrongDashDr = 13f;
+
+    /// <summary>拼刀成功给的 TP。d=0、d=1、d=2 一样，跟冲刺蓄了多少无关。</summary>
+    private const float ParryTpPercent = 6f;
 
     private const float HitstopJitterPx = 4f * PixelScale;
 
@@ -764,6 +771,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
         {
             _fromX = _x;
             _strong = pushDr > StrongDashDr;
+            DanmakuTensionPoints.AddPercent(ParryTpPercent, _soul.BoundPlayerNetId);
             EndSlowPresentation();
             // 教学里暗幕留到框拉开时一起淡出。
             if (_tutorial)
@@ -779,7 +787,7 @@ internal static class DanmakuCeremonialBeastPlowPattern
             _jitterClock = 0f;
             DanmakuOrangeSoulGameplay.Hitstop = true;
             SetStage(Stage.Hitstop);
-            Log($"repelled strong={_strong} hitstop={_hitstopFrames}f");
+            Log($"repelled strong={_strong} hitstop={_hitstopFrames}f tp=+{ParryTpPercent:0}%");
         }
 
         private void TickHitstop(float dt)

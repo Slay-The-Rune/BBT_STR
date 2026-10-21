@@ -105,5 +105,6 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuOrangeSoulTestPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuOrangeSoulTestPattern.RunAsync));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty0Async));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 2, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty2Async));
     }
 }
