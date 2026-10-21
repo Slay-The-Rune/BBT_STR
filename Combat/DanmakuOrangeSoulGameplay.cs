@@ -176,6 +176,12 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     internal static bool Hitstop { get; set; }
 
+    /// <summary>
+    /// 撞上敌人时叠在锁定横向上的击退（橙魂节点像素，往左为负；和心贴图同一套，不乘像素缩放）。
+    /// 横向仍由 <c>chargetype = 1</c> 锁住，这里只加受击位移。<see cref="Reset"/> 清掉。
+    /// </summary>
+    internal static float HitShiftX { get; private set; }
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
@@ -204,6 +210,7 @@ internal static class DanmakuOrangeSoulGameplay
         _fakeCamStep = 0f;
         WorldTimeScale = 1f;
         Hitstop = false;
+        HitShiftX = 0f;
         _canCharge = true;
         _canMoveVertically = true;
         _drawAfterimages = true;
@@ -775,10 +782,41 @@ internal static class DanmakuOrangeSoulGameplay
         soul.Node.Position = node;
     }
 
+    /// <summary>
+    /// 撞上时打断冲刺，照 floweryjarona：清掉 dash / 蓄力，心可以马上再蓄。
+    /// 不改移动速度、蓄力上限这些参数。
+    /// </summary>
+    internal static void InterruptCharge()
+    {
+        if (!IsActive)
+            return;
+
+        DanmakuOrangeSoulSounds.StopChargeLoop();
+        _chargeCon = 0;
+        _chargeTimer = 0f;
+        _dashState = 0;
+        _dashing = false;
+        _dashTimer = 0f;
+        _additional = 0f;
+        _heartCooldown = 0f;
+        _stopDashBuffer = 0f;
+        _glowTimer = 0f;
+    }
+
+    /// <summary>写下 <see cref="HitShiftX"/> 并立刻改心的位置，同一帧的碰撞能读到击退。</summary>
+    internal static void SetHitShiftX(DanmakuSoul soul, float pixels)
+    {
+        HitShiftX = pixels;
+        if (!IsActive || !GodotObject.IsInstanceValid(soul.Node) || soul.ScriptedMotion)
+            return;
+
+        WritePosition(soul);
+    }
+
     private static void WritePosition(DanmakuSoul soul)
     {
         if (_chargeType == 1)
-            soul.Node.Position = new Vector2(LockedX(soul), _nodeY);
+            soul.Node.Position = new Vector2(LockedX(soul) + HitShiftX, _nodeY);
     }
 
     private static float LockedX(DanmakuSoul soul) =>

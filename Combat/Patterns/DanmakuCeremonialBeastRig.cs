@@ -12,7 +12,7 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// 横冲直撞里的鹿：位置、动画、碰撞形状。
 /// <para>
-/// 位置：鹿的 Spine 节点只按 <see cref="Place"/> 给的一个横向位移搬，纵向和原位一样。
+/// 位置：鹿的 Spine 节点按 <see cref="Place"/> 搬。d=0 / d=1 只给横向，纵向留在原位；d=2 连撞另给纵向。
 /// </para>
 /// <para>
 /// 动画：照原版播 <c>Plow</c>（冲撞）、<c>PlowHit</c>（受伤）、<c>EndPlow</c>（收步）。
@@ -100,6 +100,8 @@ internal sealed class DanmakuCeremonialBeastRig
     private bool _lifted;
 
     private float _x;
+
+    private float _y;
 
     private Rect2 _bounds;
 
@@ -197,12 +199,18 @@ internal sealed class DanmakuCeremonialBeastRig
         _lifted = true;
     }
 
-    /// <summary>鹿相对原位的横向位移（往左为负）。纵向不动；<paramref name="jitter"/> 只给顿帧抖动用。</summary>
-    internal void Place(float x, Vector2 jitter = default)
+    /// <summary>
+    /// 鹿相对原位的位移。往左为负。<paramref name="jitter"/> 只给顿帧抖动用。
+    /// 不传 <paramref name="y"/> 时纵向保持原位（d=0 / d=1）。d=2 连撞用 <paramref name="y"/> 跟灵魂高度。
+    /// </summary>
+    internal void Place(float x, Vector2 jitter = default) => Place(x, 0f, jitter);
+
+    internal void Place(float x, float y, Vector2 jitter = default)
     {
         _x = x;
+        _y = y;
         if (IsValid)
-            _body.GlobalPosition = _homeGlobal + new Vector2(x, 0f) + jitter;
+            _body.GlobalPosition = _homeGlobal + new Vector2(x, y) + jitter;
     }
 
     /// <summary>闪白（0 原色，1 接近纯白），冲之前的警告用。</summary>
@@ -247,7 +255,7 @@ internal sealed class DanmakuCeremonialBeastRig
         var xf = _body.GetGlobalTransform();
         if (!UsesSkeletonShape)
         {
-            var r = new Rect2(_homeGlobal + new Vector2(_x, 0f) + _fallbackRect.Position, _fallbackRect.Size);
+            var r = new Rect2(_homeGlobal + new Vector2(_x, _y) + _fallbackRect.Position, _fallbackRect.Size);
             _bounds = r;
             _shapeValid = true;
             RedrawDebug();
@@ -412,6 +420,7 @@ internal sealed class DanmakuCeremonialBeastRig
         }
 
         _x = 0f;
+        _y = 0f;
         _body.GlobalPosition = _homeGlobal;
         _body.Modulate = _homeModulate;
         if (_lifted)
