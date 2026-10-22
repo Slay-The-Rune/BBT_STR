@@ -47,6 +47,13 @@ internal sealed partial class DanmakuArena
     /// <summary>橙魂扁框的上下绿边。左右绿边藏到屏幕外，线本身要比默认方框细。</summary>
     private const float OrangeBorderThickness = 6f;
 
+    /// <summary>
+    /// 橙魂战斗区竖向高度，DR 像素。原作控制器约 180，上下间距再拉大 33%（×1.33 → 239.4）。
+    /// 屏幕像素再乘 <see cref="DanmakuOrangeSoulAssets.PixelScale"/>（2）：内高 360 → 478.8。
+    /// 上下边宽不乘这系数。左右宽度另算，也不乘。
+    /// </summary>
+    private const float OrangeInteriorHeightDr = 180f * 1.33f;
+
     private const float MinOuterSize = BorderWidth * 2f + 64f;
 
     private static readonly Color GreenBorder = new("00ff00");
@@ -434,13 +441,13 @@ internal sealed partial class DanmakuArena
 
     /// <summary>
     /// 橙魂战斗框：宽等于视口（原作 <c>image_xscale = camerawidth / 75</c>，左右绿边落到屏幕外），
-    /// 高按控制器里约 180px 的战斗区乘心的 2 倍像素。
+    /// 高是 <see cref="OrangeInteriorHeightDr"/> 乘心的 2 倍像素，再加上两条橙框边。
     /// </summary>
     internal Vector2 ComputeOrangeSoulOuterSize()
     {
         var viewport = ResolveViewportSize();
         var width = Mathf.Max(viewport.X, MinOuterSize);
-        var interiorH = 180f * DanmakuOrangeSoulAssets.PixelScale;
+        var interiorH = OrangeInteriorHeightDr * DanmakuOrangeSoulAssets.PixelScale;
         var height = interiorH + OrangeBorderThickness * 2f;
         var maxH = Mathf.Max(OrangeBorderThickness * 2f + 120f, viewport.Y - HandReservedBottomPx - 16f);
         height = Mathf.Clamp(height, OrangeBorderThickness * 2f + 120f, maxH);
