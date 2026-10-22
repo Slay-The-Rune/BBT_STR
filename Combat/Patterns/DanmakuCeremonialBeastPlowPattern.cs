@@ -19,10 +19,10 @@ namespace BBT_STR.Combat.Patterns;
 /// 心闪白、转成尖头朝右、变橙魂，框上方出现长按 Z 提示。变完交出操作的那一刻，前缘离心正好是一次满蓄冲刺的距离。
 /// 橙魂冲刺撞上鹿：鹿播原版受伤动画被弹回原位，框立刻拉成橙魂扁框。一直不冲刺，鹿会慢慢顶上来，按意图伤害打中。
 /// </para>
-/// <para><c>d=1</c>：开局就是橙魂扁框，鹿冲一次，撞上与弹回同上。</para>
+/// <para><c>d=1</c>：开局就是橙魂扁框，鹿冲一次，撞上与弹回同上。冲之前闪白，每下闪到最白播一次 <c>snd_bell</c>。</para>
 /// <para>
 /// <c>d=2</c> 连撞：开场框、黑幕、灰杆和橙色都走 <c>d=1</c> 这套，不重做。
-/// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。
+/// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。每次冲完先回到开场站位。
 /// </para>
 /// <para>
 /// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
@@ -292,6 +292,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         return t < 0.5f ? 4f * t * t * t : 1f - Mathf.Pow(-2f * t + 2f, 3f) * 0.5f;
     }
 
+    /// <summary>
+    /// 闪白那一拍播 <c>audios/sounds/snd_bell</c>，和这招里其它原作音效同一条 <see cref="DanmakuOrangeSoulSounds.PlayCue"/>。
+    /// 每下一次，音量 1、音高 1。
+    /// </summary>
+    private static void PlayFlashBell() => DanmakuOrangeSoulSounds.PlayCue("snd_bell", 1f, 1f);
+
     private enum Stage
     {
         Windup,
@@ -349,6 +355,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private bool _controlDue;
 
         private bool _chargeStarted;
+
+        /// <summary><c>d=1</c> 警告闪白已经响过几下。</summary>
+        private int _warnBellsPlayed;
 
         /// <summary>放慢开始时前缘到闸线还差的距离；变身期间按时钟积分把这段路走完。</summary>
         private float _slowRemain;
@@ -570,13 +579,14 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             SfxCmd.Play(PlowSfx);
         }
 
-        /// <summary><c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，再扬身 <see cref="WindupSec"/>，然后冲。</summary>
+        /// <summary><c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，每下闪到最白播一次 <c>snd_bell</c>，再扬身 <see cref="WindupSec"/>，然后冲。</summary>
         private void TickWindup()
         {
             if (!_chargeStarted)
             {
                 var u = Mathf.Clamp(_stageTime / WarnSec, 0f, 1f);
                 _rig.SetFlash(Mathf.Abs(Mathf.Sin(u * WarnFlashes * Mathf.Pi)));
+                PlayDueWarnBells();
                 if (_stageTime < WarnSec)
                     return;
 
@@ -589,6 +599,18 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             if (_stageTime >= WindupSec)
                 SetStage(Stage.Charge);
+        }
+
+        /// <summary>两下正弦各在正中最白，到点各响一次。</summary>
+        private void PlayDueWarnBells()
+        {
+            var slice = WarnSec / WarnFlashes;
+            while (_warnBellsPlayed < WarnFlashes
+                   && _stageTime + 0.0001f >= (_warnBellsPlayed + 0.5f) * slice)
+            {
+                _warnBellsPlayed++;
+                PlayFlashBell();
+            }
         }
 
         /// <summary>
