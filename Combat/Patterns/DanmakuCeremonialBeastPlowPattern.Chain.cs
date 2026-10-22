@@ -12,11 +12,11 @@ namespace BBT_STR.Combat.Patterns;
 
 internal static partial class DanmakuCeremonialBeastPlowPattern
 {
-    /// <summary>短拍。15 逻辑帧 = 0.5 秒。</summary>
-    private const int ChainShortFrames = 15;
+    /// <summary>短拍。10 逻辑帧 ≈ 0.333 秒（15×0.65 = 9.75，取 10）。</summary>
+    private const int ChainShortFrames = 10;
 
-    /// <summary>长拍。23 逻辑帧（45/2 = 22.5，取 23；23/30 秒）。</summary>
-    private const int ChainLongFrames = 23;
+    /// <summary>长拍。15 逻辑帧 = 0.5 秒（23×0.65 = 14.95，取 15）。</summary>
+    private const int ChainLongFrames = 15;
 
     /// <summary>
     /// 预告和接触共用的节奏「短、短、长、短」。
