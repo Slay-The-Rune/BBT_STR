@@ -12,11 +12,11 @@ namespace BBT_STR.Combat.Patterns;
 
 internal static partial class DanmakuCeremonialBeastPlowPattern
 {
-    /// <summary>原作 30 帧 = 1 秒。短拍。</summary>
-    private const int ChainShortFrames = 30;
+    /// <summary>短拍。15 逻辑帧 = 0.5 秒。</summary>
+    private const int ChainShortFrames = 15;
 
-    /// <summary>长拍。1.5 秒。</summary>
-    private const int ChainLongFrames = 45;
+    /// <summary>长拍。23 逻辑帧（45/2 = 22.5，取 23；23/30 秒）。</summary>
+    private const int ChainLongFrames = 23;
 
     /// <summary>
     /// 预告和接触共用的节奏「短、短、长、短」。
@@ -32,7 +32,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// <summary>一下闪白从亮到灭的帧数。间隔另算，峰和峰之间是上面的节拍。</summary>
     private const int ChainFlashPulseFrames = 8;
 
-    /// <summary>最后一次闪白的起点之后，再隔这么多帧才开始第一次起手。</summary>
+    /// <summary>最后一次闪白的起点之后，再隔一个长拍才开始第一次起手。</summary>
     private const int ChainAfterFlashFrames = ChainLongFrames;
 
     /// <summary>拼刀失败：原作 <c>timer = -14</c>，约 0.47 秒后才重新等待、起手。这一拍因此变长。</summary>
