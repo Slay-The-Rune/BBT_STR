@@ -122,7 +122,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// <summary>
     /// d=2 连撞。开场不改框：橙魂扁框、黑幕、灰杆、橙色都是进弹幕阶段时已经铺好的。
     /// 鹿先原地闪白（每下最白时 <c>snd_bell</c>），再按接触节拍冲四次。拼刀只看接触那一瞬间在不在冲刺。
-    /// 每一次冲完，拼上后的击退或没拼上的弹回都先缓回开场站位，再开始下一次起手。赶不上节拍就顺延。
+    /// 没拼上立刻播收步（刹停，<c>EndPlow</c>），再弹回、缓回开场站位；这段不要停在 <c>plow</c> 奔跑循环里。
+    /// 拼上仍是受伤顿帧。每一次冲完都先回到开场站位，再开始下一次起手。赶不上节拍就顺延。
     /// </summary>
     private sealed class ChainRun
     {
@@ -203,6 +204,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         /// <summary>缓回原位之后还要再起手。最后一下是 false，缓完就结束。</summary>
         private bool _returnThenWindup;
+
+        /// <summary>这次失败已经播过收步。缓回时再触发会把 <c>plow_end</c> 重播一遍。</summary>
+        private bool _failBrakePlayed;
 
         private int _flashBellsPlayed;
 
@@ -459,6 +463,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _y = 0f;
             _bounceDr = 0f;
             _bounceDebt = 0f;
+            _failBrakePlayed = false;
             _windupStartedAt = _time;
             _moveAt = moveAt;
             _rig.SetFlash(0f);
@@ -497,7 +502,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _bounceDr = 0f;
             _bounceDebt = 0f;
             if (endChargeAnim)
-                _rig.PlayEndCharge();
+                PlayFailBrake();
 
             _returnFromX = _x;
             _returnFromY = _y;
@@ -526,7 +531,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 }
 
                 if (_failGate >= 0f)
-                    _rig.PlayEndCharge();
+                    PlayFailBrake();
 
                 _phase = Phase.Done;
                 Log($"chain done t={_time:0.00} (home)");
@@ -650,6 +655,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _failGate = -1f;
             ScheduleNext();
             _strong = pushDr > StrongDashDr;
+            _failBrakePlayed = false;
             DanmakuTensionPoints.AddPercent(ParryTpPercent, _soul.BoundPlayerNetId);
             _rig.PlayHurt();
             FreezeSpine();
@@ -678,11 +684,24 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _bounceDebt = 0f;
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
+            // 接触当帧就收步。弹回和缓回都接着这段；留在 plow 里，根位移被清掉，看起来就是退回去原地跑步。
+            // 成功路径是 PlowHit，不走这里。InterruptCharge / 心的击退只动橙魂，不清这下触发。
+            PlayFailBrake();
             _hits.Add(DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _failDamage));
             BeginSoulKick();
             _phase = Phase.Recover;
             _phaseTime = 0f;
             Log($"chain fail hspeed={_bounceDr:0.00} gate={_failGate:0.00} damage={_failDamage}");
+        }
+
+        /// <summary>失败收步只触发一次。缓回再调也不会把 <c>plow_end</c> 掐掉重来。</summary>
+        private void PlayFailBrake()
+        {
+            if (_failBrakePlayed)
+                return;
+
+            _failBrakePlayed = true;
+            _rig.PlayEndCharge();
         }
 
         private void ScheduleNext(float extra = 0f)
