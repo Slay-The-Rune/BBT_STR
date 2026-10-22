@@ -47,13 +47,15 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     private const float ChainBounceFrictionDr = 0.65f;
 
     /// <summary>
-    /// 拼刀成功后的小段击退，DR 像素，往入场一侧。
-    /// 短拍 1 秒扣掉顿帧（顿帧停表）之后，还要放得下这段击退、0.6 秒起手和这一小段路。
-    /// 80 DR 像素大约 0.13 秒冲完。框装不下就缩短，不算出框，也不拉回开场原位。
+    /// 拼刀成功后的小段击退，DR 像素，往入场一侧（往右）。
+    /// 不越过开场原位，右边也不再多出框。击退停住之后再缓回开场站位，下一次起手从原位开始。
     /// </summary>
     private const float ChainRepelDr = 80f;
 
     private const int ChainRepelFrames = 8;
+
+    /// <summary>已经在开场站位上（屏幕像素）。不用再缓一次。</summary>
+    private const float ChainHomeEpsilonPx = 0.75f;
 
     /// <summary>
     /// 拼刀失败时灵魂往左击退，橙魂节点像素（和 40px 的心贴图同一套，不乘 <see cref="PixelScale"/>，也不是 DR 像素）。
@@ -119,7 +121,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     /// <summary>
     /// d=2 连撞。开场不改框：橙魂扁框、黑幕、灰杆、橙色都是进弹幕阶段时已经铺好的。
-    /// 鹿先原地闪白，再按接触节拍冲四次。拼刀只看接触那一瞬间在不在冲刺。
+    /// 鹿先原地闪白（每下最白时 <c>snd_bell</c>），再按接触节拍冲四次。拼刀只看接触那一瞬间在不在冲刺。
+    /// 每一次冲完，拼上后的击退或没拼上的弹回都先缓回开场站位，再开始下一次起手。赶不上节拍就顺延。
     /// </summary>
     private sealed class ChainRun
     {
@@ -197,6 +200,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private int _hitstopFrames;
 
         private bool _strong;
+
+        /// <summary>缓回原位之后还要再起手。最后一下是 false，缓完就结束。</summary>
+        private bool _returnThenWindup;
+
+        private int _flashBellsPlayed;
 
         private bool _spineFrozen;
 
@@ -304,6 +312,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             _ = dt;
             _ = heart;
+            PlayDueFlashBells();
             if (_time >= _firstWindupAt)
             {
                 _rig.SetFlash(0f);
@@ -392,43 +401,32 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _x = _repelTo;
-            if (_chargeIndex >= ChainChargeCount)
-                EnterReturn(endChargeAnim: false);
-            else
-                EnterRecover();
+            BeginReturnHome(thenWindup: _chargeIndex < ChainChargeCount && _contactScheduled);
         }
 
         private void TickRecover(float dt, Rect2 heart)
         {
             IntegrateBounce(dt);
-            _rig.Place(_x, _y);
-            _rig.UpdateShape();
-            if (_chargeIndex >= ChainChargeCount)
-            {
-                if (_bounceDr <= 0f && _time >= Math.Max(0f, _failGate))
-                    EnterReturn(endChargeAnim: true);
+            if (_bounceDr > 0f)
+                return;
 
+            var ending = _chargeIndex >= ChainChargeCount || !_contactScheduled;
+            if (!AtHome())
+            {
+                BeginReturnHome(thenWindup: !ending);
                 return;
             }
 
-            if (_time < WindupReadyAt(heart))
-                return;
-
-            var travel = TravelTime(heart);
-            var earliestMove = _failGate >= 0f ? _failGate + WindupSec : _time;
-            var moveAt = _nextContactAt - travel;
-            if (moveAt < earliestMove)
+            if (ending)
             {
-                moveAt = earliestMove;
-                var arrive = moveAt + travel;
-                if (arrive > _nextContactAt + 0.0001f)
-                {
-                    Log($"chain beat slip {arrive - _nextContactAt:0.00}s fail={_failGate >= 0f} travel={travel:0.00} t={_time:0.00}");
-                    _nextContactAt = arrive;
-                }
+                if (_time < Math.Max(0f, _failGate))
+                    return;
+
+                BeginReturnHome(thenWindup: false);
+                return;
             }
 
-            EnterWindup(moveAt);
+            TryStartWindup(heart);
         }
 
         private void TickReturn(float dt)
@@ -440,12 +438,25 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_phaseTime < ReturnSec)
                 return;
 
-            _phase = Phase.Done;
-            Log($"chain done t={_time:0.00}");
+            _x = 0f;
+            _y = 0f;
+            if (!_returnThenWindup)
+            {
+                _phase = Phase.Done;
+                Log($"chain done t={_time:0.00}");
+                return;
+            }
+
+            _returnThenWindup = false;
+            EnterRecover();
+            TryStartWindup(HeartRect());
         }
 
         private void EnterWindup(float moveAt)
         {
+            // 开场站位是位移 (0, 0)。击退和弹回都先回到这里，再扬身。
+            _x = 0f;
+            _y = 0f;
             _bounceDr = 0f;
             _bounceDebt = 0f;
             _windupStartedAt = _time;
@@ -455,7 +466,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             SfxCmd.Play(PlowSfx);
             _phase = Phase.Windup;
             _phaseTime = 0f;
-            Log($"chain windup moveAt={moveAt:0.00} contact={(_contactScheduled ? _nextContactAt : -1f):0.00} x={_x:0.0} t={_time:0.00}");
+            Log($"chain windup moveAt={moveAt:0.00} contact={(_contactScheduled ? _nextContactAt : -1f):0.00} x={_x:0.0} y={_y:0.0} t={_time:0.00}");
         }
 
         private void EnterCharge()
@@ -494,6 +505,79 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _phaseTime = 0f;
         }
 
+        /// <summary>
+        /// 击退或弹回已经停住。还没回到开场站位就缓过去；已经在原位上就等下一次起手，或结束。
+        /// 开场站位是 <see cref="DanmakuCeremonialBeastRig"/> 记的原世界坐标，这里的位移 (0, 0)。
+        /// </summary>
+        private void BeginReturnHome(bool thenWindup)
+        {
+            _bounceDr = 0f;
+            _bounceDebt = 0f;
+            if (AtHome())
+            {
+                _x = 0f;
+                _y = 0f;
+                _returnThenWindup = false;
+                if (thenWindup)
+                {
+                    EnterRecover();
+                    Log($"chain home hold t={_time:0.00}");
+                    return;
+                }
+
+                if (_failGate >= 0f)
+                    _rig.PlayEndCharge();
+
+                _phase = Phase.Done;
+                Log($"chain done t={_time:0.00} (home)");
+                return;
+            }
+
+            _returnThenWindup = thenWindup;
+            Log($"chain home {_x:0.0},{_y:0.0} -> 0,0 windup={thenWindup} t={_time:0.00}");
+            EnterReturn(endChargeAnim: !thenWindup && _failGate >= 0f);
+        }
+
+        /// <summary>
+        /// 人已经在开场站位。起手跑满 <see cref="WindupSec"/>，失败还不能早于恢复闸门。
+        /// 赶不上原先的接触节拍就把这一拍往后推。
+        /// </summary>
+        private bool TryStartWindup(Rect2 heart)
+        {
+            if (_chargeIndex >= ChainChargeCount || !_contactScheduled || !AtHome())
+                return false;
+
+            _x = 0f;
+            _y = 0f;
+            _rig.Place(0f, 0f);
+            _rig.UpdateShape();
+            if (_time + 0.0001f < WindupReadyAt(heart))
+                return false;
+
+            var travel = TravelTime(heart);
+            var earliestMove = _time + WindupSec;
+            if (_failGate >= 0f)
+                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+
+            var moveAt = _nextContactAt - travel;
+            if (moveAt < earliestMove)
+            {
+                moveAt = earliestMove;
+                var arrive = moveAt + travel;
+                if (arrive > _nextContactAt + 0.0001f)
+                {
+                    Log($"chain beat slip {arrive - _nextContactAt:0.00}s fail={_failGate >= 0f} travel={travel:0.00} t={_time:0.00}");
+                    _nextContactAt = arrive;
+                }
+            }
+
+            EnterWindup(moveAt);
+            return true;
+        }
+
+        private bool AtHome() =>
+            Mathf.Abs(_x) <= ChainHomeEpsilonPx && Mathf.Abs(_y) <= ChainHomeEpsilonPx;
+
         /// <summary>这一帧允许开始起手的最早时刻。失败要等满恢复帧。</summary>
         private float WindupReadyAt(Rect2 heart)
         {
@@ -508,11 +592,14 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             return windupAt;
         }
 
-        /// <summary>起手期间高度还在跟，路会变，起冲时刻跟着改。失败时起手必须跑满，赶不上就把这一拍往后推。</summary>
+        /// <summary>起手期间高度还在跟，路会变，起冲时刻跟着改。起手必须跑满，失败还不能早于恢复闸门，赶不上就把这一拍往后推。</summary>
         private void ReplanMove(Rect2 heart)
         {
             var travel = TravelTime(heart);
-            var earliestMove = _failGate >= 0f ? _windupStartedAt + WindupSec : _windupStartedAt;
+            var earliestMove = _windupStartedAt + WindupSec;
+            if (_failGate >= 0f)
+                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+
             var ideal = _nextContactAt - travel;
             if (ideal < earliestMove)
             {
@@ -634,7 +721,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
         }
 
-        /// <summary>击退终点：往右 <see cref="ChainRepelDr"/>，不越过开场原位，右边也不再多出框。</summary>
+        /// <summary>击退终点：往右 <see cref="ChainRepelDr"/>，不越过开场原位，右边也不再多出框。停住后再缓回原位。</summary>
         private float RepelDestination(float fromX)
         {
             var desired = Mathf.Min(0f, fromX + ChainRepelDr * PixelScale);
@@ -722,6 +809,20 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
 
             return weight;
+        }
+
+        /// <summary>每下闪白的正中（最白）各响一次。</summary>
+        private static float ChainFlashPeak(int index) =>
+            ChainFlashOnset(index) + ChainFrameSec(ChainFlashPulseFrames) * 0.5f;
+
+        private void PlayDueFlashBells()
+        {
+            while (_flashBellsPlayed < ChainFlashCount
+                   && _time + 0.0001f >= ChainFlashPeak(_flashBellsPlayed))
+            {
+                _flashBellsPlayed++;
+                PlayFlashBell();
+            }
         }
 
         private float FirstContactBackoff(Rect2 heart, float step)
