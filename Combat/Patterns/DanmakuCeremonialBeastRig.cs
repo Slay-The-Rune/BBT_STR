@@ -99,6 +99,27 @@ internal sealed class DanmakuCeremonialBeastRig
 
     private bool _lifted;
 
+    /// <summary>失败收步（<c>plow_end</c>）期间才拦根骨缩成 0。成功的 <c>PlowHit</c> 不走。</summary>
+    private bool _guardRootScale;
+
+    /// <summary>失败接触后补刷一次姿势。只补一帧，避免 <c>update(0)</c> 在动画收尾时把轨道清掉。</summary>
+    private bool _catchUpPose;
+
+    /// <summary><see cref="Lift"/> 传入的绝对层级。收步重排网格后还要再钉一次。</summary>
+    private int _liftZ;
+
+    private bool _liftReapplyQueued;
+
+    /// <summary>补刷骨架时不要再预约一次，否则延后调用会套住自己。</summary>
+    private bool _suppressLiftQueue;
+
+    private readonly Callable _liftReapplyCallable;
+
+    /// <summary>第一次改层级前记下的 z / 相对层级 / 是否画在父节点后面，结束时原样放回。</summary>
+    private readonly Dictionary<ulong, LayerHome> _layerHomes = new();
+
+    private Node? _spineNode;
+
     private float _x;
 
     private float _y;
@@ -126,6 +147,7 @@ internal sealed class DanmakuCeremonialBeastRig
         _srcVerts = [];
         _verts = [];
         _neutralizeCallable = Callable.From<GodotObject>(OnBeforeWorldTransforms);
+        _liftReapplyCallable = Callable.From(ReapplyLift);
         if (!isBeast)
             return;
 
@@ -188,15 +210,18 @@ internal sealed class DanmakuCeremonialBeastRig
         return rig;
     }
 
-    /// <summary>抬到战斗框和暗幕上面画（绝对层级）。</summary>
+    /// <summary>
+    /// 抬到战斗框和暗幕上面画（绝对层级）。平时只抬身体，网格靠继承。
+    /// 失败收步再把 Spine 精灵和网格钉成绝对层级，避免绘制顺序一变就掉到框下。
+    /// </summary>
     internal void Lift(int zIndex)
     {
         if (!IsValid)
             return;
 
-        _body.ZAsRelative = false;
-        _body.ZIndex = zIndex;
+        _liftZ = zIndex;
         _lifted = true;
+        PinBody();
     }
 
     /// <summary>
@@ -225,6 +250,9 @@ internal sealed class DanmakuCeremonialBeastRig
 
     internal void PlayCharge()
     {
+        // 下一撞开始：不再补刷 plow_end。网格若已钉成绝对层级，就留到 Restore，避免中途放回 z=0 再闪一次。
+        _guardRootScale = false;
+        _catchUpPose = false;
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? ChargeTrigger : GenericHurtTrigger);
     }
@@ -232,15 +260,24 @@ internal sealed class DanmakuCeremonialBeastRig
     /// <summary>原版受伤：仪式兽是 <c>PlowHit</c>（任意状态进 <c>hurt</c>，播完回 <c>idle_loop</c>）。</summary>
     internal void PlayHurt()
     {
+        _guardRootScale = false;
+        _catchUpPose = false;
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? BeastHurtTrigger : GenericHurtTrigger);
     }
 
-    /// <summary>冲过头之后收步（<c>plow_end</c>，播完回待机）。位移照样被清掉。</summary>
+    /// <summary>
+    /// 冲过头或拼刀失败之后收步（<c>plow_end</c>，播完回待机）。位移照样被清掉。
+    /// 接触帧的绘制顺序和根位移在本帧绘制前由 <see cref="ReapplyLift"/> 钉住，避免黑框闪一下。
+    /// </summary>
     internal void PlayEndCharge()
     {
-        if (IsValid && _isBeast)
-            _node.SetAnimationTrigger(EndChargeTrigger);
+        if (!IsValid || !_isBeast)
+            return;
+
+        _guardRootScale = true;
+        _catchUpPose = true;
+        _node.SetAnimationTrigger(EndChargeTrigger);
     }
 
     /// <summary>
@@ -412,6 +449,11 @@ internal sealed class DanmakuCeremonialBeastRig
     internal void Restore()
     {
         FreeDebug();
+        var lifted = _lifted;
+        _lifted = false;
+        _guardRootScale = false;
+        _catchUpPose = false;
+        ReleaseLift();
         if (!IsValid)
         {
             Unhook();
@@ -423,11 +465,10 @@ internal sealed class DanmakuCeremonialBeastRig
         _y = 0f;
         _body.GlobalPosition = _homeGlobal;
         _body.Modulate = _homeModulate;
-        if (_lifted)
+        if (lifted)
         {
             _body.ZIndex = _homeZ;
             _body.ZAsRelative = _homeZRelative;
-            _lifted = false;
         }
 
         if (!_hooked)
@@ -465,13 +506,17 @@ internal sealed class DanmakuCeremonialBeastRig
         Dispose();
     }
 
-    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。</summary>
+    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。失败收步再预约绘制前把网格钉回框上。</summary>
     private void OnBeforeWorldTransforms(GodotObject _)
     {
         if (_rootBone != null && GodotObject.IsInstanceValid(_rootBone))
         {
             _rootBone.Call("set_x", 0f);
             _rootBone.Call("set_y", 0f);
+            // plow_end 开头若把根骨缩成 0，鹿会整只消失，黑框就从接触处露出来。正常挤压远大于这个阈值。
+            // 只认 plow_end，免得冲撞或成功的 PlowHit 被改比例。
+            if (_guardRootScale && CurrentAnimation() == EndChargeAnim)
+                KeepRootScale();
         }
 
         foreach (var constraint in _constraints)
@@ -484,8 +529,227 @@ internal sealed class DanmakuCeremonialBeastRig
             constraint.Call("set_mix_y", 0f);
         }
 
+        // 这次回调还在 sort_slot_nodes 之前，动画树也可能更晚才把 plow_end 套上。
+        // 失败收步才延后到本帧 _process 结束（绘制之前）再补刷并钉层级。冲撞和成功不额外改子节点。
+        if (_lifted && _guardRootScale && !_suppressLiftQueue)
+            QueueReapplyLift();
+
         if (_unhookWhenSettled && !IsInRootMotionAnimation())
             Callable.From(Unhook).CallDeferred();
+    }
+
+    /// <summary>
+    /// 拼刀失败才切 <c>plow_end</c>（成功是 <c>PlowHit</c>）。橙魂框内底是不透明黑，框又排在立绘前面；
+    /// 鹿能留在框上，只因为身体被抬到绝对层级，而真正出像素的 <c>SpineMesh2D</c> 是相对 z=0、画在父节点后面，靠继承那一层。
+    /// <c>plow_end</c> 会改绘制顺序：<c>sort_slot_nodes</c> 把精灵下每个 <c>Node2D</c> 的 <c>ShowBehindParent</c> 重新打开，
+    /// 并 <c>move_child</c> 槽位节点。这一帧网格若不再继承被抬高的父节点，就按自己的 z=0 画到框下面。
+    /// Godot 4.5 先跑骨架的 internal process，动画树才在后面的 process 里吃下 <c>EndPlow</c>；
+    /// 网格重绘延后到这两段都结束、真正绘制之前。根骨平移（或接近 0 的缩放）若没再清一次，鹿会跳开或缩没，黑底从接触处露出来。
+    /// 抬层期间失败收步的每一帧，在那次重绘前把精灵和网格钉成绝对层级，并补刷一次姿势（delta 0，不推进时间）。
+    /// </summary>
+    private void QueueReapplyLift()
+    {
+        if (_liftReapplyQueued)
+            return;
+
+        _liftReapplyQueued = true;
+        _liftReapplyCallable.CallDeferred();
+    }
+
+    private void ReapplyLift()
+    {
+        _liftReapplyQueued = false;
+        if (!_lifted || !IsValid)
+            return;
+
+        // 补刷放在钉层级之前：sort_slot_nodes 会把网格的 ShowBehindParent 重新打开。
+        // 只补接触后的第一帧。每帧 update(0) 会在 plow_end 播完时把轨道清掉。
+        if (_catchUpPose)
+        {
+            _catchUpPose = false;
+            CatchUpPose();
+        }
+        if (!_lifted || !IsValid)
+            return;
+
+        PinBody();
+        if (!_guardRootScale)
+            return;
+
+        var sprite = SpineSpriteNode() ?? (Node)_body;
+        if (sprite is CanvasItem spriteItem && spriteItem != _body)
+            PinAboveBox(spriteItem);
+        if (sprite != null)
+            PinChildren(sprite, 0);
+    }
+
+    /// <summary>跟原来的 <see cref="Lift"/> 一样，只抬身体。子节点靠继承，成功路径不改它们。</summary>
+    private void PinBody()
+    {
+        if (!GodotObject.IsInstanceValid(_body))
+            return;
+
+        if (_body.ZAsRelative)
+            _body.ZAsRelative = false;
+        if (_body.ZIndex != _liftZ)
+            _body.ZIndex = _liftZ;
+    }
+
+    private void PinChildren(Node node, int depth)
+    {
+        if (depth > 5 || !GodotObject.IsInstanceValid(node))
+            return;
+
+        foreach (var child in node.GetChildren())
+        {
+            if (!GodotObject.IsInstanceValid(child))
+                continue;
+
+            if (child is CanvasItem canvas)
+                PinAboveBox(canvas);
+            PinChildren(child, depth + 1);
+        }
+    }
+
+    /// <summary>delta 0：不推进动画时间，只把已经套上的姿势再过一遍清根位移的钩子，并刷新网格。</summary>
+    private void CatchUpPose()
+    {
+        GodotObject? target = null;
+        if (_node.Visuals.SpineBody is GodotObject spine
+            && GodotObject.IsInstanceValid(spine)
+            && spine.HasMethod("update_skeleton"))
+        {
+            target = spine;
+        }
+        else if (SpineSpriteNode() is { } sprite && sprite.HasMethod("update_skeleton"))
+        {
+            target = sprite;
+        }
+
+        if (target == null)
+            return;
+
+        _suppressLiftQueue = true;
+        try
+        {
+            target.Call("update_skeleton", 0f);
+        }
+        catch (Exception)
+        {
+            // 这版运行时没有 update_skeleton 时，下面仍把现有网格钉回框上。
+        }
+        finally
+        {
+            _suppressLiftQueue = false;
+        }
+    }
+
+    private void PinAboveBox(CanvasItem item)
+    {
+        if (!GodotObject.IsInstanceValid(item))
+            return;
+
+        var id = item.GetInstanceId();
+        if (!_layerHomes.TryGetValue(id, out var home))
+        {
+            home = new LayerHome
+            {
+                Z = item.ZIndex,
+                Relative = item.ZAsRelative,
+                Behind = item.ShowBehindParent,
+            };
+            _layerHomes[id] = home;
+        }
+
+        // 相对偏移留着，阴影之类仍可略靠后，但最低停在抬层 -8（仍高于被抬起的框 3001），
+        // 最高抬层 +1（斩痕在 BeastZ+2）。绝对层级不靠父节点继承。
+        var z = home.Relative ? _liftZ + home.Z : Mathf.Max(home.Z, _liftZ);
+        if (z < _liftZ - 8)
+            z = _liftZ - 8;
+        if (z > _liftZ + 1)
+            z = _liftZ + 1;
+
+        if (item.ShowBehindParent)
+            item.ShowBehindParent = false;
+        if (item.ZAsRelative)
+            item.ZAsRelative = false;
+        if (item.ZIndex != z)
+            item.ZIndex = z;
+    }
+
+    private void ReleaseLift()
+    {
+        _liftReapplyQueued = false;
+        foreach (var (id, home) in _layerHomes)
+        {
+            var obj = GodotObject.InstanceFromId(id);
+            if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
+                continue;
+
+            item.ZIndex = home.Z;
+            item.ZAsRelative = home.Relative;
+            item.ShowBehindParent = home.Behind;
+        }
+
+        _layerHomes.Clear();
+        _spineNode = null;
+    }
+
+    private void KeepRootScale()
+    {
+        if (_rootBone == null || !_rootBone.HasMethod("get_scale_x") || !_rootBone.HasMethod("set_scale_x"))
+            return;
+
+        const float min = 0.02f;
+        var sx = _rootBone.Call("get_scale_x").AsSingle();
+        if (Mathf.Abs(sx) < min)
+            _rootBone.Call("set_scale_x", sx < 0f ? -1f : 1f);
+
+        if (!_rootBone.HasMethod("get_scale_y") || !_rootBone.HasMethod("set_scale_y"))
+            return;
+
+        var sy = _rootBone.Call("get_scale_y").AsSingle();
+        if (Mathf.Abs(sy) < min)
+            _rootBone.Call("set_scale_y", sy < 0f ? -1f : 1f);
+    }
+
+    private Node? SpineSpriteNode()
+    {
+        if (_spineNode != null && GodotObject.IsInstanceValid(_spineNode))
+            return _spineNode;
+
+        _spineNode = FindSpineSprite(_body, 0);
+        if (_spineNode == null)
+            _spineNode = FindSpineSprite(_node.Visuals, 0);
+
+        return _spineNode;
+    }
+
+    private static Node? FindSpineSprite(Node node, int depth)
+    {
+        if (depth > 6 || !GodotObject.IsInstanceValid(node))
+            return null;
+
+        if (node.GetClass() == "SpineSprite" || node.IsClass("SpineSprite"))
+            return node;
+
+        foreach (var child in node.GetChildren())
+        {
+            var found = FindSpineSprite(child, depth + 1);
+            if (found != null)
+                return found;
+        }
+
+        return null;
+    }
+
+    private readonly struct LayerHome
+    {
+        internal int Z { get; init; }
+
+        internal bool Relative { get; init; }
+
+        internal bool Behind { get; init; }
     }
 
     private bool IsInRootMotionAnimation()

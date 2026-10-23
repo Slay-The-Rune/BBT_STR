@@ -694,7 +694,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             Log($"chain fail hspeed={_bounceDr:0.00} gate={_failGate:0.00} damage={_failDamage}");
         }
 
-        /// <summary>失败收步只触发一次。缓回再调也不会把 <c>plow_end</c> 掐掉重来。</summary>
+        /// <summary>
+        /// 失败收步只触发一次。缓回再调也不会把 <c>plow_end</c> 掐掉重来。
+        /// 绘制顺序重排造成的一帧掉到框下，由 rig 在这次收步期间把网格钉回框上，这里不用再改层级。
+        /// </summary>
         private void PlayFailBrake()
         {
             if (_failBrakePlayed)
