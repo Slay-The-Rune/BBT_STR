@@ -20,6 +20,8 @@ namespace BBT_STR.Combat.Patterns;
 /// 再用 <c>plow_start_const</c> / <c>plow_end_const</c> 两个变换约束把它拽到场景里钉死的目标点。
 /// 这里接 SpineSprite 的 <c>before_world_transforms_change</c>（动画已套用、世界矩阵还没算）：
 /// 每帧把 <c>root_adjust</c> 的平移清零、两个约束的混合清零，只去掉这段位移，身体动作照旧。
+/// 奔跑段这根位移是停住的（约 -546），清掉以后画出来的姿势不变。
+/// <c>plow_end</c> 开头会把每个槽的附件清掉；鹿还被钉在框里，网格就没有像素。失败收步才把摆好姿势的附件补回去。
 /// </para>
 /// <para>
 /// 碰撞：用 <see cref="DanmakuCeremonialBeastHitShape"/>（从原版骨架和贴图生成，按贴图透明度只留不透明的部分），
@@ -102,6 +104,23 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>失败收步（<c>plow_end</c>）期间才拦根骨缩成 0。成功的 <c>PlowHit</c> 不走。</summary>
     private bool _guardRootScale;
 
+    /// <summary>这一帧回调里已经问过的动画名。没问过是空串，冲撞奔跑段不要为了探针再去包一层动画状态。</summary>
+    private string _rootHookAnim = "";
+
+    /// <summary>骨架 <c>get_slots</c> 的结果留着。每帧再要一次会反复 Connect <c>_internal_spine_objects_invalidated</c>。</summary>
+    private Godot.Collections.Array? _slotCache;
+
+    /// <summary>
+    /// 失败收步用的动画状态，只取一次。
+    /// <c>TryGetAnimationState</c> 用完即释放会把 <see cref="DanmakuWorldSlowMotion"/> 设上的倍率冲掉，所以这里留着不释放。
+    /// </summary>
+    private GodotObject? _heldAnimState;
+
+    /// <summary>附件被动画清光、又补回摆好姿势的次数。失败探针的 <c>slotFix</c> 打这个。</summary>
+    private int _slotRestores;
+
+    private bool _slotRestoreNoted;
+
     /// <summary>失败接触后补刷一次姿势。只补一帧，避免 <c>update(0)</c> 在动画收尾时把轨道清掉。</summary>
     private bool _catchUpPose;
 
@@ -122,7 +141,11 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagArm();
 
+    partial void BeastFailDiagWatch(bool on);
+
     partial void BeastFailDiagDisarm();
+
+    partial void BeastFailDiagNote(string message);
     #endregion
 
     private readonly Callable _liftReapplyCallable;
@@ -271,6 +294,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         // 下一撞开始：不再补刷 plow_end。网格若已钉成绝对层级，就留到 Restore，避免中途放回 z=0 再闪一次。
         _guardRootScale = false;
         _catchUpPose = false;
+        // 冲撞和橙魂 CG 不再挂绘制前探针，也不在清根位移的回调里读动画状态。
+        BeastFailDiagWatch(false);
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? ChargeTrigger : GenericHurtTrigger);
         BeastFailDiag("PlayCharge");
@@ -281,6 +306,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     {
         _guardRootScale = false;
         _catchUpPose = false;
+        BeastFailDiagWatch(false);
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? BeastHurtTrigger : GenericHurtTrigger);
         BeastFailDiag("PlayHurt");
@@ -301,6 +327,10 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _guardRootScale = true;
         _catchUpPose = true;
         _node.SetAnimationTrigger(EndChargeTrigger);
+        // 在骨架回调外面先把槽数组和动画状态留下。回调里再取会把包装对象标成失效。
+        _ = SlotCache();
+        _ = HoldAnimState();
+        BeastFailDiagWatch(true);
         BeastFailDiag("PlayEndCharge");
     }
 
@@ -532,19 +562,41 @@ internal sealed partial class DanmakuCeremonialBeastRig
         Dispose();
     }
 
-    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。失败收步再预约绘制前的补刷和钉层。</summary>
+    /// <summary>
+    /// 动画已套用、世界矩阵还没算：清掉原版的整体平移。失败收步再预约绘制前的补刷和钉层。
+    /// 奔跑段和橙魂 CG 只做清平移和清约束，不读动画状态、不碰槽。每帧包一层动画状态会把放慢倍率冲掉，跑起来一抽一抽。
+    /// </summary>
     private void OnBeforeWorldTransforms(GodotObject _)
     {
         if (_rootBone != null && GodotObject.IsInstanceValid(_rootBone))
         {
-            BeastFailDiagHook("pre");
+            // 动画名只在失败收步、从已经留下的状态上读。
+            _rootHookAnim = "";
+            if (_guardRootScale)
+            {
+                _rootHookAnim = HeldAnimName();
+                BeastFailDiagHook("pre");
+            }
+
             _rootBone.Call("set_x", 0f);
             _rootBone.Call("set_y", 0f);
             // plow_end 期间若根骨缩到接近 0，仍按原逻辑抬回 1。探针记下 pre/post。
             // 只认 plow_end，免得冲撞或成功的 PlowHit 被改比例。
-            if (_guardRootScale && CurrentAnimation() == EndChargeAnim)
+            if (_rootHookAnim == EndChargeAnim)
                 KeepRootScale();
-            BeastFailDiagHook("post");
+            if (_guardRootScale)
+            {
+                BeastFailDiagHook("post");
+                try
+                {
+                    // 收步开头动画会把附件清光，鹿还在框里。有任何一个附件就不动。
+                    RestoreSlotsIfCleared();
+                }
+                catch
+                {
+                    // 补附件失败也不能挡住清约束。这一帧顶多还是没像素。
+                }
+            }
         }
 
         foreach (var constraint in _constraints)
@@ -568,10 +620,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     /// <summary>
     /// 拼刀失败才切 <c>plow_end</c>（成功是 <c>PlowHit</c>）。橙魂框内底是不透明黑。
-    /// <c>sort_slot_nodes</c> 会重新打开精灵下每个 <c>Node2D</c> 的 <c>ShowBehindParent</c>，并 <c>move_child</c> 槽位节点。
-    /// 它不改 <c>ZAsRelative</c>：相对 z=0 仍继承父节点。<c>ShowBehindParent</c> 只在同一 z 上画到父节点后面。
-    /// 失败收步仍沿用已有的钉层，以及接触后一次 delta 0 的姿势补刷。这是不是鹿消失的原因，看 <c>[BeastFailDiag]</c>。
-    /// <c>PlayEndCharge</c> 那条是调用当时；同一 <c>pf</c> 的 <c>predraw</c> 是即将绘制的状态。中间的 <c>PIN</c> 是延后钉层前后。
+    /// 接触后鹿的有效层级已经在框上面，网格也没有落到框下；看不见是因为这段动画把槽附件清光了。
+    /// 钉层留着，补回附件之后像素仍画在框上。成功路径不钉子节点，斩痕仍在鹿上面。
     /// </summary>
     private void QueueReapplyLift()
     {
@@ -778,6 +828,182 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _layerHomes.Clear();
         _spineNode = null;
+    }
+
+    /// <summary>
+    /// 失败收步把每个槽的附件都清掉时，网格节点还在，但这一帧没有像素。
+    /// 补回摆好姿势的附件，骨骼保持动画刚刚套上的样子。不调用会重置骨骼的 <c>set_to_setup_pose</c>。
+    /// </summary>
+    private void RestoreSlotsIfCleared()
+    {
+        Godot.Collections.Array? slots = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            slots = SlotCache();
+            if (slots == null || slots.Count == 0)
+                return;
+
+            var invalid = false;
+            var any = false;
+            for (var i = 0; i < slots.Count; i++)
+            {
+                GodotObject? slot;
+                try
+                {
+                    slot = slots[i].AsGodotObject();
+                }
+                catch
+                {
+                    invalid = true;
+                    break;
+                }
+
+                if (slot == null || !GodotObject.IsInstanceValid(slot))
+                {
+                    invalid = true;
+                    break;
+                }
+
+                if (!slot.HasMethod("get_attachment"))
+                    continue;
+
+                var attachment = slot.Call("get_attachment");
+                if (attachment.VariantType == Variant.Type.Object && attachment.AsGodotObject() != null)
+                {
+                    any = true;
+                    break;
+                }
+            }
+
+            if (invalid)
+            {
+                _slotCache = null;
+                slots = null;
+                continue;
+            }
+
+            if (any)
+            {
+                _slotRestoreNoted = false;
+                return;
+            }
+
+            break;
+        }
+
+        if (slots == null)
+            return;
+
+        var skel = _skeleton?.BoundObject;
+        if (skel == null || !GodotObject.IsInstanceValid(skel))
+            return;
+
+        var restored = false;
+        if (skel.HasMethod("set_slots_to_setup_pose"))
+        {
+            skel.Call("set_slots_to_setup_pose");
+            restored = true;
+        }
+        else
+        {
+            for (var i = 0; i < slots.Count; i++)
+            {
+                var slot = slots[i].AsGodotObject();
+                if (slot == null || !slot.HasMethod("set_to_setup_pose"))
+                    continue;
+                slot.Call("set_to_setup_pose");
+                restored = true;
+            }
+        }
+
+        if (!restored)
+            return;
+
+        _slotRestores++;
+        if (_slotRestoreNoted)
+            return;
+
+        _slotRestoreNoted = true;
+        BeastFailDiagNote("slots-restored n=" + _slotRestores.ToString());
+    }
+
+    /// <summary>失败收步才取。对象留下，不走会释放包装的 <c>TryGetAnimationState</c>。</summary>
+    private GodotObject? HoldAnimState()
+    {
+        if (_heldAnimState != null && GodotObject.IsInstanceValid(_heldAnimState))
+            return _heldAnimState;
+
+        if (_node.Visuals.SpineBody?.BoundObject is not GodotObject sprite
+            || !GodotObject.IsInstanceValid(sprite)
+            || !sprite.HasMethod("get_animation_state"))
+            return null;
+
+        var state = sprite.Call("get_animation_state").AsGodotObject();
+        if (state != null && GodotObject.IsInstanceValid(state))
+            _heldAnimState = state;
+        return _heldAnimState;
+    }
+
+    /// <summary>读轨道 0 的动画名。读不到就当不是 <c>plow_end</c>，这一帧不改根骨比例。</summary>
+    private string HeldAnimName()
+    {
+        var state = HoldAnimState();
+        if (state == null || !state.HasMethod("get_current"))
+            return "";
+
+        try
+        {
+            var entryVar = state.Call("get_current", 0);
+            if (entryVar.VariantType != Variant.Type.Object)
+                return "";
+            var entry = entryVar.AsGodotObject();
+            if (entry == null || !entry.HasMethod("get_animation"))
+                return "";
+            var animVar = entry.Call("get_animation");
+            if (animVar.VariantType != Variant.Type.Object)
+                return "";
+            var anim = animVar.AsGodotObject();
+            if (anim == null || !anim.HasMethod("get_name"))
+                return "";
+            return anim.Call("get_name").AsString();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>第一次 <c>get_slots</c> 之后一直留着。包装对象一释放就会把骨架标成失效。</summary>
+    private Godot.Collections.Array? SlotCache()
+    {
+        if (_slotCache != null)
+        {
+            if (_slotCache.Count == 0)
+                return _slotCache;
+            try
+            {
+                var first = _slotCache[0].AsGodotObject();
+                if (first != null && GodotObject.IsInstanceValid(first))
+                    return _slotCache;
+            }
+            catch
+            {
+                // 重新取一次。
+            }
+
+            _slotCache = null;
+        }
+
+        var skel = _skeleton?.BoundObject;
+        if (skel == null || !GodotObject.IsInstanceValid(skel) || !skel.HasMethod("get_slots"))
+            return null;
+
+        var slotsVar = skel.Call("get_slots");
+        if (slotsVar.VariantType != Variant.Type.Array)
+            return null;
+
+        _slotCache = slotsVar.AsGodotArray();
+        return _slotCache;
     }
 
     private void KeepRootScale()
