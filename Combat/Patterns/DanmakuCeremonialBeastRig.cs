@@ -150,6 +150,38 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private readonly Callable _liftReapplyCallable;
 
+    private readonly Callable _aboveBoxCallable;
+
+    private readonly bool _phantom;
+
+    private readonly Vector2 _homeScale;
+
+    /// <summary>分身自己的骨架。只在构造时取一次，之后不要再 <c>get_skeleton</c>。</summary>
+    private GodotObject? _phantomSkeleton;
+
+    private GodotObject? _phantomAnimState;
+
+    private int _aboveBoxDraws;
+
+    private bool _aboveBoxHooked;
+
+    private ShaderMaterial? _fogMaterial;
+
+    private float _fogAlpha = -1f;
+
+    private static Shader? _sharedFogShader;
+
+    /// <summary>开框前抬好的那一只。pattern 接走之后这里清空，避免回合结束再复原一次。</summary>
+    private static DanmakuCeremonialBeastRig? _pending;
+
+    private static Creature? _pendingCreature;
+
+    private DanmakuCeremonialBeastRig? _companion;
+
+    private bool _restored;
+
+    private readonly Dictionary<ulong, FogHome> _fogHomes = new();
+
     /// <summary>第一次改层级前记下的 z / 相对层级 / 是否画在父节点后面，结束时原样放回。</summary>
     private readonly Dictionary<ulong, LayerHome> _layerHomes = new();
 
@@ -165,15 +197,23 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private Node2D? _debug;
 
-    private DanmakuCeremonialBeastRig(NCreature node, Creature creature, Node2D body, bool isBeast, Rect2 fallbackRect)
+    private DanmakuCeremonialBeastRig(
+        NCreature node,
+        Creature creature,
+        Node2D body,
+        bool isBeast,
+        Rect2 fallbackRect,
+        bool phantom = false)
     {
         _node = node;
         _creature = creature;
         _body = body;
         _isBeast = isBeast;
+        _phantom = phantom;
         _homeGlobal = body.GlobalPosition;
         _homeZ = body.ZIndex;
         _homeZRelative = body.ZAsRelative;
+        _homeScale = body.Scale;
         _homeModulate = body.Modulate;
         _fallbackRect = fallbackRect;
         _constraints = [];
@@ -181,8 +221,23 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _boneMatrix = [];
         _srcVerts = [];
         _verts = [];
+        _rootBone = null;
         _neutralizeCallable = Callable.From<GodotObject>(OnBeforeWorldTransforms);
         _liftReapplyCallable = Callable.From(ReapplyLift);
+        _aboveBoxCallable = Callable.From(OnAboveBoxPreDraw);
+        if (phantom)
+        {
+            var captured = CapturePhantomBones(body);
+            _phantomSkeleton = captured.Skeleton;
+            _rootBone = captured.Root;
+            _constraints = captured.Constraints;
+            _shapeBones = captured.ShapeBones;
+            _boneMatrix = captured.Matrix;
+            _srcVerts = captured.Sources;
+            _verts = captured.Verts;
+            return;
+        }
+
         if (!isBeast)
             return;
 
@@ -248,8 +303,231 @@ internal sealed partial class DanmakuCeremonialBeastRig
     }
 
     /// <summary>
+    /// 战斗框出现之前就把鹿抬到框上。
+    /// <see cref="DanmakuPhase"/> 的出场动画会先把不透明内底画出来，pattern 里再 <see cref="Lift"/> 就晚了一截。
+    /// </summary>
+    internal static void Prelift(MonsterModel enemy, int zIndex)
+    {
+        if (_pending != null)
+        {
+            if (_pendingCreature == enemy.Creature && _pending.IsValid)
+            {
+                _pending.Lift(zIndex);
+                return;
+            }
+
+            DiscardPending();
+        }
+
+        var rig = TryCreate(enemy);
+        if (rig == null)
+            return;
+
+        rig.Lift(zIndex);
+        _pending = rig;
+        _pendingCreature = enemy.Creature;
+    }
+
+    /// <summary>接走开场前抬好的那一只。对不上就复原，再按现在的怪重做。</summary>
+    internal static DanmakuCeremonialBeastRig? AdoptOrCreate(MonsterModel enemy)
+    {
+        if (_pending == null)
+            return TryCreate(enemy);
+
+        var pending = _pending;
+        var creature = _pendingCreature;
+        _pending = null;
+        _pendingCreature = null;
+        if (creature == enemy.Creature && pending.IsValid)
+            return pending;
+
+        pending.Restore();
+        return TryCreate(enemy);
+    }
+
+    /// <summary>pattern 没接走时复原。已经接走的是空操作。</summary>
+    internal static void DiscardPending()
+    {
+        var pending = _pending;
+        _pending = null;
+        _pendingCreature = null;
+        pending?.Restore();
+    }
+
+    /// <summary>只对开场前那一只做半身和分身。pattern 已经接走时走实例方法。</summary>
+    internal static void PrepareHalfPhantom(MonsterModel enemy, Vector2 offsetFrac, float scale, float restFog)
+    {
+        if (_pending == null || _pendingCreature != enemy.Creature || !_pending.IsValid)
+            return;
+
+        _pending.EnsureHalfPhantom(offsetFrac, scale, restFog);
+    }
+
+    /// <summary>
+    /// 真身缩到 <paramref name="scale"/>，右下方放一个同样大的分身。
+    /// 偏移按缩之前的包围盒算。网格还没出来时先不缩、也不放，下一轮再量。
+    /// </summary>
+    internal DanmakuCeremonialBeastRig? EnsureHalfPhantom(Vector2 offsetFrac, float scale, float restFog)
+    {
+        if (_phantom || !IsValid)
+            return null;
+
+        if (_companion != null && _companion.IsValid)
+        {
+            SetVisualScale(scale);
+            _companion.SetVisualScale(scale);
+            _companion.SetFogAlpha(restFog);
+            if (_lifted)
+                _companion.Lift(_liftZ);
+            return _companion;
+        }
+
+        UpdateShape();
+        var measured = UnscaledBoundsSize();
+        if (measured.X < 8f || measured.Y < 8f)
+        {
+            DanmakuCeremonialBeastPlowPattern.Log("phantom wait: bounds not ready");
+            return null;
+        }
+
+        var offset = new Vector2(measured.X * offsetFrac.X, measured.Y * offsetFrac.Y);
+        _companion = SpawnPhantom(offset);
+        SetVisualScale(scale);
+        if (_companion == null)
+            return null;
+
+        _companion.SetVisualScale(scale);
+        _companion.SetFogAlpha(restFog);
+        if (_lifted)
+            _companion.Lift(_liftZ);
+        return _companion;
+    }
+
+    /// <summary>复制身体。不要脚本、信号和分组，骨架另起一份，免得和真身抢同一套槽。</summary>
+    internal DanmakuCeremonialBeastRig? SpawnPhantom(Vector2 worldOffset)
+    {
+        if (!IsValid || _phantom)
+            return null;
+
+        var parent = _body.GetParent();
+        if (parent == null || !GodotObject.IsInstanceValid(parent))
+            return null;
+
+        if (_body.Duplicate((int)Node.DuplicateFlags.UseInstantiation) is not Node2D copy)
+        {
+            DanmakuCeremonialBeastPlowPattern.Log("phantom duplicate failed");
+            return null;
+        }
+
+        try
+        {
+            copy.Name = "PlowPhantom";
+            parent.AddChildSafely(copy);
+            StripChrome(copy);
+            if (FindSpineSprite(copy, 0) is { } spine)
+                ReseatSpineSkeleton(spine);
+            QuietDrivers(copy, 0);
+            copy.GlobalRotation = _body.GlobalRotation;
+            // 用开场比例，不要用已经缩过的 Scale，否则重试时会再乘一次 0.5。
+            copy.Scale = _homeScale;
+            copy.GlobalPosition = _homeGlobal + worldOffset;
+
+            var rig = new DanmakuCeremonialBeastRig(_node, _creature, copy, true, _fallbackRect, phantom: true);
+            rig.Hook();
+            rig.PlayPhantomIdle();
+            rig.UpdateShape();
+            var found = rig._shapeBones.Count(b => b != null);
+            DanmakuCeremonialBeastPlowPattern.Log(
+                $"phantom hook={rig._hooked} root={rig._rootBone != null} constraints={rig._constraints.Length} shapeBones={found}/{rig._shapeBones.Length} offset=({worldOffset.X:0.0},{worldOffset.Y:0.0})");
+            return rig;
+        }
+        catch (Exception ex)
+        {
+            DanmakuCeremonialBeastPlowPattern.Log($"phantom spawn ex {ex.GetType().Name}");
+            if (GodotObject.IsInstanceValid(copy))
+                copy.QueueFree();
+            return null;
+        }
+    }
+
+    /// <summary>相对开场比例。1 是原大小。<c>d=0</c>/<c>d=1</c>/<c>d=2</c>不调这个。</summary>
+    internal void SetVisualScale(float factor)
+    {
+        if (!IsValid)
+            return;
+
+        _body.Scale = _homeScale * factor;
+    }
+
+    /// <summary>
+    /// 白色雾。<paramref name="alpha"/> 为 0 时卸掉材质，真身闪完回到原色。
+    /// 近似 DR <c>gpu_set_fog</c> 后再加一遍：<c>mix</c> 进白，再加 <c>fog * a</c>。
+    /// </summary>
+    internal void SetFogAlpha(float alpha)
+    {
+        if (!IsValid)
+            return;
+
+        alpha = Mathf.Clamp(alpha, 0f, 1f);
+        if (alpha <= 0.0008f)
+        {
+            if (_fogAlpha > 0f || _fogMaterial != null)
+                ClearFog();
+            return;
+        }
+
+        var created = _fogMaterial == null || !GodotObject.IsInstanceValid(_fogMaterial);
+        if (created)
+            _fogMaterial = new ShaderMaterial { Shader = SharedFogShader() };
+
+        if (created || _fogHomes.Count == 0)
+            PaintFog();
+
+        if (!created && _fogHomes.Count > 0 && Mathf.Abs(_fogAlpha - alpha) < 0.0008f)
+            return;
+
+        _fogMaterial?.SetShaderParameter("fog_alpha", alpha);
+        _fogAlpha = alpha;
+    }
+
+    /// <summary>冲撞被另一只的碰撞打断时回到待机。不播 <c>plow_end</c>，那会打开失败收步的钉层。</summary>
+    internal void PlayStand()
+    {
+        _guardRootScale = false;
+        _catchUpPose = false;
+        if (!IsValid || !_isBeast)
+            return;
+
+        if (_phantom)
+        {
+            PlayPhantomIdle();
+            return;
+        }
+
+        var state = HoldAnimState();
+        if (state == null)
+            return;
+
+        foreach (var name in new[] { "idle_loop", "idle", "Idle" })
+        {
+            try
+            {
+                var entry = state.Callv("set_animation", [name, true, 0]);
+                if (entry.VariantType == Variant.Type.Object && entry.AsGodotObject() != null)
+                    return;
+            }
+            catch (Exception)
+            {
+                // 换下一个待机名。
+            }
+        }
+    }
+
+    /// <summary>
     /// 抬到战斗框和暗幕上面画（绝对层级）。平时只抬身体，网格靠继承。
     /// 失败收步再把 Spine 精灵和网格钉成绝对层级。这是已有行为，不是这次确认过的原因。
+    /// 开场那一帧若网格还停在绝对 z=0，会先被不透明框底盖住，这里在绘制前再钉一次仍低于框的网格。
+    /// 子节点最高只到抬层 +1，斩痕在 <c>BeastZ+2</c> 以上，不会被盖住。
     /// </summary>
     internal void Lift(int zIndex)
     {
@@ -262,6 +540,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _liftZ = zIndex;
         _lifted = true;
         PinBody();
+        HoldMeshesAboveBox();
+        ArmAboveBoxDraws(2);
         BeastFailDiag("lift");
     }
 
@@ -296,7 +576,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _catchUpPose = false;
         // 冲撞和橙魂 CG 不再挂绘制前探针，也不在清根位移的回调里读动画状态。
         BeastFailDiagWatch(false);
-        if (IsValid)
+        if (!IsValid)
+        {
+            BeastFailDiag("PlayCharge");
+            return;
+        }
+
+        if (_phantom)
+            PlayRawAnim(loop: true, ChargeAnim, "Plow");
+        else
             _node.SetAnimationTrigger(_isBeast ? ChargeTrigger : GenericHurtTrigger);
         BeastFailDiag("PlayCharge");
     }
@@ -307,7 +595,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _guardRootScale = false;
         _catchUpPose = false;
         BeastFailDiagWatch(false);
-        if (IsValid)
+        if (!IsValid)
+        {
+            BeastFailDiag("PlayHurt");
+            return;
+        }
+
+        if (_phantom)
+            PlayRawAnim(loop: false, "hurt", "Hit", "hit", "plow_hit", BeastHurtTrigger);
+        else
             _node.SetAnimationTrigger(_isBeast ? BeastHurtTrigger : GenericHurtTrigger);
         BeastFailDiag("PlayHurt");
     }
@@ -326,7 +622,10 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _guardRootScale = true;
         _catchUpPose = true;
-        _node.SetAnimationTrigger(EndChargeTrigger);
+        if (_phantom)
+            PlayRawAnim(loop: false, EndChargeAnim, EndChargeTrigger);
+        else
+            _node.SetAnimationTrigger(EndChargeTrigger);
         // 在骨架回调外面先把槽数组和动画状态留下。回调里再取会把包装对象标成失效。
         _ = SlotCache();
         _ = HoldAnimState();
@@ -346,7 +645,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var xf = _body.GetGlobalTransform();
         if (!UsesSkeletonShape)
         {
-            var r = new Rect2(_homeGlobal + new Vector2(_x, _y) + _fallbackRect.Position, _fallbackRect.Size);
+            // 没缩过时比例是 1，d=0/1/2 的包围盒和原来一样。d=3 的 0.5 要跟着缩小。
+            var factor = ScaleFactor();
+            var origin = _homeGlobal + new Vector2(_x, _y);
+            var pos = origin + new Vector2(_fallbackRect.Position.X * factor.X, _fallbackRect.Position.Y * factor.Y);
+            var size = new Vector2(_fallbackRect.Size.X * factor.X, _fallbackRect.Size.Y * factor.Y);
+            var r = new Rect2(pos, size);
             _bounds = r;
             _shapeValid = true;
             RedrawDebug();
@@ -459,6 +763,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (!IsValid)
             return;
 
+        if (_phantom)
+        {
+            PhantomAnimState()?.Set("time_scale", scale);
+            return;
+        }
+
         using var state = _node.Visuals.SpineBody?.TryGetAnimationState();
         state?.SetTimeScale(scale);
     }
@@ -502,6 +812,17 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>位置、层级复原；动画还在冲撞里时收步，等它离开 <c>plow</c>/<c>plow_end</c> 再松开清位移的钩子，免得最后一帧跳走。</summary>
     internal void Restore()
     {
+        if (_restored)
+            return;
+
+        _restored = true;
+        if (_companion != null)
+        {
+            var companion = _companion;
+            _companion = null;
+            companion.Restore();
+        }
+
         BeastFailDiag("restore");
         BeastFailDiagDisarm();
         FreeDebug();
@@ -509,7 +830,19 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _lifted = false;
         _guardRootScale = false;
         _catchUpPose = false;
+        ClearFog();
         ReleaseLift();
+        if (_phantom)
+        {
+            if (_hooked)
+                Unhook();
+            else
+                Dispose();
+            if (GodotObject.IsInstanceValid(_body))
+                _body.QueueFree();
+            return;
+        }
+
         if (!IsValid)
         {
             Unhook();
@@ -520,6 +853,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _x = 0f;
         _y = 0f;
         _body.GlobalPosition = _homeGlobal;
+        _body.Scale = _homeScale;
         _body.Modulate = _homeModulate;
         if (lifted)
         {
@@ -543,10 +877,23 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void Hook()
     {
-        if (!UsesSkeletonShape || _node.Visuals.SpineBody is not { } sprite)
+        if (!UsesSkeletonShape)
             return;
 
-        _hooked = sprite.ConnectBeforeWorldTransformsChange(_neutralizeCallable) == Error.Ok;
+        if (_phantom)
+        {
+            if (SpineSpriteNode() is not Node sprite)
+                return;
+
+            var err = sprite.Connect("before_world_transforms_change", _neutralizeCallable);
+            _hooked = err == Error.Ok;
+            return;
+        }
+
+        if (_node.Visuals.SpineBody is not { } mega)
+            return;
+
+        _hooked = mega.ConnectBeforeWorldTransformsChange(_neutralizeCallable) == Error.Ok;
     }
 
     private void Unhook()
@@ -556,7 +903,13 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _hooked = false;
         _unhookWhenSettled = false;
-        if (IsValid && _node.Visuals.SpineBody is { } sprite)
+        if (_phantom)
+        {
+            if (SpineSpriteNode() is Node phantomSpine
+                && phantomSpine.IsConnected("before_world_transforms_change", _neutralizeCallable))
+                phantomSpine.Disconnect("before_world_transforms_change", _neutralizeCallable);
+        }
+        else if (IsValid && _node.Visuals.SpineBody is { } sprite)
             sprite.DisconnectBeforeWorldTransformsChange(_neutralizeCallable);
 
         Dispose();
@@ -737,6 +1090,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>SpineSprite 的 Godot 对象。<see cref="MegaCrit.Sts2.Core.Bindings.MegaSpine.MegaSprite"/> 用 <c>BoundObject</c> 指向它。</summary>
     private GodotObject? SpineRuntimeObject()
     {
+        if (_phantom)
+        {
+            var node = SpineSpriteNode();
+            return node != null && GodotObject.IsInstanceValid(node) ? node : null;
+        }
+
         try
         {
             GodotObject? bound = null;
@@ -814,6 +1173,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void ReleaseLift()
     {
+        DisarmAboveBox();
         _liftReapplyQueued = false;
         foreach (var (id, home) in _layerHomes)
         {
@@ -894,7 +1254,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (slots == null)
             return;
 
-        var skel = _skeleton?.BoundObject;
+        var skel = _phantom ? _phantomSkeleton : _skeleton?.BoundObject;
         if (skel == null || !GodotObject.IsInstanceValid(skel))
             return;
 
@@ -930,6 +1290,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>失败收步才取。对象留下，不走会释放包装的 <c>TryGetAnimationState</c>。</summary>
     private GodotObject? HoldAnimState()
     {
+        if (_phantom)
+            return PhantomAnimState();
+
         if (_heldAnimState != null && GodotObject.IsInstanceValid(_heldAnimState))
             return _heldAnimState;
 
@@ -994,7 +1357,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             _slotCache = null;
         }
 
-        var skel = _skeleton?.BoundObject;
+        var skel = _phantom ? _phantomSkeleton : _skeleton?.BoundObject;
         if (skel == null || !GodotObject.IsInstanceValid(skel) || !skel.HasMethod("get_slots"))
             return null;
 
@@ -1030,7 +1393,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return _spineNode;
 
         _spineNode = FindSpineSprite(_body, 0);
-        if (_spineNode == null)
+        // 分身不能退回真身的 Visuals，否则清位移和取动画状态会打到真身上。
+        if (_spineNode == null && !_phantom)
             _spineNode = FindSpineSprite(_node.Visuals, 0);
 
         return _spineNode;
@@ -1054,6 +1418,475 @@ internal sealed partial class DanmakuCeremonialBeastRig
         return null;
     }
 
+    private void HoldMeshesAboveBox()
+    {
+        if (!_lifted || !IsValid || _guardRootScale)
+            return;
+
+        var occ = BoxOcclusionZ();
+        var sprite = SpineSpriteNode();
+        if (sprite is CanvasItem spriteItem && sprite != _body && !IsDescendant(_body, sprite))
+            PinIfAtOrBelow(spriteItem, occ);
+
+        PinIfBelowChildren(_body, occ, 0);
+    }
+
+    /// <summary>抬层之后的前几帧绘制前再看一次。失败收步自己钉，这里碰上就卸掉。</summary>
+    private void ArmAboveBoxDraws(int frames)
+    {
+        _aboveBoxDraws = Math.Max(_aboveBoxDraws, frames);
+        if (_aboveBoxHooked || frames <= 0)
+            return;
+
+        try
+        {
+            var server = Engine.GetSingleton("RenderingServer");
+            if (server == null)
+                return;
+
+            var err = server.Connect("frame_pre_draw", _aboveBoxCallable);
+            _aboveBoxHooked = err == Error.Ok;
+        }
+        catch (Exception)
+        {
+            _aboveBoxHooked = false;
+        }
+    }
+
+    private void OnAboveBoxPreDraw()
+    {
+        if (_guardRootScale || !_lifted || !IsValid)
+        {
+            DisarmAboveBox();
+            return;
+        }
+
+        HoldMeshesAboveBox();
+        _aboveBoxDraws--;
+        if (_aboveBoxDraws <= 0)
+            DisarmAboveBox();
+    }
+
+    private void DisarmAboveBox()
+    {
+        _aboveBoxDraws = 0;
+        if (!_aboveBoxHooked)
+            return;
+
+        _aboveBoxHooked = false;
+        try
+        {
+            var server = Engine.GetSingleton("RenderingServer");
+            if (server != null && server.IsConnected("frame_pre_draw", _aboveBoxCallable))
+                server.Disconnect("frame_pre_draw", _aboveBoxCallable);
+        }
+        catch (Exception)
+        {
+            // 卸钩失败也不能挡住复原。
+        }
+    }
+
+    private void PinIfBelowChildren(Node node, int occ, int depth)
+    {
+        if (depth > 5 || !GodotObject.IsInstanceValid(node))
+            return;
+
+        foreach (var child in node.GetChildren())
+        {
+            if (!GodotObject.IsInstanceValid(child))
+                continue;
+
+            if (child is CanvasItem canvas)
+                PinIfAtOrBelow(canvas, occ);
+            PinIfBelowChildren(child, occ, depth + 1);
+        }
+    }
+
+    /// <summary>已经继承到身体抬层上的相对子节点不动。只有仍不高于框底的才钉成绝对层级。</summary>
+    private void PinIfAtOrBelow(CanvasItem item, int occ)
+    {
+        if (!GodotObject.IsInstanceValid(item))
+            return;
+
+        if (EffectiveZ(item) > occ)
+            return;
+
+        PinAboveBox(item);
+    }
+
+    private static int BoxOcclusionZ()
+    {
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null || !GodotObject.IsInstanceValid(arena.Node))
+            return 0;
+
+        var interior = arena.Interior;
+        if (interior != null && GodotObject.IsInstanceValid(interior))
+            return EffectiveZ(interior);
+
+        return EffectiveZ(arena.Node);
+    }
+
+    /// <summary>相对 z 沿 CanvasItem 父链相加，到第一个绝对 z 停止。</summary>
+    private static int EffectiveZ(CanvasItem item)
+    {
+        var z = item.ZIndex;
+        if (!item.ZAsRelative)
+            return z;
+
+        var guard = 0;
+        Node? parent = item.GetParent();
+        while (parent != null && guard++ < 16)
+        {
+            if (parent is CanvasItem canvas)
+            {
+                z += canvas.ZIndex;
+                if (!canvas.ZAsRelative)
+                    break;
+            }
+
+            parent = parent.GetParent();
+        }
+
+        return z;
+    }
+
+    private static bool IsDescendant(Node root, Node node)
+    {
+        var guard = 0;
+        for (Node? n = node; n != null && guard++ < 16; n = n.GetParent())
+        {
+            if (n == root)
+                return true;
+        }
+
+        return false;
+    }
+
+    private Vector2 ScaleFactor()
+    {
+        if (!GodotObject.IsInstanceValid(_body))
+            return Vector2.One;
+
+        var sx = Mathf.Abs(_homeScale.X) < 0.0001f ? 1f : _body.Scale.X / _homeScale.X;
+        var sy = Mathf.Abs(_homeScale.Y) < 0.0001f ? 1f : _body.Scale.Y / _homeScale.Y;
+        return new Vector2(sx, sy);
+    }
+
+    private Vector2 UnscaledBoundsSize()
+    {
+        var factor = ScaleFactor();
+        var size = _bounds.Size;
+        return new Vector2(
+            Mathf.Abs(factor.X) < 0.001f ? size.X : size.X / factor.X,
+            Mathf.Abs(factor.Y) < 0.001f ? size.Y : size.Y / factor.Y);
+    }
+
+    private void ClearFog()
+    {
+        foreach (var (id, home) in _fogHomes)
+        {
+            var obj = GodotObject.InstanceFromId(id);
+            if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
+                continue;
+
+            item.Material = home.Material;
+            item.UseParentMaterial = home.UseParent;
+        }
+
+        _fogHomes.Clear();
+        if (_fogMaterial != null && GodotObject.IsInstanceValid(_fogMaterial))
+            _fogMaterial.Dispose();
+
+        _fogMaterial = null;
+        _fogAlpha = -1f;
+    }
+
+    private void PaintFog()
+    {
+        if (_fogMaterial == null)
+            return;
+
+        var sprite = SpineSpriteNode();
+        if (sprite is CanvasItem canvas)
+            AssignFog(canvas);
+        if (sprite != null)
+            PaintFogChildren(sprite, 0);
+        else if (_body is CanvasItem body)
+            AssignFog(body);
+    }
+
+    private void PaintFogChildren(Node node, int depth)
+    {
+        if (depth > 6 || !GodotObject.IsInstanceValid(node))
+            return;
+
+        foreach (var child in node.GetChildren())
+        {
+            if (!GodotObject.IsInstanceValid(child))
+                continue;
+
+            if (child is CanvasItem canvas && IsFogTarget(child))
+                AssignFog(canvas);
+            PaintFogChildren(child, depth + 1);
+        }
+    }
+
+    private static bool IsFogTarget(Node node)
+    {
+        var cls = node.GetClass();
+        return cls is "SpineSprite" or "MeshInstance2D" or "Sprite2D"
+            || node.IsClass("SpineSprite")
+            || node.IsClass("MeshInstance2D");
+    }
+
+    private void AssignFog(CanvasItem item)
+    {
+        if (!GodotObject.IsInstanceValid(item) || _fogMaterial == null)
+            return;
+
+        var id = item.GetInstanceId();
+        if (!_fogHomes.ContainsKey(id))
+        {
+            _fogHomes[id] = new FogHome
+            {
+                Material = item.Material,
+                UseParent = item.UseParentMaterial,
+            };
+        }
+
+        item.UseParentMaterial = false;
+        if (item.Material != _fogMaterial)
+            item.Material = _fogMaterial;
+    }
+
+    private static Shader SharedFogShader()
+    {
+        if (_sharedFogShader != null && GodotObject.IsInstanceValid(_sharedFogShader))
+            return _sharedFogShader;
+
+        _sharedFogShader = new Shader
+        {
+            Code = """
+                shader_type canvas_item;
+                uniform vec3 fog_color = vec3(1.0);
+                uniform float fog_alpha = 0.0;
+                void fragment() {
+                    vec4 tex = texture(TEXTURE, UV);
+                    float a = clamp(fog_alpha, 0.0, 1.0);
+                    vec3 c = mix(tex.rgb, fog_color, a);
+                    c += fog_color * a;
+                    COLOR = vec4(c, tex.a * COLOR.a);
+                }
+                """,
+        };
+        return _sharedFogShader;
+    }
+
+    private readonly struct PhantomCapture
+    {
+        internal GodotObject? Skeleton { get; init; }
+
+        internal GodotObject? Root { get; init; }
+
+        internal GodotObject[] Constraints { get; init; }
+
+        internal GodotObject?[] ShapeBones { get; init; }
+
+        internal float[] Matrix { get; init; }
+
+        internal Vector2[] Sources { get; init; }
+
+        internal Vector2[] Verts { get; init; }
+    }
+
+    /// <summary>只在构造时取一次骨架。之后再 <c>get_skeleton</c> 会把包装标失效。</summary>
+    private static PhantomCapture CapturePhantomBones(Node body)
+    {
+        var boneNames = DanmakuCeremonialBeastHitShape.Bones;
+        var empty = new PhantomCapture
+        {
+            Constraints = [],
+            ShapeBones = new GodotObject?[boneNames.Length],
+            Matrix = new float[boneNames.Length * 6],
+            Sources = new Vector2[Math.Max(0, DanmakuCeremonialBeastHitShape.VertexStart.Length - 1)],
+            Verts = new Vector2[DanmakuCeremonialBeastHitShape.PieceSource.Length],
+        };
+
+        var sprite = FindSpineSprite(body, 0);
+        if (sprite == null || !sprite.HasMethod("get_skeleton"))
+            return empty;
+
+        var skel = sprite.Call("get_skeleton").AsGodotObject();
+        if (skel == null || !GodotObject.IsInstanceValid(skel))
+            return empty;
+
+        var constraints = new List<GodotObject>();
+        if (skel.HasMethod("find_transform_constraint"))
+        {
+            foreach (var name in RootMotionConstraints)
+            {
+                var native = skel.Call("find_transform_constraint", name);
+                if (native.VariantType == Variant.Type.Object
+                    && native.AsGodotObject() is { } constraint
+                    && GodotObject.IsInstanceValid(constraint))
+                    constraints.Add(constraint);
+            }
+        }
+
+        var shapeBones = new GodotObject?[boneNames.Length];
+        for (var i = 0; i < boneNames.Length; i++)
+            shapeBones[i] = RawBone(skel, boneNames[i]);
+
+        return new PhantomCapture
+        {
+            Skeleton = skel,
+            Root = RawBone(skel, RootMotionBone),
+            Constraints = constraints.ToArray(),
+            ShapeBones = shapeBones,
+            Matrix = empty.Matrix,
+            Sources = empty.Sources,
+            Verts = empty.Verts,
+        };
+    }
+
+    private static GodotObject? RawBone(GodotObject skel, string name)
+    {
+        if (!skel.HasMethod("find_bone"))
+            return null;
+
+        var native = skel.Call("find_bone", name);
+        if (native.VariantType != Variant.Type.Object)
+            return null;
+
+        var bone = native.AsGodotObject();
+        return bone != null && GodotObject.IsInstanceValid(bone) ? bone : null;
+    }
+
+    private static void ReseatSpineSkeleton(Node sprite)
+    {
+        Variant res = default;
+        if (sprite.HasMethod("get_skeleton_data_res"))
+            res = sprite.Call("get_skeleton_data_res");
+        else
+            res = sprite.Get("skeleton_data_res");
+
+        if (res.VariantType != Variant.Type.Object || res.AsGodotObject() == null)
+            return;
+
+        if (sprite.HasMethod("set_skeleton_data_res"))
+            sprite.Call("set_skeleton_data_res", res);
+        else
+            sprite.Set("skeleton_data_res", res);
+    }
+
+    private static void StripChrome(Node root)
+    {
+        var doomed = new List<Node>();
+        CollectChrome(root, doomed);
+        foreach (var node in doomed)
+        {
+            if (!GodotObject.IsInstanceValid(node))
+                continue;
+
+            node.GetParent()?.RemoveChild(node);
+            node.Free();
+        }
+    }
+
+    private static void CollectChrome(Node node, List<Node> doomed)
+    {
+        if (!GodotObject.IsInstanceValid(node))
+            return;
+
+        foreach (var child in node.GetChildren())
+        {
+            if (!GodotObject.IsInstanceValid(child))
+                continue;
+
+            if (child is Control && FindSpineSprite(child, 0) == null)
+            {
+                doomed.Add(child);
+                continue;
+            }
+
+            CollectChrome(child, doomed);
+        }
+    }
+
+    private static void QuietDrivers(Node node, int depth)
+    {
+        if (depth > 8 || !GodotObject.IsInstanceValid(node))
+            return;
+
+        var cls = node.GetClass();
+        if (cls == "AnimationTree" || node.IsClass("AnimationTree"))
+        {
+            node.Set("active", false);
+            node.ProcessMode = Node.ProcessModeEnum.Disabled;
+        }
+        else if (cls == "AnimationPlayer" || node.IsClass("AnimationPlayer"))
+        {
+            if (node.HasMethod("stop"))
+                node.Call("stop");
+            node.ProcessMode = Node.ProcessModeEnum.Disabled;
+        }
+
+        foreach (var child in node.GetChildren())
+            QuietDrivers(child, depth + 1);
+    }
+
+    private GodotObject? PhantomAnimState()
+    {
+        if (_phantomAnimState != null && GodotObject.IsInstanceValid(_phantomAnimState))
+            return _phantomAnimState;
+
+        var sprite = SpineSpriteNode();
+        if (sprite == null || !sprite.HasMethod("get_animation_state"))
+            return null;
+
+        var state = sprite.Call("get_animation_state").AsGodotObject();
+        if (state != null && GodotObject.IsInstanceValid(state))
+            _phantomAnimState = state;
+        return _phantomAnimState;
+    }
+
+    private void PlayRawAnim(bool loop, params string[] names)
+    {
+        var state = PhantomAnimState();
+        if (state == null)
+            return;
+
+        foreach (var name in names)
+        {
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            try
+            {
+                var entry = state.Callv("set_animation", [name, loop, 0]);
+                if (entry.VariantType == Variant.Type.Nil)
+                    continue;
+                if (entry.VariantType == Variant.Type.Object && entry.AsGodotObject() == null)
+                    continue;
+                return;
+            }
+            catch (Exception)
+            {
+                // 换下一个动画名。
+            }
+        }
+    }
+
+    private void PlayPhantomIdle() => PlayRawAnim(loop: true, "idle_loop", "idle", "Idle");
+
+    private readonly struct FogHome
+    {
+        internal Material? Material { get; init; }
+
+        internal bool UseParent { get; init; }
+    }
+
     private readonly struct LayerHome
     {
         internal int Z { get; init; }
@@ -1073,6 +1906,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
     {
         if (!IsValid)
             return null;
+
+        if (_phantom)
+        {
+            var name = HeldAnimName();
+            return string.IsNullOrEmpty(name) ? null : name;
+        }
 
         using var state = _node.Visuals.SpineBody?.TryGetAnimationState();
         return state?.GetCurrentAnimationName();

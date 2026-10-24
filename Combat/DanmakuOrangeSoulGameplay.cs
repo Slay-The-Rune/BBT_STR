@@ -303,15 +303,23 @@ internal static class DanmakuOrangeSoulGameplay
             Name = "OrangeHeartFx",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            ClipContents = false,
         };
         soul.Node.AddChildSafely(_fxRoot);
+        soul.Node.ClipContents = false;
 
-        _shadow = MakeRect(_fxRoot, "Shadow", -4);
+        // 残影公式已经按 DR Draw_0（gml_Object_obj_orangeheart_Draw_0）写好：
+        // 第 2–9 行 camspeed = min(base*0.25 + additional*2, 0)，槽位每帧加 camspeed；
+        // 第 61–75 行从 a=9 画到 a=0，alpha = 0.55-a*0.05，a>0 且相邻 |dx|<1 的跳过。
+        // 冲刺是第 124–133 行 spr_orangeheart_dash + 黄雾；落地粒子是第 22–55 行 spr_bellsparkle / spr_rouxls_ripple。
+        // 灵魂在内底上 ZIndex=2。残影再放 -3，有效层级会落到不透明框底下面，移动时看不见。
+        // 阴影、残影、蓄力球用 -1：高于框底，仍低于后加的描边和心。冲刺层 z=2 本来就在框上。
+        _shadow = MakeRect(_fxRoot, "Shadow", -1);
         // 原作从最旧的 a=9 画到最新的 a=0，新的盖在旧的上面：同层级按加入顺序画，所以倒着建。
         for (var i = TrailCount - 1; i >= 0; i--)
-            Trails[i] = MakeRect(_fxRoot, $"Trail{i}", -3);
+            Trails[i] = MakeRect(_fxRoot, $"Trail{i}", -1);
         for (var i = 0; i < Orbs.Length; i++)
-            Orbs[i] = MakeRect(_fxRoot, $"Charge{i}", -2);
+            Orbs[i] = MakeRect(_fxRoot, $"Charge{i}", -1);
         _outline = MakeRect(_fxRoot, "Outline", -1);
         _slot = MakeRect(_fxRoot, "ChargeSlot", -1);
         _heart = MakeRect(_fxRoot, "Heart", 0);

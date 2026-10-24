@@ -77,6 +77,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagArm()
     {
+        if (_phantom)
+            return;
+
         if (!BeastFailDiagEnabled || _failDiagStopped || _failDiagGuide)
             return;
 
@@ -102,6 +105,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagWatch(bool on)
     {
+        if (_phantom)
+            return;
+
         if (on)
             FailDiagConnect();
         else
@@ -110,6 +116,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagNote(string message)
     {
+        if (_phantom)
+            return;
+
         if (!BeastFailDiagEnabled || _failDiagStopped)
             return;
 
@@ -163,6 +172,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagHook(string phase)
     {
+        if (_phantom)
+            return;
+
         // 冲撞和 CG 的清根位移回调不读骨架。每帧包一层动画状态会把放慢冲掉，跑起来一抽一抽。
         if (!BeastFailDiagEnabled || !_guardRootScale || _rootBone == null || !GodotObject.IsInstanceValid(_rootBone))
             return;
@@ -206,6 +218,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiag(string where)
     {
+        if (_phantom)
+            return;
+
         if (!BeastFailDiagEnabled || _failDiagStopped)
             return;
 
