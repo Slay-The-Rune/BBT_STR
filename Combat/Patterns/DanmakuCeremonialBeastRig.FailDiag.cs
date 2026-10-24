@@ -6,9 +6,11 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// 临时探针，查仪式兽拼刀失败时鹿为什么看不见。只读，不改位移、动画、节奏或抬层。
+/// 临时探针，查仪式兽拼刀失败时鹿为什么看不见。不改位移、节奏或抬层。
 /// 游戏控制台和 BBT_STR 日志里搜 <c>[BeastFailDiag]</c>。
 /// 关掉：把 <see cref="BeastFailDiagEnabled"/> 改成 false。
+/// <c>frame_pre_draw</c> 和清根位移回调里的读数只在失败收步（<c>plow_end</c>）期间挂上，
+/// 冲撞和橙魂 CG 不走。每帧 <c>get_animation_state</c> / <c>get_slots</c> 会重新包装骨架并把放慢倍率冲掉。
 /// 删掉本文件后，主文件里没有实现的 partial 声明会连同调用一起被编译器去掉。
 /// </summary>
 internal sealed partial class DanmakuCeremonialBeastRig
@@ -35,7 +37,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private int _failDiagInvalidLogs;
 
-    private int _failDiagHookPf = -1;
+    private bool _failDiagGuide;
+
+    /// <summary>
+    /// <see cref="Engine.GetProcessFrames"/> 在 Godot 4.4 的 C# 绑定里是 ulong，有的 4.5 绑定是 long。
+    /// 存成 long，调用处显式转换，两种绑定都能编过。
+    /// </summary>
+    private long _failDiagHookPf = -1;
+
+    private GodotObject? _failDiagState;
 
     private bool _failDiagHookTiny;
 
@@ -67,6 +77,47 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagArm()
     {
+        if (!BeastFailDiagEnabled || _failDiagStopped || _failDiagGuide)
+            return;
+
+        _failDiagGuide = true;
+        FailDiagWrite(
+            "GUIDE temporary probe. Toggle: BeastFailDiagEnabled in DanmakuCeremonialBeastRig.FailDiag.cs. " +
+            "frame_pre_draw connects only while EndPlow fail-guard is on (PlayEndCharge). " +
+            "Charge, hurt, and the d=0 orange CG do not get per-frame spine reads, and their snaps skip anim/slots (anim=- slots=skip) so they do not wrap the animation state. " +
+            "SNAP=state (predraw is just before the frame draws; other where= values are the call itself). " +
+            "PIN=reapply-before -> reapply-after; catch-up's update_skeleton sits between them. " +
+            "CATCH=which object update_skeleton is called on. TREE/OUT=parents and odd nodes, only when the signature changes. " +
+            "effZ adds ancestor CanvasItem z while ZAsRelative=1, skipping plain Nodes, and stops at the first absolute z. behind=ShowBehindParent and does not by itself lower effZ. " +
+            "inFound=0 means there is no interior sample; occ is the arena then. meshBelow=1 means a mesh effZ is under occ. behind=1 with meshBelow=0 is not under the box. " +
+            "cover=fraction of the hit bounds inside the opaque interior. " +
+            "alphaHide tintHide slotsEmpty scaleHide rootTiny boundsTiny orphan spriteMiss vlHide clipHit diffLayer diffVp are separate readings. offscreen and a z tie are logged but are not anyHide. " +
+            "hook trace is root_adjust local x,y,sx,sy at before_world_transforms during fail-guard only, pre then post our zeroing; a second pair is update_skeleton(0). " +
+            "slotFix counts frames where every slot attachment was cleared and setup attachments were put back before the mesh rebuild. slots-restored is the first frame of such a streak. " +
+            "flags are 1 only for a positive reading. dense lines while fail-guard. " +
+            "restore is the last sample before position and z are put back. " +
+            "Repro: d=0 CG run should be smooth (no per-frame probe). dm 61 2, let one charge stay visible, miss once (deer stays visible, slotFix>0 if the clip clears attachments), succeed once (slash still above the deer). Copy from GUIDE through disarm.");
+        FailDiagWrite("arm guide-only");
+    }
+
+    partial void BeastFailDiagWatch(bool on)
+    {
+        if (on)
+            FailDiagConnect();
+        else
+            BeastFailDiagDisarm();
+    }
+
+    partial void BeastFailDiagNote(string message)
+    {
+        if (!BeastFailDiagEnabled || _failDiagStopped)
+            return;
+
+        FailDiagWrite(message);
+    }
+
+    private void FailDiagConnect()
+    {
         if (!BeastFailDiagEnabled || _failDiagConnected || _failDiagStopped)
             return;
 
@@ -83,20 +134,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             var err = server.Connect("frame_pre_draw", _failDiagPreDraw);
             _failDiagConnected = err == Error.Ok;
             _failDiagHot = Math.Max(_failDiagHot, 8);
-            FailDiagWrite(
-                "GUIDE temporary read-only probe. " +
-                "SNAP=state (predraw is just before the frame draws; other where= values are the call itself). " +
-                "PIN=reapply-before -> reapply-after; catch-up's update_skeleton sits between them. " +
-                "CATCH=which object update_skeleton is called on. TREE/OUT=parents and odd nodes, only when the signature changes. " +
-                "effZ adds ancestor CanvasItem z while ZAsRelative=1, skipping plain Nodes, and stops at the first absolute z. behind=ShowBehindParent and does not by itself lower effZ. " +
-                "inFound=0 means there is no interior sample; occ is the arena then. meshBelow=1 means a mesh effZ is under occ. behind=1 with meshBelow=0 is not under the box. " +
-                "cover=fraction of the hit bounds inside the opaque interior. " +
-                "alphaHide tintHide slotsEmpty scaleHide rootTiny boundsTiny orphan spriteMiss vlHide clipHit diffLayer diffVp are separate readings. offscreen and a z tie are logged but are not anyHide. " +
-                "hook trace is root_adjust local x,y,sx,sy at before_world_transforms, pre then post our zeroing; a second pair is update_skeleton(0). " +
-                "flags are 1 only for a positive reading. dense lines while fail-guard, just after charge/hurt, partial box overlap, or a hide flag. " +
-                "restore is the last sample before position and z are put back. " +
-                "Repro: dm 61 2, let one charge stay visible, miss once, succeed once. Copy from GUIDE through disarm.");
-            FailDiagWrite("arm connect=" + err.ToString());
+            FailDiagWrite("watch connect=" + err.ToString());
         }
         catch (Exception ex)
         {
@@ -125,12 +163,13 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     partial void BeastFailDiagHook(string phase)
     {
-        if (!BeastFailDiagEnabled || _rootBone == null || !GodotObject.IsInstanceValid(_rootBone))
+        // 冲撞和 CG 的清根位移回调不读骨架。每帧包一层动画状态会把放慢冲掉，跑起来一抽一抽。
+        if (!BeastFailDiagEnabled || !_guardRootScale || _rootBone == null || !GodotObject.IsInstanceValid(_rootBone))
             return;
 
         try
         {
-            var pf = Engine.GetProcessFrames();
+            var pf = FailDiagFrame();
             if (pf != _failDiagHookPf)
             {
                 _failDiagHookPf = pf;
@@ -147,16 +186,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
             if (_failDiagHookTrace.Length == 0)
             {
-                var anim = "-";
-                try
-                {
-                    anim = CurrentAnimation() ?? "-";
-                }
-                catch
-                {
-                    anim = "err";
-                }
-
+                var anim = _rootHookAnim.Length == 0 ? "-" : _rootHookAnim;
                 _failDiagHookTrace = "g=" + B(_guardRootScale) + "|anim=" + FailDiagClean(anim) + "|";
             }
 
@@ -231,7 +261,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void FailDiagOnPreDraw()
     {
-        if (!BeastFailDiagEnabled || _failDiagStopped || !_failDiagConnected)
+        if (!BeastFailDiagEnabled || _failDiagStopped || !_failDiagConnected || !_guardRootScale)
             return;
 
         try
@@ -308,7 +338,10 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         try
         {
-            shot.Anim = CurrentAnimation() ?? "-";
+            // 没进失败收步就不要包动画状态。create / PlayCharge 各包一次也会在 CG 里把包装对象留到奔跑段。
+            shot.Anim = _guardRootScale || _failDiagState != null
+                ? FailDiagCachedAnimName()
+                : "-";
         }
         catch
         {
@@ -339,7 +372,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         try
         {
-            shot.HookAge = Engine.GetProcessFrames() - _failDiagHookPf;
+            var age = FailDiagFrame() - _failDiagHookPf;
+            shot.HookAge = age < 0 || age > int.MaxValue ? -1 : (int)age;
         }
         catch
         {
@@ -693,27 +727,21 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void FailDiagFillSlots(Shot shot)
     {
+        if (!_guardRootScale && _slotCache == null)
+        {
+            shot.Slots = "skip";
+            return;
+        }
+
+        // 不要每帧 get_skeleton()。那会再 Connect 一次失效信号，冲撞和收步都会抽。
         GodotObject? skel = null;
         try
         {
-            if (shot.Sprite is Node sprite && sprite.HasMethod("get_skeleton"))
-                skel = sprite.Call("get_skeleton").AsGodotObject();
+            skel = _skeleton?.BoundObject;
         }
         catch
         {
             skel = null;
-        }
-
-        if (skel == null)
-        {
-            try
-            {
-                skel = _skeleton?.BoundObject;
-            }
-            catch
-            {
-                skel = null;
-            }
         }
 
         if (skel == null || !GodotObject.IsInstanceValid(skel))
@@ -738,16 +766,10 @@ internal sealed partial class DanmakuCeremonialBeastRig
         }
 
         shot.SkelA = skelA;
-        if (!skel.HasMethod("get_slots"))
-        {
-            shot.Slots = "no-slots";
-            return;
-        }
-
-        Variant slotsVar;
+        Godot.Collections.Array? slots;
         try
         {
-            slotsVar = skel.Call("get_slots");
+            slots = SlotCache();
         }
         catch
         {
@@ -755,9 +777,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return;
         }
 
-        if (slotsVar.VariantType != Variant.Type.Array)
+        if (slots == null)
         {
-            shot.Slots = "type=" + (int)slotsVar.VariantType;
+            shot.Slots = "no-slots";
             return;
         }
 
@@ -767,7 +789,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var read = 0;
         var minA = float.NaN;
         var names = new StringBuilder();
-        foreach (var item in slotsVar.AsGodotArray())
+        foreach (var item in slots)
         {
             n++;
             var slot = item.AsGodotObject();
@@ -866,6 +888,14 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void FailDiagFillAnim(Shot shot)
     {
+        if (!_guardRootScale && _failDiagState == null)
+        {
+            shot.Sm = "skip";
+            shot.Ap = "skip";
+            shot.Tracks = "-";
+            return;
+        }
+
         shot.Sm = FailDiagState(ref _failDiagAnimTree, ref _failDiagAnimTreeMiss, "AnimationTree", stateMachine: true);
         shot.Ap = FailDiagState(ref _failDiagAnimPlayer, ref _failDiagAnimPlayerMiss, "AnimationPlayer", stateMachine: false);
         shot.Tracks = FailDiagTracks(shot.Sprite);
@@ -955,6 +985,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         sb.Append(" catchPend=").Append(B(s.CatchPend));
         sb.Append(" liftZ=").Append(s.LiftZ.ToString(Inv));
         sb.Append(" hooked=").Append(B(s.Hooked));
+        sb.Append(" slotFix=").Append(_slotRestores.ToString(Inv));
         sb.Append(" anim=").Append(FailDiagClean(s.Anim));
         sb.Append(" sm=").Append(s.Sm);
         sb.Append(" ap=").Append(s.Ap);
@@ -1418,14 +1449,30 @@ internal sealed partial class DanmakuCeremonialBeastRig
         return FailDiagClean(player.Call("get_current_animation").ToString());
     }
 
-    private static string FailDiagTracks(Node? sprite)
+    private string FailDiagCachedAnimName()
     {
-        if (sprite == null || !GodotObject.IsInstanceValid(sprite) || !sprite.HasMethod("get_animation_state"))
+        var state = _failDiagState != null && GodotObject.IsInstanceValid(_failDiagState)
+            ? _failDiagState
+            : _heldAnimState;
+        if (state != null && GodotObject.IsInstanceValid(state))
+        {
+            var name = FailDiagTrackName(state, 0);
+            if (name.Length > 0)
+                return name;
+        }
+
+        // 不调用 CurrentAnimation：那会释放动画状态包装，把放慢倍率冲成 1。
+        return "-";
+    }
+
+    private string FailDiagTracks(Node? sprite)
+    {
+        if (sprite == null || !GodotObject.IsInstanceValid(sprite))
             return "-";
 
         try
         {
-            var state = sprite.Call("get_animation_state").AsGodotObject();
+            var state = FailDiagCachedState(sprite);
             if (state == null || !state.HasMethod("get_current"))
                 return "-";
 
@@ -1468,6 +1515,59 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return "err";
         }
     }
+
+    /// <summary>动画状态只取一次并留着。每帧 <c>get_animation_state</c> 会把放慢倍率冲成 1，橙魂 CG 的奔跑就在抽。</summary>
+    private GodotObject? FailDiagCachedState(Node sprite)
+    {
+        if (_failDiagState != null && GodotObject.IsInstanceValid(_failDiagState))
+            return _failDiagState;
+
+        if (_heldAnimState != null && GodotObject.IsInstanceValid(_heldAnimState))
+        {
+            _failDiagState = _heldAnimState;
+            return _failDiagState;
+        }
+
+        if (!sprite.HasMethod("get_animation_state"))
+            return null;
+
+        _failDiagState = sprite.Call("get_animation_state").AsGodotObject();
+        return _failDiagState;
+    }
+
+    private static string FailDiagTrackName(GodotObject state, int track)
+    {
+        try
+        {
+            if (!state.HasMethod("get_current"))
+                return "";
+
+            var entryVar = state.Call("get_current", track);
+            if (entryVar.VariantType != Variant.Type.Object)
+                return "";
+
+            var entry = entryVar.AsGodotObject();
+            if (entry == null || !entry.HasMethod("get_animation"))
+                return "";
+
+            var animVar = entry.Call("get_animation");
+            if (animVar.VariantType != Variant.Type.Object)
+                return "";
+
+            var anim = animVar.AsGodotObject();
+            if (anim == null || !anim.HasMethod("get_name"))
+                return "";
+
+            return anim.Call("get_name").ToString();
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    /// <summary>Godot 4.4 返回 ulong，有的 4.5 绑定返回 long。显式转成 long。</summary>
+    private static long FailDiagFrame() => (long)Engine.GetProcessFrames();
 
     private static string FailDiagDim()
     {
@@ -1771,7 +1871,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         try
         {
             return kind
-                + " pf=" + Engine.GetProcessFrames().ToString(Inv)
+                + " pf=" + FailDiagFrame().ToString(Inv)
                 + " df=" + Engine.GetFramesDrawn().ToString(Inv)
                 + " ms=" + Time.GetTicksMsec().ToString(Inv);
         }
