@@ -315,7 +315,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             ApplyFogRest();
-            // 第一下的位移钉在第五闪淡完 + 15 帧，不套 d=2 的 0.6 秒起手。扬身从淡完这一帧开始，所以第一下的扬身略短。
+            // 第一下的位移钉在第五闪淡完 + 15 帧，不跟 d=2 缩短后的起手。扬身从淡完这一帧开始，所以比 WindupSec 略短。
+            // 后面几下仍等满 WindupSec（0.6 秒、动画 1 倍）。d=0/1/2 的 ChargeWindupSec 不进这里。
             EnterWindup(_firstMoveAt);
         }
 

@@ -131,7 +131,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// d=2 连撞。开场不改框：橙魂扁框、黑幕、灰杆、橙色都是进弹幕阶段时已经铺好的。
     /// 鹿先原地闪白（每下最白时 <c>snd_bell</c>），再按接触节拍冲四次。拼刀只看接触那一瞬间在不在冲刺。
     /// 没拼上立刻播收步（刹停，<c>EndPlow</c>），再弹回、缓回开场站位；这段不要停在 <c>plow</c> 奔跑循环里。
-    /// 拼上仍是受伤顿帧。每一次冲完都先回到开场站位，再开始下一次起手。赶不上节拍就顺延。
+    /// 拼上仍是受伤顿帧。每一次冲完都先回到开场站位，再开始下一次起手。
+    /// 起手等到 <see cref="ChargeWindupSec"/> 才位移。闪白间隔和接触间隔不在这里改。赶不上节拍就顺延。
     /// </summary>
     private sealed class ChainRun
     {
@@ -217,6 +218,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private bool _failBrakePlayed;
 
         private int _flashBellsPlayed;
+
+        /// <summary>扬身加速还没放回 1。</summary>
+        private bool _chargePaceFast;
 
         private bool _spineFrozen;
 
@@ -328,7 +332,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_time >= _firstWindupAt)
             {
                 _rig.SetFlash(0f);
-                EnterWindup(moveAt: _time + WindupSec);
+                EnterWindup(moveAt: _time + ChargeWindupSec);
                 return;
             }
 
@@ -340,6 +344,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             TrackY(dt, heart);
             if (_contactScheduled)
                 ReplanMove(heart);
+
+            // 扬身只加速到 ChargeWindupSec。路变短时起手会多等，多出来的时间奔跑循环仍是 1 倍。
+            if (_time + 0.0001f >= _windupStartedAt + ChargeWindupSec)
+                SetChargePace(_rig, ref _chargePaceFast, false);
 
             if (_time >= _moveAt)
                 EnterCharge();
@@ -477,6 +485,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _rig.SetFlash(0f);
             _rig.PlayCharge();
             SfxCmd.Play(PlowSfx);
+            SetChargePace(_rig, ref _chargePaceFast, true);
             _phase = Phase.Windup;
             _phaseTime = 0f;
             Log($"chain windup moveAt={moveAt:0.00} contact={(_contactScheduled ? _nextContactAt : -1f):0.00} x={_x:0.0} y={_y:0.0} t={_time:0.00}");
@@ -484,6 +493,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void EnterCharge()
         {
+            SetChargePace(_rig, ref _chargePaceFast, false);
             _phase = Phase.Charge;
             _phaseTime = 0f;
             _prevX = _x;
@@ -552,7 +562,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         }
 
         /// <summary>
-        /// 人已经在开场站位。起手跑满 <see cref="WindupSec"/>，失败还不能早于恢复闸门。
+        /// 人已经在开场站位。起手跑满 <see cref="ChargeWindupSec"/>，失败还不能早于恢复闸门。
         /// 赶不上原先的接触节拍就把这一拍往后推。
         /// </summary>
         private bool TryStartWindup(Rect2 heart)
@@ -568,9 +578,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return false;
 
             var travel = TravelTime(heart);
-            var earliestMove = _time + WindupSec;
+            var earliestMove = _time + ChargeWindupSec;
             if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+                earliestMove = Mathf.Max(earliestMove, _failGate + ChargeWindupSec);
 
             var moveAt = _nextContactAt - travel;
             if (moveAt < earliestMove)
@@ -596,7 +606,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             var travel = TravelTime(heart);
             var idealMove = _nextContactAt - travel;
-            var windupAt = idealMove - WindupSec;
+            var windupAt = idealMove - ChargeWindupSec;
             if (_failGate >= 0f)
                 windupAt = Mathf.Max(windupAt, _failGate);
             else if (windupAt < _time)
@@ -609,9 +619,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void ReplanMove(Rect2 heart)
         {
             var travel = TravelTime(heart);
-            var earliestMove = _windupStartedAt + WindupSec;
+            var earliestMove = _windupStartedAt + ChargeWindupSec;
             if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+                earliestMove = Mathf.Max(earliestMove, _failGate + ChargeWindupSec);
 
             var ideal = _nextContactAt - travel;
             if (ideal < earliestMove)
@@ -949,6 +959,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             ThawSpine();
             DanmakuOrangeSoulGameplay.Hitstop = false;
             DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
+            SetChargePace(_rig, ref _chargePaceFast, false);
 
             _rig.SetFlash(0f);
             _rig.Restore();
