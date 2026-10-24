@@ -12,18 +12,22 @@ namespace BBT_STR.Combat.Patterns;
 internal static partial class DanmakuCeremonialBeastPlowPattern
 {
     /// <summary>
-    /// 分身常驻白雾。预告峰值是 0.8，大约 8 帧淡到 0。
-    /// 0.22 大约是峰值的四分之一：黑框上能认出分身，闪白跳到 0.8 时也不会和常驻光糊在一起。
-    /// 这套序列里两下真身隔了 15 帧，淡出 8 帧，本来就不会叠；常数仍拉开，给节拍抖一帧留余量。
+    /// 分身常驻白雾，只是晕眩特效旁边的第二层提示。真身休息时是 0。
+    /// 预告另外画一只白色剪影，峰值盖过这层雾；雾本身拉到 1，8 帧淡回休息值。
+    /// 0.22 远低于剪影的实心白，两下交替时才分得清。
     /// </summary>
     private const float PhantomRestFog = 0.22f;
 
-    private const float PhantomTelegraphFog = 0.8f;
+    private const float PhantomTelegraphFog = 1f;
 
     private const float PhantomScale = 0.5f;
 
-    /// <summary>右下方。按缩之前的包围盒，先挪再缩。</summary>
-    private static readonly Vector2 PhantomOffsetFrac = new(0.38f, 0.32f);
+    /// <summary>
+    /// 假身相对真身，按缩到一半之后的包围盒：往右 0.70、往下 0.42。
+    /// 大约叠住真身右下角一截，仍是两只；装不进内底时再把这个间距缩小。
+    /// 不要用缩之前的整只鹿去量。
+    /// </summary>
+    private static readonly Vector2 PhantomOffsetFrac = new(0.70f, 0.42f);
 
     /// <summary>和 <c>d=2</c> 一样，第一闪之前先等一个短拍。不要改 <c>d=2</c> 那张表。</summary>
     private const int PhantomLeadFrames = 10;
@@ -109,8 +113,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     /// <summary>
     /// <c>d=3</c> 五连撞。开场框、黑滤镜、灰条都是进弹幕阶段时铺好的，这里不重做，也不放慢、不提示 Z。
-    /// 只闪即将冲的那一只，铃在闪白刚亮（雾 0.8）时响。第五闪淡完再等 15 帧才开始第一次位移。
-    /// 之后的接触间隔沿用 <c>d=2</c> 的算法，节拍是 10,10,15,10。撞到任何一只都算。
+    /// 只闪即将冲的那一只，铃在闪白刚亮时响。第五闪淡完再等 15 帧才开始第一次位移；
+    /// 这 15 帧的最后 <see cref="ChargeWindupFrames"/> 帧是缩短后的扬身（Spine 加速），后面几下也一样。
+    /// 接触间隔沿用 <c>d=2</c> 的算法，节拍是 10,10,15,10。撞到任何一只都算。
     /// </summary>
     private sealed class PhantomRun
     {
@@ -202,6 +207,14 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private bool _spineFrozen;
 
+        private bool _chargePaceFast;
+
+        private bool _seatLogged;
+
+        private bool _seatReady;
+
+        private Rect2 _seatInterior;
+
         private Vector2 _jitter;
 
         private float _jitterClock;
@@ -244,6 +257,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 _phantom?.SetVisualScale(PhantomScale);
                 _phantom?.SetFogAlpha(PhantomRestFog);
                 _real.SetFogAlpha(0f);
+                _phantom?.AttachPhantomLook();
+                TrySeat(force: false);
                 PlaceAll();
                 Log($"phantom start failDamage={_failDamage} restFog={PhantomRestFog:0.00} flashEnd={_flashEnd:0.00}s firstMove={_firstMoveAt:0.00}s companion={_phantom != null} onsets={PhantomFlashOnset(0):0.00},{PhantomFlashOnset(1):0.00},{PhantomFlashOnset(2):0.00},{PhantomFlashOnset(3):0.00},{PhantomFlashOnset(4):0.00}");
                 await LoopAsync();
@@ -309,14 +324,19 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void TickTelegraph()
         {
+            TrySeat(force: false);
             PlayDueFlashBells();
             ApplyFog(_time);
             if (_time < _flashEnd)
                 return;
 
             ApplyFogRest();
-            // 第一下的位移钉在第五闪淡完 + 15 帧，不跟 d=2 缩短后的起手。扬身从淡完这一帧开始，所以比 WindupSec 略短。
-            // 后面几下仍等满 WindupSec（0.6 秒、动画 1 倍）。d=0/1/2 的 ChargeWindupSec 不进这里。
+            // 位移仍钉在第五闪淡完 + 15 帧。扬身只占这 15 帧里的最后 11 帧，Spine 加速，和 d=0/1/2 同一段前摇。
+            var windupAt = _firstMoveAt - ChargeWindupSec;
+            if (_time + 0.0001f < windupAt)
+                return;
+
+            TrySeat(force: true);
             EnterWindup(_firstMoveAt);
         }
 
@@ -325,6 +345,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             TrackY(dt, heart);
             if (_contactScheduled)
                 ReplanMove(heart);
+
+            // 扬身只加速到 ChargeWindupSec。路变短时起手会多等，多出来的时间奔跑循环仍是 1 倍。
+            if (_time + 0.0001f >= _windupStartedAt + ChargeWindupSec)
+                SetChargePace(_motion, ref _chargePaceFast, false);
 
             if (_time >= _moveAt)
                 EnterCharge();
@@ -457,6 +481,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             ApplyFogRest();
             _motion.PlayCharge();
             SfxCmd.Play(PlowSfx);
+            SetChargePace(_motion, ref _chargePaceFast, true);
             _phase = Phase.Windup;
             _phaseTime = 0f;
             Log($"phantom windup body={BodyName(_motion)} idx={_chargeIndex} moveAt={moveAt:0.00} contact={(_contactScheduled ? _nextContactAt : -1f):0.00} t={_time:0.00}");
@@ -464,6 +489,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void EnterCharge()
         {
+            SetChargePace(_motion, ref _chargePaceFast, false);
             _phase = Phase.Charge;
             _phaseTime = 0f;
             _prevX = _x;
@@ -540,9 +566,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return false;
 
             var travel = TravelTime(heart);
-            var earliestMove = _time + WindupSec;
+            var earliestMove = _time + ChargeWindupSec;
             if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+                earliestMove = Mathf.Max(earliestMove, _failGate + ChargeWindupSec);
 
             var moveAt = _nextContactAt - travel;
             if (moveAt < earliestMove)
@@ -567,7 +593,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             var travel = TravelTime(heart);
             var idealMove = _nextContactAt - travel;
-            var windupAt = idealMove - WindupSec;
+            var windupAt = idealMove - ChargeWindupSec;
             if (_failGate >= 0f)
                 windupAt = Mathf.Max(windupAt, _failGate);
             else if (windupAt < _time)
@@ -579,9 +605,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void ReplanMove(Rect2 heart)
         {
             var travel = TravelTime(heart);
-            var earliestMove = _windupStartedAt + WindupSec;
+            var earliestMove = _windupStartedAt + ChargeWindupSec;
             if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
+                earliestMove = Mathf.Max(earliestMove, _failGate + ChargeWindupSec);
 
             var ideal = _nextContactAt - travel;
             if (ideal < earliestMove)
@@ -803,11 +829,16 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, x);
         }
 
-        /// <summary>只抬即将冲的那一只。淡出窗口外回到休息值：真身 0，分身 <see cref="PhantomRestFog"/>。</summary>
+        /// <summary>
+        /// 只闪即将冲的那一只。淡出窗口外回到休息值：真身雾 0、剪影关掉；分身雾回到 <see cref="PhantomRestFog"/>。
+        /// 剪影和调色一起亮，不单靠雾着色器（Spine 经常不吃 <c>CanvasItem.Material</c>）。
+        /// </summary>
         private void ApplyFog(float time)
         {
             var realA = 0f;
             var phantomA = _phantom != null ? PhantomRestFog : 0f;
+            var realFlash = 0f;
+            var phantomFlash = 0f;
             var fade = ChainFrameSec(PhantomFadeFrames);
             if (fade > 0.0001f)
             {
@@ -818,22 +849,71 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                         continue;
 
                     var alpha = Mathf.Lerp(PhantomTelegraphFog, 0f, u);
+                    var weight = 1f - u;
                     if (ChargesPhantom(i))
+                    {
                         phantomA = alpha;
+                        phantomFlash = weight;
+                    }
                     else
+                    {
                         realA = alpha;
+                        realFlash = weight;
+                    }
                 }
             }
 
             _real.SetFogAlpha(realA);
             _phantom?.SetFogAlpha(phantomA);
+            _real.SetTelegraphFlash(realFlash);
+            _phantom?.SetTelegraphFlash(phantomFlash);
         }
 
         private void ApplyFogRest()
         {
             _real.SetFogAlpha(0f);
             _phantom?.SetFogAlpha(PhantomRestFog);
+            _real.SetTelegraphFlash(0f);
+            _phantom?.SetTelegraphFlash(0f);
         }
+
+        /// <summary>
+        /// 真身水平中心对齐橙框内底，两只一起在框里垂直居中；假身在真身右下方。
+        /// 内底还在拉开或下移时跟着重坐。待机动画本身不改站位。第一次起手时记一次结果。
+        /// </summary>
+        private void TrySeat(bool force)
+        {
+            if (_phantom == null || !_phantom.IsValid)
+                return;
+
+            var interior = _arena.Interior.GetGlobalRect();
+            if (interior.Size.X < 64f || interior.Size.Y < 64f)
+                return;
+
+            if (!force && _seatReady && !InteriorMoved(_seatInterior, interior))
+                return;
+
+            if (!_real.SeatPairInside(_phantom, interior, PhantomOffsetFrac))
+                return;
+
+            _seatReady = true;
+            _seatInterior = interior;
+            if (!force || _seatLogged)
+                return;
+
+            _seatLogged = true;
+            _real.UpdateShape();
+            _phantom.UpdateShape();
+            var real = _real.Bounds;
+            var phantom = _phantom.Bounds;
+            Log($"seat interior=({interior.Position.X:0.0},{interior.Position.Y:0.0}) {interior.Size.X:0.0}x{interior.Size.Y:0.0} realCenter=({real.GetCenter().X:0.0},{real.GetCenter().Y:0.0}) realSize=({real.Size.X:0.0}x{real.Size.Y:0.0}) phantomCenter=({phantom.GetCenter().X:0.0},{phantom.GetCenter().Y:0.0}) sep=({phantom.GetCenter().X - real.GetCenter().X:0.0},{phantom.GetCenter().Y - real.GetCenter().Y:0.0})");
+        }
+
+        private static bool InteriorMoved(Rect2 a, Rect2 b) =>
+            Mathf.Abs(a.Position.X - b.Position.X) > 0.5f
+            || Mathf.Abs(a.Position.Y - b.Position.Y) > 0.5f
+            || Mathf.Abs(a.Size.X - b.Size.X) > 0.5f
+            || Mathf.Abs(a.Size.Y - b.Size.Y) > 0.5f;
 
         private void PlayDueFlashBells()
         {
@@ -971,9 +1051,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void Cleanup()
         {
             ThawSpine();
+            _chargePaceFast = false;
+            _real.SetSpineTimeScale(1f);
+            _phantom?.SetSpineTimeScale(1f);
             DanmakuOrangeSoulGameplay.Hitstop = false;
             DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
-            _real.SetFlash(0f);
+            _real.SetTelegraphFlash(0f);
+            _phantom?.SetTelegraphFlash(0f);
             _real.Restore();
             _hitFx.Clear();
         }
