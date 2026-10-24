@@ -106,17 +106,25 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             return;
 
         var player = FindPlayerCreature(soul);
-        var rig = DanmakuCeremonialBeastRig.TryCreate(enemy);
+        var rig = DanmakuCeremonialBeastRig.AdoptOrCreate(enemy);
         if (player == null || rig == null)
         {
+            rig?.Restore();
             Log($"chain skip: player={player != null} rig={rig != null}");
             await DanmakuFrameWait.WaitSecondsAsync(0.5f);
             return;
         }
 
-        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-        var run = new ChainRun(arena, soul, enemy, player, rig, ChainFailDamage);
-        await run.RunAsync();
+        try
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            var run = new ChainRun(arena, soul, enemy, player, rig, ChainFailDamage);
+            await run.RunAsync();
+        }
+        finally
+        {
+            rig.Restore();
+        }
     }
 
     /// <summary>

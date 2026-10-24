@@ -42,13 +42,22 @@ internal static class CeremonialBeastDanmakuMoves
 
     /// <summary>
     /// 横冲直撞。不触发原版 <c>Plow</c> 动画：那段动画自带位移，鹿由 pattern 自己挪。
-    /// 开框前按这次要跑的档预备：<c>d=0</c> 请求贴着玩家的小框，<c>d≥1</c> 直接用橙魂开框。
+    /// 开框前按这次要跑的档预备：先把鹿抬到框上（<c>d=3</c> 同时缩成一半并放出分身），
+    /// <c>d=0</c> 再请求贴着玩家的小框，<c>d≥1</c> 直接用橙魂开框。
     /// </summary>
     internal static async Task RunPlow(CeremonialBeast beast)
     {
-        PrepareOpening(beast);
-        await DanmakuPhase.RunAsync(() =>
-            DanmakuPatternResolver.RunForMoveAsync(beast, PlowPatternId, PlowDamage));
+        try
+        {
+            PrepareOpening(beast);
+            await DanmakuPhase.RunAsync(() =>
+                DanmakuPatternResolver.RunForMoveAsync(beast, PlowPatternId, PlowDamage));
+        }
+        finally
+        {
+            // pattern 没接走的话，把开场前抬上去的鹿放回来。
+            DanmakuCeremonialBeastRig.DiscardPending();
+        }
 
         if (beast.Creature.IsDead)
             return;
@@ -67,6 +76,10 @@ internal static class CeremonialBeastDanmakuMoves
     private static void PrepareOpening(CeremonialBeast beast)
     {
         var difficulty = ResolveUpcomingDifficulty();
+        // 出场动画会先画出不透明内底。鹿要在那之前就在框上面。
+        if (difficulty >= 0)
+            DanmakuCeremonialBeastPlowPattern.PreliftBeast(beast, difficulty);
+
         if (difficulty == 0)
             DanmakuCeremonialBeastPlowPattern.RequestOpeningBox(beast.Creature);
         else if (difficulty >= 1)
