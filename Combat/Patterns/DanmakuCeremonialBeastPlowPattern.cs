@@ -57,8 +57,24 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float ChargeAccelSec = 0.18f;
 
-    /// <summary>原版 <c>plow</c> 前 0.6 秒是扬身蓄势，之后才往前冲。</summary>
+    /// <summary>
+    /// 原版 <c>plow</c> 前 0.6 秒（18 逻辑帧）是扬身蓄势，之后才往前冲。
+    /// <c>d=3</c> 再次起手仍等满这一段，动画保持 1 倍。
+    /// <c>d=0</c> / <c>d=1</c> / <c>d=2</c> 的起手等待是 <see cref="ChargeWindupFrames"/>。
+    /// </summary>
     private const float WindupSec = 0.6f;
+
+    /// <summary>
+    /// <c>d=0</c> / <c>d=1</c> / <c>d=2</c> 从触发 <c>Plow</c> 到开始位移。
+    /// 18 帧收成 11 帧（少约 39%）。这 11 帧里 Spine 按 <see cref="ChargeWindupAnimScale"/> 把同样的扬身播完，
+    /// 位移开始时放回 1 倍。闪白和 <c>d=2</c> 的接触间隔不在这里。<c>d=3</c> 不用这个数。
+    /// </summary>
+    private const int ChargeWindupFrames = 11;
+
+    private const float ChargeWindupSec = ChargeWindupFrames / DrFps;
+
+    /// <summary>11 帧真实时间播完原来 18 帧的扬身。</summary>
+    private const float ChargeWindupAnimScale = 18f / ChargeWindupFrames;
 
     /// <summary><c>d=1</c> 没有变身教学，冲之前鹿先闪两下白提醒（原作敌人攻击前的闪白），然后才扬身。</summary>
     private const float WarnSec = 0.6f;
@@ -305,6 +321,26 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     }
 
     /// <summary>
+    /// 扬身期间把 Spine 调到 <see cref="ChargeWindupAnimScale"/>，结束时放回 1。
+    /// 只在开关那一下调，不每帧取动画状态。放慢期间别再调。
+    /// </summary>
+    private static void SetChargePace(DanmakuCeremonialBeastRig rig, ref bool armed, bool fast)
+    {
+        if (fast)
+        {
+            armed = true;
+            rig.SetSpineTimeScale(ChargeWindupAnimScale);
+            return;
+        }
+
+        if (!armed)
+            return;
+
+        armed = false;
+        rig.SetSpineTimeScale(1f);
+    }
+
+    /// <summary>
     /// 闪白那一拍播 <c>audios/sounds/snd_bell</c>，和这招里其它原作音效同一条 <see cref="DanmakuOrangeSoulSounds.PlayCue"/>。
     /// 每下一次，音量 1、音高 1。
     /// </summary>
@@ -370,6 +406,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         /// <summary><c>d=1</c> 警告闪白已经响过几下。</summary>
         private int _warnBellsPlayed;
+
+        /// <summary>扬身加速还没放回 1。</summary>
+        private bool _chargePaceFast;
 
         /// <summary>放慢开始时前缘到闸线还差的距离；变身期间按时钟积分把这段路走完。</summary>
         private float _slowRemain;
@@ -589,9 +628,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _chargeStarted = true;
             _rig.PlayCharge();
             SfxCmd.Play(PlowSfx);
+            SetChargePace(_rig, ref _chargePaceFast, true);
         }
 
-        /// <summary><c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，每下闪到最白播一次 <c>snd_bell</c>，再扬身 <see cref="WindupSec"/>，然后冲。</summary>
+        /// <summary>
+        /// <c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，每下闪到最白播一次 <c>snd_bell</c>，再扬身 <see cref="ChargeWindupSec"/>，然后冲。
+        /// <c>d=0</c> 没有这轮闪白，进循环前已经 <see cref="StartCharge"/>。
+        /// </summary>
         private void TickWindup()
         {
             if (!_chargeStarted)
@@ -609,8 +652,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
             }
 
-            if (_stageTime >= WindupSec)
-                SetStage(Stage.Charge);
+            if (_stageTime < ChargeWindupSec)
+                return;
+
+            SetChargePace(_rig, ref _chargePaceFast, false);
+            SetStage(Stage.Charge);
         }
 
         /// <summary>两下正弦各在正中最白，到点各响一次。</summary>
@@ -883,6 +929,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// <summary>放慢开始：心开始变身、全屏压暗（框和心抬到暗幕上面）、场景里会动的东西记下来准备放慢。</summary>
         private void BeginSlowPresentation()
         {
+            // 放慢会把此刻的 Spine 速度记成基准。扬身加速必须已经放回 1。
+            SetChargePace(_rig, ref _chargePaceFast, false);
             DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
             _transform = SoulTransform.Create(_soul);
             if (_transform != null)
@@ -1190,6 +1238,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             DanmakuOrangeSoulGameplay.Hitstop = false;
             if (_stage == Stage.Hitstop)
                 _rig.SetSpineTimeScale(1f);
+            SetChargePace(_rig, ref _chargePaceFast, false);
             _rig.Restore();
             _prompt?.Free();
             _prompt = null;
