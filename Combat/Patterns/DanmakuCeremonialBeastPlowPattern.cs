@@ -25,6 +25,10 @@ namespace BBT_STR.Combat.Patterns;
 /// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。每次冲完先回到开场站位。
 /// </para>
 /// <para>
+/// <c>d=3</c> 分身：开场沿用 <c>d=2</c>，没有慢动作和 Z 提示。真身和分身都是 0.5 倍，分身在右下方，常驻白雾 0.22。
+/// 顺序和五次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Phantom.cs</c>。
+/// </para>
+/// <para>
 /// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
 /// 放慢用本 pattern 自己的时钟：鹿的位移、场上所有 Spine / 粒子、框内滚屏都按它走；心的 30 帧逻辑、蓄力、按键提示照常。
 /// 碰撞用鹿真实画出来的网格，逐帧扫掠。
@@ -198,17 +202,25 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             return;
 
         var player = FindPlayerCreature(soul);
-        var rig = DanmakuCeremonialBeastRig.TryCreate(enemy);
+        var rig = DanmakuCeremonialBeastRig.AdoptOrCreate(enemy);
         if (player == null || rig == null)
         {
+            rig?.Restore();
             Log($"skip: player={player != null} rig={rig != null}");
             await DanmakuFrameWait.WaitSecondsAsync(0.5f);
             return;
         }
 
-        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-        var run = new PlowRun(arena, soul, enemy, player, rig, Math.Max(1, damagePerBullet), tutorial);
-        await run.RunAsync();
+        try
+        {
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            var run = new PlowRun(arena, soul, enemy, player, rig, Math.Max(1, damagePerBullet), tutorial);
+            await run.RunAsync();
+        }
+        finally
+        {
+            rig.Restore();
+        }
     }
 
     private static bool TryComputeOpeningOffset(out Vector2 offset)
