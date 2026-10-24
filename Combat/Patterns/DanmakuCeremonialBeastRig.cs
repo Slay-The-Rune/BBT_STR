@@ -26,7 +26,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 每帧按骨骼当前世界矩阵蒙皮成屏幕坐标；控制台 <c>hb</c> 开着时画出来。别的怪（<c>dm</c> 借用时）退回成立绘包围盒。
 /// </para>
 /// </summary>
-internal sealed class DanmakuCeremonialBeastRig
+internal sealed partial class DanmakuCeremonialBeastRig
 {
     /// <summary>常开碰撞形状调试画（不用 <c>hb</c> 也画）。平时用控制台 <c>hb</c> 开关。</summary>
     private const bool DebugDrawHitShape = false;
@@ -112,6 +112,18 @@ internal sealed class DanmakuCeremonialBeastRig
 
     /// <summary>补刷骨架时不要再预约一次，否则延后调用会套住自己。</summary>
     private bool _suppressLiftQueue;
+
+    #region BeastFailDiag
+    // 临时探针的声明。实现在 DanmakuCeremonialBeastRig.FailDiag.cs。
+    // 删掉那个文件后，这些没有实现的 partial 方法会连同下面的调用一起被编译器去掉；声明留着即可。
+    partial void BeastFailDiag(string where);
+
+    partial void BeastFailDiagHook(string phase);
+
+    partial void BeastFailDiagArm();
+
+    partial void BeastFailDiagDisarm();
+    #endregion
 
     private readonly Callable _liftReapplyCallable;
 
@@ -207,21 +219,27 @@ internal sealed class DanmakuCeremonialBeastRig
             $"rig beast={rig._isBeast} rootBone={rig._rootBone != null} constraints={rig._constraints.Length} shapeBones={found}/{rig._shapeBones.Length} home=({rig._homeGlobal.X:0.0},{rig._homeGlobal.Y:0.0}) scale={body.GlobalScale.X:0.000}");
         rig.Hook();
         rig.UpdateShape();
+        rig.BeastFailDiagArm();
+        rig.BeastFailDiag("create");
         return rig;
     }
 
     /// <summary>
     /// 抬到战斗框和暗幕上面画（绝对层级）。平时只抬身体，网格靠继承。
-    /// 失败收步再把 Spine 精灵和网格钉成绝对层级，避免绘制顺序一变就掉到框下。
+    /// 失败收步再把 Spine 精灵和网格钉成绝对层级。这是已有行为，不是这次确认过的原因。
     /// </summary>
     internal void Lift(int zIndex)
     {
         if (!IsValid)
+        {
+            BeastFailDiag("lift-invalid");
             return;
+        }
 
         _liftZ = zIndex;
         _lifted = true;
         PinBody();
+        BeastFailDiag("lift");
     }
 
     /// <summary>
@@ -255,6 +273,7 @@ internal sealed class DanmakuCeremonialBeastRig
         _catchUpPose = false;
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? ChargeTrigger : GenericHurtTrigger);
+        BeastFailDiag("PlayCharge");
     }
 
     /// <summary>原版受伤：仪式兽是 <c>PlowHit</c>（任意状态进 <c>hurt</c>，播完回 <c>idle_loop</c>）。</summary>
@@ -264,20 +283,25 @@ internal sealed class DanmakuCeremonialBeastRig
         _catchUpPose = false;
         if (IsValid)
             _node.SetAnimationTrigger(_isBeast ? BeastHurtTrigger : GenericHurtTrigger);
+        BeastFailDiag("PlayHurt");
     }
 
     /// <summary>
     /// 冲过头或拼刀失败之后收步（<c>plow_end</c>，播完回待机）。位移照样被清掉。
-    /// 接触帧的绘制顺序和根位移在本帧绘制前由 <see cref="ReapplyLift"/> 钉住，避免黑框闪一下。
+    /// 失败收步仍会在绘制前走已有的 <see cref="ReapplyLift"/>。看见什么以 <c>[BeastFailDiag]</c> 为准。
     /// </summary>
     internal void PlayEndCharge()
     {
         if (!IsValid || !_isBeast)
+        {
+            BeastFailDiag(!IsValid ? "PlayEndCharge-invalid" : "PlayEndCharge-notbeast");
             return;
+        }
 
         _guardRootScale = true;
         _catchUpPose = true;
         _node.SetAnimationTrigger(EndChargeTrigger);
+        BeastFailDiag("PlayEndCharge");
     }
 
     /// <summary>
@@ -448,6 +472,8 @@ internal sealed class DanmakuCeremonialBeastRig
     /// <summary>位置、层级复原；动画还在冲撞里时收步，等它离开 <c>plow</c>/<c>plow_end</c> 再松开清位移的钩子，免得最后一帧跳走。</summary>
     internal void Restore()
     {
+        BeastFailDiag("restore");
+        BeastFailDiagDisarm();
         FreeDebug();
         var lifted = _lifted;
         _lifted = false;
@@ -506,17 +532,19 @@ internal sealed class DanmakuCeremonialBeastRig
         Dispose();
     }
 
-    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。失败收步再预约绘制前把网格钉回框上。</summary>
+    /// <summary>动画已套用、世界矩阵还没算：清掉原版的整体平移。失败收步再预约绘制前的补刷和钉层。</summary>
     private void OnBeforeWorldTransforms(GodotObject _)
     {
         if (_rootBone != null && GodotObject.IsInstanceValid(_rootBone))
         {
+            BeastFailDiagHook("pre");
             _rootBone.Call("set_x", 0f);
             _rootBone.Call("set_y", 0f);
-            // plow_end 开头若把根骨缩成 0，鹿会整只消失，黑框就从接触处露出来。正常挤压远大于这个阈值。
+            // plow_end 期间若根骨缩到接近 0，仍按原逻辑抬回 1。探针记下 pre/post。
             // 只认 plow_end，免得冲撞或成功的 PlowHit 被改比例。
             if (_guardRootScale && CurrentAnimation() == EndChargeAnim)
                 KeepRootScale();
+            BeastFailDiagHook("post");
         }
 
         foreach (var constraint in _constraints)
@@ -539,13 +567,11 @@ internal sealed class DanmakuCeremonialBeastRig
     }
 
     /// <summary>
-    /// 拼刀失败才切 <c>plow_end</c>（成功是 <c>PlowHit</c>）。橙魂框内底是不透明黑，框又排在立绘前面；
-    /// 鹿能留在框上，只因为身体被抬到绝对层级，而真正出像素的 <c>SpineMesh2D</c> 是相对 z=0、画在父节点后面，靠继承那一层。
-    /// <c>plow_end</c> 会改绘制顺序：<c>sort_slot_nodes</c> 把精灵下每个 <c>Node2D</c> 的 <c>ShowBehindParent</c> 重新打开，
-    /// 并 <c>move_child</c> 槽位节点。这一帧网格若不再继承被抬高的父节点，就按自己的 z=0 画到框下面。
-    /// Godot 4.5 先跑骨架的 internal process，动画树才在后面的 process 里吃下 <c>EndPlow</c>；
-    /// 网格重绘延后到这两段都结束、真正绘制之前。根骨平移（或接近 0 的缩放）若没再清一次，鹿会跳开或缩没，黑底从接触处露出来。
-    /// 抬层期间失败收步的每一帧，在那次重绘前把精灵和网格钉成绝对层级，并补刷一次姿势（delta 0，不推进时间）。
+    /// 拼刀失败才切 <c>plow_end</c>（成功是 <c>PlowHit</c>）。橙魂框内底是不透明黑。
+    /// <c>sort_slot_nodes</c> 会重新打开精灵下每个 <c>Node2D</c> 的 <c>ShowBehindParent</c>，并 <c>move_child</c> 槽位节点。
+    /// 它不改 <c>ZAsRelative</c>：相对 z=0 仍继承父节点。<c>ShowBehindParent</c> 只在同一 z 上画到父节点后面。
+    /// 失败收步仍沿用已有的钉层，以及接触后一次 delta 0 的姿势补刷。这是不是鹿消失的原因，看 <c>[BeastFailDiag]</c>。
+    /// <c>PlayEndCharge</c> 那条是调用当时；同一 <c>pf</c> 的 <c>predraw</c> 是即将绘制的状态。中间的 <c>PIN</c> 是延后钉层前后。
     /// </summary>
     private void QueueReapplyLift()
     {
@@ -562,25 +588,34 @@ internal sealed class DanmakuCeremonialBeastRig
         if (!_lifted || !IsValid)
             return;
 
-        // 补刷放在钉层级之前：sort_slot_nodes 会把网格的 ShowBehindParent 重新打开。
-        // 只补接触后的第一帧。每帧 update(0) 会在 plow_end 播完时把轨道清掉。
-        if (_catchUpPose)
+        BeastFailDiag("reapply-before");
+        try
         {
-            _catchUpPose = false;
-            CatchUpPose();
+            // 补刷放在钉层级之前：sort_slot_nodes 会把网格的 ShowBehindParent 重新打开。
+            // 只补接触后的第一帧。每帧 update(0) 会在 plow_end 播完时把轨道清掉。
+            if (_catchUpPose)
+            {
+                _catchUpPose = false;
+                CatchUpPose();
+            }
+
+            if (!_lifted || !IsValid)
+                return;
+
+            PinBody();
+            if (!_guardRootScale)
+                return;
+
+            var sprite = SpineSpriteNode() ?? (Node)_body;
+            if (sprite is CanvasItem spriteItem && spriteItem != _body)
+                PinAboveBox(spriteItem);
+            if (sprite != null)
+                PinChildren(sprite, 0);
         }
-        if (!_lifted || !IsValid)
-            return;
-
-        PinBody();
-        if (!_guardRootScale)
-            return;
-
-        var sprite = SpineSpriteNode() ?? (Node)_body;
-        if (sprite is CanvasItem spriteItem && spriteItem != _body)
-            PinAboveBox(spriteItem);
-        if (sprite != null)
-            PinChildren(sprite, 0);
+        finally
+        {
+            BeastFailDiag("reapply-after");
+        }
     }
 
     /// <summary>跟原来的 <see cref="Lift"/> 一样，只抬身体。子节点靠继承，成功路径不改它们。</summary>
@@ -611,36 +646,86 @@ internal sealed class DanmakuCeremonialBeastRig
         }
     }
 
-    /// <summary>delta 0：不推进动画时间，只把已经套上的姿势再过一遍清根位移的钩子，并刷新网格。</summary>
+    /// <summary>
+    /// delta 0：不推进动画时间，只把已经套上的姿势再过一遍清根位移的钩子，并刷新网格。
+    /// <para>
+    /// <c>MegaSprite</c> 是绑定包装，不是 <c>GodotObject</c>。写成 <c>is GodotObject</c> 会 CS8121，整份工程编不过，
+    /// 这条补刷（以及同一个方法里的钉层）就不会进游戏。真正的 SpineSprite 在 <c>BoundObject</c> 上。
+    /// </para>
+    /// </summary>
     private void CatchUpPose()
     {
-        GodotObject? target = null;
-        if (_node.Visuals.SpineBody is GodotObject spine
-            && GodotObject.IsInstanceValid(spine)
-            && spine.HasMethod("update_skeleton"))
+        BeastFailDiag("catch-before");
+        var target = SpineRuntimeObject();
+        if (target == null || !GodotObject.IsInstanceValid(target) || !target.HasMethod("update_skeleton"))
         {
-            target = spine;
-        }
-        else if (SpineSpriteNode() is { } sprite && sprite.HasMethod("update_skeleton"))
-        {
-            target = sprite;
-        }
-
-        if (target == null)
+            BeastFailDiag("catch:skip");
             return;
+        }
 
         _suppressLiftQueue = true;
+        var result = "ok";
         try
         {
             target.Call("update_skeleton", 0f);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 这版运行时没有 update_skeleton 时，下面仍把现有网格钉回框上。
+            var msg = ex.Message ?? "";
+            if (msg.Length > 120)
+                msg = msg.Substring(0, 120);
+            result = "ex " + ex.GetType().Name + " " + msg.Replace('\n', ' ').Replace('\r', ' ');
         }
         finally
         {
             _suppressLiftQueue = false;
+        }
+
+        BeastFailDiag("catch:" + result);
+    }
+
+    /// <summary>SpineSprite 的 Godot 对象。<see cref="MegaCrit.Sts2.Core.Bindings.MegaSpine.MegaSprite"/> 用 <c>BoundObject</c> 指向它。</summary>
+    private GodotObject? SpineRuntimeObject()
+    {
+        try
+        {
+            GodotObject? bound = null;
+            if (_node.Visuals.SpineBody?.BoundObject is GodotObject obj && GodotObject.IsInstanceValid(obj))
+                bound = obj;
+
+            Node? found = null;
+            try
+            {
+                found = SpineSpriteNode();
+            }
+            catch
+            {
+                found = null;
+            }
+
+            if (bound != null && IsSpineSpriteClass(bound) && bound.HasMethod("update_skeleton"))
+                return bound;
+            if (found != null && GodotObject.IsInstanceValid(found) && found.HasMethod("update_skeleton"))
+                return found;
+            if (bound != null && bound.HasMethod("update_skeleton"))
+                return bound;
+            return found != null && GodotObject.IsInstanceValid(found) ? found : bound;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsSpineSpriteClass(GodotObject obj)
+    {
+        try
+        {
+            return obj.GetClass() == "SpineSprite" || obj.IsClass("SpineSprite");
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -779,6 +864,7 @@ internal sealed class DanmakuCeremonialBeastRig
 
     private void Dispose()
     {
+        BeastFailDiagDisarm();
         if (_hooked)
             return;
 
