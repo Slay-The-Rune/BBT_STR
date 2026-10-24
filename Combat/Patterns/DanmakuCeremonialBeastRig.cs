@@ -61,7 +61,11 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private readonly bool _isBeast;
 
-    private readonly Vector2 _homeGlobal;
+    /// <summary>进招之前的世界坐标。结束时真身放回这里，不留在橙框里的站位。</summary>
+    private readonly Vector2 _anchorGlobal;
+
+    /// <summary>这一招的开场站位。<c>Place(0, 0)</c> 回到这里。d=3 会把它挪进橙框。</summary>
+    private Vector2 _homeGlobal;
 
     private readonly int _homeZ;
 
@@ -210,7 +214,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _body = body;
         _isBeast = isBeast;
         _phantom = phantom;
-        _homeGlobal = body.GlobalPosition;
+        _anchorGlobal = body.GlobalPosition;
+        _homeGlobal = _anchorGlobal;
         _homeZ = body.ZIndex;
         _homeZRelative = body.ZAsRelative;
         _homeScale = body.Scale;
@@ -365,7 +370,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     /// <summary>
     /// 真身缩到 <paramref name="scale"/>，右下方放一个同样大的分身。
-    /// 偏移按缩之前的包围盒算。网格还没出来时先不缩、也不放，下一轮再量。
+    /// 偏移按缩完之后的包围盒算。最后坐进橙框由 <see cref="SeatPairInside"/> 再量一次。
+    /// 网格还没出来时先不缩、也不放，下一轮再量。
     /// </summary>
     internal DanmakuCeremonialBeastRig? EnsureHalfPhantom(Vector2 offsetFrac, float scale, float restFog)
     {
@@ -377,27 +383,30 @@ internal sealed partial class DanmakuCeremonialBeastRig
             SetVisualScale(scale);
             _companion.SetVisualScale(scale);
             _companion.SetFogAlpha(restFog);
+            _companion.AttachPhantomLook();
             if (_lifted)
                 _companion.Lift(_liftZ);
             return _companion;
         }
 
+        SetVisualScale(scale);
         UpdateShape();
-        var measured = UnscaledBoundsSize();
+        var measured = _bounds.Size;
         if (measured.X < 8f || measured.Y < 8f)
         {
+            SetVisualScale(1f);
             DanmakuCeremonialBeastPlowPattern.Log("phantom wait: bounds not ready");
             return null;
         }
 
         var offset = new Vector2(measured.X * offsetFrac.X, measured.Y * offsetFrac.Y);
         _companion = SpawnPhantom(offset);
-        SetVisualScale(scale);
         if (_companion == null)
             return null;
 
         _companion.SetVisualScale(scale);
         _companion.SetFogAlpha(restFog);
+        _companion.AttachPhantomLook();
         if (_lifted)
             _companion.Lift(_liftZ);
         return _companion;
@@ -654,6 +663,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             _bounds = r;
             _shapeValid = true;
             RedrawDebug();
+            SyncPresentation();
             return;
         }
 
@@ -722,6 +732,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _bounds = new Rect2(min, max - min);
         _shapeValid = _verts.Length > 0;
         RedrawDebug();
+        SyncPresentation();
     }
 
     /// <summary>形状和矩形有没有重叠（矩形是屏幕坐标，扫掠由调用方把矩形拉长）。</summary>
@@ -816,6 +827,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return;
 
         _restored = true;
+        FreePhantomPresentation();
         if (_companion != null)
         {
             var companion = _companion;
@@ -852,7 +864,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _x = 0f;
         _y = 0f;
-        _body.GlobalPosition = _homeGlobal;
+        _homeGlobal = _anchorGlobal;
+        _body.GlobalPosition = _anchorGlobal;
         _body.Scale = _homeScale;
         _body.Modulate = _homeModulate;
         if (lifted)
@@ -1571,15 +1584,6 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var sx = Mathf.Abs(_homeScale.X) < 0.0001f ? 1f : _body.Scale.X / _homeScale.X;
         var sy = Mathf.Abs(_homeScale.Y) < 0.0001f ? 1f : _body.Scale.Y / _homeScale.Y;
         return new Vector2(sx, sy);
-    }
-
-    private Vector2 UnscaledBoundsSize()
-    {
-        var factor = ScaleFactor();
-        var size = _bounds.Size;
-        return new Vector2(
-            Mathf.Abs(factor.X) < 0.001f ? size.X : size.X / factor.X,
-            Mathf.Abs(factor.Y) < 0.001f ? size.Y : size.Y / factor.Y);
     }
 
     private void ClearFog()
