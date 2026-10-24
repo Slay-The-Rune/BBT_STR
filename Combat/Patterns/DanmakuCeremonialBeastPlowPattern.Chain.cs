@@ -35,8 +35,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// <summary>最后一次闪白的起点之后，再隔一个长拍才开始第一次起手。</summary>
     private const int ChainAfterFlashFrames = ChainLongFrames;
 
-    /// <summary>拼刀失败：原作 <c>timer = -14</c>，约 0.47 秒后才重新等待、起手。这一拍因此变长。</summary>
-    private const int ChainFailRecoverFrames = 14;
+    /// <summary>
+    /// 拼刀失败后才允许下一次起手的闸门。原作 <c>timer = -14</c>（14 帧，约 0.47 秒）。
+    /// 收成 9 帧（少约 36%），和回位缩短同一刀。<c>d=2</c> 和 <c>d=3</c> 共用。弹回的横速和摩擦不改。
+    /// </summary>
+    private const int ChainFailRecoverFrames = 9;
 
     /// <summary>原作弹回 <c>hspeed = 18 + random(1.5)</c>，单位是 DR 像素 / 逻辑帧，朝入场一侧（往右）。</summary>
     private const float ChainBounceHSpeedDr = 18f;

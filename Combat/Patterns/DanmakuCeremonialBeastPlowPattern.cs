@@ -57,24 +57,20 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float ChargeAccelSec = 0.18f;
 
-    /// <summary>
-    /// 原版 <c>plow</c> 前 0.6 秒（18 逻辑帧）是扬身蓄势，之后才往前冲。
-    /// <c>d=3</c> 再次起手仍等满这一段，动画保持 1 倍。
-    /// <c>d=0</c> / <c>d=1</c> / <c>d=2</c> 的起手等待是 <see cref="ChargeWindupFrames"/>。
-    /// </summary>
-    private const float WindupSec = 0.6f;
+    /// <summary>原版 <c>plow</c> 扬身是 18 逻辑帧（0.6 秒）。现在只用来换算缩短后的播放速度，不再干等这一段。</summary>
+    private const int OriginalWindupFrames = 18;
 
     /// <summary>
-    /// <c>d=0</c> / <c>d=1</c> / <c>d=2</c> 从触发 <c>Plow</c> 到开始位移。
+    /// 从触发 <c>Plow</c> 到开始位移。<c>d=0</c> / <c>d=1</c> / <c>d=2</c> / <c>d=3</c> 都用这一段。
     /// 18 帧收成 11 帧（少约 39%）。这 11 帧里 Spine 按 <see cref="ChargeWindupAnimScale"/> 把同样的扬身播完，
-    /// 位移开始时放回 1 倍。闪白和 <c>d=2</c> 的接触间隔不在这里。<c>d=3</c> 不用这个数。
+    /// 位移开始时放回 1 倍。闪白和接触间隔不在这里。
     /// </summary>
     private const int ChargeWindupFrames = 11;
 
     private const float ChargeWindupSec = ChargeWindupFrames / DrFps;
 
     /// <summary>11 帧真实时间播完原来 18 帧的扬身。</summary>
-    private const float ChargeWindupAnimScale = 18f / ChargeWindupFrames;
+    private const float ChargeWindupAnimScale = (float)OriginalWindupFrames / ChargeWindupFrames;
 
     /// <summary><c>d=1</c> 没有变身教学，冲之前鹿先闪两下白提醒（原作敌人攻击前的闪白），然后才扬身。</summary>
     private const float WarnSec = 0.6f;
@@ -132,6 +128,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float DimOutSec = 0.3f;
 
+    /// <summary>撞上之后退回原位的缓动，15 逻辑帧。这一段是击退本身，不缩短。</summary>
     private const float KnockbackSec = 0.5f;
 
     /// <summary>原作脚本按 30 帧/秒数帧；框的补间、开边都按真实时间换算。</summary>
@@ -148,12 +145,30 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float GapFrames = 4f;
 
-    private const float AfterHitSec = 1.1f;
+    /// <summary>
+    /// <c>d=0</c> / <c>d=1</c> 撞上之后，击退缓动之外还坐着的空档。
+    /// 原来 1.1 秒（33 逻辑帧），收成 20 帧（少约 39%）。
+    /// </summary>
+    private const int AfterHitFrames = 20;
 
+    private const float AfterHitSec = AfterHitFrames / DrFps;
 
-    private const float ReturnSec = 0.9f;
+    /// <summary>
+    /// 冲完回到开场站位的缓动。原来 0.9 秒（27 逻辑帧），收成 16 帧（少约 41%）。
+    /// <c>d=0</c> / <c>d=1</c> 没撞上、<c>d=2</c>、<c>d=3</c> 共用。仍缓动回位，不瞬移。
+    /// 不改 <c>plow_end</c> 的播放速度。
+    /// </summary>
+    private const int ReturnHomeFrames = 16;
 
-    private const float AfterMissSec = 0.6f;
+    private const float ReturnSec = ReturnHomeFrames / DrFps;
+
+    /// <summary>
+    /// <c>d=0</c> / <c>d=1</c> 没撞上，回位缓动之后还坐着的空档。
+    /// 原来 0.6 秒（18 逻辑帧），收成 11 帧。
+    /// </summary>
+    private const int AfterMissFrames = 11;
+
+    private const float AfterMissSec = AfterMissFrames / DrFps;
 
     /// <summary>出了意外也不会卡住回合。</summary>
     private const float MaxRunSec = 14f;
