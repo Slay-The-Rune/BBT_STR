@@ -25,8 +25,11 @@ namespace BBT_STR.Combat.Patterns;
 /// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。每次冲完先回到开场站位。
 /// </para>
 /// <para>
-/// <c>d=3</c> 分身：开场沿用 <c>d=2</c>，没有慢动作和 Z 提示。真身和分身都是 0.5 倍，分身在右下方，常驻白雾 0.22。
+/// <c>d=3</c> 分身：开场先播野兽咆哮（Cast），全身快速变白并缩到 0.5 倍，再分裂假身滑到右下、白叠层褪尽；其后没有慢动作和 Z 提示。分身常驻白雾 0.22。
 /// 顺序和五次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Phantom.cs</c>。
+/// </para>
+/// <para>
+/// <c>d≥4</c> 分身欺诈：站位与预告框架同 <c>d=3</c>，闪白顺序真真假假真、长短长短短；前四拍真冲（真、真、分身、分身），第五拍真身假动作 + 12 颗身后死亡星。实现见 <c>DanmakuCeremonialBeastPlowPattern.Phantom.cs</c> 的 <c>RunDifficulty4Async</c>。
 /// </para>
 /// <para>
 /// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
@@ -561,6 +564,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+            _soul.StampActiveSoulColor();
             DanmakuArenaHost.ExpandToOrangeFrame();
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
         }
@@ -970,6 +974,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void BecomeOrange()
         {
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+            _soul.StampActiveSoulColor();
             if (_ownsScriptedMotion)
             {
                 _soul.ScriptedMotion = false;

@@ -65,6 +65,10 @@ internal static class DanmakuBulletAssets
     /// <summary>原版飞蝇菌子孢子粒子贴图（取顶部光斑作弹幕）。</summary>
     internal const string FlyconidSpore = "res://images/vfx/monsters/spore_particle.png";
 
+    /// <summary>原版仪式兽死亡四角星粒子，d≥4 假动作身后弹用。</summary>
+    internal const string CeremonialBeastDeathParticle =
+        "res://images/vfx/monsters/ceremonial_beast/ceremonial_beast_death_particle.png";
+
     /// <summary>原版史莱姆受击团块图集（3 帧），飞行与落地痕迹共用。</summary>
     internal const string SlimeClumps = "res://images/vfx/vfx_slime_impact/slime_clumps.png";
 

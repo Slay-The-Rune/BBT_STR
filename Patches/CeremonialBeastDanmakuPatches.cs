@@ -10,25 +10,32 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using System.Reflection;
 
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 原版仪式兽弹幕化。伤害：横冲直撞 12、踩踏 9、碾碎 11，进阶 <c>DeadlyEnemies</c> 各 +2。
-/// 横冲直撞走 <c>id=61</c>，结束后照原版 +2 力量。62–64 还没做，没登记时走原版招式。
+/// 原版仪式兽弹幕化。伤害：横冲直撞 12、踩踏 9、碾碎 11，进入 DeadlyEnemies 各 +2。
+/// 横冲直撞走 id=61，结束后照原版 +2 力量。62–64 还没做，没登记时走原版招式。
 /// 强化计数只算横冲直撞和碾碎这两个带强化意图的招式。
 /// </summary>
 internal static class CeremonialBeastDanmakuMoves
 {
     internal const int PlowPatternId = DanmakuCeremonialBeastPlowPattern.PatternId;
 
-    internal const int BeastCryPatternId = 62;
+    internal const int BeastCryPatternId = DanmakuCeremonialBeastCryPattern.PatternId;
+
+    /// <summary>Pillar contact / intent attack literal (not from a CeremonialBeast damage getter).</summary>
+    internal const int BeastCryPillarDamage = DanmakuCeremonialBeastCryPattern.PillarContactDamage;
 
     internal const int StompPatternId = 63;
 
     internal const int CrushPatternId = 64;
 
-    /// <summary>原版 <c>PlowStrength</c>。</summary>
+    /// <summary>原版 PlowStrength。</summary>
     private const int PlowStrength = 2;
 
     internal static int PlowDamage =>
@@ -41,9 +48,9 @@ internal static class CeremonialBeastDanmakuMoves
         AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
 
     /// <summary>
-    /// 横冲直撞。不触发原版 <c>Plow</c> 动画：那段动画自带位移，鹿由 pattern 自己挪。
-    /// 开框前按这次要跑的档预备：先把鹿抬到框上（<c>d=3</c> 同时缩成一半并放出分身），
-    /// <c>d=0</c> 再请求贴着玩家的小框，<c>d≥1</c> 直接用橙魂开框。
+    /// 横冲直撞。不触发原版 Plow 动画：那段动画自带位移，鹿由 pattern 自己挪。
+    /// 开框前按这次要跑的档预备：先把鹿抬到框上（d=3 同时缩成一半并放出分身），
+    /// d=0 再请求贴着玩家的小框，d≥1 直接用橙魂开框。
     /// </summary>
     internal static async Task RunPlow(CeremonialBeast beast)
     {
@@ -73,6 +80,36 @@ internal static class CeremonialBeastDanmakuMoves
     internal static Task RunBound(CeremonialBeast beast, int patternId, int damage) =>
         DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(beast, patternId, damage));
 
+    /// <summary>
+    /// Beast Cry: orange 62 d=0. Pillars deal the 6; resolve only applies RingingPower (no second 6).
+    /// </summary>
+    internal static async Task RunCry(CeremonialBeast beast, IReadOnlyList<Creature> targets)
+    {
+        // Lift deer before DanmakuPhase draws the opaque box interior (same idea as plow Prelift).
+        DanmakuCeremonialBeastRig.Prelift(beast, 3010);
+        DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
+        try
+        {
+            await DanmakuPhase.RunAsync(() =>
+                DanmakuPatternResolver.RunForMoveAsync(beast, BeastCryPatternId, BeastCryPillarDamage));
+        }
+        finally
+        {
+            // Pattern AdoptOrCreate+Restore owns the lifted rig; discard only if pattern never claimed it.
+            DanmakuCeremonialBeastRig.DiscardPending();
+        }
+
+        if (beast.Creature.IsDead)
+            return;
+
+        await PowerCmd.Apply<RingingPower>(
+            new ThrowingPlayerChoiceContext(),
+            targets,
+            1m,
+            beast.Creature,
+            null);
+    }
+
     private static void PrepareOpening(CeremonialBeast beast)
     {
         var difficulty = ResolveUpcomingDifficulty();
@@ -87,7 +124,7 @@ internal static class CeremonialBeastDanmakuMoves
     }
 
     /// <summary>
-    /// 这次横冲直撞会跑哪一档。<c>dm</c> 覆盖还没移交，所以看 pending；
+    /// 这次横冲直撞会跑哪一档。dm 覆盖还没移交，所以看 pending。
     /// 覆盖的是别的 pattern 时返回 -1，什么都不预备。
     /// </summary>
     private static int ResolveUpcomingDifficulty()
@@ -140,7 +177,7 @@ internal static class CeremonialBeastPlowMovePatch
         return false;
     }
 
-    /// <summary>横冲直撞带强化意图：结算完全局 <c>d+1</c>。</summary>
+    /// <summary>横冲直撞带强化意图：结算完全局 d+1。</summary>
     [HarmonyPostfix]
     private static void Postfix(CeremonialBeast __instance, ref Task __result)
     {
@@ -157,14 +194,13 @@ internal static class CeremonialBeastCryMovePatch
     [HarmonyPrefix]
     private static bool Prefix(CeremonialBeast __instance, IReadOnlyList<Creature> targets, ref Task __result)
     {
-        _ = targets;
         if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
 
         if (!DanmakuPatternRegistry.IsIdRegistered(CeremonialBeastDanmakuMoves.BeastCryPatternId))
             return true;
 
-        __result = CeremonialBeastDanmakuMoves.RunBound(__instance, CeremonialBeastDanmakuMoves.BeastCryPatternId, 0);
+        __result = CeremonialBeastDanmakuMoves.RunCry(__instance, targets);
         return false;
     }
 }
@@ -210,7 +246,7 @@ internal static class CeremonialBeastCrushMovePatch
         return false;
     }
 
-    /// <summary>碾碎带强化意图：不管走没走弹幕，结算完全局 <c>d+1</c>。</summary>
+    /// <summary>碾碎带强化意图：不管走没走弹幕，结算完全局 d+1。</summary>
     [HarmonyPostfix]
     private static void Postfix(CeremonialBeast __instance, ref Task __result)
     {
@@ -218,5 +254,38 @@ internal static class CeremonialBeastCrushMovePatch
             return;
 
         __result = CeremonialBeastDanmakuMoves.CountAfter(__result);
+    }
+}
+
+[HarmonyPatch(typeof(CeremonialBeast), "GenerateMoveStateMachine")]
+internal static class CeremonialBeastCryIntentPatch
+{
+    private static readonly MethodInfo SetIntentsMethod =
+        typeof(MoveState).GetProperty(nameof(MoveState.Intents))?.GetSetMethod(nonPublic: true)
+        ?? throw new InvalidOperationException("MoveState.Intents setter is missing.");
+
+    /// <summary>
+    /// Intent rewrite only — do NOT call DanmakuCombatGate.ShouldReplaceMoveWithDanmaku.
+    /// GenerateMoveStateMachine runs during combat asset preload via GetIntents before
+    /// Creature is bound; the gate touches CombatState→Creature and throws
+    /// "Creature was accessed before it was set", aborting fight CEREMONIAL_BEAST_BOSS.
+    /// Same pattern as VineShambler / Vantom intent Postfixes.
+    /// </summary>
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result)
+    {
+        if (!DanmakuPatternRegistry.IsIdRegistered(CeremonialBeastDanmakuMoves.BeastCryPatternId))
+            return;
+
+        if (!__result.States.TryGetValue("BEAST_CRY_MOVE", out var state) || state is not MoveState cry)
+            return;
+
+        SetIntentsMethod.Invoke(
+            cry,
+            [new AbstractIntent[]
+            {
+                new DebuffIntent(),
+                new SingleAttackIntent(CeremonialBeastDanmakuMoves.BeastCryPillarDamage),
+            }]);
     }
 }

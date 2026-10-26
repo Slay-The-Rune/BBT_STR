@@ -182,6 +182,17 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     internal static float HitShiftX { get; private set; }
 
+    /// <summary>
+    /// Orange fake-camera X in DR. Decreasing means the world scrolls left vs the soul;
+    /// pillars ride this so they match gray-rod scroll direction.
+    /// </summary>
+    internal static float FakeCamXDr => _fakeCamX;
+
+    /// <summary>Soul sprite left edge X in the box (excludes HitShiftX).</summary>
+    internal static float HeartLeftEdgeX(DanmakuSoul soul) =>
+        HeartLeftIn(soul.PlayableBounds);
+
+
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
@@ -252,7 +263,8 @@ internal static class DanmakuOrangeSoulGameplay
             _toY = _nodeY;
             if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
                 _fxRoot.Position = Vector2.Zero;
-            DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
+            if (_chargeCon == 1)
+                DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
             Present(soul, 1f);
             return;
         }
@@ -277,7 +289,8 @@ internal static class DanmakuOrangeSoulGameplay
         }
 
         var fraction = Mathf.Clamp(_accum / StepSeconds, 0f, 1f);
-        DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
+        if (_chargeCon == 1)
+            DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
         Present(soul, fraction);
     }
 
@@ -689,7 +702,9 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         var texture = DanmakuOrangeSoulAssets.Shadow;
-        if (_height <= 0f || texture == null)
+        // Sin(-Pi) is a tiny positive float, so height>0 was true on the ground and drew a
+        // permanent brown ellipse under the heart. Only show while clearly airborne.
+        if (_height <= 1f || Mathf.IsEqualApprox(_heightVal, -Mathf.Pi) || texture == null)
         {
             _shadow.Visible = false;
             return;

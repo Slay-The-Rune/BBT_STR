@@ -453,12 +453,21 @@ internal static class DanmakuOrangeSoulSounds
             if (_player != null)
                 return;
 
+            // Match yellow: if current died, fully stop the bed before restarting.
+            // Otherwise a still-playing _next was orphaned and layered under a new current.
             if (_current is not { IsValid: true })
             {
+                if (_nextAudible)
+                    _next?.TryStop(allowFadeOut: false);
+                else
+                    _next?.TryRelease();
+
+                _current = null;
+                _next = null;
+                _nextAudible = false;
                 _current = CreateFmod(play: true);
                 _next = CreateFmod(play: false);
                 _source = 0f;
-                _nextAudible = false;
                 return;
             }
 

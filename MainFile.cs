@@ -78,6 +78,7 @@ public partial class MainFile : Node
         DanmakuYellowSoulSounds.Register();
         DanmakuTutorialSounds.Register();
         DanmakuBlueSoulSounds.Register();
+        DanmakuCeremonialBeastDeathStarSounds.Register();
         DanmakuTimeStopSounds.Register();
         DanmakuTimeStopController.Register();
         DanmakuArenaHost.Register();

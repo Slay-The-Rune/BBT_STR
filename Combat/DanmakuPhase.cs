@@ -67,20 +67,35 @@ internal static class DanmakuPhase
                 {
                     DanmakuCombatPerformance.ClearIntroArena();
                     ClearSoulSpeedMultipliers();
+                    // Keep color override active through Reset/ClearFx + disappear so orange
+                    // builtin (HeartWhite+GmOrange) is restamped and exit does not show redheart.
+                    var stampOrange = DanmakuOrangeSoulGameplay.IsActive;
                     DanmakuYellowSoulGameplay.Reset();
                     DanmakuBlueSoulGameplay.Reset();
                     DanmakuCyanSoulGameplay.Reset();
                     DanmakuOrangeSoulGameplay.Reset();
                     DanmakuGreenSoulGameplay.Reset();
                     DanmakuInkletSlip.Clear();
-                    DanmakuSoulColorOverride.ClearActive();
+                    if (stampOrange)
+                        StampOrangeSoulsForExit();
                     DanmakuInvulnerability.ResetHitDuration();
-                    await DanmakuArenaHost.HideWithSoulDisappearAsync();
+                    await DanmakuArenaHost.HideWithSoulDisappearAndAwaitAsync();
+                    DanmakuSoulColorOverride.ClearActive();
                     DanmakuGreenSoulTurn.OnPhaseExited();
                     _arenaReady = null;
                 }
             }
         }
+    }
+
+    private static void StampOrangeSoulsForExit()
+    {
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return;
+
+        foreach (var soul in arena.Souls)
+            soul.StampActiveSoulColor();
     }
 
     private static void ClearSoulSpeedMultipliers()

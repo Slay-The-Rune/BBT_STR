@@ -121,6 +121,12 @@ internal sealed class DanmakuBullet
     /// <summary>墨宝墨滴 / 台球 / 俯冲判定专用运行时。</summary>
     internal DanmakuInkletRuntime? InkletRuntime { get; init; }
 
+    /// <summary>仪式兽 d≥4 假动作身后星运行时。</summary>
+    internal DanmakuCeremonialBeastDeathStarRuntime? DeathStarRuntime { get; init; }
+
+    /// <summary>Ceremonial beast id=62 Flappy pillar runtime.</summary>
+    internal DanmakuCeremonialBeastPillarRuntime? PillarRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
@@ -134,6 +140,8 @@ internal sealed class DanmakuBullet
             DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.GetHitbox(this),
             DanmakuJaxEnergyBallBullet.TypeId => DanmakuJaxEnergyBallBullet.GetHitbox(this),
             DanmakuFlyconidSporeBullet.TypeId => DanmakuFlyconidSporeBullet.GetHitbox(this),
+            DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.GetHitbox(this),
+            DanmakuCeremonialBeastPillarBullet.TypeId => DanmakuCeremonialBeastPillarBullet.GetHitbox(this),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.GetHitbox(this),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.GetHitbox(this),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.GetHitbox(this),

@@ -73,6 +73,11 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private readonly Color _homeModulate;
 
+    /// <summary>Phantom rest opacity multiplier on home modulate alpha. Real body stays 1.</summary>
+    private float _ghostAlpha = 1f;
+
+    private float _flashModulateWeight;
+
     private readonly MegaSkeleton? _skeleton;
 
     private readonly List<MegaSpineBinding> _bindings = new();
@@ -395,7 +400,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (measured.X < 8f || measured.Y < 8f)
         {
             SetVisualScale(1f);
-            DanmakuCeremonialBeastPlowPattern.Log("phantom wait: bounds not ready");
+            DanmakuCeremonialBeastPlowPattern.Log($"phantom wait: bounds not ready");
             return null;
         }
 
@@ -424,7 +429,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         if (_body.Duplicate((int)Node.DuplicateFlags.UseInstantiation) is not Node2D copy)
         {
-            DanmakuCeremonialBeastPlowPattern.Log("phantom duplicate failed");
+            DanmakuCeremonialBeastPlowPattern.Log($"phantom duplicate failed");
             return null;
         }
 
@@ -433,12 +438,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
             copy.Name = "PlowPhantom";
             parent.AddChildSafely(copy);
             StripChrome(copy);
+            StripCopiedMaterials(copy, 0);
             if (FindSpineSprite(copy, 0) is { } spine)
                 ReseatSpineSkeleton(spine);
             QuietDrivers(copy, 0);
             copy.GlobalRotation = _body.GlobalRotation;
             // 用开场比例，不要用已经缩过的 Scale，否则重试时会再乘一次 0.5。
             copy.Scale = _homeScale;
+            // 不要把真身 intro 闪白 bake 进假身 home modulate。
+            copy.Modulate = _homeModulate;
             copy.GlobalPosition = _homeGlobal + worldOffset;
 
             var rig = new DanmakuCeremonialBeastRig(_node, _creature, copy, true, _fallbackRect, phantom: true);
@@ -568,14 +576,36 @@ internal sealed partial class DanmakuCeremonialBeastRig
             _body.GlobalPosition = _homeGlobal + new Vector2(x, y) + jitter;
     }
 
-    /// <summary>闪白（0 原色，1 接近纯白），冲之前的警告用。</summary>
+    /// <summary>闪白：0 原色，1 接近纯白。假身半透明时仍保留 ghost alpha。</summary>
     internal void SetFlash(float weight)
     {
         if (!IsValid)
             return;
 
-        var w = Mathf.Clamp(weight, 0f, 1f);
-        _body.Modulate = _homeModulate.Lerp(new Color(2.6f, 2.6f, 2.6f, _homeModulate.A), w);
+        _flashModulateWeight = Mathf.Clamp(weight, 0f, 1f);
+        ApplyBodyModulate();
+    }
+
+    /// <summary>
+    /// 假身半透明：乘在原 modulate 的 alpha 上。真身保持 1。
+    /// 叠层（fog / 白三角 flash）应关掉，只用这个表现半透明鹿影。
+    /// </summary>
+    internal void SetGhostAlpha(float alpha)
+    {
+        if (!IsValid)
+            return;
+
+        _ghostAlpha = Mathf.Clamp(alpha, 0f, 1f);
+        ApplyBodyModulate();
+    }
+
+    private void ApplyBodyModulate()
+    {
+        if (!IsValid)
+            return;
+
+        var lit = _homeModulate.Lerp(new Color(2.6f, 2.6f, 2.6f, _homeModulate.A), _flashModulateWeight);
+        _body.Modulate = new Color(lit.R, lit.G, lit.B, _homeModulate.A * _ghostAlpha);
     }
 
     internal void PlayCharge()
@@ -867,6 +897,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _homeGlobal = _anchorGlobal;
         _body.GlobalPosition = _anchorGlobal;
         _body.Scale = _homeScale;
+        _ghostAlpha = 1f;
+        _flashModulateWeight = 0f;
         _body.Modulate = _homeModulate;
         if (lifted)
         {
@@ -1588,21 +1620,34 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void ClearFog()
     {
+        // 假身是 Duplicate 出来的，可能还握着真身雾材质的引用。
+        // 先全部摘掉雾材质再 Dispose，恢复 home 时也要 IsInstanceValid，否则会抛 ObjectDisposedException 软锁整场战斗。
         foreach (var (id, home) in _fogHomes)
         {
             var obj = GodotObject.InstanceFromId(id);
             if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
                 continue;
 
-            item.Material = home.Material;
+            if (_fogMaterial != null && item.Material == _fogMaterial)
+                item.Material = null;
+
+            var homeMat = home.Material;
+            if (homeMat != null && GodotObject.IsInstanceValid(homeMat) && homeMat != _fogMaterial)
+                item.Material = homeMat;
+            else if (item.Material == _fogMaterial)
+                item.Material = null;
+
             item.UseParentMaterial = home.UseParent;
         }
 
         _fogHomes.Clear();
-        if (_fogMaterial != null && GodotObject.IsInstanceValid(_fogMaterial))
-            _fogMaterial.Dispose();
+        if (_fogMaterial != null)
+        {
+            if (GodotObject.IsInstanceValid(_fogMaterial))
+                _fogMaterial.Dispose();
+            _fogMaterial = null;
+        }
 
-        _fogMaterial = null;
         _fogAlpha = -1f;
     }
 
@@ -1652,9 +1697,14 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var id = item.GetInstanceId();
         if (!_fogHomes.ContainsKey(id))
         {
+            // 不要把已挂上的雾材质记成“原材质”，否则 ClearFog 会把已 Dispose 的雾写回去。
+            var current = item.Material;
+            if (current == _fogMaterial || (current != null && !GodotObject.IsInstanceValid(current)))
+                current = null;
+
             _fogHomes[id] = new FogHome
             {
-                Material = item.Material,
+                Material = current,
                 UseParent = item.UseParentMaterial,
             };
         }
@@ -1686,6 +1736,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         };
         return _sharedFogShader;
     }
+
 
     private readonly struct PhantomCapture
     {
@@ -1795,6 +1846,28 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
             node.GetParent()?.RemoveChild(node);
             node.Free();
+        }
+    }
+
+    /// <summary>
+    /// Duplicate 会把真身正在用的雾 ShaderMaterial 引用一起拷走。
+    /// 假身开场前先摘掉，避免两只共握同一份材质，Restore 时 Dispose 把另一只带崩。
+    /// </summary>
+    private static void StripCopiedMaterials(Node node, int depth)
+    {
+        if (depth > 8 || !GodotObject.IsInstanceValid(node))
+            return;
+
+        if (node is CanvasItem canvas && IsFogTarget(node))
+        {
+            canvas.Material = null;
+            canvas.UseParentMaterial = true;
+        }
+
+        foreach (var child in node.GetChildren())
+        {
+            if (GodotObject.IsInstanceValid(child))
+                StripCopiedMaterials(child, depth + 1);
         }
     }
 

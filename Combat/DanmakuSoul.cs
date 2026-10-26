@@ -1,3 +1,4 @@
+using System.Linq;
 using BBT_STR.Monsters;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
@@ -790,6 +791,22 @@ internal sealed class DanmakuSoul
         ApplySoulTexture(player);
     }
 
+    /// <summary>
+    /// Re-stamp builtin sprite from the active soul-color override (orange HeartWhite + GmOrange).
+    /// Call after Activate(Orange) / ClearFx so exit/appear never fall back to redheart.
+    /// </summary>
+    internal void StampActiveSoulColor()
+    {
+        Player? player = null;
+        if (_boundPlayerNetId is ulong netId)
+        {
+            var combatState = CombatManager.Instance?.DebugOnlyGetState();
+            player = combatState?.Players.FirstOrDefault(p => p.NetId == netId);
+        }
+
+        ApplySoulTexture(player);
+    }
+
     private void ApplySoulTexture(Player? player)
     {
         if (_sprite == null)
@@ -1146,6 +1163,10 @@ internal sealed class DanmakuSoul
 
         if (_spriteTexture != null)
         {
+            // Copy SelfModulate so orange (HeartWhite + GmOrange) afterimages stay orange, not white/red.
+            var selfMod = _sprite != null && GodotObject.IsInstanceValid(_sprite)
+                ? _sprite.SelfModulate
+                : Colors.White;
             ghostNode.AddChildSafely(new TextureRect
             {
                 MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -1154,6 +1175,8 @@ internal sealed class DanmakuSoul
                 StretchMode = TextureRect.StretchModeEnum.Keep,
                 Size = _visualSize,
                 Position = _visualOffset,
+                SelfModulate = selfMod,
+                TextureFilter = _sprite?.TextureFilter ?? CanvasItem.TextureFilterEnum.ParentNode,
             });
         }
 

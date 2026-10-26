@@ -499,6 +499,31 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuCeremonialBeastDeathStarBullet.TypeId)
+            {
+                DanmakuSoul? deathStarSoul = null;
+                if (_soul != null && TryPrepareSoulForTick())
+                    deathStarSoul = _soul;
+                DanmakuCeremonialBeastDeathStarBullet.TickMotion(data, deltaF, deathStarSoul);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+
+                if (DanmakuCeremonialBeastDeathStarBullet.TickLifetime(data, fieldBounds, deltaF))
+                    RemoveAt(i, bulletNode);
+
+                continue;
+            }
+
+            if (data.TypeId == DanmakuCeremonialBeastPillarBullet.TypeId)
+            {
+                DanmakuCeremonialBeastPillarBullet.TickMotion(data, fieldBounds);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+
+                if (DanmakuCeremonialBeastPillarBullet.TickLifetime(data, fieldBounds))
+                    RemoveAt(i, bulletNode);
+
+                continue;
+            }
+
             if (data.TypeId == DanmakuWrigglerWalkerBullet.TypeId)
             {
                 DanmakuWrigglerWalkerBullet.TickMotion(data, deltaF);

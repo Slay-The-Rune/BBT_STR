@@ -930,6 +930,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+            _soul.StampActiveSoulColor();
             DanmakuArenaHost.ExpandToOrangeFrame();
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
         }
