@@ -8,18 +8,18 @@ namespace BBT_STR.Combat;
 /// <summary>
 /// Ceremonial beast id=62 d=0 Flappy pillars.
 /// DISPLAY reuse of ceremonial_beast_death_particle (cyan additive), stretched tall.
-/// Motion rides <see cref="DanmakuOrangeSoulGameplay.FakeCamXDr"/> 鈥?no self-scroll on top.
+/// Motion rides <see cref="DanmakuOrangeSoulGameplay.FakeCamXDr"/>. No self-scroll on top.
 /// Does NOT use DeathStarBullet gravity seek.
 /// </summary>
 internal enum DanmakuCeremonialBeastPillarMotion
 {
-    /// <summary>Both halves static; birth gap stays open.</summary>
+    /// <summary>Both halves stay on this column's own gap. The hole does not move.</summary>
     Static = 0,
 
-    /// <summary>Only the upper pillar descends toward mid.</summary>
+    /// <summary>Upper edge starts higher and descends onto this column's gap. The hole stays open.</summary>
     TopDescend = 1,
 
-    /// <summary>Only the lower pillar ascends toward mid.</summary>
+    /// <summary>Lower edge starts lower and rises onto this column's gap. The hole stays open.</summary>
     BottomAscend = 2,
 }
 
@@ -33,10 +33,20 @@ internal sealed class DanmakuCeremonialBeastPillarColumn
 
     internal float EntryCamXDr { get; init; }
 
-    internal float CenterY { get; init; }
+    /// <summary>Gap center Y at birth, before the moving edge slides.</summary>
+    internal float OpenCenterY { get; init; }
 
-    /// <summary>Open half-gap from mid line to each pillar's inner edge (screen px).</summary>
+    /// <summary>Gap center Y the soul has to thread. The slide ends here and does not seal shut.</summary>
+    internal float FinalCenterY { get; init; }
+
+    /// <summary>Current gap center Y. Layout reads this every frame.</summary>
+    internal float CenterY { get; set; }
+
+    /// <summary>Half-gap from <see cref="CenterY"/> to each inner edge at birth (screen px).</summary>
     internal float GapHalfOpen { get; init; }
+
+    /// <summary>Half-gap after the edge slide. The hole stays this tall.</summary>
+    internal float FinalGapHalf { get; init; }
 
     internal float GapHalfCurrent { get; set; }
 
@@ -140,7 +150,7 @@ internal static class DanmakuCeremonialBeastPillarBullet
         var col = rt.Column;
         var cam = DanmakuOrangeSoulGameplay.FakeCamXDr;
         var scale = DanmakuOrangeSoulAssets.PixelScale;
-        // cam decreases 鈫?world scrolls left; same sign as gray rods (no double-apply).
+        // cam decreases, world scrolls left; same sign as gray rods (no double-apply).
         var x = col.AnchorXAtEntry + (cam - col.EntryCamXDr) * scale;
         var (pos, size) = Layout(
             col,
