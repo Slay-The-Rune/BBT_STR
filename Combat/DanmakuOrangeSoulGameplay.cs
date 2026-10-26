@@ -171,6 +171,16 @@ internal static class DanmakuOrangeSoulGameplay
     internal static float WorldTimeScale { get; set; } = 1f;
 
     /// <summary>
+    /// 空闲滚屏基础速度（DR/逻辑帧，负值向左）。只改 <c>_base</c>，不改蓄力的 <c>_additional</c>。
+    /// <see cref="Reset"/> 恢复 <see cref="CameraBaseDr"/>（−16）。
+    /// </summary>
+    internal static void SetCameraBaseDr(float drPerLogicFrame)
+    {
+        _baseOriginal = drPerLogicFrame;
+        _base = drPerLogicFrame;
+    }
+
+    /// <summary>
     /// 顿帧（原作 <c>do_hitstop</c> 给 <c>obj_orangeheart.hitstop</c>）：为真时逻辑步不走，画面停在当前这一帧。
     /// <see cref="Reset"/> 时清掉。
     /// </summary>
@@ -292,6 +302,9 @@ internal static class DanmakuOrangeSoulGameplay
         if (_chargeCon == 1)
             DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
         Present(soul, fraction);
+        // Heart sprite is a child of the soul node. Re-apply after Present so HitShiftX
+        // is still on the node (and therefore on the sprite) at the end of this tick.
+        WritePosition(soul);
     }
 
     private static void Ensure(DanmakuSoul soul)
