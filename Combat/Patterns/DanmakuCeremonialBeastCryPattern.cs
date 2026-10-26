@@ -1,509 +1,609 @@
-using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
+using BBT_STR.Combat;
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// Ceremonial beast id=62 difficulty 0 only: orange Flappy pillars + roar push.
-/// Deer stays put; no plow / Z-clash. Pillars ride FakeCamXDr (orange scroll).
-/// Each column has its own gap center and height. Roar fires when the soul has passed
-/// the half-endpoint pillar, then every 2 pillars after.
+/// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
+/// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 一直在框上方，X 跟着世界。
+/// 三层分开，不要混：
+/// <list type="bullet">
+/// <item>边框星：上下边各一排，是框的子节点池，不跟镜头、不追魂。</item>
+/// <item>中带 A/B：出生点尖头前方、同一 X 的上/下一对。各自旋转，并反向上下移动。</item>
+/// <item>单边传送带：中带靠下边的一列星，跟着世界走，再沿边平移。上边只有挂着的边框星。</item>
+/// </list>
+/// C–F 这一档不生成。咆哮和聚光都不扣血。接触伤害是星星的 8，结算只上耳鸣。
+/// 水平距离第一次落到 180 DR 时强制打断（正在冲刺也打断），减速、掉头、镜头反向。
+/// 回卷后再越过原来那对 A/B（最后一对星星）就结束。
 /// </summary>
 internal static class DanmakuCeremonialBeastCryPattern
 {
     internal const int PatternId = 62;
 
-    /// <summary>Pillar contact FIRST damage; same literal as SingleAttackIntent(6).</summary>
-    internal const int PillarContactDamage = 6;
+    /// <summary>星星接触伤害，和 <c>SingleAttackIntent(8)</c> 同一个字面量。咆哮本身不打这一下。</summary>
+    internal const int StarContactDamage = 8;
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
 
-    /// <summary>
-    /// Roar push left, screen px. 24 was smaller than one idle scroll frame (−32 px)
-    /// and did not read as a shove. 96 is 2.4× the 40px heart, eased in over
-    /// <see cref="RoarPushSec"/> and reapplied every pattern tick.
-    /// </summary>
-    private const float RoarPushPx = 96f;
+    /// <summary>1.8×100 DR。不是冲刺多推的那约 76 DR。</summary>
+    private const float RoarDistanceDr = 180f;
 
-    /// <summary>Ease the shove so it is a motion, not a one-frame pop.</summary>
-    private const float RoarPushSec = 0.18f;
+    private const float RoarDistancePx = RoarDistanceDr * PixelScale;
 
-    /// <summary>Min distance of soul sprite left edge from box left interior, screen px (≈20 DR).</summary>
-    private const float LeftClampPx = 40f;
+    /// <summary>一轮的水平间距 = 1.3 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的宽。不用 336。</summary>
+    private const float RoundSpacingScale = 1.3f;
 
     /// <summary>
-    /// Center-to-center column spacing ≥ 2.5× normal red-soul battle-box outer width.
-    /// <see cref="DanmakuArena.ArenaSize"/> is the default 360×360 screen-px box.
+    /// 开场 A/B 在尖头前方多远，按外宽的比例。
+    /// 文档没写这对离出生点的距离。0.45 让它们落在框内偏右，是先遇到的同一 X 上下星。
     /// </summary>
-    private const float ColumnSpacingPx = 2.5f * DanmakuArena.ArenaSize; // 900
+    private const float PairLeadFrac = 0.45f;
+
+    /// <summary>咆哮时传送带已经从心左边擦过去多少。A/B 还在再往左一轮的地方，回卷时它是最后一对。</summary>
+    private const float DeerPastConveyorPx = 80f;
 
     /// <summary>
-    /// Idle fake-cam during this cry. Normal orange base is −16 DR/logic frame.
-    /// Pillars move base×PixelScale screen px per logic frame (30 fps):
-    /// before −32 px/frame = 960 px/s, after −12 px/frame = 360 px/s.
-    /// Charge <c>_additional</c> is not changed.
+    /// 聚光期间的世界倍率。文档没写。0.45 能看出来在放慢，一轮间距仍是数秒。
+    /// 只乘橙魂的 <see cref="DanmakuOrangeSoulGameplay.WorldTimeScale"/> 和场景慢动作，不碰 Engine.TimeScale。
     /// </summary>
-    private const float CryCameraBaseDr = -6f;
+    private const float SpotlightWorldScale = 0.45f;
 
-    /// <summary>Keep the final hole at least this far from the box top and bottom.</summary>
-    private const float GapEdgeMarginPx = 28f;
+    /// <summary>清掉冲刺惯性之后，把剩下的镜头速度收到 0 的时间。</summary>
+    private const float DecelSec = 0.22f;
 
-    /// <summary>
-    /// How far a moving edge travels onto its column's hole.
-    /// Kept small enough that even the pre-slide openings of neighboring columns do not share a Y.
-    /// </summary>
-    private const float GapSlidePx = 32f;
+    /// <summary>掉头之后，新方向的基础滚屏拉起来的时间。拉完才允许新的 Z 冲刺。</summary>
+    private const float RewindAccelSec = 0.14f;
 
-    /// <summary>Shortest pillar stub so a sliding edge stays visible.</summary>
-    private const float GapEdgeStubPx = 12f;
+    private const float BobAmpPx = 32f;
 
-    private const float MinGapHalfPx = 36f;
+    private const float BobOmega = 2.6f;
 
-    /// <summary>First column center to the right of soul at spawn.</summary>
-    private const float FirstColumnAheadPx = 280f;
+    /// <summary>传送带沿边的额外速度（屏幕 px/秒，朝世界 X 减小的方向）。文档没写。</summary>
+    private const float ConveyorBeltPxPerSec = 48f;
 
-    /// <summary>
-    /// Start the edge slide this far ahead of the soul so the hole is settled before contact.
-    /// At the cry cam (−12 px/frame) 520px is ~1.4s of warning; the 12-frame slide finishes
-    /// with about a second of the final gap still in front of the soul.
-    /// </summary>
-    private const float SealTriggerAheadPx = 520f;
+    private const int ConveyorCount = 3;
 
-    /// <summary>Pattern steps (logic fps) to slide the moving edge onto the final gap.</summary>
-    private const float SealTelegraphFrames = 12f;
+    private const float ConveyorSpacingPx = 50f;
 
-    /// <summary>Short settle before pillars appear (no opening roar).</summary>
-    private const float PillarSpawnDelaySec = 0.35f;
+    private const float BorderStepPx = 88f;
 
-    private const float RoarTelegraphSec = 0.28f;
+    /// <summary>回卷时，星星中心要比尖头前方再过去这么多，才算越过。</summary>
+    private const float PassSlackPx = 36f;
 
-    private const int RoarEveryPillars = 2;
+    private const float DeerAboveGapPx = 18f;
 
-    /// <summary>
-    /// Cap so the slow cam can still carry the last column off the left edge.
-    /// The loop ends earlier when no bullets remain. −12 px/frame needs ~14–17s
-    /// on wide viewports; 14s was the old fast-cam cap.
-    /// </summary>
-    private const float MaxPatternSec = 24f;
+    private const float MaxRunSec = 42f;
 
-    private const float EndAfterLastPillarMarginSec = 0.35f;
+    private const float EndHoldSec = 0.2f;
 
-    /// <summary>
-    /// Absolute Z for deer above the orange battle box (same band as plow BeastZ = DimZ+10).
-    /// Arena sits near 0; without Prelift the expanded box covers the CG.
-    /// </summary>
-    private const int BeastZ = 3010;
+    private const float DimAlpha = 0.62f;
 
-    /// <summary>
-    /// Gap center as a fraction of the box height, and half-gap in screen px.
-    /// On the 478.8px orange interior these finals do not overlap the next column,
-    /// so holding one Y fails the next hole. Motion only slides an edge onto that hole.
-    /// </summary>
-    private static readonly GapSpec[] GapSpecs =
-    [
-        new(0.28f, 64f, DanmakuCeremonialBeastPillarMotion.Static),
-        new(0.76f, 46f, DanmakuCeremonialBeastPillarMotion.TopDescend),
-        new(0.40f, 56f, DanmakuCeremonialBeastPillarMotion.BottomAscend),
-        new(0.84f, 50f, DanmakuCeremonialBeastPillarMotion.Static),
-        new(0.22f, 60f, DanmakuCeremonialBeastPillarMotion.TopDescend),
-    ];
+    private const float DimInSec = 0.18f;
 
-    private static int ColumnCount => GapSpecs.Length;
+    private const float DimOutSec = 0.35f;
 
-    /// <summary>
-    /// First roar when this many pillars have scrolled past the soul (ceil(N/2)).
-    /// N=5 → 3. Then roar again every <see cref="RoarEveryPillars"/> more.
-    /// </summary>
-    private static int HalfEndpointPillar => (int)Math.Ceiling(ColumnCount / 2.0);
+    private const int DimZ = 3000;
 
-    private readonly struct GapSpec
-    {
-        internal readonly float CenterFrac;
-        internal readonly float HalfPx;
-        internal readonly DanmakuCeremonialBeastPillarMotion Motion;
+    private const int ArenaOverDimZ = DimZ + 1;
 
-        internal GapSpec(float centerFrac, float halfPx, DanmakuCeremonialBeastPillarMotion motion)
-        {
-            CenterFrac = centerFrac;
-            HalfPx = halfPx;
-            Motion = motion;
-        }
-    }
+    private const int BeastZ = DimZ + 10;
 
-    private sealed class RoarShift
-    {
-        internal float From;
-        internal float Target;
-        internal float Ease = -1f;
-        internal bool Held;
-    }
+    private const int PromptZ = DimZ + 20;
+
+    private const float PromptGapPx = 30f;
+
+    private const string RoarSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill";
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet > 0 ? damagePerBullet : PillarContactDamage);
+        RunAsync(enemy, damagePerBullet > 0 ? damagePerBullet : StarContactDamage);
 
     private static async Task RunAsync(MonsterModel enemy, int damage)
     {
         var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
+        var soul = arena?.LocalSoul;
+        if (arena == null || soul == null)
             return;
 
         var field = arena.BulletField;
-        var soul = arena.LocalSoul;
-        if (soul == null)
-            return;
-
-        // Lift before ExpandToOrangeFrame so the CG sits above the box for the whole cry turn.
         var rig = DanmakuCeremonialBeastRig.AdoptOrCreate(enemy);
-        if (rig != null && rig.IsValid)
-            rig.Lift(BeastZ);
-
-        EnsureOrangeFrame(soul);
-        // SetHitShiftX and the orange tick both skip the node while this is set,
-        // so a leftover scripted move would eat the roar shove.
-        soul.ScriptedMotion = false;
-
-        var bounds = arena.BulletCoordinateBounds;
-        field.ConfigureBounds(bounds);
-        field.BeginSimulation(enemy, soul);
-
-        var columns = new List<DanmakuCeremonialBeastPillarColumn>(ColumnCount);
-        var beast = enemy as CeremonialBeast;
-        var runTime = 0f;
-        var pillarsSpawned = false;
-        var roarTelegraphUntil = -1f;
-        var pendingPush = false;
-        var ending = false;
-        var nextRoarAtPassed = HalfEndpointPillar;
-        var shift = new RoarShift();
-
+        var run = new CryRun(arena, field, soul, enemy, rig, damage);
+        var began = false;
         try
         {
-            // Slow idle scroll only. Charge _additional still stacks on top of this base.
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(CryCameraBaseDr);
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            if (!run.Alive())
+                return;
 
-            while (runTime < MaxPatternSec)
-            {
-                if (!IsBulletFieldActive(field))
-                    break;
-
-                var dt = 1f / DanmakuOrangeSoulGameplay.LogicFps;
-                await DanmakuFrameWait.WaitSecondsAsync(dt);
-                if (!IsBulletFieldActive(field))
-                    break;
-
-                runTime += dt;
-                bounds = arena.BulletCoordinateBounds;
-                // Re-assert in case a dash start rewrote the idle base. Does not touch _additional.
-                DanmakuOrangeSoulGameplay.SetCameraBaseDr(CryCameraBaseDr);
-
-                if (!pillarsSpawned && runTime >= PillarSpawnDelaySec)
-                {
-                    SpawnPillars(field, enemy, soul, bounds, damage, columns);
-                    pillarsSpawned = true;
-                }
-
-                if (pillarsSpawned)
-                    TickColumns(columns, soul, bounds);
-
-                // Roar: no opening roar. Fire at half-endpoint pillar pass, then every 2 after.
-                if (pillarsSpawned && !pendingPush && roarTelegraphUntil < 0f)
-                {
-                    var passed = CountPassedPillars(columns);
-                    if (passed >= nextRoarAtPassed)
-                    {
-                        BeginRoarTelegraph(beast);
-                        roarTelegraphUntil = runTime + RoarTelegraphSec;
-                        pendingPush = true;
-                        nextRoarAtPassed += RoarEveryPillars;
-                    }
-                }
-
-                // Anim starts on the pass. The shove waits until that pillar has scrolled
-                // far enough left that a 96px push cannot carry the heart back into it.
-                if (pendingPush && runTime >= roarTelegraphUntil && RoarShoveIsClear(columns, soul))
-                {
-                    shift.From = DanmakuOrangeSoulGameplay.HitShiftX;
-                    shift.Target = ClampRoarShift(soul, shift.From - RoarPushPx);
-                    shift.Ease = 0f;
-                    shift.Held = true;
-                    pendingPush = false;
-                    roarTelegraphUntil = -1f;
-                }
-
-                TickRoarShift(soul, dt, shift);
-
-                if (pillarsSpawned && !ending && runTime > PillarSpawnDelaySec + 0.5f
-                    && !field.HasActiveBullets)
-                {
-                    ending = true;
-                    await DanmakuFrameWait.WaitSecondsAsync(EndAfterLastPillarMarginSec);
-                    break;
-                }
-            }
+            run.Open();
+            field.ConfigureBounds(arena.BulletCoordinateBounds);
+            field.BeginSimulation(enemy, soul);
+            began = true;
+            run.Spawn();
+            await run.LoopAsync();
         }
         finally
         {
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
-            if (IsBulletFieldActive(field))
+            run.Cleanup();
+            if (began && GodotObject.IsInstanceValid(field.Node))
                 field.EndSimulation();
-
-            rig?.Restore();
         }
     }
 
-    /// <summary>
-    /// Ease HitShiftX toward the roar target and keep writing it.
-    /// Orange <c>WritePosition</c> does include HitShiftX, but a one-shot −24px
-    /// step was smaller than one scroll frame and never read as a push. Reapplying
-    /// the eased value every pattern tick holds the shove if something else
-    /// rewrites the node X in between.
-    /// </summary>
-    private static void TickRoarShift(DanmakuSoul soul, float dt, RoarShift shift)
+    private enum Phase
     {
-        if (shift.Ease >= 0f)
+        Approach,
+        Decel,
+        RewindAccel,
+        Rewind,
+    }
+
+    private sealed class CryRun
+    {
+        private readonly DanmakuArena _arena;
+
+        private readonly DanmakuBulletField _field;
+
+        private readonly DanmakuSoul _soul;
+
+        private readonly MonsterModel _enemy;
+
+        private readonly DanmakuCeremonialBeastRig? _rig;
+
+        private readonly int _damage;
+
+        private Phase _phase = Phase.Approach;
+
+        private float _phaseT;
+
+        private float _runTime;
+
+        private float _entryCam;
+
+        private float _pairAnchorX;
+
+        private float _deerAnchorX;
+
+        private float _deerPlaceX;
+
+        private float _deerPlaceY;
+
+        private float _speedAtRoar;
+
+        private bool _pairAhead;
+
+        private DanmakuScreenDim? _dim;
+
+        private float _dimWeight;
+
+        private bool _dimFading;
+
+        private bool _arenaLifted;
+
+        private int _arenaZ;
+
+        private bool _arenaZRelative;
+
+        private DanmakuWorldSlowMotion? _slow;
+
+        private DanmakuZHoldPrompt? _prompt;
+
+        internal CryRun(
+            DanmakuArena arena,
+            DanmakuBulletField field,
+            DanmakuSoul soul,
+            MonsterModel enemy,
+            DanmakuCeremonialBeastRig? rig,
+            int damage)
         {
-            shift.Ease += dt;
-            var u = Mathf.Clamp(shift.Ease / RoarPushSec, 0f, 1f);
-            var eased = 1f - (1f - u) * (1f - u);
-            DanmakuOrangeSoulGameplay.SetHitShiftX(soul, Mathf.Lerp(shift.From, shift.Target, eased));
-            if (u >= 1f)
-                shift.Ease = -1f;
-            return;
+            _arena = arena;
+            _field = field;
+            _soul = soul;
+            _enemy = enemy;
+            _rig = rig;
+            _damage = damage;
         }
 
-        if (shift.Held)
-            DanmakuOrangeSoulGameplay.SetHitShiftX(soul, shift.Target);
-    }
+        internal bool Alive() =>
+            GodotObject.IsInstanceValid(_arena.Node)
+            && GodotObject.IsInstanceValid(_soul.Node)
+            && _soul.ParticipatesInDanmaku
+            && !_enemy.Creature.IsDead;
 
-    private static void EnsureOrangeFrame(DanmakuSoul soul)
-    {
-        if (DanmakuOrangeSoulGameplay.IsActive)
-            return;
-
-        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-        DanmakuArenaHost.ExpandToOrangeFrame();
-        DanmakuOrangeSoulGameplay.PlaceLogicPosition(soul);
-        DanmakuOrangeSoulScroll.Restart();
-        DanmakuOrangeSoulScroll.Alpha = 1f;
-    }
-
-    private static void BeginRoarTelegraph(CeremonialBeast? beast)
-    {
-        if (beast == null || beast.Creature.IsDead)
-            return;
-
-        // Fire-and-forget: pattern owns timing; do not await anim (deer stays put).
-        _ = CreatureCmd.TriggerAnim(beast.Creature, "Cast", 0f);
-        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill");
-        VfxCmd.PlayOnCreatureCenter(beast.Creature, "vfx/vfx_scream");
-    }
-
-    /// <summary>
-    /// Sprite left = unshifted heart left + HitShiftX. Keep that left edge at or to the right
-    /// of the playable box's left + <see cref="LeftClampPx"/>. Displacement only.
-    /// </summary>
-    private static float ClampRoarShift(DanmakuSoul soul, float shift)
-    {
-        var heartLeft = DanmakuOrangeSoulGameplay.HeartLeftEdgeX(soul);
-        var minShift = (soul.PlayableBounds.Position.X + LeftClampPx) - heartLeft;
-        return shift < minShift ? minShift : shift;
-    }
-
-    private static void SpawnPillars(
-        DanmakuBulletField field,
-        MonsterModel enemy,
-        DanmakuSoul soul,
-        Rect2 bounds,
-        int damage,
-        List<DanmakuCeremonialBeastPillarColumn> columns)
-    {
-        var entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
-        var soulX = soul.GetHitbox().GetCenter().X;
-
-        for (var i = 0; i < GapSpecs.Length; i++)
+        internal void Open()
         {
-            var spec = GapSpecs[i];
-            ResolveColumnGap(
-                bounds,
-                spec.CenterFrac,
-                spec.HalfPx,
-                spec.Motion,
-                out var openCenter,
-                out var openHalf,
-                out var finalCenter,
-                out var finalHalf);
-            var anchorX = soulX + FirstColumnAheadPx + i * ColumnSpacingPx;
-            var col = new DanmakuCeremonialBeastPillarColumn
+            if (!DanmakuOrangeSoulGameplay.IsActive)
             {
-                Motion = spec.Motion,
-                AnchorXAtEntry = anchorX,
-                EntryCamXDr = entryCam,
-                OpenCenterY = openCenter,
-                FinalCenterY = finalCenter,
-                CenterY = openCenter,
-                GapHalfOpen = openHalf,
-                FinalGapHalf = finalHalf,
-                GapHalfCurrent = openHalf,
-                SealTriggerSoulOffsetX = SealTriggerAheadPx,
-            };
-            columns.Add(col);
-
-            field.Spawn(DanmakuCeremonialBeastPillarBullet.Create(col, isUpper: true, bounds.Position.Y, bounds.End.Y, damage, enemy));
-            field.Spawn(DanmakuCeremonialBeastPillarBullet.Create(col, isUpper: false, bounds.Position.Y, bounds.End.Y, damage, enemy));
-        }
-    }
-
-    private static void TickColumns(
-        List<DanmakuCeremonialBeastPillarColumn> columns,
-        DanmakuSoul soul,
-        Rect2 bounds)
-    {
-        var soulX = soul.GetHitbox().GetCenter().X;
-        var scale = PixelScale;
-        var cam = DanmakuOrangeSoulGameplay.FakeCamXDr;
-        var step = 1f;
-
-        foreach (var col in columns)
-        {
-            var x = col.AnchorXAtEntry + (cam - col.EntryCamXDr) * scale;
-
-            if (!col.Passed && x < soulX)
-                col.Passed = true;
-
-            if (col.Motion == DanmakuCeremonialBeastPillarMotion.Static || col.Sealed)
-                continue;
-
-            if (!col.SealArmed && x <= soulX + col.SealTriggerSoulOffsetX)
-            {
-                col.SealArmed = true;
-                col.Telegraphing = true;
-                col.TelegraphFramesLeft = SealTelegraphFrames;
+                DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+                _soul.StampActiveSoulColor();
             }
 
-            if (!col.Telegraphing)
-                continue;
+            DanmakuArenaHost.ExpandToOrangeFrame();
+            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
+            DanmakuOrangeSoulScroll.Restart();
+            DanmakuOrangeSoulScroll.Alpha = 1f;
+            _soul.ScriptedMotion = false;
+            // chargetype 默认就是 1，X 锁在框的固定比例上。基础速度为负：世界向左。
+            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
+            DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
+            DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
 
-            col.TelegraphFramesLeft -= step;
-            var u = 1f - Mathf.Clamp(col.TelegraphFramesLeft / SealTelegraphFrames, 0f, 1f);
-            u = 1f - (1f - u) * (1f - u);
-            col.CenterY = Mathf.Lerp(col.OpenCenterY, col.FinalCenterY, u);
-            col.GapHalfCurrent = Mathf.Lerp(col.GapHalfOpen, col.FinalGapHalf, u);
-            if (col.TelegraphFramesLeft > 0f)
-                continue;
-
-            // Slide done. Leave this column's hole open; do not seal to a shared mid Y.
-            col.Telegraphing = false;
-            col.Sealed = true;
-            col.CenterY = col.FinalCenterY;
-            col.GapHalfCurrent = col.FinalGapHalf;
+            if (_rig != null && _rig.IsValid)
+            {
+                _rig.Lift(BeastZ);
+                _rig.PlayStand();
+            }
         }
 
-        _ = bounds;
-    }
-
-    private static void ResolveColumnGap(
-        Rect2 bounds,
-        float centerFrac,
-        float halfPx,
-        DanmakuCeremonialBeastPillarMotion motion,
-        out float openCenter,
-        out float openHalf,
-        out float finalCenter,
-        out float finalHalf)
-    {
-        var top = bounds.Position.Y;
-        var bottom = bounds.End.Y;
-        var span = Mathf.Max(1f, bottom - top);
-        var halfCap = Mathf.Max(MinGapHalfPx, span * 0.22f);
-        finalHalf = Mathf.Clamp(halfPx, MinGapHalfPx, halfCap);
-
-        var minCenter = top + GapEdgeMarginPx + finalHalf;
-        var maxCenter = bottom - GapEdgeMarginPx - finalHalf;
-        if (maxCenter < minCenter)
+        internal void Spawn()
         {
-            finalHalf = Mathf.Max(24f, (span - GapEdgeMarginPx * 2f) * 0.35f);
-            minCenter = top + GapEdgeMarginPx + finalHalf;
-            maxCenter = bottom - GapEdgeMarginPx - finalHalf;
+            var bounds = _arena.BulletCoordinateBounds;
+            var outerW = _arena.ComputeOrangeSoulOuterSize().X;
+            var round = RoundSpacingScale * outerW;
+            var soulX = _soul.GetHitbox().GetCenter().X;
+            _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
+            _pairAnchorX = soulX + PairLeadFrac * outerW;
+            var conveyorX = _pairAnchorX + round;
+            _deerAnchorX = conveyorX + RoarDistancePx + DeerPastConveyorPx;
+            if (_deerAnchorX - soulX <= RoarDistancePx + 120f)
+                _deerAnchorX = soulX + round + RoarDistancePx + DeerPastConveyorPx;
+
+            SpawnBorder(bounds);
+            SpawnPair(bounds);
+            SpawnConveyor(bounds, conveyorX);
+            BeginSpotlight();
+            SyncDeer();
         }
 
-        finalCenter = maxCenter < minCenter
-            ? (top + bottom) * 0.5f
-            : Mathf.Clamp(top + span * centerFrac, minCenter, maxCenter);
-
-        if (motion == DanmakuCeremonialBeastPillarMotion.Static)
+        internal async Task LoopAsync()
         {
-            openCenter = finalCenter;
-            openHalf = finalHalf;
-            return;
+            while (_runTime < MaxRunSec)
+            {
+                var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+                _runTime += dt;
+                if (!Alive())
+                    return;
+
+                _soul.ScriptedMotion = false;
+                TickSpotlight(dt);
+                SyncDeer();
+
+                if (_phase == Phase.Approach)
+                {
+                    var dist = DeerLeft() - _soul.GetHitbox().GetCenter().X;
+                    if (dist <= RoarDistancePx)
+                        BeginRoar();
+                }
+                else if (_phase == Phase.Decel)
+                {
+                    TickDecel(dt);
+                }
+                else if (_phase == Phase.RewindAccel)
+                {
+                    TickRewindAccel(dt);
+                }
+                else if (PassedOriginalPair())
+                {
+                    await DanmakuFrameWait.WaitSecondsAsync(EndHoldSec);
+                    return;
+                }
+            }
         }
 
-        var finalUpper = finalCenter - finalHalf;
-        var finalLower = finalCenter + finalHalf;
-        float openUpper;
-        float openLower;
-        if (motion == DanmakuCeremonialBeastPillarMotion.TopDescend)
+        internal void Cleanup()
         {
-            openUpper = Mathf.Max(top + GapEdgeStubPx, finalUpper - GapSlidePx);
-            openLower = finalLower;
+            DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+            DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
+            DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
+            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
+            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+            if (DanmakuOrangeSoulGameplay.IsActive)
+                DanmakuOrangeSoulGameplay.InterruptCharge();
+
+            _slow?.Restore();
+            _slow = null;
+            if (_prompt != null)
+            {
+                _prompt.Free();
+                _prompt = null;
+            }
+
+            FreeDim();
+            _rig?.Restore();
         }
-        else
+
+        private void SpawnBorder(Rect2 bounds)
         {
-            openUpper = finalUpper;
-            openLower = Mathf.Min(bottom - GapEdgeStubPx, finalLower + GapSlidePx);
+            var width = Mathf.Max(1f, bounds.Size.X);
+            var height = Mathf.Max(1f, bounds.Size.Y);
+            var count = Mathf.Max(8, Mathf.FloorToInt(width / BorderStepPx));
+            var step = width / count;
+            for (var edge = 0; edge < 2; edge++)
+            {
+                var top = edge == 0;
+                for (var i = 0; i < count; i++)
+                {
+                    var salt = edge * 1000 + i;
+                    var extent = BorderExtent(salt);
+                    var jitter = salt % 17 - 8;
+                    var x = (i + 0.5f) * step + jitter;
+                    var y = top ? extent * 0.5f - 2f : height - extent * 0.5f + 2f;
+                    // 边框星只钉在框上：朝向散列一次，不再转、不跟镜头。
+                    _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
+                        DanmakuCeremonialBeastCryStarKind.Border,
+                        new Vector2(x, y),
+                        extent,
+                        _entryCam,
+                        salt * 0.73f,
+                        0f,
+                        0f,
+                        0f,
+                        0f,
+                        _damage,
+                        _enemy));
+                }
+            }
         }
 
-        openHalf = Mathf.Max(8f, (openLower - openUpper) * 0.5f);
-        openCenter = (openUpper + openLower) * 0.5f;
-    }
-
-    /// <summary>
-    /// True when every pillar already behind the soul is far enough left that the full
-    /// roar shove cannot move the 40px heart back into it. Scroll during the ease only adds room.
-    /// </summary>
-    private static bool RoarShoveIsClear(List<DanmakuCeremonialBeastPillarColumn> columns, DanmakuSoul soul)
-    {
-        var visualLeft = soul.GetHitbox().GetCenter().X
-            - DanmakuOrangeSoulAssets.HeartSourceSize * PixelScale * 0.5f;
-        var cam = DanmakuOrangeSoulGameplay.FakeCamXDr;
-        var need = RoarPushPx + 32f;
-        foreach (var col in columns)
+        private void SpawnPair(Rect2 bounds)
         {
-            if (!col.Passed)
-                continue;
+            var height = Mathf.Max(1f, bounds.Size.Y);
+            var fringe = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
+            var midTop = fringe;
+            var midH = Mathf.Max(80f, height - fringe * 2f);
+            var upperY = midTop + midH * 0.32f;
+            var lowerY = midTop + midH * 0.68f;
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, upperY, BobAmpPx, 2.4f, 0f);
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lowerY, -BobAmpPx, -2.4f, 0f);
+        }
 
-            var centerX = col.AnchorXAtEntry + (cam - col.EntryCamXDr) * PixelScale;
-            var pillarRight = centerX + DanmakuCeremonialBeastPillarBullet.DisplayWidthPx * 0.5f;
-            if (visualLeft - pillarRight < need)
+        private void SpawnConveyor(Rect2 bounds, float anchorX)
+        {
+            var height = Mathf.Max(1f, bounds.Size.Y);
+            var fringe = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            // 整颗星留在中带，不压进上下边那 120px 的挂星区。
+            var lowest = height - fringe - half;
+            for (var i = 0; i < ConveyorCount; i++)
+            {
+                var spin = (i & 1) == 0 ? 1.5f : -1.5f;
+                SpawnMid(
+                    DanmakuCeremonialBeastCryStarKind.Conveyor,
+                    anchorX,
+                    lowest - i * ConveyorSpacingPx,
+                    0f,
+                    spin,
+                    ConveyorBeltPxPerSec);
+            }
+        }
+
+        private void SpawnMid(
+            DanmakuCeremonialBeastCryStarKind kind,
+            float x,
+            float y,
+            float bobAmp,
+            float spinRate,
+            float belt)
+        {
+            _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
+                kind,
+                new Vector2(x, y),
+                DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx,
+                _entryCam,
+                0f,
+                spinRate,
+                bobAmp,
+                BobOmega,
+                belt,
+                _damage,
+                _enemy));
+        }
+
+        /// <summary>边框星高度 56–120，稳定散列，不每帧新造。</summary>
+        private static float BorderExtent(int salt)
+        {
+            var n = (uint)salt * 1103515245u + 12345u;
+            var t = (n % 1000) / 999f;
+            return Mathf.Lerp(56f, DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx, t);
+        }
+
+        private void BeginSpotlight()
+        {
+            DanmakuOrangeSoulGameplay.WorldTimeScale = SpotlightWorldScale;
+            var room = NCombatRoom.Instance;
+            if (room == null || !GodotObject.IsInstanceValid(room))
+                return;
+
+            _dim = DanmakuScreenDim.Create(room, DimZ);
+            _dimWeight = 0f;
+            LiftArena();
+            _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
+            _slow.Apply(SpotlightWorldScale);
+            // 提示只读真实蓄力环。Z 就是橙魂蓄力，不是确认键。
+            _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
+            PlacePrompt();
+        }
+
+        private void TickSpotlight(float dt)
+        {
+            if (_prompt != null)
+            {
+                PlacePrompt();
+                _prompt.Tick(dt, DanmakuOrangeSoulGameplay.IsChargeHeld, DanmakuOrangeSoulGameplay.Charge01);
+                if (_prompt.IsGone)
+                {
+                    _prompt.Free();
+                    _prompt = null;
+                }
+            }
+
+            if (_dim == null)
+                return;
+
+            _dimWeight = _dimFading
+                ? _dimWeight - dt / DimOutSec
+                : Mathf.Min(1f, _dimWeight + dt / DimInSec);
+            if (_dimFading && _dimWeight <= 0f)
+            {
+                FreeDim();
+                return;
+            }
+
+            _dim.Tick(DimAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp(_dimWeight, 0f, 1f)));
+        }
+
+        private void BeginRoar()
+        {
+            _phase = Phase.Decel;
+            _phaseT = 0f;
+            // 先记下含冲刺的速度，再清 chargecon / timer / dashing / additional / dashtimer。
+            // 覆盖速度把这股惯性快速收到 0，而不是让 additional 继续推。
+            var speed = DanmakuOrangeSoulGameplay.CameraSpeedDr;
+            DanmakuOrangeSoulGameplay.ChargeInputLocked = true;
+            DanmakuOrangeSoulGameplay.InterruptCharge();
+            _speedAtRoar = speed;
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = speed;
+            _prompt?.Retire();
+            _dimFading = true;
+            PlayRoar();
+        }
+
+        private void TickDecel(float dt)
+        {
+            _phaseT += dt;
+            var u = EaseOut(Mathf.Clamp(_phaseT / DecelSec, 0f, 1f));
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(_speedAtRoar, 0f, u);
+            DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Lerp(0f, Mathf.Pi, u));
+            if (u < 1f)
+                return;
+
+            DanmakuOrangeSoulGameplay.SetForwardSign(1f);
+            DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Pi);
+            DanmakuOrangeSoulGameplay.SetCameraBaseDr(-DanmakuOrangeSoulGameplay.CameraBaseDr);
+            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+            _slow?.Restore();
+            _slow = null;
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
+            _phase = Phase.RewindAccel;
+            _phaseT = 0f;
+        }
+
+        private void TickRewindAccel(float dt)
+        {
+            _phaseT += dt;
+            var u = EaseOut(Mathf.Clamp(_phaseT / RewindAccelSec, 0f, 1f));
+            var target = -DanmakuOrangeSoulGameplay.CameraBaseDr;
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(0f, target, u);
+            if (u < 1f)
+                return;
+
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+            DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+            _phase = Phase.Rewind;
+            _pairAhead = false;
+        }
+
+        private void PlayRoar()
+        {
+            if (_enemy is not CeremonialBeast beast || beast.Creature.IsDead)
+                return;
+
+            // 不 await。这一下不是命中，不扣血，也不算撞上鹿。
+            _ = CreatureCmd.TriggerAnim(beast.Creature, "Cast", 0f);
+            SfxCmd.Play(RoarSfx);
+            VfxCmd.PlayOnCreatureCenter(beast.Creature, "vfx/vfx_scream");
+        }
+
+        /// <summary>
+        /// 尖头朝右时「前」是屏幕 +X。掉头之后尖头朝左，「前」改成屏幕 −X。
+        /// 回卷时 A/B 先在新的前方，再被甩到身后，才算越过最后一对。
+        /// </summary>
+        private bool PassedOriginalPair()
+        {
+            if (!GodotObject.IsInstanceValid(_soul.Node))
                 return false;
+
+            var soulX = _soul.GetHitbox().GetCenter().X;
+            var pairX = _pairAnchorX + (DanmakuOrangeSoulGameplay.FakeCamXDr - _entryCam) * PixelScale;
+            // ForwardSign +1：世界向右回卷，尖头朝左，屏幕 −X 才是「前」。
+            var tip = -DanmakuOrangeSoulGameplay.ForwardSign;
+            var rel = (pairX - soulX) * tip;
+            if (rel > PassSlackPx)
+                _pairAhead = true;
+            return _pairAhead && rel < -PassSlackPx;
         }
 
-        return true;
-    }
+        private float DeerLeft() =>
+            _deerAnchorX + (DanmakuOrangeSoulGameplay.FakeCamXDr - _entryCam) * PixelScale;
 
-    private static int CountPassedPillars(List<DanmakuCeremonialBeastPillarColumn> columns)
-    {
-        var n = 0;
-        foreach (var col in columns)
+        private void SyncDeer()
         {
-            if (col.Passed)
-                n++;
+            if (_rig == null || !_rig.IsValid || !GodotObject.IsInstanceValid(_arena.Node))
+                return;
+
+            var interior = _arena.Interior;
+            if (!GodotObject.IsInstanceValid(interior))
+                return;
+
+            _rig.UpdateShape();
+            var bounds = _rig.Bounds;
+            if (bounds.Size.X < 1f || bounds.Size.Y < 1f)
+                return;
+
+            var target = interior.GetGlobalTransform() * new Vector2(DeerLeft(), 0f);
+            var desiredBottom = _arena.Node.GetGlobalRect().Position.Y - DeerAboveGapPx;
+            _deerPlaceX += target.X - bounds.Position.X;
+            _deerPlaceY += desiredBottom - bounds.End.Y;
+            _rig.Place(_deerPlaceX, _deerPlaceY);
         }
 
-        return n;
-    }
+        private void PlacePrompt()
+        {
+            if (_prompt == null || !GodotObject.IsInstanceValid(_arena.Node))
+                return;
 
-    private static bool IsBulletFieldActive(DanmakuBulletField field)
-    {
-        if (DanmakuArenaHost.Arena?.BulletField != field)
-            return false;
+            var box = _arena.Node.GetGlobalRect();
+            _prompt.SetAnchorGlobal(new Vector2(
+                box.GetCenter().X,
+                box.Position.Y - PromptGapPx - DanmakuZHoldPrompt.KeyHalfHeight));
+        }
 
-        var node = field.Node;
-        return GodotObject.IsInstanceValid(node) && node.IsInsideTree();
+        private void LiftArena()
+        {
+            if (_arenaLifted || !GodotObject.IsInstanceValid(_arena.Node))
+                return;
+
+            _arenaZ = _arena.Node.ZIndex;
+            _arenaZRelative = _arena.Node.ZAsRelative;
+            _arena.Node.ZAsRelative = false;
+            _arena.Node.ZIndex = ArenaOverDimZ;
+            _arenaLifted = true;
+        }
+
+        private void FreeDim()
+        {
+            _dim?.Free();
+            _dim = null;
+            if (!_arenaLifted || !GodotObject.IsInstanceValid(_arena.Node))
+            {
+                _arenaLifted = false;
+                return;
+            }
+
+            _arenaLifted = false;
+            _arena.Node.ZIndex = _arenaZ;
+            _arena.Node.ZAsRelative = _arenaZRelative;
+        }
+
+        private static float EaseOut(float t)
+        {
+            t = Mathf.Clamp(t, 0f, 1f);
+            return 1f - (1f - t) * (1f - t);
+        }
     }
 }

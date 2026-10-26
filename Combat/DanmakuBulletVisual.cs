@@ -26,7 +26,7 @@ internal static class DanmakuBulletVisual
             DanmakuJaxEnergyBallBullet.TypeId => CreateJaxEnergyBall(data),
             DanmakuFlyconidSporeBullet.TypeId => CreateFlyconidSpore(data),
             DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.CreateVisual(data),
-            DanmakuCeremonialBeastPillarBullet.TypeId => DanmakuCeremonialBeastPillarBullet.CreateVisual(data),
+            DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.CreateVisual(data),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.CreateVisual(data),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.CreateVisual(data),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.CreateVisual(data),
@@ -101,9 +101,9 @@ internal static class DanmakuBulletVisual
             return;
         }
 
-        if (data.TypeId == DanmakuCeremonialBeastPillarBullet.TypeId)
+        if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
         {
-            DanmakuCeremonialBeastPillarBullet.SyncVisual(node, data);
+            DanmakuCeremonialBeastCryStarBullet.SyncVisual(node, data);
             return;
         }
 

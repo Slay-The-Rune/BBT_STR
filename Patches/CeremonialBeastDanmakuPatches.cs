@@ -19,7 +19,7 @@ namespace BBT_STR.Patches;
 
 /// <summary>
 /// 原版仪式兽弹幕化。伤害：横冲直撞 12、踩踏 9、碾碎 11，进入 DeadlyEnemies 各 +2。
-/// 横冲直撞走 id=61，结束后照原版 +2 力量。62–64 还没做，没登记时走原版招式。
+/// 横冲直撞走 id=61，结束后照原版 +2 力量。野兽咆哮走 id=62。63–64 没登记时走原版招式。
 /// 强化计数只算横冲直撞和碾碎这两个带强化意图的招式。
 /// </summary>
 internal static class CeremonialBeastDanmakuMoves
@@ -28,8 +28,8 @@ internal static class CeremonialBeastDanmakuMoves
 
     internal const int BeastCryPatternId = DanmakuCeremonialBeastCryPattern.PatternId;
 
-    /// <summary>Pillar contact / intent attack literal (not from a CeremonialBeast damage getter).</summary>
-    internal const int BeastCryPillarDamage = DanmakuCeremonialBeastCryPattern.PillarContactDamage;
+    /// <summary>星星接触伤害，和意图上的 SingleAttackIntent(8) 是同一个字面量。结算不再打第二下。</summary>
+    internal const int BeastCryStarDamage = DanmakuCeremonialBeastCryPattern.StarContactDamage;
 
     internal const int StompPatternId = 63;
 
@@ -81,17 +81,18 @@ internal static class CeremonialBeastDanmakuMoves
         DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(beast, patternId, damage));
 
     /// <summary>
-    /// Beast Cry: orange 62 d=0. Pillars deal the 6; resolve only applies RingingPower (no second 6).
+    /// 野兽咆哮：橙魂 62 d=0。星星接触打 8；咆哮和聚光不扣血。
+    /// 结算只上 1 层耳鸣，不再打第二下 8。
     /// </summary>
     internal static async Task RunCry(CeremonialBeast beast, IReadOnlyList<Creature> targets)
     {
-        // Lift deer before DanmakuPhase draws the opaque box interior (same idea as plow Prelift).
+        // 出场动画会先画不透明内底。鹿要在那之前就在框上面。
         DanmakuCeremonialBeastRig.Prelift(beast, 3010);
         DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
         try
         {
             await DanmakuPhase.RunAsync(() =>
-                DanmakuPatternResolver.RunForMoveAsync(beast, BeastCryPatternId, BeastCryPillarDamage));
+                DanmakuPatternResolver.RunForMoveAsync(beast, BeastCryPatternId, BeastCryStarDamage));
         }
         finally
         {
@@ -280,12 +281,13 @@ internal static class CeremonialBeastCryIntentPatch
         if (!__result.States.TryGetValue("BEAST_CRY_MOVE", out var state) || state is not MoveState cry)
             return;
 
+        // 耳鸣 + 字面 8。DebuffIntent 没有力量类型参数；1 层 RingingPower 在 RunCry 结算，这里不再叠第二下 8。
         SetIntentsMethod.Invoke(
             cry,
             [new AbstractIntent[]
             {
                 new DebuffIntent(),
-                new SingleAttackIntent(CeremonialBeastDanmakuMoves.BeastCryPillarDamage),
+                new SingleAttackIntent(CeremonialBeastDanmakuMoves.BeastCryStarDamage),
             }]);
     }
 }
