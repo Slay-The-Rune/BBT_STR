@@ -513,14 +513,11 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
-            if (data.TypeId == DanmakuCeremonialBeastPillarBullet.TypeId)
+            if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
             {
-                DanmakuCeremonialBeastPillarBullet.TickMotion(data, fieldBounds);
+                // 边框星钉在框上，中带星跟镜头。离开画面也不删，回卷还要再看见。
+                DanmakuCeremonialBeastCryStarBullet.TickMotion(data, deltaF);
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
-
-                if (DanmakuCeremonialBeastPillarBullet.TickLifetime(data, fieldBounds))
-                    RemoveAt(i, bulletNode);
-
                 continue;
             }
 

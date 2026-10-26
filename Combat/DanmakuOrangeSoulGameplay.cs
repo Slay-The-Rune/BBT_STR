@@ -77,6 +77,16 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static float _additional;
 
+    /// <summary>
+    /// 镜头前进方向。−1：世界向左滚（默认，尖头朝右）。
+    /// +1：咆哮把魂转 180° 之后，世界向右回卷。冲刺的 <c>_additional</c> 跟这个符号走。
+    /// 为 −1 时，蓄力和冲刺公式与原来逐项相同。
+    /// </summary>
+    private static float _forwardSign = -1f;
+
+    /// <summary>心贴图绕中心的转角。0 尖头朝右，π 尖头朝左。</summary>
+    private static float _facingRadians;
+
     private static float _fakeCamX;
 
     private static float _fakeCamSpeed;
@@ -162,13 +172,37 @@ internal static class DanmakuOrangeSoulGameplay
     /// 冲刺中这一逻辑帧镜头额外前推多少 DR 像素（≥0，没在冲刺是 0）。
     /// 心的 X 锁住，冲刺靠镜头推进表现；场上独立的物体按它往心这边挪就和冲刺对得上。只读。
     /// </summary>
-    internal static float DashPushDr => _chargeCon == 3 ? Mathf.Max(0f, -_additional) : 0f;
+    internal static float DashPushDr => _chargeCon == 3 ? Mathf.Max(0f, _forwardSign * _additional) : 0f;
 
     /// <summary>
     /// 框内滚屏（镜头）的时间倍率，默认 1。招式放慢「世界」时设小；心自己的逻辑、蓄力、冲刺照常走。
     /// <see cref="Reset"/> 时回到 1。
     /// </summary>
     internal static float WorldTimeScale { get; set; } = 1f;
+
+    /// <summary>
+    /// 为真时不进入蓄力，也不会把松手收成冲刺。
+    /// 咆哮打断要先清掉惯性再减速；这段时间里松手不能再打出一发旧方向的冲刺。
+    /// </summary>
+    internal static bool ChargeInputLocked { get; set; }
+
+    /// <summary>
+    /// 非 null 时这一逻辑帧的镜头速度用它，不用 <c>_base + _additional</c>。
+    /// 单位仍是 DR/逻辑帧，之后照常乘 <see cref="WorldTimeScale"/>。null = 不覆盖。
+    /// </summary>
+    internal static float? CameraSpeedOverrideDr { get; set; }
+
+    /// <summary>当前镜头速度（DR/逻辑帧），还没乘 <see cref="WorldTimeScale"/>。覆盖优先。</summary>
+    internal static float CameraSpeedDr => CameraSpeedOverrideDr ?? (_base + _additional);
+
+    /// <summary>−1 世界向左（尖头朝右）。咆哮回卷后为 +1。</summary>
+    internal static float ForwardSign => _forwardSign;
+
+    /// <summary>尖头朝右为 −1（世界向左）。咆哮回卷时设成 +1。</summary>
+    internal static void SetForwardSign(float sign) => _forwardSign = sign < 0f ? -1f : 1f;
+
+    /// <summary>心贴图转角。咆哮减速过程中从 0 收到 π。</summary>
+    internal static void SetFacingRadians(float radians) => _facingRadians = radians;
 
     /// <summary>
     /// 空闲滚屏基础速度（DR/逻辑帧，负值向左）。只改 <c>_base</c>，不改蓄力的 <c>_additional</c>。
@@ -193,8 +227,8 @@ internal static class DanmakuOrangeSoulGameplay
     internal static float HitShiftX { get; private set; }
 
     /// <summary>
-    /// Orange fake-camera X in DR. Decreasing means the world scrolls left vs the soul;
-    /// pillars ride this so they match gray-rod scroll direction.
+    /// Orange fake-camera X in DR. Decreasing scrolls the world left (soul flies right).
+    /// Cry id=62 flips the base after the roar so this increases and the world rewinds.
     /// </summary>
     internal static float FakeCamXDr => _fakeCamX;
 
@@ -226,10 +260,14 @@ internal static class DanmakuOrangeSoulGameplay
         _base = CameraBaseDr;
         _baseOriginal = CameraBaseDr;
         _additional = 0f;
+        _forwardSign = -1f;
+        _facingRadians = 0f;
         _fakeCamX = 0f;
         _fakeCamSpeed = 0f;
         _fakeCamStep = 0f;
         WorldTimeScale = 1f;
+        ChargeInputLocked = false;
+        CameraSpeedOverrideDr = null;
         Hitstop = false;
         HitShiftX = 0f;
         _canCharge = true;
@@ -389,72 +427,84 @@ internal static class DanmakuOrangeSoulGameplay
         WritePosition(soul);
         _heartCooldown = Approach(_heartCooldown, 0f, 1f);
 
-        var shoot = DanmakuInput.IsShootHeld();
-        if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && shoot)
+        // 锁定时整段蓄力状态机都不走。若只把 shoot 当成没按下，chargeCon==1 的 else 会把松手当成出手。
+        if (ChargeInputLocked)
         {
-            _chargeCon = 1;
-            DanmakuOrangeSoulSounds.BeginChargeLoop();
-            _chargeTimer = 0f;
-            _glowTimer = 0f;
+            if (_chargeCon != 0 || _dashState != 0 || _dashing || _additional != 0f)
+                InterruptCharge();
         }
-
-        if (_chargeCon == 1)
+        else
         {
-            if (shoot)
+            var shoot = DanmakuInput.IsShootHeld();
+            if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && shoot)
             {
-                _dashState = 1;
-                _chargeTimer = Approach(_chargeTimer, ChargeFull, 1f);
-                DanmakuOrangeSoulSounds.SetChargeLoopPitch(_chargeTimer);
-                if (_scrolling)
-                    _additional = Mathf.Min(_chargeTimer, 8f) * 0.5f;
-            }
-            else
-            {
-                if (_chargeTimer < ChargeFull)
-                    _chargeTimer = 8f + _chargeTimer * 0.5f;
-
-                DanmakuOrangeSoulSounds.StopChargeLoop();
-                DanmakuOrangeSoulSounds.PlayExplosionMmx3(0.5f, 2f);
-                _chargeCon = 2;
-                _dashTimer = 0f;
-            }
-        }
-
-        if (_chargeType == 1 && _chargeCon == 2)
-        {
-            _dashState = 2;
-            _dashing = true;
-            if (!_scrolling)
-            {
-                DanmakuOrangeSoulSounds.PlayExplosionMmx3(1f, 1f);
-                _scrolling = true;
-                _baseOriginal = -11f;
-                _base = -11f;
-                _canMoveVertically = true;
-                _drawAfterimages = true;
-                _bgFrame = 1;
-            }
-
-            _additional = -(2f + _chargeTimer);
-            _chargeCon = 3;
-        }
-
-        if (_chargeType == 1 && _chargeCon == 3)
-        {
-            var dashTarget = 4f + _chargeTimer;
-            _dashTimer += 1f;
-            var t = dashTarget <= 0.0001f ? 1f : _dashTimer / dashTarget;
-            // scr_ease_out(..., 0) 是线性。每帧对当前值再 lerp 一次，不是从起点匀速拉到 0。
-            _additional = Mathf.Lerp(_additional, 0f, t);
-            if (_additional >= -1f)
-            {
-                _heartCooldown = 2f;
+                _chargeCon = 1;
+                DanmakuOrangeSoulSounds.BeginChargeLoop();
                 _chargeTimer = 0f;
-                _dashState = 0;
-                _additional = 0f;
-                _chargeCon = 0;
-                _dashTimer = 0f;
-                _stopDashBuffer = 4f;
+                _glowTimer = 0f;
+            }
+
+            if (_chargeCon == 1)
+            {
+                if (shoot)
+                {
+                    _dashState = 1;
+                    _chargeTimer = Approach(_chargeTimer, ChargeFull, 1f);
+                    DanmakuOrangeSoulSounds.SetChargeLoopPitch(_chargeTimer);
+                    // 按住时 additional 顶着前进方向，把滚屏稍稍拖慢。forward=-1 时仍是正数。
+                    if (_scrolling)
+                        _additional = -_forwardSign * Mathf.Min(_chargeTimer, 8f) * 0.5f;
+                }
+                else
+                {
+                    if (_chargeTimer < ChargeFull)
+                        _chargeTimer = 8f + _chargeTimer * 0.5f;
+
+                    DanmakuOrangeSoulSounds.StopChargeLoop();
+                    DanmakuOrangeSoulSounds.PlayExplosionMmx3(0.5f, 2f);
+                    _chargeCon = 2;
+                    _dashTimer = 0f;
+                }
+            }
+
+            if (_chargeType == 1 && _chargeCon == 2)
+            {
+                _dashState = 2;
+                _dashing = true;
+                if (!_scrolling)
+                {
+                    DanmakuOrangeSoulSounds.PlayExplosionMmx3(1f, 1f);
+                    _scrolling = true;
+                    _baseOriginal = -11f;
+                    _base = -11f;
+                    _canMoveVertically = true;
+                    _drawAfterimages = true;
+                    _bgFrame = 1;
+                }
+
+                // 松手冲刺沿着当前前进方向推镜头。forward=-1 时仍是 -(2+蓄力)。
+                _additional = _forwardSign * (2f + _chargeTimer);
+                _chargeCon = 3;
+            }
+
+            if (_chargeType == 1 && _chargeCon == 3)
+            {
+                var dashTarget = 4f + _chargeTimer;
+                _dashTimer += 1f;
+                var t = dashTarget <= 0.0001f ? 1f : _dashTimer / dashTarget;
+                // scr_ease_out(..., 0) 是线性。每帧对当前值再 lerp 一次，不是从起点匀速拉到 0。
+                _additional = Mathf.Lerp(_additional, 0f, t);
+                var settled = _forwardSign < 0f ? _additional >= -1f : _additional <= 1f;
+                if (settled)
+                {
+                    _heartCooldown = 2f;
+                    _chargeTimer = 0f;
+                    _dashState = 0;
+                    _additional = 0f;
+                    _chargeCon = 0;
+                    _dashTimer = 0f;
+                    _stopDashBuffer = 4f;
+                }
             }
         }
 
@@ -492,9 +542,18 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void StepCamera()
     {
-        _fakeCamSpeed = _base + _additional;
+        _fakeCamSpeed = CameraSpeedOverrideDr ?? (_base + _additional);
         _fakeCamStep = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f);
         _fakeCamX += _fakeCamStep;
+    }
+
+    /// <summary>
+    /// 残影只用前进方向上的镜头分量。符号为 −1 时与原来的 <c>min(..., 0)</c> 相同。
+    /// </summary>
+    private static float CameraTrailDr()
+    {
+        var camDr = CameraSpeedOverrideDr ?? (_base * 0.25f + _additional * 2f);
+        return _forwardSign < 0f ? Mathf.Min(camDr, 0f) : Mathf.Max(camDr, 0f);
     }
 
     private static void StepTrail(DanmakuSoul soul)
@@ -503,7 +562,7 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         Array.Copy(_prev, _prevFrom, TrailCount);
-        var camDr = Mathf.Min(_base * 0.25f + _additional * 2f, 0f);
+        var camDr = CameraTrailDr();
         var camPx = camDr * DanmakuOrangeSoulAssets.PixelScale;
         for (var a = TrailCount - 1; a > 0; a--)
             _prev[a] = _prev[a - 1] + new Vector2(camPx, 0f);
@@ -595,9 +654,12 @@ internal static class DanmakuOrangeSoulGameplay
         float widthDr = 0f;
         if (_chargeCon != 5)
         {
-            if (_additional < 0f)
+            // 冲刺分量与前进方向同号，蓄力分量顶着前进方向。
+            // forward=-1 时与原来的 additional<0（冲刺）/ additional>0（蓄力）相同。
+            var along = _forwardSign * _additional;
+            if (along > 0f)
                 widthDr = Mathf.Min(20f, Mathf.Abs(_additional * 1.11f));
-            else if (_additional > 0f)
+            else if (along < 0f)
                 widthDr = Mathf.Min(20f, Mathf.Abs(_chargeTimer * 1.25f));
         }
 
@@ -615,6 +677,9 @@ internal static class DanmakuOrangeSoulGameplay
         _slot.Position = top;
         _slot.Size = new Vector2(HeartDrawSize.X * (widthDr / 20f), HeartDrawSize.Y);
         _slot.Scale = Vector2.One;
+        // 缩放是 1，转角为 0 时支点不改位置。掉头后蓄力条跟着尖头翻到另一侧。
+        _slot.PivotOffset = HeartDrawSize * 0.5f;
+        _slot.Rotation = _facingRadians;
         _slot.Modulate = DanmakuOrangeSoulAssets.ChargeSlot;
         _slot.Visible = true;
     }
@@ -707,6 +772,31 @@ internal static class DanmakuOrangeSoulGameplay
         var heart = DanmakuOrangeSoulAssets.HeartWhite(0);
         var heartAlpha = 0.45f + wave * 0.2f;
         Show(_heartFog, heart, top, HeartDrawSize, new Color(1f, 1f, 1f, heartAlpha), heart != null);
+        var heartCenter = top + HeartDrawSize * 0.5f;
+        FaceAround(_dash, heartCenter);
+        FaceAround(_dashFog, heartCenter);
+    }
+
+    /// <summary>
+    /// 绕心的中心转，冲刺残影跟着尖头换到另一侧。
+    /// <see cref="PlaceOrigin"/> 把图摆在支点 0 上，缩放又不是 1。只改 PivotOffset 会把图挪走。
+    /// 这里同时改位置，转角为 0 时和改支点前重合。
+    /// </summary>
+    private static void FaceAround(TextureRect? rect, Vector2 pivotInParent)
+    {
+        if (rect == null || !GodotObject.IsInstanceValid(rect) || !rect.Visible)
+            return;
+
+        var scale = rect.Scale;
+        var placed = rect.Position;
+        var sx = Mathf.Abs(scale.X) < 0.0001f ? 1f : scale.X;
+        var sy = Mathf.Abs(scale.Y) < 0.0001f ? 1f : scale.Y;
+        var pivot = new Vector2(
+            (pivotInParent.X - placed.X) / sx,
+            (pivotInParent.Y - placed.Y) / sy);
+        rect.Position = pivotInParent - pivot;
+        rect.PivotOffset = pivot;
+        rect.Rotation = _facingRadians;
     }
 
     private static void PresentShadow(Vector2 ground)
@@ -922,6 +1012,8 @@ internal static class DanmakuOrangeSoulGameplay
         rect.Position = topLeft;
         rect.Size = size;
         rect.Scale = Vector2.One;
+        rect.PivotOffset = size * 0.5f;
+        rect.Rotation = _facingRadians;
         rect.Modulate = modulate;
         rect.Visible = true;
     }
@@ -939,6 +1031,8 @@ internal static class DanmakuOrangeSoulGameplay
         rect.Size = texture.GetSize();
         rect.Scale = display;
         rect.Position = anchor - origin * display;
+        rect.PivotOffset = Vector2.Zero;
+        rect.Rotation = 0f;
         rect.Modulate = modulate;
         rect.Visible = true;
     }
