@@ -201,6 +201,9 @@ internal static class DanmakuOrangeSoulGameplay
     /// <summary>尖头朝右为 −1（世界向左）。咆哮回卷时设成 +1。</summary>
     internal static void SetForwardSign(float sign) => _forwardSign = sign < 0f ? -1f : 1f;
 
+    /// <summary>心贴图转角。0 朝右，咆哮转到 π 朝左。擦弹环读同一个值。</summary>
+    internal static float FacingRadians => _facingRadians;
+
     /// <summary>心贴图转角。咆哮减速过程中从 0 收到 π。</summary>
     internal static void SetFacingRadians(float radians) => _facingRadians = radians;
 
@@ -262,6 +265,7 @@ internal static class DanmakuOrangeSoulGameplay
         _additional = 0f;
         _forwardSign = -1f;
         _facingRadians = 0f;
+        DanmakuGraze.SetTipRadians(0f);
         _fakeCamX = 0f;
         _fakeCamSpeed = 0f;
         _fakeCamStep = 0f;
@@ -293,6 +297,7 @@ internal static class DanmakuOrangeSoulGameplay
         DanmakuOrangeSoulSounds.StopChargeLoop();
         ClearFx();
         DanmakuOrangeSoulScroll.Clear();
+        DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
     }
 
@@ -319,7 +324,9 @@ internal static class DanmakuOrangeSoulGameplay
 
         Ensure(soul);
         soul.GrazeAppear.SetLyingFlat(true);
+        soul.GrazeAppear.SetTipRadians(_facingRadians);
         DanmakuGraze.SetLyingFlat(true);
+        DanmakuGraze.SetTipRadians(_facingRadians);
 
         if (Hitstop)
         {

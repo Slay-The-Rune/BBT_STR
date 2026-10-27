@@ -81,13 +81,16 @@ internal static class CeremonialBeastDanmakuMoves
         DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(beast, patternId, damage));
 
     /// <summary>
-    /// 野兽咆哮：橙魂 62 d=0。中带星和蓝锯齿接触打 8；边框星、咆哮和聚光不扣血。
+    /// 野兽咆哮：橙魂 62 d=0。中带六站接触打 8；边框星是装饰，咆哮和特写不扣血。
     /// 结算只上 1 层耳鸣，不再打第二下 8。
     /// </summary>
     internal static async Task RunCry(CeremonialBeast beast, IReadOnlyList<Creature> targets)
     {
-        // 出场动画会先画不透明内底。鹿要在那之前就在框上面。
-        DanmakuCeremonialBeastRig.Prelift(beast, 3010);
+        // 出场动画会先画不透明内底。鹿要在那之前就钉在框上面，而且一直钉着。
+        DanmakuCeremonialBeastRig.Prelift(
+            beast,
+            DanmakuCeremonialBeastCryPattern.BeastDrawZ,
+            sustainAbove: true);
         DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
         try
         {

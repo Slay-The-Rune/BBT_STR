@@ -172,6 +172,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private int _aboveBoxDraws;
 
+    /// <summary>咆哮把鹿一直钉在框上面。失败收步不走这条，画前钩子不会因为帧数用完就卸掉。</summary>
+    private bool _sustainAbove;
+
     private bool _aboveBoxHooked;
 
     private ShaderMaterial? _fogMaterial;
@@ -281,6 +284,28 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>当前形状的屏幕包围盒（<see cref="UpdateShape"/> 之后有效）。</summary>
     internal Rect2 Bounds => _bounds;
 
+    /// <summary>立绘的屏幕包围盒。节点还没量出来时返回 false，调用方再退回 <see cref="Bounds"/>。</summary>
+    internal bool TryVisualGlobalRect(out Rect2 rect)
+    {
+        rect = default;
+        if (!IsValid)
+            return false;
+
+        try
+        {
+            var bounds = _node.Visuals.Bounds;
+            if (bounds == null || !GodotObject.IsInstanceValid(bounds))
+                return false;
+
+            rect = bounds.GetGlobalRect();
+            return rect.Size.X >= 1f && rect.Size.Y >= 1f;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     internal bool UsesSkeletonShape => _isBeast && _rootBone != null && _shapeBones.Length > 0;
 
     internal static DanmakuCeremonialBeastRig? TryCreate(MonsterModel enemy)
@@ -316,13 +341,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// 战斗框出现之前就把鹿抬到框上。
     /// <see cref="DanmakuPhase"/> 的出场动画会先把不透明内底画出来，pattern 里再 <see cref="Lift"/> 就晚了一截。
     /// </summary>
-    internal static void Prelift(MonsterModel enemy, int zIndex)
+    internal static void Prelift(MonsterModel enemy, int zIndex, bool sustainAbove = false)
     {
         if (_pending != null)
         {
             if (_pendingCreature == enemy.Creature && _pending.IsValid)
             {
                 _pending.Lift(zIndex);
+                if (sustainAbove)
+                    _pending.SustainAboveBox();
                 return;
             }
 
@@ -334,6 +361,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return;
 
         rig.Lift(zIndex);
+        if (sustainAbove)
+            rig.SustainAboveBox();
         _pending = rig;
         _pendingCreature = enemy.Creature;
     }
@@ -560,6 +589,22 @@ internal sealed partial class DanmakuCeremonialBeastRig
         HoldMeshesAboveBox();
         ArmAboveBoxDraws(2);
         BeastFailDiag("lift");
+    }
+
+    /// <summary>
+    /// 每帧都把身体和网格钉在框上面。Spine 会把网格的 <c>ShowBehindParent</c> 清回去，
+    /// 只钉开头两帧的话，不透明内底会重新盖住鹿。
+    /// </summary>
+    internal void SustainAboveBox()
+    {
+        if (!IsValid || !_lifted)
+            return;
+
+        _sustainAbove = true;
+        PinBody();
+        HoldMeshesAboveBox();
+        if (!_aboveBoxHooked)
+            ArmAboveBoxDraws(8);
     }
 
     /// <summary>
@@ -1507,6 +1552,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
         }
 
         HoldMeshesAboveBox();
+        if (_sustainAbove)
+            return;
+
         _aboveBoxDraws--;
         if (_aboveBoxDraws <= 0)
             DisarmAboveBox();
@@ -1515,6 +1563,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private void DisarmAboveBox()
     {
         _aboveBoxDraws = 0;
+        _sustainAbove = false;
         if (!_aboveBoxHooked)
             return;
 
