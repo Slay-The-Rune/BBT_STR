@@ -80,9 +80,21 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     /// <summary>60 DR。边框星的显示直径也不许超过这个，也就是 3 倍魂高。</summary>
     internal const float MaxDisplayHeightPx = 120f;
 
-    /// <summary>中带星用死亡星的 26 DR，乘心的像素比，仍低于 <see cref="MaxDisplayHeightPx"/>。</summary>
+    /// <summary>
+    /// Mid-band stations ①–⑥ only: death-star 26 DR × pixel scale × <see cref="MidBandSizeScale"/> (104px).
+    /// Still under <see cref="MaxDisplayHeightPx"/>, so both the sprite and the hitbox double.
+    /// Border stars read <see cref="MaxDisplayHeightPx"/> and are not doubled.
+    /// </summary>
+    internal const float MidBandSizeScale = 2f;
+
+    /// <summary>
+    /// Fake-camera follow for mid-band stations only.
+    /// Deer contact, rewind, conveyor belt, bob, and orbit stay at 1×.
+    /// </summary>
+    internal const float MidBandScrollScale = 3f;
+
     internal const float MidBandExtentPx =
-        DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale;
+        DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale * MidBandSizeScale;
 
     /// <summary>画出的橙魂高度。传送带相邻两颗的中心距是这个的 3 倍。</summary>
     internal static float DrawnSoulHeightPx =>
@@ -175,8 +187,10 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         var camDx = 0f;
         if (rt.FollowsWorld)
         {
+            // WorldTimeScale is already baked into FakeCamXDr. 3× is only this follow, not the camera.
             camDx = (DanmakuOrangeSoulGameplay.FakeCamXDr - rt.EntryCamXDr)
-                * DanmakuOrangeSoulAssets.PixelScale;
+                * DanmakuOrangeSoulAssets.PixelScale
+                * MidBandScrollScale;
         }
 
         var x = rt.AnchorX + camDx;

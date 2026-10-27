@@ -13,7 +13,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 画在框上面，姿势不缩放、不旋转，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏六段，间距是 0.9 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
+/// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
 /// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
 /// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，可消。边框星伤害 0，不是子弹。
@@ -36,8 +36,8 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
 
-    /// <summary>一轮的水平间距 = 0.9 × 橙框外宽。不用 1.3，也不用 336。</summary>
-    private const float RoundSpacingScale = 0.9f;
+    /// <summary>一轮的水平间距 = 0.4 × 橙框外宽。不用 1.3，也不用 336。</summary>
+    private const float RoundSpacingScale = 0.4f;
 
     /// <summary>开场 ①② 的 X，按内宽的比例。落在框内偏右，回卷后仍用这一对的锚，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
