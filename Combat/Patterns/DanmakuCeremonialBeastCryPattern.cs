@@ -17,7 +17,7 @@ namespace BBT_STR.Combat.Patterns;
 /// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
 /// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，可消。边框星伤害 0，不是子弹。
-/// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：黄魂式特写、世界慢动作、魂上的长按 Z。
+/// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场小框式特写、世界慢动作、魂上的长按 Z。
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
@@ -87,6 +87,9 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const float DimAlpha = 0.74f;
 
     private const float DimOutSec = 0.35f;
+
+    /// <summary>长按 Z 离特写框顶的空隙，和仪式兽开场小框一样。</summary>
+    private const float PromptGapPx = 30f;
 
     private const int DimZ = 3000;
 
@@ -504,7 +507,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _dim = DanmakuScreenDim.Create(room, DimZ);
                 LiftArena();
                 _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
-                // 特写在慢动作采样之后挂上，黄心残影不跟着世界爬。
+                // 特写在慢动作采样之后挂上，开场小框不进世界放慢的节点表。
                 _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
             }
 
@@ -547,7 +550,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (_closeup != null && GodotObject.IsInstanceValid(_soul.Node))
             {
                 var center = _soul.Node.GetGlobalTransform() * (DanmakuSoul.HitboxSize * 0.5f);
-                _closeup.Tick(center, DanmakuOrangeSoulGameplay.FacingRadians, _spotWeight, _runTime);
+                _closeup.Tick(center, _spotWeight);
             }
 
             if (_dimFading && _spotWeight <= 0f)
@@ -794,7 +797,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 return;
 
             var center = _soul.Node.GetGlobalTransform() * (DanmakuSoul.HitboxSize * 0.5f);
-            var y = center.Y - DanmakuCrySoulCloseup.FrameHalf - 6f - DanmakuZHoldPrompt.KeyHalfHeight;
+            var y = center.Y - DanmakuCrySoulCloseup.FrameHalf - PromptGapPx - DanmakuZHoldPrompt.KeyHalfHeight;
             var viewport = _soul.Node.GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
             var margin = DanmakuZHoldPrompt.KeyHalfHeight + 4f;
             var x = center.X;

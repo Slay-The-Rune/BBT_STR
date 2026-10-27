@@ -81,17 +81,19 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     internal const float MaxDisplayHeightPx = 120f;
 
     /// <summary>
-    /// Mid-band stations ①–⑥ only: death-star 26 DR × pixel scale × <see cref="MidBandSizeScale"/> (104px).
-    /// Still under <see cref="MaxDisplayHeightPx"/>, so both the sprite and the hitbox double.
-    /// Border stars read <see cref="MaxDisplayHeightPx"/> and are not doubled.
+    /// Mid-band stations ①–⑥ only: death-star 26 DR × pixel scale × <see cref="MidBandSizeScale"/> (78px).
+    /// Initial size before this scale is 52px. Still under <see cref="MaxDisplayHeightPx"/>, so sprite and hitbox are both 1.5×.
+    /// Border stars read <see cref="MaxDisplayHeightPx"/> and are not scaled.
     /// </summary>
-    internal const float MidBandSizeScale = 2f;
+    internal const float MidBandSizeScale = 1.5f;
 
     /// <summary>
-    /// Fake-camera follow for mid-band stations only.
-    /// Deer contact, rewind, conveyor belt, bob, and orbit stay at 1×.
+    /// Vertical displacement rate for mid-band stations ①–⑥.
+    /// Multiplies bob frequency, conveyor belt speed, and orbit angular speed (that angle is what carries them on Y).
+    /// Bob amplitude stays at the initial swing so the path does not grow into the border.
+    /// FakeCam X follow, deer contact, and rewind stay at 1×.
     /// </summary>
-    internal const float MidBandScrollScale = 3f;
+    internal const float MidBandYSpeedScale = 3f;
 
     internal const float MidBandExtentPx =
         DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale * MidBandSizeScale;
@@ -182,15 +184,14 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         rt.Elapsed += dt;
         rt.Spin += rt.SpinRate * dt;
         if (rt.BeltSpeedPxPerSec != 0f)
-            rt.BeltOffset += rt.BeltSpeedPxPerSec * dt;
+            rt.BeltOffset += rt.BeltSpeedPxPerSec * MidBandYSpeedScale * dt;
 
         var camDx = 0f;
         if (rt.FollowsWorld)
         {
-            // WorldTimeScale is already baked into FakeCamXDr. 3× is only this follow, not the camera.
+            // WorldTimeScale is already baked into FakeCamXDr. This follow stays 1×.
             camDx = (DanmakuOrangeSoulGameplay.FakeCamXDr - rt.EntryCamXDr)
-                * DanmakuOrangeSoulAssets.PixelScale
-                * MidBandScrollScale;
+                * DanmakuOrangeSoulAssets.PixelScale;
         }
 
         var x = rt.AnchorX + camDx;
@@ -201,7 +202,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         }
         else if (rt.Kind == DanmakuCeremonialBeastCryStarKind.Orbit && rt.OrbitRadius > 0f)
         {
-            var ang = rt.Elapsed * rt.OrbitOmega + rt.OrbitPhase;
+            // Angular speed drives the Y travel (and the local orbit X). It is not FakeCam scroll.
+            var ang = rt.Elapsed * rt.OrbitOmega * MidBandYSpeedScale + rt.OrbitPhase;
             x += Mathf.Cos(ang) * rt.OrbitRadius;
             y = rt.BaseY + Mathf.Sin(ang) * rt.OrbitRadius;
         }
@@ -209,7 +211,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         {
             y = rt.BaseY;
             if (rt.BobAmp != 0f)
-                y += Mathf.Sin(rt.Elapsed * rt.BobOmega + rt.BobPhase) * rt.BobAmp;
+                y += Mathf.Sin(rt.Elapsed * rt.BobOmega * MidBandYSpeedScale + rt.BobPhase) * rt.BobAmp;
         }
 
         var center = new Vector2(x, y);
