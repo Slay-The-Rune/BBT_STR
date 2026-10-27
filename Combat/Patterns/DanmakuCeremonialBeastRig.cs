@@ -175,6 +175,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>咆哮把鹿一直钉在框上面。失败收步不走这条，画前钩子不会因为帧数用完就卸掉。</summary>
     private bool _sustainAbove;
 
+    /// <summary>身体探进框内底时的蓝雾。和白雾共用材质，离开或 <see cref="ClearFog"/> 时关掉。</summary>
+    private bool _boxFog;
+
     private bool _aboveBoxHooked;
 
     private ShaderMaterial? _fogMaterial;
@@ -182,6 +185,11 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private float _fogAlpha = -1f;
 
     private static Shader? _sharedFogShader;
+
+    /// <summary>id=61 d=0 蓝雾：<c>rgb(0, 0x49, 0x99)</c>，浓度 0.8。</summary>
+    private static readonly Color BoxFogBlue = new(0f, 0x49 / 255f, 0x99 / 255f, 1f);
+
+    private const float BoxFogAlpha = 0.8f;
 
     /// <summary>开框前抬好的那一只。pattern 接走之后这里清空，避免回合结束再复原一次。</summary>
     private static DanmakuCeremonialBeastRig? _pending;
@@ -529,11 +537,44 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (created || _fogHomes.Count == 0)
             PaintFog();
 
-        if (!created && _fogHomes.Count > 0 && Mathf.Abs(_fogAlpha - alpha) < 0.0008f)
+        if (!created && _fogHomes.Count > 0 && Mathf.Abs(_fogAlpha - alpha) < 0.0008f && !_boxFog)
             return;
 
+        // 白雾路径。蓝雾若还挂着，这里改回白色，避免闪白吃到上一拍的蓝色。
+        _boxFog = false;
+        _fogMaterial?.SetShaderParameter("fog_color", Colors.White);
         _fogMaterial?.SetShaderParameter("fog_alpha", alpha);
         _fogAlpha = alpha;
+    }
+
+    /// <summary>
+    /// id=61 d=0 的框内蓝雾：身体和内底相交时叠上，离开就卸。
+    /// 颜色 <c>(0, 0x49, 0x99)</c>，浓度 0.8，公式和白雾相同（mix 再加一遍）。
+    /// 钉层不会摘材质；Spine 若把网格材质清掉，绘制前会再挂一次。
+    /// </summary>
+    internal void SetBoxFog(bool inside)
+    {
+        if (!IsValid)
+            return;
+
+        if (!inside)
+        {
+            if (!_boxFog)
+                return;
+
+            ClearFog();
+            return;
+        }
+
+        var created = _fogMaterial == null || !GodotObject.IsInstanceValid(_fogMaterial);
+        if (created)
+            _fogMaterial = new ShaderMaterial { Shader = SharedFogShader() };
+
+        _boxFog = true;
+        _fogAlpha = BoxFogAlpha;
+        _fogMaterial?.SetShaderParameter("fog_color", BoxFogBlue);
+        _fogMaterial?.SetShaderParameter("fog_alpha", BoxFogAlpha);
+        PaintFog();
     }
 
     /// <summary>冲撞被另一只的碰撞打断时回到待机。不播 <c>plow_end</c>，那会打开失败收步的钉层。</summary>
@@ -1552,6 +1593,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         }
 
         HoldMeshesAboveBox();
+        if (_boxFog && _fogMaterial != null && GodotObject.IsInstanceValid(_fogMaterial))
+            PaintFog();
         if (_sustainAbove)
             return;
 
@@ -1669,6 +1712,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void ClearFog()
     {
+        _boxFog = false;
         // 假身是 Duplicate 出来的，可能还握着真身雾材质的引用。
         // 先全部摘掉雾材质再 Dispose，恢复 home 时也要 IsInstanceValid，否则会抛 ObjectDisposedException 软锁整场战斗。
         foreach (var (id, home) in _fogHomes)
@@ -1772,13 +1816,14 @@ internal sealed partial class DanmakuCeremonialBeastRig
         {
             Code = """
                 shader_type canvas_item;
-                uniform vec3 fog_color = vec3(1.0);
+                uniform vec4 fog_color : source_color = vec4(1.0);
                 uniform float fog_alpha = 0.0;
                 void fragment() {
                     vec4 tex = texture(TEXTURE, UV);
                     float a = clamp(fog_alpha, 0.0, 1.0);
-                    vec3 c = mix(tex.rgb, fog_color, a);
-                    c += fog_color * a;
+                    vec3 fog = fog_color.rgb;
+                    vec3 c = mix(tex.rgb, fog, a);
+                    c += fog * a;
                     COLOR = vec4(c, tex.a * COLOR.a);
                 }
                 """,

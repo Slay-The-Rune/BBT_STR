@@ -17,7 +17,8 @@ namespace BBT_STR.Combat.Patterns;
 /// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
 /// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，可消。边框星伤害 0，不是子弹。
-/// 尖头离鹿的接触点大约 1.8 次满蓄冲刺的额外距离：黄魂式特写、世界慢动作、魂上的长按 Z。
+/// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：黄魂式特写、世界慢动作、魂上的长按 Z。
+/// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
 /// 战斗框保持平放。擦弹环跟着尖头，0 和 π 不交换判定轴。
@@ -100,10 +101,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const string RoarSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill";
 
     /// <summary>
-    /// 1.8 × 满蓄冲刺比平时多推的像素。公式和横冲直撞那次累加相同，不改那边的实现。
-    /// 满蓄 16 的额外距离约 76.3 DR，乘像素比再乘 1.8。
+    /// 假拼刀开始的水平距离：大约 180 DR，也就是 1.8 × 一次满蓄橙魂冲刺 100 DR
+    /// （<c>minimumdistance</c> 40 + <c>chargedistance</c> 60）。乘像素比得到屏幕像素。
+    /// 不用 id=61 镜头多推的那一截。
     /// </summary>
-    private static readonly float RoarDistancePx = FullChargeDashExtraPx() * 1.8f;
+    private static readonly float RoarDistancePx = 180f * PixelScale;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet > 0 ? damagePerBullet : StarContactDamage);
@@ -138,31 +140,6 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (began && GodotObject.IsInstanceValid(field.Node))
                 field.EndSimulation();
         }
-    }
-
-    /// <summary>
-    /// 镜像橙魂松手冲刺多推的距离，不调用横冲直撞。
-    /// 松手那一逻辑帧先写成 <c>-(2+蓄力)</c>，同一帧再 <c>lerp</c> 一次，之后每帧继续，到 <c>≥ -1</c> 收住。
-    /// 累加的是镜头额外速度，再乘像素比，得到屏幕像素。
-    /// </summary>
-    private static float FullChargeDashExtraPx()
-    {
-        var charge = DanmakuOrangeSoulGameplay.ChargeFull;
-        var additional = -(2f + charge);
-        var target = 4f + charge;
-        var timer = 0f;
-        var sum = 0f;
-        for (var i = 0; i < 256; i++)
-        {
-            timer += 1f;
-            additional = Mathf.Lerp(additional, 0f, timer / target);
-            if (additional >= -1f)
-                break;
-
-            sum -= additional;
-        }
-
-        return sum * PixelScale;
     }
 
     private enum Phase
@@ -714,25 +691,49 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             var interior = _arena.Interior;
             if (!GodotObject.IsInstanceValid(interior))
+            {
+                _rig.SetBoxFog(false);
                 return;
+            }
 
             _rig.SustainAboveBox();
             _rig.UpdateShape();
-            if (!TryDeerRect(out var rect))
-                return;
-
-            var target = interior.GetGlobalTransform() * new Vector2(DeerContactX(), 0f);
-            var desiredBottom = _arena.Node.GetGlobalRect().Position.Y - DeerAboveGapPx;
-            _deerPlaceX += target.X - rect.Position.X;
-            if (!_deerYSeated)
+            if (TryDeerRect(out var rect))
             {
-                var yError = desiredBottom - rect.End.Y;
-                _deerPlaceY += yError;
-                if (Mathf.Abs(yError) <= DeerSeatPx)
-                    _deerYSeated = true;
+                var target = interior.GetGlobalTransform() * new Vector2(DeerContactX(), 0f);
+                var desiredBottom = _arena.Node.GetGlobalRect().Position.Y - DeerAboveGapPx;
+                _deerPlaceX += target.X - rect.Position.X;
+                if (!_deerYSeated)
+                {
+                    var yError = desiredBottom - rect.End.Y;
+                    _deerPlaceY += yError;
+                    if (Mathf.Abs(yError) <= DeerSeatPx)
+                        _deerYSeated = true;
+                }
+
+                _rig.Place(_deerPlaceX, _deerPlaceY);
             }
 
-            _rig.Place(_deerPlaceX, _deerPlaceY);
+            // 钉在框上面之后身体仍可能探进内底。相交才叠蓝雾，离开就卸。
+            SyncBoxFog(interior);
+        }
+
+        /// <summary>立绘（含鹿头）和内底相交。立绘还没量出来时退回碰撞形状。</summary>
+        private void SyncBoxFog(Control interior)
+        {
+            if (_rig == null)
+                return;
+
+            Rect2 body;
+            var hasBody = _rig.TryVisualGlobalRect(out body);
+            if (!hasBody)
+            {
+                body = _rig.Bounds;
+                hasBody = body.Size.X >= 1f && body.Size.Y >= 1f;
+            }
+
+            var box = interior.GetGlobalRect();
+            _rig.SetBoxFog(hasBody && body.Intersects(box, includeBorders: true));
         }
 
         /// <summary>立绘包围盒和碰撞形状取并。左缘对齐接触点，底边坐在框顶上方。不缩放、不旋转。</summary>
