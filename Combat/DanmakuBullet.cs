@@ -124,7 +124,7 @@ internal sealed class DanmakuBullet
     /// <summary>仪式兽 d≥4 假动作身后星运行时。</summary>
     internal DanmakuCeremonialBeastDeathStarRuntime? DeathStarRuntime { get; init; }
 
-    /// <summary>仪式兽 id=62 边框星 / 中带一对 / 单边传送带。</summary>
+    /// <summary>仪式兽 id=62：无伤边框星、中带六站、蓝锯齿。边框不跟镜头。</summary>
     internal DanmakuCeremonialBeastCryStarRuntime? CryStarRuntime { get; init; }
 
     internal Rect2 GetHitbox() =>
