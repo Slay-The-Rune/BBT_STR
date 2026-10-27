@@ -638,7 +638,13 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanDealDamage(data))
                 continue;
 
-            if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
+            if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
+            {
+                // 锯齿按齿尖三角形判，凹口不挡。边框星伤害是 0，到不了这里。
+                if (!DanmakuCeremonialBeastCryStarBullet.TouchesSoul(data, soulHitbox))
+                    continue;
+            }
+            else if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
             {
                 if (!DanmakuRotatingSlashBeamBullet.TouchesSoul(data, soulHitbox))
                     continue;
@@ -752,6 +758,7 @@ internal sealed class DanmakuBulletField
             var intersects = data.TypeId switch
             {
                 DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, maskHitbox),
+                DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.TouchesSoul(data, maskHitbox),
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),

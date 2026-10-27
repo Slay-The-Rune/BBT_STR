@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using BBT_STR.Combat;
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -11,21 +12,21 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 一直在框上方，X 跟着世界。
-/// 三层分开，不要混：
-/// <list type="bullet">
-/// <item>边框星：上下边各一排，是框的子节点池，不跟镜头、不追魂。</item>
-/// <item>中带 A/B：出生点尖头前方、同一 X 的上/下一对。各自旋转，并反向上下移动。</item>
-/// <item>单边传送带：中带靠下边的一列星，跟着世界走，再沿边平移。上边只有挂着的边框星。</item>
-/// </list>
-/// C–F 这一档不生成。咆哮和聚光都不扣血。接触伤害是星星的 8，结算只上耳鸣。
-/// 水平距离第一次落到 180 DR 时强制打断（正在冲刺也打断），减速、掉头、镜头反向。
-/// 回卷后再越过原来那对 A/B（最后一对星星）就结束。
+/// 中带沿滚屏六种站，间距是 1.3 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
+/// A/B 同一 X 对称摆（开场那对就是回卷后的结束条件）、C 反向竖对、D 三星公转、E 上传送带、F 下传送带。
+/// 草图上的灰线只是振幅帽，不生成实体墙。
+/// 蓝锯齿是另一层环境，不占 A–F。齿尖深度钉死，最窄走廊正好一颗画出的魂高。
+/// 边框星钉在框边上，<c>FollowsWorld=false</c>，伤害 0，不可消，没有 FIRST=8。中带星 FIRST=8，可消。
+/// 水平距离第一次落到 180 DR：先黄聚光和世界慢动作（不碰 <c>Engine.TimeScale</c> / FreezeTime），
+/// Z 仍是真正的橙魂蓄力。然后咆哮：清蓄力、至少 8 个逻辑帧减速、至少 10 个逻辑帧把尖头转 180°、
+/// 再翻转 <c>fakecamxspeedbase</c> 让中带和鹿跟世界倒卷。战斗框保持平放，不旋转 180°。
+/// 咆哮不打鹿。回卷后越过原来那对 A/B 结束。结算只上耳鸣，不再打第二下 8。
 /// </summary>
 internal static class DanmakuCeremonialBeastCryPattern
 {
     internal const int PatternId = 62;
 
-    /// <summary>星星接触伤害，和 <c>SingleAttackIntent(8)</c> 同一个字面量。咆哮本身不打这一下。</summary>
+    /// <summary>中带星和蓝锯齿的接触伤害，和 <c>SingleAttackIntent(8)</c> 同一个字面量。咆哮、聚光、边框星都不打这一下。</summary>
     internal const int StarContactDamage = 8;
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
@@ -40,50 +41,62 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>
     /// 开场 A/B 在尖头前方多远，按外宽的比例。
-    /// 文档没写这对离出生点的距离。0.45 让它们落在框内偏右，是先遇到的同一 X 上下星。
+    /// 让它们落在框内偏右，是先遇到的同一 X 上下星，回卷后也用这一对结束。
     /// </summary>
     private const float PairLeadFrac = 0.45f;
 
-    /// <summary>咆哮时传送带已经从心左边擦过去多少。A/B 还在再往左一轮的地方，回卷时它是最后一对。</summary>
-    private const float DeerPastConveyorPx = 80f;
+    /// <summary>聚光淡入的逻辑帧。这一拍在咆哮之前，不能省。</summary>
+    private const int SpotlightInLogicFrames = 8;
 
     /// <summary>
-    /// 聚光期间的世界倍率。文档没写。0.45 能看出来在放慢，一轮间距仍是数秒。
-    /// 只乘橙魂的 <see cref="DanmakuOrangeSoulGameplay.WorldTimeScale"/> 和场景慢动作，不碰 Engine.TimeScale。
+    /// 黄光停满再咆哮。淡入加停满约半秒，慢动作下鹿还在魂前方，然后黄光一直留到尖头转完。
     /// </summary>
-    private const float SpotlightWorldScale = 0.45f;
+    private const int SpotlightHoldLogicFrames = 8;
 
-    /// <summary>清掉冲刺惯性之后，把剩下的镜头速度收到 0 的时间。</summary>
-    private const float DecelSec = 0.22f;
+    /// <summary>硬验收 (b)：减速不少于 8 个橙魂逻辑帧（30fps）。这里用 12。</summary>
+    private const int DecelLogicFrames = 12;
 
-    /// <summary>掉头之后，新方向的基础滚屏拉起来的时间。拉完才允许新的 Z 冲刺。</summary>
-    private const float RewindAccelSec = 0.14f;
+    /// <summary>硬验收 (c)：尖头转到新前方不少于 10 个逻辑帧。这里用 14。减速期间不转。</summary>
+    private const int TurnLogicFrames = 14;
 
-    private const float BobAmpPx = 32f;
+    /// <summary>符号已经翻过之后，把镜头从 0 收到新的基础速度。</summary>
+    private const int RewindAccelLogicFrames = 8;
 
-    private const float BobOmega = 2.6f;
+    /// <summary>
+    /// 聚光期间的世界倍率。只乘橙魂的 <see cref="DanmakuOrangeSoulGameplay.WorldTimeScale"/>
+    /// 和场景慢动作，不碰 <c>Engine.TimeScale</c>，也不 FreezeTime。
+    /// </summary>
+    private const float SpotlightWorldScale = 0.30f;
 
-    /// <summary>传送带沿边的额外速度（屏幕 px/秒，朝世界 X 减小的方向）。文档没写。</summary>
-    private const float ConveyorBeltPxPerSec = 48f;
+    private const float BobOmega = 2.4f;
+
+    private const float PairSpin = 2.2f;
+
+    /// <summary>C 在振幅帽之间来回的速度（屏幕 px/秒，再乘世界倍率）。</summary>
+    private const float OpposingSpeedPx = 150f;
+
+    private const float OrbitOmega = 1.55f;
+
+    private const float ConveyorBeltPxPerSec = 40f;
 
     private const int ConveyorCount = 3;
 
-    private const float ConveyorSpacingPx = 50f;
+    private const float ConveyorSpacingPx = 42f;
 
     private const float BorderStepPx = 88f;
+
+    private const float ToothWidthPx = 46f;
 
     /// <summary>回卷时，星星中心要比尖头前方再过去这么多，才算越过。</summary>
     private const float PassSlackPx = 36f;
 
     private const float DeerAboveGapPx = 18f;
 
-    private const float MaxRunSec = 42f;
+    private const float MaxRunSec = 90f;
 
     private const float EndHoldSec = 0.2f;
 
-    private const float DimAlpha = 0.62f;
-
-    private const float DimInSec = 0.18f;
+    private const float DimAlpha = 0.74f;
 
     private const float DimOutSec = 0.35f;
 
@@ -98,6 +111,8 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const float PromptGapPx = 30f;
 
     private const string RoarSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill";
+
+    private static readonly Color SpotlightYellow = new(1f, 0.9f, 0.28f, 1f);
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet > 0 ? damagePerBullet : StarContactDamage);
@@ -137,7 +152,9 @@ internal static class DanmakuCeremonialBeastCryPattern
     private enum Phase
     {
         Approach,
+        Spotlight,
         Decel,
+        Turn,
         RewindAccel,
         Rewind,
     }
@@ -158,7 +175,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private Phase _phase = Phase.Approach;
 
-        private float _phaseT;
+        private float _phaseFrames;
 
         private float _runTime;
 
@@ -174,11 +191,13 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private float _speedAtRoar;
 
+        private float _rewindBase;
+
         private bool _pairAhead;
 
         private DanmakuScreenDim? _dim;
 
-        private float _dimWeight;
+        private float _spotWeight;
 
         private bool _dimFading;
 
@@ -191,6 +210,12 @@ internal static class DanmakuCeremonialBeastCryPattern
         private DanmakuWorldSlowMotion? _slow;
 
         private DanmakuZHoldPrompt? _prompt;
+
+        private Node2D? _beam;
+
+        private Polygon2D? _beamWide;
+
+        private Polygon2D? _beamCore;
 
         internal CryRun(
             DanmakuArena arena,
@@ -227,10 +252,15 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulScroll.Restart();
             DanmakuOrangeSoulScroll.Alpha = 1f;
             _soul.ScriptedMotion = false;
-            // chargetype 默认就是 1，X 锁在框的固定比例上。基础速度为负：世界向左。
+            // chargetype 默认就是 1，X 锁在框的固定比例上。基础速度为负：世界向左。尖头朝右。
             DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
             DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
             DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
+            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+            DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+            // 战斗框是平的。回头只改假镜头和尖头，这里不转框。
+            _arena.Node.Rotation = 0f;
 
             if (_rig != null && _rig.IsValid)
             {
@@ -247,15 +277,21 @@ internal static class DanmakuCeremonialBeastCryPattern
             var soulX = _soul.GetHitbox().GetCenter().X;
             _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
             _pairAnchorX = soulX + PairLeadFrac * outerW;
-            var conveyorX = _pairAnchorX + round;
-            _deerAnchorX = conveyorX + RoarDistancePx + DeerPastConveyorPx;
-            if (_deerAnchorX - soulX <= RoarDistancePx + 120f)
-                _deerAnchorX = soulX + round + RoarDistancePx + DeerPastConveyorPx;
+            // 沿滚屏从近到远：A/B、C、D、E、F。蓝锯齿夹在站与站中间。
+            var stationC = _pairAnchorX + round;
+            var stationD = _pairAnchorX + round * 2f;
+            var stationE = _pairAnchorX + round * 3f;
+            var stationF = _pairAnchorX + round * 4f;
+            _deerAnchorX = stationF + round * 0.55f + RoarDistancePx;
 
             SpawnBorder(bounds);
-            SpawnPair(bounds);
-            SpawnConveyor(bounds, conveyorX);
-            BeginSpotlight();
+            var caps = ComputeAmplitudeCaps(bounds.Size.Y);
+            SpawnPair(caps);
+            SpawnOpposing(stationC, caps);
+            SpawnOrbit(stationD, caps);
+            SpawnConveyor(stationE, caps, top: true, ConveyorBeltPxPerSec);
+            SpawnConveyor(stationF, caps, top: false, -ConveyorBeltPxPerSec);
+            SpawnNarrowers(bounds.Size.Y, round);
             SyncDeer();
         }
 
@@ -269,18 +305,26 @@ internal static class DanmakuCeremonialBeastCryPattern
                     return;
 
                 _soul.ScriptedMotion = false;
-                TickSpotlight(dt);
                 SyncDeer();
+                TickPresentation(dt);
 
                 if (_phase == Phase.Approach)
                 {
                     var dist = DeerLeft() - _soul.GetHitbox().GetCenter().X;
                     if (dist <= RoarDistancePx)
-                        BeginRoar();
+                        BeginSpotlight();
+                }
+                else if (_phase == Phase.Spotlight)
+                {
+                    TickSpotlight(dt);
                 }
                 else if (_phase == Phase.Decel)
                 {
                     TickDecel(dt);
+                }
+                else if (_phase == Phase.Turn)
+                {
+                    TickTurn(dt);
                 }
                 else if (_phase == Phase.RewindAccel)
                 {
@@ -313,8 +357,42 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _prompt = null;
             }
 
+            FreeBeam();
             FreeDim();
             _rig?.Restore();
+        }
+
+        private readonly struct AmplitudeCaps
+        {
+            internal AmplitudeCaps(float top, float bottom)
+            {
+                Top = top;
+                Bottom = bottom;
+            }
+
+            internal float Top { get; }
+
+            internal float Bottom { get; }
+
+            internal float Span => Mathf.Max(0f, Bottom - Top);
+
+            internal float Mid => (Top + Bottom) * 0.5f;
+        }
+
+        /// <summary>草图灰线：中带星的振幅帽。只用来夹运动，不生成碰撞。</summary>
+        private static AmplitudeCaps ComputeAmplitudeCaps(float height)
+        {
+            var fringe = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
+            var top = fringe;
+            var bottom = height - fringe;
+            var soul = DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx;
+            if (bottom - top < soul * 2f)
+            {
+                top = soul;
+                bottom = Mathf.Max(top + soul, height - soul);
+            }
+
+            return new AmplitudeCaps(top, bottom);
         }
 
         private void SpawnBorder(Rect2 bounds)
@@ -333,53 +411,156 @@ internal static class DanmakuCeremonialBeastCryPattern
                     var jitter = salt % 17 - 8;
                     var x = (i + 0.5f) * step + jitter;
                     var y = top ? extent * 0.5f - 2f : height - extent * 0.5f + 2f;
-                    // 边框星只钉在框上：朝向散列一次，不再转、不跟镜头。
+                    // 边框星只钉在框上。伤害参数传了也会被 Create 收成 0，并且不可消。
                     _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
                         DanmakuCeremonialBeastCryStarKind.Border,
                         new Vector2(x, y),
                         extent,
                         _entryCam,
-                        salt * 0.73f,
+                        salt * 0.17f,
+                        ((salt & 1) == 0 ? 0.6f : -0.6f),
                         0f,
                         0f,
                         0f,
-                        0f,
-                        _damage,
+                        0,
                         _enemy));
                 }
             }
         }
 
-        private void SpawnPair(Rect2 bounds)
+        private void SpawnPair(AmplitudeCaps caps)
         {
-            var height = Mathf.Max(1f, bounds.Size.Y);
-            var fringe = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
-            var midTop = fringe;
-            var midH = Mathf.Max(80f, height - fringe * 2f);
-            var upperY = midTop + midH * 0.32f;
-            var lowerY = midTop + midH * 0.68f;
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, upperY, BobAmpPx, 2.4f, 0f);
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lowerY, -BobAmpPx, -2.4f, 0f);
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            var upperY = caps.Top + caps.Span * 0.30f;
+            var lowerY = caps.Bottom - caps.Span * 0.30f;
+            // 峰值刚好碰到灰线，正弦到不了线外。线不是墙。
+            var amp = Mathf.Max(8f, upperY - (caps.Top + half));
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, upperY, -amp, PairSpin, 0f);
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lowerY, amp, -PairSpin, 0f);
         }
 
-        private void SpawnConveyor(Rect2 bounds, float anchorX)
+        private void SpawnOpposing(float x, AmplitudeCaps caps)
         {
-            var height = Mathf.Max(1f, bounds.Size.Y);
-            var fringe = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
-            // 整颗星留在中带，不压进上下边那 120px 的挂星区。
-            var lowest = height - fringe - half;
-            for (var i = 0; i < ConveyorCount; i++)
+            var min = caps.Top + half;
+            var max = caps.Bottom - half;
+            if (max <= min)
+                return;
+
+            SpawnMid(
+                DanmakuCeremonialBeastCryStarKind.Opposing,
+                x,
+                min,
+                0f,
+                PairSpin,
+                0f,
+                travelSpeed: OpposingSpeedPx,
+                travelMin: min,
+                travelMax: max);
+            SpawnMid(
+                DanmakuCeremonialBeastCryStarKind.Opposing,
+                x,
+                max,
+                0f,
+                -PairSpin,
+                0f,
+                travelSpeed: -OpposingSpeedPx,
+                travelMin: min,
+                travelMax: max);
+        }
+
+        private void SpawnOrbit(float x, AmplitudeCaps caps)
+        {
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            var radius = Mathf.Min(78f, caps.Span * 0.5f - half - 6f);
+            if (radius < 12f)
+                return;
+
+            for (var i = 0; i < 3; i++)
             {
-                var spin = (i & 1) == 0 ? 1.5f : -1.5f;
+                var spin = i == 1 ? -1.8f : 1.8f;
                 SpawnMid(
-                    DanmakuCeremonialBeastCryStarKind.Conveyor,
-                    anchorX,
-                    lowest - i * ConveyorSpacingPx,
+                    DanmakuCeremonialBeastCryStarKind.Orbit,
+                    x,
+                    caps.Mid,
                     0f,
                     spin,
-                    ConveyorBeltPxPerSec);
+                    0f,
+                    orbitRadius: radius,
+                    orbitOmega: OrbitOmega,
+                    orbitPhase: i * Mathf.Tau / 3f);
             }
+        }
+
+        private void SpawnConveyor(float x, AmplitudeCaps caps, bool top, float belt)
+        {
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            var y0 = top ? caps.Top + half + 4f : caps.Bottom - half - 4f;
+            var step = top ? ConveyorSpacingPx : -ConveyorSpacingPx;
+            for (var i = 0; i < ConveyorCount; i++)
+            {
+                var y = y0 + i * step;
+                if (y < caps.Top + half || y > caps.Bottom - half)
+                    break;
+
+                var spin = (i & 1) == 0 ? 1.5f : -1.5f;
+                SpawnMid(DanmakuCeremonialBeastCryStarKind.Conveyor, x, y, 0f, spin, belt);
+            }
+        }
+
+        private void SpawnNarrowers(float height, float round)
+        {
+            var soulH = Mathf.Max(
+                DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx,
+                DanmakuSoul.HitboxSize.Y);
+            var intrusion = DanmakuCeremonialBeastCryStarBullet.NailIntrusionDepth(height, soulH);
+            if (intrusion < 8f)
+                return;
+
+            var budget = Mathf.Min(ToothWidthPx * 9f, Mathf.Max(ToothWidthPx * 3f, round * 0.36f));
+            var count = Mathf.Max(3, Mathf.FloorToInt(budget / ToothWidthPx));
+            var width = count * ToothWidthPx;
+            // A/B 与 C、C 与 D、D 与 E、E 与 F 之间各一道，不和站重叠。
+            for (var i = 0; i < 4; i++)
+            {
+                var centerX = _pairAnchorX + (i + 0.5f) * round;
+                var left = centerX - width * 0.5f;
+                SpawnToothStrip(left, 0f, width, intrusion, count, tipDown: true);
+                SpawnToothStrip(left, height - intrusion, width, intrusion, count, tipDown: false);
+            }
+        }
+
+        private void SpawnToothStrip(float left, float top, float width, float intrusion, int count, bool tipDown)
+        {
+            var tris = new Vector2[count * 3];
+            for (var i = 0; i < count; i++)
+            {
+                var x0 = i * ToothWidthPx;
+                var x1 = x0 + ToothWidthPx;
+                var mid = (x0 + x1) * 0.5f;
+                var o = i * 3;
+                if (tipDown)
+                {
+                    // 底边贴框边，齿尖正好在 intrusion。再深就没有。
+                    tris[o] = new Vector2(x0, 0f);
+                    tris[o + 1] = new Vector2(x1, 0f);
+                    tris[o + 2] = new Vector2(mid, intrusion);
+                }
+                else
+                {
+                    tris[o] = new Vector2(x0, intrusion);
+                    tris[o + 1] = new Vector2(x1, intrusion);
+                    tris[o + 2] = new Vector2(mid, 0f);
+                }
+            }
+
+            _field.Spawn(DanmakuCeremonialBeastCryStarBullet.CreateNarrower(
+                new Vector2(left, top),
+                new Vector2(width, intrusion),
+                tris,
+                _entryCam,
+                _damage,
+                _enemy));
         }
 
         private void SpawnMid(
@@ -388,7 +569,13 @@ internal static class DanmakuCeremonialBeastCryPattern
             float y,
             float bobAmp,
             float spinRate,
-            float belt)
+            float belt,
+            float orbitRadius = 0f,
+            float orbitOmega = 0f,
+            float orbitPhase = 0f,
+            float travelSpeed = 0f,
+            float travelMin = 0f,
+            float travelMax = 0f)
         {
             _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
                 kind,
@@ -401,7 +588,13 @@ internal static class DanmakuCeremonialBeastCryPattern
                 BobOmega,
                 belt,
                 _damage,
-                _enemy));
+                _enemy,
+                orbitRadius,
+                orbitOmega,
+                orbitPhase,
+                travelSpeed,
+                travelMin,
+                travelMax));
         }
 
         /// <summary>边框星高度 56–120，稳定散列，不每帧新造。</summary>
@@ -414,22 +607,39 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private void BeginSpotlight()
         {
-            DanmakuOrangeSoulGameplay.WorldTimeScale = SpotlightWorldScale;
+            _phase = Phase.Spotlight;
+            _phaseFrames = 0f;
+            _spotWeight = 0f;
+            _dimFading = false;
             var room = NCombatRoom.Instance;
-            if (room == null || !GodotObject.IsInstanceValid(room))
-                return;
+            if (room != null && GodotObject.IsInstanceValid(room))
+            {
+                _dim = DanmakuScreenDim.Create(room, DimZ);
+                LiftArena();
+                _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
+            }
 
-            _dim = DanmakuScreenDim.Create(room, DimZ);
-            _dimWeight = 0f;
-            LiftArena();
-            _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
-            _slow.Apply(SpotlightWorldScale);
-            // 提示只读真实蓄力环。Z 就是橙魂蓄力，不是确认键。
+            EnsureBeam();
+            ApplyWorldScale(1f);
+            // 提示只读真实蓄力环。Z 就是橙魂蓄力，用来诱你冲，不是确认键。
             _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
             PlacePrompt();
         }
 
         private void TickSpotlight(float dt)
+        {
+            _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
+            var intro = Mathf.Max(1, SpotlightInLogicFrames);
+            var u = EaseOut(Mathf.Clamp(_phaseFrames / intro, 0f, 1f));
+            _spotWeight = u;
+            ApplyWorldScale(Mathf.Lerp(1f, SpotlightWorldScale, u));
+            if (_phaseFrames < SpotlightInLogicFrames + SpotlightHoldLogicFrames)
+                return;
+
+            BeginRoar();
+        }
+
+        private void TickPresentation(float dt)
         {
             if (_prompt != null)
             {
@@ -442,67 +652,99 @@ internal static class DanmakuCeremonialBeastCryPattern
                 }
             }
 
-            if (_dim == null)
-                return;
+            if (_dimFading)
+                _spotWeight = Mathf.Max(0f, _spotWeight - dt / DimOutSec);
 
-            _dimWeight = _dimFading
-                ? _dimWeight - dt / DimOutSec
-                : Mathf.Min(1f, _dimWeight + dt / DimInSec);
-            if (_dimFading && _dimWeight <= 0f)
+            var shown = DimAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp(_spotWeight, 0f, 1f));
+            _dim?.Tick(shown);
+            TickBeam();
+            if (_dimFading && _spotWeight <= 0f)
             {
+                FreeBeam();
                 FreeDim();
-                return;
             }
-
-            _dim.Tick(DimAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp(_dimWeight, 0f, 1f)));
         }
 
+        /// <summary>
+        /// (a) 同一帧清掉 chargecon / chargetimer / dashing / fakecamxspeedadditional / dashtimer，冲刺中也清。
+        /// 清完立刻用覆盖速度接住刚才的镜头速度，后面的减速才看得到，而不是把冲刺瞬间吃掉。
+        /// </summary>
         private void BeginRoar()
         {
             _phase = Phase.Decel;
-            _phaseT = 0f;
-            // 先记下含冲刺的速度，再清 chargecon / timer / dashing / additional / dashtimer。
-            // 覆盖速度把这股惯性快速收到 0，而不是让 additional 继续推。
+            _phaseFrames = 0f;
             var speed = DanmakuOrangeSoulGameplay.CameraSpeedDr;
             DanmakuOrangeSoulGameplay.ChargeInputLocked = true;
             DanmakuOrangeSoulGameplay.InterruptCharge();
             _speedAtRoar = speed;
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = speed;
-            _prompt?.Retire();
-            _dimFading = true;
+            DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
             PlayRoar();
         }
 
         private void TickDecel(float dt)
         {
-            _phaseT += dt;
-            var u = EaseOut(Mathf.Clamp(_phaseT / DecelSec, 0f, 1f));
+            _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
+            var u = EaseOut(Mathf.Clamp(_phaseFrames / DecelLogicFrames, 0f, 1f));
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(_speedAtRoar, 0f, u);
-            DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Lerp(0f, Mathf.Pi, u));
-            if (u < 1f)
+            // 尖头先不动。转 180° 是下一拍，不和减速叠在同一段缓动里。
+            DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
+            if (_phaseFrames < DecelLogicFrames)
                 return;
 
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
+            DanmakuOrangeSoulGameplay.SetFacingRadians(0f);
+            _phase = Phase.Turn;
+            _phaseFrames = 0f;
+        }
+
+        private void TickTurn(float dt)
+        {
+            _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
+            var u = EaseInOut(Mathf.Clamp(_phaseFrames / TurnLogicFrames, 0f, 1f));
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
+            DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Lerp(0f, Mathf.Pi, u));
+            // 基础速度的符号还没翻，框也不转。
+            if (_phaseFrames < TurnLogicFrames)
+                return;
+
+            DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Pi);
+            BeginRewind();
+        }
+
+        /// <summary>
+        /// (d) 翻转 fakecamxspeedbase 的符号。中带星和鹿读 FakeCamX，会跟世界一起倒卷。
+        /// 「战斗框掉头」指的是这一下假镜头，不是把平的框旋转 180°。
+        /// </summary>
+        private void BeginRewind()
+        {
+            _phase = Phase.RewindAccel;
+            _phaseFrames = 0f;
             DanmakuOrangeSoulGameplay.SetForwardSign(1f);
             DanmakuOrangeSoulGameplay.SetFacingRadians(Mathf.Pi);
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(-DanmakuOrangeSoulGameplay.CameraBaseDr);
+            _rewindBase = -DanmakuOrangeSoulGameplay.CameraBaseDr;
+            DanmakuOrangeSoulGameplay.SetCameraBaseDr(_rewindBase);
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
+            if (GodotObject.IsInstanceValid(_arena.Node))
+                _arena.Node.Rotation = 0f;
+
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             _slow?.Restore();
             _slow = null;
-            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
-            _phase = Phase.RewindAccel;
-            _phaseT = 0f;
+            _dimFading = true;
+            _prompt?.Retire();
         }
 
         private void TickRewindAccel(float dt)
         {
-            _phaseT += dt;
-            var u = EaseOut(Mathf.Clamp(_phaseT / RewindAccelSec, 0f, 1f));
-            var target = -DanmakuOrangeSoulGameplay.CameraBaseDr;
-            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(0f, target, u);
-            if (u < 1f)
+            _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
+            var u = EaseOut(Mathf.Clamp(_phaseFrames / RewindAccelLogicFrames, 0f, 1f));
+            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(0f, _rewindBase, u);
+            if (_phaseFrames < RewindAccelLogicFrames)
                 return;
 
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+            // 新方向已经写进 ForwardSign。之后松手的 Z 会沿这个方向加 fakecamxspeedadditional。
             DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
             _phase = Phase.Rewind;
             _pairAhead = false;
@@ -513,7 +755,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (_enemy is not CeremonialBeast beast || beast.Creature.IsDead)
                 return;
 
-            // 不 await。这一下不是命中，不扣血，也不算撞上鹿。
+            // 不 await，也不结算伤害。这一下不是命中，不扣血，也不算撞上鹿。
             _ = CreatureCmd.TriggerAnim(beast.Creature, "Cast", 0f);
             SfxCmd.Play(RoarSfx);
             VfxCmd.PlayOnCreatureCenter(beast.Creature, "vfx/vfx_scream");
@@ -525,7 +767,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// </summary>
         private bool PassedOriginalPair()
         {
-            if (!GodotObject.IsInstanceValid(_soul.Node))
+            if (_phase != Phase.Rewind || !GodotObject.IsInstanceValid(_soul.Node))
                 return false;
 
             var soulX = _soul.GetHitbox().GetCenter().X;
@@ -562,6 +804,76 @@ internal static class DanmakuCeremonialBeastCryPattern
             _rig.Place(_deerPlaceX, _deerPlaceY);
         }
 
+        private void ApplyWorldScale(float scale)
+        {
+            scale = Mathf.Clamp(scale, 0.05f, 1f);
+            DanmakuOrangeSoulGameplay.WorldTimeScale = scale;
+            _slow?.Apply(scale);
+        }
+
+        private void EnsureBeam()
+        {
+            if (_beam != null)
+                return;
+
+            var interior = _arena.Interior;
+            if (!GodotObject.IsInstanceValid(interior))
+                return;
+
+            var h = Mathf.Max(1f, interior.Size.Y);
+            _beam = new Node2D
+            {
+                Name = "CryYellowSpotlight",
+                ZAsRelative = true,
+                ZIndex = 1,
+            };
+            _beamWide = new Polygon2D
+            {
+                Name = "Wide",
+                Color = SpotlightYellow with { A = 0.22f },
+                Polygon = BeamPolygon(h, 340f, 200f),
+            };
+            _beamCore = new Polygon2D
+            {
+                Name = "Core",
+                Color = SpotlightYellow with { A = 0.55f },
+                Polygon = BeamPolygon(h, 168f, 92f),
+                Material = BeamAdd(),
+            };
+            _beam.AddChildSafely(_beamWide);
+            _beam.AddChildSafely(_beamCore);
+            interior.AddChildSafely(_beam);
+            _beam.Visible = false;
+        }
+
+        private static Vector2[] BeamPolygon(float height, float topWidth, float bottomWidth) =>
+        [
+            new Vector2(-topWidth * 0.5f, 0f),
+            new Vector2(topWidth * 0.5f, 0f),
+            new Vector2(bottomWidth * 0.5f, height),
+            new Vector2(-bottomWidth * 0.5f, height),
+        ];
+
+        private void TickBeam()
+        {
+            if (_beam == null || !GodotObject.IsInstanceValid(_beam))
+                return;
+
+            var weight = Mathf.Clamp(_spotWeight, 0f, 1f);
+            _beam.Visible = weight > 0.02f;
+            if (!_beam.Visible)
+                return;
+
+            var soulX = _soul.GetHitbox().GetCenter().X;
+            var deerX = DeerLeft();
+            _beam.Position = new Vector2((soulX + deerX) * 0.5f, 0f);
+            var pulse = 0.82f + 0.18f * Mathf.Sin(_runTime * 7f);
+            if (_beamWide != null)
+                _beamWide.Color = SpotlightYellow with { A = 0.36f * weight * pulse };
+            if (_beamCore != null)
+                _beamCore.Color = SpotlightYellow with { A = 0.88f * weight * pulse };
+        }
+
         private void PlacePrompt()
         {
             if (_prompt == null || !GodotObject.IsInstanceValid(_arena.Node))
@@ -585,6 +897,16 @@ internal static class DanmakuCeremonialBeastCryPattern
             _arenaLifted = true;
         }
 
+        private void FreeBeam()
+        {
+            if (_beam != null && GodotObject.IsInstanceValid(_beam))
+                _beam.QueueFree();
+
+            _beam = null;
+            _beamWide = null;
+            _beamCore = null;
+        }
+
         private void FreeDim()
         {
             _dim?.Free();
@@ -600,10 +922,22 @@ internal static class DanmakuCeremonialBeastCryPattern
             _arena.Node.ZAsRelative = _arenaZRelative;
         }
 
+        private static CanvasItemMaterial BeamAdd() => new()
+        {
+            BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
+            LightMode = CanvasItemMaterial.LightModeEnum.Unshaded,
+        };
+
         private static float EaseOut(float t)
         {
             t = Mathf.Clamp(t, 0f, 1f);
             return 1f - (1f - t) * (1f - t);
+        }
+
+        private static float EaseInOut(float t)
+        {
+            t = Mathf.Clamp(t, 0f, 1f);
+            return t * t * (3f - 2f * t);
         }
     }
 }
