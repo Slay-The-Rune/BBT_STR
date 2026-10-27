@@ -23,6 +23,9 @@ internal sealed class DanmakuGrazeAppearVisual
 
     private bool _lyingFlat;
 
+    /// <summary>尖头朝向。平躺时环的旋转是 -90° 加上这个角：0 朝右，π 朝左。</summary>
+    private float _tipRadians;
+
     private bool _grazing;
 
     private bool _dimming;
@@ -86,13 +89,27 @@ internal sealed class DanmakuGrazeAppearVisual
         ApplyOrientation();
     }
 
+    /// <summary>橙魂尖头。平躺环从朝右的 -90° 再转到这个角，π 时朝左，不再钉死朝右。</summary>
+    internal void SetTipRadians(float radians)
+    {
+        if (Mathf.IsEqualApprox(_tipRadians, radians))
+            return;
+
+        _tipRadians = radians;
+        ApplyOrientation();
+    }
+
     private void ApplyOrientation()
     {
         if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
             return;
 
-        _sprite.RotationDegrees = _lyingFlat ? LyingFlatRotationDegrees : 0f;
-        // 绕中心旋转后 AABB 仍覆盖原区域（贴图为正方形）。
+        var degrees = Mathf.RadToDeg(_tipRadians);
+        if (_lyingFlat)
+            degrees += LyingFlatRotationDegrees;
+
+        _sprite.RotationDegrees = degrees;
+        // 绕中心旋转。贴图为正方形时 AABB 不随 0 / π 改变。
         _sprite.Position = Vector2.Zero;
         _sprite.PivotOffset = _textureSize * 0.5f;
     }
@@ -186,6 +203,8 @@ internal sealed class DanmakuGrazeAppearVisual
         _fadingOut = false;
         _dimElapsed = 0f;
         _fadeElapsed = 0f;
+        _tipRadians = 0f;
+        ApplyOrientation();
 
         if (!GodotObject.IsInstanceValid(Node))
             return;

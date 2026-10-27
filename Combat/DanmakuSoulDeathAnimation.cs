@@ -112,7 +112,9 @@ internal static partial class DanmakuSoulDeathAnimation
         DanmakuYellowSoulGameplay.ClearVisualsForDeath();
         DanmakuOrangeSoulGameplay.ClearVisualsForDeath();
         DanmakuBlueSoulDashFx.Reset();
+        DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
+        soul.GrazeAppear.SetTipRadians(0f);
         soul.GrazeAppear.SetLyingFlat(false);
         soul.ShowBuiltinSoulSprite();
         soul.SetSpriteSelfModulate(Colors.White);

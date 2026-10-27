@@ -515,7 +515,7 @@ internal sealed class DanmakuBulletField
 
             if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
             {
-                // 边框星钉在框上，中带星跟镜头。离开画面也不删，回卷还要再看见。
+                // 中带星跟镜头。离开画面也不删，回卷还要再看见。边框星不是子弹。
                 DanmakuCeremonialBeastCryStarBullet.TickMotion(data, deltaF);
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
@@ -638,13 +638,7 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanDealDamage(data))
                 continue;
 
-            if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
-            {
-                // 锯齿按齿尖三角形判，凹口不挡。边框星伤害是 0，到不了这里。
-                if (!DanmakuCeremonialBeastCryStarBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
+            if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
             {
                 if (!DanmakuRotatingSlashBeamBullet.TouchesSoul(data, soulHitbox))
                     continue;
@@ -758,7 +752,6 @@ internal sealed class DanmakuBulletField
             var intersects = data.TypeId switch
             {
                 DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, maskHitbox),
-                DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.TouchesSoul(data, maskHitbox),
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
