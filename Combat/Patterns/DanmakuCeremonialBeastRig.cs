@@ -909,20 +909,20 @@ internal sealed partial class DanmakuCeremonialBeastRig
         return false;
     }
 
-    /// <summary>冻住 / 放开鹿自己的 Spine（顿帧用）。放慢期间别调，放慢由 <see cref="DanmakuWorldSlowMotion"/> 管。</summary>
+    /// <summary>
+    /// 冻住 / 放开鹿自己的 Spine（顿帧、咆哮嘴型用）。
+    /// 不走 <c>TryGetAnimationState</c> 的 using：每帧包一层再释放会把
+    /// <see cref="DanmakuWorldSlowMotion"/> 写下的倍率冲掉，橙魂特写里鹿会一抽一抽。
+    /// 状态只取一次，留在 <see cref="HoldAnimState"/>。
+    /// </summary>
     internal void SetSpineTimeScale(float scale)
     {
         if (!IsValid)
             return;
 
-        if (_phantom)
-        {
-            PhantomAnimState()?.Set("time_scale", scale);
-            return;
-        }
-
-        using var state = _node.Visuals.SpineBody?.TryGetAnimationState();
-        state?.SetTimeScale(scale);
+        var state = _phantom ? PhantomAnimState() : HoldAnimState();
+        if (state != null && GodotObject.IsInstanceValid(state))
+            state.Set("time_scale", scale);
     }
 
     /// <summary>

@@ -8,9 +8,9 @@ namespace BBT_STR.Combat;
 /// id=62 中带的死亡粒子星。边框四芒星不是子弹，蓝锯齿这一层不存在。
 /// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Pair"/>：①，魂的右侧，跨过水平轴的宽对。上星在横杠外先向上，下星在横杠外先向下。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Opposing"/>：②，同一条轴上更紧的一竖对。上星先向上，下星先向下。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三颗绕魂的水平中轴逆时针公转，起势为上、左下、右下。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Pair"/>：①，整组在战斗框水平中轴之上的右上半区。上星先向上，下星先向下，摆动不跨轴。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Opposing"/>：②，整组在水平中轴之下的右下半区，更紧的一竖对。上星先向上，下星先向下。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三组相同的逆时针公转。原组中心的左上、右上各一组，三组下移后圆心重心在水平中轴上。每组起势为上、左下、右下。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：竖直传送带。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
 /// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
