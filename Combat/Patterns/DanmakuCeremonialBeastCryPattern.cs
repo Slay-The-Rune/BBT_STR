@@ -18,6 +18,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
+/// 特写整段把宽橙框本身关掉，不把它抬到暗幕上面；回头加速开始时再把框和魂放回去。
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
@@ -33,7 +34,8 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>
     /// Sort key after the drawable is <c>TopLevel</c> on the combat room (same canvas as the dim).
-    /// Above the lifted arena (3001) and the dim (3000), below the Z prompt (3024).
+    /// Above the dim (3000) and the battle box (the close-up hides the box instead of lifting it),
+    /// below the Z prompt (3024).
     /// Absolute z inside SceneContainer does not paint over the box; the rig's sustain path is what does.
     /// </summary>
     internal const int BeastDrawZ = 3012;
@@ -103,7 +105,11 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     private const int DimZ = 3000;
 
-    private const int ArenaOverDimZ = DimZ + 1;
+    /// <summary>
+    /// 特写期间魂的空宿主。高于暗幕，低于鹿（3012）和 Z 提示（3024）。
+    /// 魂自己的 Z 是相对 +2，残影再往上几级，整叠仍停在鹿下面。
+    /// </summary>
+    private const int CloseupSoulHostZ = DimZ + 4;
 
     /// <summary>特写不再画框。这个层级留着，避免以后把框加回来时盖过鹿或被暗幕盖住。</summary>
     private const int CloseupZ = 3006;
@@ -209,11 +215,19 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private bool _dimFading;
 
-        private bool _arenaLifted;
+        private bool _closeupArenaHidden;
 
-        private int _arenaZ;
+        private bool _arenaWasVisible = true;
 
-        private bool _arenaZRelative;
+        private Control? _closeupHost;
+
+        private Control? _soulHome;
+
+        private int _soulHomeIndex = -1;
+
+        private int _soulZ = 2;
+
+        private bool _soulZRelative = true;
 
         private DanmakuWorldSlowMotion? _slow;
 
@@ -358,6 +372,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (DanmakuOrangeSoulGameplay.IsActive)
                 DanmakuOrangeSoulGameplay.InterruptCharge();
 
+            RestoreWideArena();
             _slow?.Restore();
             _slow = null;
             if (_prompt != null)
@@ -515,9 +530,11 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (room != null && GodotObject.IsInstanceValid(room))
             {
                 _dim = DanmakuScreenDim.Create(room, DimZ);
-                LiftArena();
+                // 慢动作先采样，把还在框里的魂排除掉。暗幕不依赖把框抬上来。
                 _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
-                // 慢动作采样之后记下特写。不画框，开场尺寸只用于 Z 提示的高度。
+                // 宽橙框整段关掉。不调用 LiftArena：抬上去的就是还包着魂的那块框。
+                HideWideArena();
+                // 不画绿框，开场尺寸只用于 Z 提示的高度。
                 _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
             }
 
@@ -541,6 +558,14 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private void TickPresentation(float dt)
         {
+            if (_closeupArenaHidden)
+            {
+                AlignCloseupHost();
+                if (GodotObject.IsInstanceValid(_arena.Node))
+                    _arena.Node.Visible = false;
+                DanmakuOrangeSoulScroll.SetCloseupSuppressed(true);
+            }
+
             if (_prompt != null)
             {
                 PlacePrompt();
@@ -632,6 +657,8 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.Node.Rotation = 0f;
 
+            // 特写到这里结束。框回到原来的可见状态，魂回到内底，慢动作和暗幕从这一拍收回。
+            RestoreWideArena();
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             _slow?.Restore();
             _slow = null;
@@ -817,31 +844,140 @@ internal static class DanmakuCeremonialBeastCryPattern
             _prompt.SetAnchorGlobal(new Vector2(x, y));
         }
 
-        private void LiftArena()
+        /// <summary>
+        /// 假拼刀特写不要宽橙框包着魂。整棵战斗框 <c>Visible = false</c>（边、内底、边框星一起走），
+        /// 不把这块框抬到暗幕上。暗幕自己盖画面；慢动作已经把框排除，不靠 Z。
+        /// 魂改挂到房间上的空宿主，原点对齐内底，逻辑坐标不变，所以仍是正常大小。
+        /// 中带星留在框里，特写这一拍跟着框一起不画，判定还在；回头时框打开就回到原位。
+        /// </summary>
+        private void HideWideArena()
         {
-            if (_arenaLifted || !GodotObject.IsInstanceValid(_arena.Node))
+            if (_closeupArenaHidden || !GodotObject.IsInstanceValid(_arena.Node) || !GodotObject.IsInstanceValid(_soul.Node))
                 return;
 
-            _arenaZ = _arena.Node.ZIndex;
-            _arenaZRelative = _arena.Node.ZAsRelative;
-            _arena.Node.ZAsRelative = false;
-            _arena.Node.ZIndex = ArenaOverDimZ;
-            _arenaLifted = true;
+            var interior = _arena.Interior;
+            var room = _arena.Node.GetParent();
+            if (!GodotObject.IsInstanceValid(interior) || room == null || !GodotObject.IsInstanceValid(room))
+                return;
+
+            var host = new Control
+            {
+                Name = "CryCloseupSoulHost",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                ClipContents = false,
+                ClipChildren = CanvasItem.ClipChildrenMode.Disabled,
+                ZAsRelative = false,
+                ZIndex = CloseupSoulHostZ,
+            };
+            room.AddChildSafely(host);
+            host.ZAsRelative = false;
+            host.ZIndex = CloseupSoulHostZ;
+            _closeupHost = host;
+            AlignCloseupHost();
+
+            _soulHome = _soul.Node.GetParent() as Control;
+            _soulHomeIndex = _soul.Node.GetIndex();
+            _soulZ = _soul.Node.ZIndex;
+            _soulZRelative = _soul.Node.ZAsRelative;
+            var position = _soul.Node.Position;
+            _soul.ReparentTo(host);
+            _soul.Node.Position = position;
+            if (_soul.Node.GetParent() != host)
+            {
+                host.QueueFree();
+                _closeupHost = null;
+                _soulHome = null;
+                return;
+            }
+
+            DanmakuOrangeSoulScroll.SetCloseupSuppressed(true);
+            _arenaWasVisible = _arena.Node.Visible;
+            _arena.Node.Visible = false;
+            _closeupArenaHidden = true;
+        }
+
+        /// <summary>
+        /// 宿主和战斗框同一个父节点。用框和内底的本地变换对齐，不读 GlobalPosition，
+        /// 框 <c>Visible = false</c> 之后原点也不会漂。
+        /// </summary>
+        private void AlignCloseupHost()
+        {
+            var host = _closeupHost;
+            var interior = _arena.Interior;
+            if (host == null
+                || !GodotObject.IsInstanceValid(host)
+                || !GodotObject.IsInstanceValid(_arena.Node)
+                || !GodotObject.IsInstanceValid(interior)
+                || host.GetParent() != _arena.Node.GetParent())
+                return;
+
+            var arena = _arena.Node;
+            var scale = new Vector2(arena.Scale.X * interior.Scale.X, arena.Scale.Y * interior.Scale.Y);
+            if (!host.Scale.IsEqualApprox(scale))
+                host.Scale = scale;
+
+            var rotation = arena.Rotation + interior.Rotation;
+            if (!Mathf.IsEqualApprox(host.Rotation, rotation))
+                host.Rotation = rotation;
+
+            var offset = interior.Position * arena.Scale;
+            if (Mathf.Abs(arena.Rotation) > 0.0001f)
+                offset = offset.Rotated(arena.Rotation);
+            var position = arena.Position + offset;
+            if (!host.Position.IsEqualApprox(position))
+                host.Position = position;
+
+            if (!host.Size.IsEqualApprox(interior.Size))
+                host.Size = interior.Size;
+        }
+
+        /// <summary>特写结束：魂回到内底，宽橙框恢复可见。空宿主在魂离开之后才释放。</summary>
+        private void RestoreWideArena()
+        {
+            if (!_closeupArenaHidden && _closeupHost == null)
+            {
+                DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+                return;
+            }
+
+            if (GodotObject.IsInstanceValid(_soul.Node))
+            {
+                var position = _soul.Node.Position;
+                var home = _soulHome != null && GodotObject.IsInstanceValid(_soulHome)
+                    ? _soulHome
+                    : _arena.Interior;
+                if (home != null && GodotObject.IsInstanceValid(home) && _soul.Node.GetParent() != home)
+                {
+                    _soul.ReparentTo(home);
+                    _soul.Node.Position = position;
+                    if (_soulHomeIndex >= 0 && _soulHomeIndex < home.GetChildCount())
+                        home.MoveChild(_soul.Node, _soulHomeIndex);
+                }
+
+                if (_closeupHost != null && _soul.Node.GetParent() == _closeupHost)
+                    return;
+
+                _soul.Node.ZAsRelative = _soulZRelative;
+                _soul.Node.ZIndex = _soulZ;
+            }
+
+            _closeupArenaHidden = false;
+            if (GodotObject.IsInstanceValid(_arena.Node))
+                _arena.Node.Visible = _arenaWasVisible;
+
+            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+            if (_closeupHost != null && GodotObject.IsInstanceValid(_closeupHost))
+                _closeupHost.QueueFree();
+
+            _closeupHost = null;
+            _soulHome = null;
+            _soulHomeIndex = -1;
         }
 
         private void FreeDim()
         {
             _dim?.Free();
             _dim = null;
-            if (!_arenaLifted || !GodotObject.IsInstanceValid(_arena.Node))
-            {
-                _arenaLifted = false;
-                return;
-            }
-
-            _arenaLifted = false;
-            _arena.Node.ZIndex = _arenaZ;
-            _arena.Node.ZAsRelative = _arenaZRelative;
         }
 
         private static float EaseOut(float t)
