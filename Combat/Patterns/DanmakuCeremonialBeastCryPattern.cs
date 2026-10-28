@@ -11,13 +11,13 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
-/// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 画在框上面，姿势不缩放、不旋转，X 跟着世界。
+/// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 以 TopLevel 画在框上面，姿势不缩放、不旋转，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
 /// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
 /// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
 /// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
-/// 中带星 FIRST=8，可消。边框星伤害 0，不是子弹。
-/// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场小框式特写、世界慢动作、魂上的长按 Z。
+/// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
+/// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
@@ -31,7 +31,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>中带星的接触伤害，和 <c>SingleAttackIntent(8)</c> 同一个字面量。咆哮、特写、边框星都不打这一下。</summary>
     internal const int StarContactDamage = 8;
 
-    /// <summary>鹿的绝对层级。高于被抬起的框（3001）和特写（3006），框的暗底盖不住它。</summary>
+    /// <summary>
+    /// Sort key after the drawable is <c>TopLevel</c> on the combat room (same canvas as the dim).
+    /// Above the lifted arena (3001) and the dim (3000), below the Z prompt (3024).
+    /// Absolute z inside SceneContainer does not paint over the box; the rig's sustain path is what does.
+    /// </summary>
     internal const int BeastDrawZ = 3012;
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
@@ -78,6 +82,12 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>鹿立绘底边停在战斗框顶边上方这么多像素。对齐一次就停，免得把待机和咆哮的起伏抹平。</summary>
     private const float DeerAboveGapPx = 10f;
 
+    /// <summary>
+    /// <c>Visuals.Bounds</c> stays on the creature if the drawable is lifted out of it.
+    /// Farther than this from the skeleton, it is a stale marker and must not pull the seat.
+    /// </summary>
+    private const float StaleBoundsPx = 180f;
+
     private const float DeerSeatPx = 3f;
 
     private const float MaxRunSec = 90f;
@@ -95,7 +105,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     private const int ArenaOverDimZ = DimZ + 1;
 
-    /// <summary>特写在框上面，仍低于鹿，框不会把鹿糊住。</summary>
+    /// <summary>特写不再画框。这个层级留着，避免以后把框加回来时盖过鹿或被暗幕盖住。</summary>
     private const int CloseupZ = 3006;
 
     /// <summary>Z 提示在鹿和特写上面，魂上读得到。</summary>
@@ -507,7 +517,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _dim = DanmakuScreenDim.Create(room, DimZ);
                 LiftArena();
                 _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
-                // 特写在慢动作采样之后挂上，开场小框不进世界放慢的节点表。
+                // 慢动作采样之后记下特写。不画框，开场尺寸只用于 Z 提示的高度。
                 _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
             }
 
@@ -721,20 +731,13 @@ internal static class DanmakuCeremonialBeastCryPattern
             SyncBoxFog(interior);
         }
 
-        /// <summary>立绘（含鹿头）和内底相交。立绘还没量出来时退回碰撞形状。</summary>
+        /// <summary>立绘（含鹿头）和内底相交。立绘标记没跟着抬走时退回碰撞形状。</summary>
         private void SyncBoxFog(Control interior)
         {
             if (_rig == null)
                 return;
 
-            Rect2 body;
-            var hasBody = _rig.TryVisualGlobalRect(out body);
-            if (!hasBody)
-            {
-                body = _rig.Bounds;
-                hasBody = body.Size.X >= 1f && body.Size.Y >= 1f;
-            }
-
+            var hasBody = TryDeerRect(out var body);
             var box = interior.GetGlobalRect();
             _rig.SetBoxFog(hasBody && body.Intersects(box, includeBorders: true));
         }
@@ -751,6 +754,12 @@ internal static class DanmakuCeremonialBeastCryPattern
             var hasShape = shape.Size.X >= 1f && shape.Size.Y >= 1f;
             if (hasVisual && hasShape)
             {
+                if (visual.GetCenter().DistanceTo(shape.GetCenter()) > StaleBoundsPx)
+                {
+                    rect = shape;
+                    return true;
+                }
+
                 var left = Mathf.Min(visual.Position.X, shape.Position.X);
                 var top = Mathf.Min(visual.Position.Y, shape.Position.Y);
                 var right = Mathf.Max(visual.End.X, shape.End.X);
