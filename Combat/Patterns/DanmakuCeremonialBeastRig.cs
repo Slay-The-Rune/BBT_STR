@@ -1332,7 +1332,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
     }
 
     /// <summary>
-    /// The orange box is a direct child of the combat room (z 0, or 3001 while the spotlight lifts it).
+    /// The orange box is a direct child of the combat room (z 0). Cry's close-up hides that box
+    /// instead of lifting it over the dim.
     /// The deer sprite starts under SceneContainer (z -10). Absolute z there does not paint over the box
     /// when an ancestor canvas group, clip, or viewport flattens the subtree. Reparenting without
     /// <c>TopLevel</c> still left the art under that flatten (PR#31, z 3012).

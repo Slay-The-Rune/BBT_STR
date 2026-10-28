@@ -25,6 +25,19 @@ internal static class DanmakuOrangeSoulScroll
     internal static float Alpha { get; set; } = 1f;
 
     /// <summary>
+    /// 假拼刀特写时不画灰杆。魂临时挂到框外时，滚屏会跟着新父节点重建，
+    /// 那些竖杆会变成另一块宽内底，把橙魂又包住。
+    /// </summary>
+    private static bool _closeupSuppressed;
+
+    internal static void SetCloseupSuppressed(bool suppressed)
+    {
+        _closeupSuppressed = suppressed;
+        if (suppressed && _root != null && GodotObject.IsInstanceValid(_root))
+            _root.Visible = false;
+    }
+
+    /// <summary>
     /// 开场时的镜头位置（DR 单位）。杆只有开场后从右边界外被滚屏带进来的才画，框从右往左铺满，
     /// 速度就是正常滚屏，不会突然冒出来。null = 下一次 Tick 记下。
     /// </summary>
@@ -44,10 +57,13 @@ internal static class DanmakuOrangeSoulScroll
         if (_root != null && GodotObject.IsInstanceValid(_root))
             _root.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(Alpha, 0f, 1f));
         LayoutLines(cameraDr, interior.Size);
+        if (_root != null && GodotObject.IsInstanceValid(_root))
+            _root.Visible = !_closeupSuppressed;
     }
 
     internal static void Clear()
     {
+        _closeupSuppressed = false;
         DestroyNodes();
         Restart();
     }
