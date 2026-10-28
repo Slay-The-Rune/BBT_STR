@@ -235,6 +235,20 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     internal static float FakeCamXDr => _fakeCamX;
 
+    /// <summary>
+    /// Camera the scroll rods draw this frame. <see cref="FakeCamXDr"/> jumps once per 30 Hz
+    /// logic tick; the rods glide across that step. Cry's deer and mid-band stars follow this
+    /// so they stay planted in the strip instead of hitching sideways every tick.
+    /// </summary>
+    internal static float VisualFakeCamXDr
+    {
+        get
+        {
+            var fraction = Mathf.Clamp(_accum / StepSeconds, 0f, 1f);
+            return _fakeCamX - _fakeCamStep * (1f - fraction);
+        }
+    }
+
     /// <summary>Soul sprite left edge X in the box (excludes HitShiftX).</summary>
     internal static float HeartLeftEdgeX(DanmakuSoul soul) =>
         HeartLeftIn(soul.PlayableBounds);

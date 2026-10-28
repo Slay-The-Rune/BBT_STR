@@ -13,17 +13,21 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
-/// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
-/// 草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
+/// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽，再整体右移半个外宽：
+/// ① 在魂右侧，上下两星跨过魂的水平轴。两道横杠是靠近魂的内界（不生成墙）：上星留在上杠外，先向上；下星留在下杠外，先向下。
+/// ② 再往右，同一条轴上更紧的一竖对，没有横杠，上星先上、下星先下。
+/// ③ 在魂的水平中轴上三星逆时针公转（起势为上、左下、右下）；然后向上传送、向下传送。鹿在最右。
+/// ① 的 X 仍是回卷结束锚。草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
-/// 特写整段把宽橙框本身关掉，不把它抬到暗幕上面；回头加速开始时再把框和魂放回去。
+/// 特写只关掉包住魂的宽内底填色，并把魂挂到框外。长条滚屏框（上下绿边、灰杆、边框星、中带星）留在暗幕上面。
+/// 不把整棵框 <c>Visible = false</c>，也不只摘绿边，也不在内底仍包着魂时把框抬到暗幕上。回头开始时填色和层级放回。
+/// 特写时长是原来的 1.2 倍（淡入、停、减速、转身）。180 DR 仍只是开始距离。
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
 /// 战斗框保持平放。擦弹环跟着尖头，0 和 π 不交换判定轴。
-/// 回卷后越过开场那对 ①② 结束。结算只上耳鸣，不再打第二下 8。
+/// 回卷后越过开场 ① 的 X 结束。结算只上耳鸣，不再打第二下 8。
 /// </summary>
 internal static class DanmakuCeremonialBeastCryPattern
 {
@@ -69,6 +73,12 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>尖头转到新前方不少于 10 个逻辑帧。减速期间不转。</summary>
     private const int TurnLogicFrames = 18;
 
+    /// <summary>
+    /// Fake-clash close-up length. Spotlight, brake, and the 180° turn each take this times their
+    /// previous frame count. 180 DR is only the distance where the close-up starts.
+    /// </summary>
+    private const float CloseupDurationScale = 1.2f;
+
     /// <summary>符号已经翻过之后，把镜头从 0 收到新的基础速度。</summary>
     private const int RewindAccelLogicFrames = 8;
 
@@ -107,10 +117,15 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const int DimZ = 3000;
 
     /// <summary>
-    /// 特写期间魂的空宿主。高于暗幕，低于鹿（3012）和 Z 提示（3024）。
+    /// 特写期间魂的空宿主。高于暗幕和长条框，低于鹿（3012）和 Z 提示（3024）。
     /// 魂自己的 Z 是相对 +2，残影再往上几级，整叠仍停在鹿下面。
     /// </summary>
     private const int CloseupSoulHostZ = DimZ + 4;
+
+    /// <summary>
+    /// 长条滚屏框画在暗幕上，魂仍在它上面。内底填色是关掉的，所以这不是包着魂的宽盒子。
+    /// </summary>
+    private const int StripAboveDimZ = DimZ + 1;
 
     /// <summary>特写不再画框。这个层级留着，避免以后把框加回来时盖过鹿或被暗幕盖住。</summary>
     private const int CloseupZ = 3006;
@@ -200,6 +215,11 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private float _deerPlaceX;
 
+        /// <summary>Body-origin offset from the contact edge, locked once. Idle bounds must not drag X.</summary>
+        private float _deerLeftBias;
+
+        private bool _deerXSeated;
+
         private float _speedAtRoar;
 
         private float _rewindBase;
@@ -212,9 +232,19 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private bool _dimFading;
 
-        private bool _closeupArenaHidden;
+        private bool _closeupActive;
 
         private bool _arenaWasVisible = true;
+
+        private bool _stripLifted;
+
+        private int _savedArenaZ;
+
+        private bool _savedArenaZRelative = true;
+
+        private bool _fillCleared;
+
+        private Color _savedFill = DanmakuArena.FrameInteriorFill;
 
         private Control? _closeupHost;
 
@@ -307,9 +337,10 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _border = DanmakuCryBorderStars.Create(interior, bounds.Size);
 
             var band = ComputeClearBand(bounds.Size.Y);
-            SpawnPair(band);
-            SpawnOpposing(opposingX, band);
-            SpawnOrbit(orbitX, band);
+            var soulY = SoulEntryY();
+            SpawnWidePair(band, soulY);
+            SpawnTightPair(opposingX, band, soulY);
+            SpawnOrbit(orbitX, band, soulY);
             SpawnConveyor(upX, bounds.Size.Y, upward: true);
             SpawnConveyor(downX, bounds.Size.Y, upward: false);
             SyncDeer();
@@ -374,7 +405,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (DanmakuOrangeSoulGameplay.IsActive)
                 DanmakuOrangeSoulGameplay.InterruptCharge();
 
-            // 魂送不回去也要放开宽橙框和灰杆。保证在 RestoreWideArena 里。
+            // 魂送不回去也要恢复内底填色、长条层级和灰杆。保证在 RestoreWideArena 里。
             RestoreWideArena();
             _slow?.Restore();
             _slow = null;
@@ -426,35 +457,121 @@ internal static class DanmakuCeremonialBeastCryPattern
             return new ClearBand(top, bottom);
         }
 
-        private void SpawnPair(ClearBand band)
+        /// <summary>魂进场时的竖直中心。①②都跨过这条轴，③绕着它转。</summary>
+        private float SoulEntryY()
         {
-            var upper = band.Mid - band.Span * 0.32f;
-            var lower = band.Mid + band.Span * 0.32f;
-            var amp = band.Span * 0.16f;
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, upper, -amp, PairSpin);
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lower, amp, -PairSpin);
+            if (GodotObject.IsInstanceValid(_soul.Node))
+            {
+                var y = _soul.GetHitbox().GetCenter().Y;
+                if (y > 1f)
+                    return y;
+            }
+
+            return _arena.BulletCoordinateBounds.GetCenter().Y;
         }
 
-        private void SpawnOpposing(float x, ClearBand band)
+        /// <summary>
+        /// ① 魂的右侧。草图是跨过水平轴的宽对：两道横杠夹着魂，星在杠外。
+        /// 横杠不生成墙，只当作靠近魂的内界。上星先向上，下星先向下，再在杠和边框之间折返。
+        /// </summary>
+        private void SpawnWidePair(ClearBand band, float soulY)
         {
-            var amp = band.Span * 0.22f;
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Opposing, x, band.Mid, -amp, PairSpin);
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Opposing, x, band.Mid, amp, -PairSpin);
+            var keep = Mathf.Max(16f, band.Span * 0.12f);
+            const float margin = 6f;
+            var topOuter = band.Top + margin;
+            var topInner = soulY - keep;
+            var bottomInner = soulY + keep;
+            var bottomOuter = band.Bottom - margin;
+            if (topInner - topOuter < 20f || bottomOuter - bottomInner < 20f)
+            {
+                SpawnOffsetPair(
+                    DanmakuCeremonialBeastCryStarKind.Pair,
+                    _pairAnchorX,
+                    band,
+                    soulY,
+                    Mathf.Max(18f, band.Span * 0.28f),
+                    8f);
+                return;
+            }
+
+            var top = (topOuter + topInner) * 0.5f;
+            var bottom = (bottomInner + bottomOuter) * 0.5f;
+            var amp = Mathf.Min(topInner - top, bottom - bottomInner) - 2f;
+            amp = Mathf.Min(amp, Mathf.Min(top - band.Top, band.Bottom - bottom));
+            if (amp < 4f)
+                amp = 4f;
+
+            // 相位 0、上星振幅为负：上星先向上（离开魂），下星先向下。
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, top, -amp, PairSpin);
+            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, bottom, amp, -PairSpin);
         }
 
-        private void SpawnOrbit(float x, ClearBand band)
+        /// <summary>
+        /// ② 再往右。同一条水平轴上更紧的一竖对，没有横杠。上星在魂上方，下星在魂下方。
+        /// 振幅比 ① 短，不会扫到边框，也不会穿过魂。
+        /// </summary>
+        private void SpawnTightPair(float x, ClearBand band, float soulY)
+        {
+            SpawnOffsetPair(
+                DanmakuCeremonialBeastCryStarKind.Opposing,
+                x,
+                band,
+                soulY,
+                Mathf.Max(18f, band.Span * 0.20f),
+                Mathf.Max(6f, band.Span * 0.08f));
+        }
+
+        /// <summary>上下两星分居魂的两侧。振幅被魂和边框夹住，两星不会穿过对方。</summary>
+        private void SpawnOffsetPair(
+            DanmakuCeremonialBeastCryStarKind kind,
+            float x,
+            ClearBand band,
+            float soulY,
+            float offset,
+            float amp)
+        {
+            var floor = band.Top + 6f;
+            var ceil = band.Bottom - 6f;
+            var top = soulY - offset;
+            var bottom = soulY + offset;
+            if (ceil - floor < 28f)
+            {
+                top = floor;
+                bottom = floor + 16f;
+                amp = 4f;
+            }
+            else
+            {
+                top = Mathf.Clamp(top, floor, soulY - 12f);
+                bottom = Mathf.Clamp(bottom, soulY + 12f, ceil);
+                var side = Mathf.Min(soulY - top, bottom - soulY) - 4f;
+                var border = Mathf.Min(top - band.Top, band.Bottom - bottom);
+                amp = Mathf.Min(amp, Mathf.Min(side, border));
+                if (amp < 4f)
+                    amp = 4f;
+            }
+
+            SpawnMid(kind, x, top, -amp, PairSpin);
+            SpawnMid(kind, x, bottom, amp, -PairSpin);
+        }
+
+        private void SpawnOrbit(float x, ClearBand band, float centerY)
         {
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
             var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
             if (baseRadius < 16f)
                 return;
 
-            // +30% radius. Clamp only so the star center stays inside the clear band.
+            // 1.3 × 1.2 radius. Clamp only so the star center stays inside the clear band.
             // Along-track speed is compensated in PathScale so the bigger circle is not a faster orbit.
             var radius = baseRadius * DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale;
             var fit = Mathf.Max(baseRadius, band.Span * 0.5f - 4f);
             if (radius > fit)
                 radius = fit;
+
+            var low = band.Top + radius;
+            var high = band.Bottom - radius;
+            centerY = high >= low ? Mathf.Clamp(centerY, low, high) : band.Mid;
 
             for (var i = 0; i < 3; i++)
             {
@@ -462,12 +579,13 @@ internal static class DanmakuCeremonialBeastCryPattern
                 SpawnMid(
                     DanmakuCeremonialBeastCryStarKind.Orbit,
                     x,
-                    band.Mid,
+                    centerY,
                     0f,
                     spin,
                     orbitRadius: radius,
                     orbitOmega: OrbitOmega,
-                    orbitPhase: i * Mathf.Tau / 3f,
+                    // π/2 把一颗放在正上方，另外两颗在左下和右下，和草图一致。角度增加是逆时针。
+                    orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
                     pathSpeedScale: PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, baseRadius, radius));
             }
         }
@@ -510,7 +628,8 @@ internal static class DanmakuCeremonialBeastCryPattern
             float belt = 0f,
             float loopPeriod = 0f,
             float loopOffset = 0f,
-            float pathSpeedScale = 0f)
+            float pathSpeedScale = 0f,
+            float bobPhase = 0f)
         {
             if (pathSpeedScale <= 0f)
                 pathSpeedScale = PathScale(kind, 1f, 1f);
@@ -530,13 +649,15 @@ internal static class DanmakuCeremonialBeastCryPattern
                 belt,
                 loopPeriod,
                 loopOffset,
-                pathSpeedScale));
+                pathSpeedScale,
+                bobPhase));
         }
 
         /// <summary>
-        /// ①②③ vertical and ④ along-track: 0.85 on top of the 0.7 baseline.
-        /// ④ also divides by the radius growth so along-track speed stays at that 0.85 and does not rise with the circle.
-        /// ⑤⑥: 1.25, not 0.85. Spin is not in either number.
+        /// Evening motion rates, by kind. Sketch ①② are the vertical pairs, sketch ③ is the orbit, then the two conveyors.
+        /// Vertical pairs and the orbit along-track: 0.85 on top of the 0.7 baseline.
+        /// The orbit also divides by the radius growth so along-track speed stays at that 0.85 and does not rise with the circle.
+        /// Conveyors: 1.25, not 0.85. Spin is not in either number.
         /// </summary>
         private static float PathScale(DanmakuCeremonialBeastCryStarKind kind, float baseRadius, float radius)
         {
@@ -561,9 +682,10 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (room != null && GodotObject.IsInstanceValid(room))
             {
                 _dim = DanmakuScreenDim.Create(room, DimZ);
-                // 慢动作先采样，把还在框里的魂排除掉。暗幕不依赖把框抬上来。
-                _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node);
-                // 宽橙框整段关掉。不调用 LiftArena：抬上去的就是还包着魂的那块框。
+                // 框排除掉，魂还在框里时不会被骨骼放慢。鹿也排除：Cast 必须和尖啸同一速度。
+                Node? beastNode = NCombatRoom.Instance?.GetCreatureNode(_enemy.Creature);
+                _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node, beastNode);
+                // 只拿掉包住魂的宽内底。长条滚屏框留着，不走 LiftArena 那条还包着魂的旧路。
                 HideWideArena();
                 // 不画绿框，开场尺寸只用于 Z 提示的高度。
                 _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
@@ -577,11 +699,11 @@ internal static class DanmakuCeremonialBeastCryPattern
         private void TickSpotlight(float dt)
         {
             _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
-            var intro = Mathf.Max(1, SpotlightInLogicFrames);
+            var intro = Mathf.Max(1f, CloseupFrames(SpotlightInLogicFrames));
             var u = EaseOut(Mathf.Clamp(_phaseFrames / intro, 0f, 1f));
             _spotWeight = u;
             ApplyWorldScale(Mathf.Lerp(1f, SpotlightWorldScale, u));
-            if (_phaseFrames < SpotlightInLogicFrames + SpotlightHoldLogicFrames)
+            if (_phaseFrames < CloseupFrames(SpotlightInLogicFrames + SpotlightHoldLogicFrames))
                 return;
 
             BeginRoar();
@@ -589,12 +711,10 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private void TickPresentation(float dt)
         {
-            if (_closeupArenaHidden)
+            if (_closeupActive)
             {
                 AlignCloseupHost();
-                if (GodotObject.IsInstanceValid(_arena.Node))
-                    _arena.Node.Visible = false;
-                DanmakuOrangeSoulScroll.SetCloseupSuppressed(true);
+                HoldCloseupStrip();
             }
 
             if (_prompt != null)
@@ -618,6 +738,10 @@ internal static class DanmakuCeremonialBeastCryPattern
                 var center = _soul.Node.GetGlobalTransform() * (DanmakuSoul.HitboxSize * 0.5f);
                 _closeup.Tick(center, _spotWeight);
             }
+
+            // 慢动作若在这一拍之后又写了骨骼倍率，咆哮嘴型仍拉回 1，跟尖啸同一速度。
+            if (_phase == Phase.Decel || _phase == Phase.Turn)
+                HoldRoarClock();
 
             if (_dimFading && _spotWeight <= 0f)
                 FreeDim();
@@ -644,12 +768,14 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private void TickDecel(float dt)
         {
+            HoldRoarClock();
             _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
-            var u = EaseOutCubic(Mathf.Clamp(_phaseFrames / DecelLogicFrames, 0f, 1f));
+            var decel = Mathf.Max(1f, CloseupFrames(DecelLogicFrames));
+            var u = EaseOutCubic(Mathf.Clamp(_phaseFrames / decel, 0f, 1f));
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = Mathf.Lerp(_speedAtRoar, 0f, u);
             // 尖头先不动。转 180° 是下一拍，不和减速叠在同一段缓动里。
             Face(0f);
-            if (_phaseFrames < DecelLogicFrames)
+            if (_phaseFrames < decel)
                 return;
 
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
@@ -660,12 +786,14 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private void TickTurn(float dt)
         {
+            HoldRoarClock();
             _phaseFrames += dt * DanmakuOrangeSoulGameplay.LogicFps;
-            var u = EaseInOut(Mathf.Clamp(_phaseFrames / TurnLogicFrames, 0f, 1f));
+            var turn = Mathf.Max(1f, CloseupFrames(TurnLogicFrames));
+            var u = EaseInOut(Mathf.Clamp(_phaseFrames / turn, 0f, 1f));
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
             // 同一帧把尖头写进擦弹环。0 朝右，π 朝左，判定轴在这两个角度不交换。
             Face(Mathf.Lerp(0f, Mathf.Pi, u));
-            if (_phaseFrames < TurnLogicFrames)
+            if (_phaseFrames < turn)
                 return;
 
             Face(Mathf.Pi);
@@ -688,7 +816,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.Node.Rotation = 0f;
 
-            // 特写到这里结束。魂尽量回内底；框的 Visible 和灰杆压制一定放开。慢动作和暗幕从这一拍收回。
+            // 特写到这里结束。魂尽量回内底；内底填色和长条层级放回。慢动作和暗幕从这一拍收回。
             RestoreWideArena();
             // Reparent can run between the sign flip and the next orange-soul tick. Put the
             // graze frame and mask back on the soul in the same frame, still facing π.
@@ -721,14 +849,29 @@ internal static class DanmakuCeremonialBeastCryPattern
                 return;
 
             // 不 await，也不结算伤害。这一下不是命中，不扣血，也不算撞上鹿。
-            _ = CreatureCmd.TriggerAnim(beast.Creature, "Cast", 0f);
+            // 和分身开场一样直接触发 Cast，和尖啸同一帧。走 CreatureCmd 会晚一拍，慢动作再把嘴型拉长。
+            HoldRoarClock();
+            if (_rig != null && _rig.IsValid)
+                _rig.PlayCry();
+            else
+                _ = CreatureCmd.TriggerAnim(beast.Creature, "Cast", 0f);
+
+            HoldRoarClock();
             SfxCmd.Play(RoarSfx);
             VfxCmd.PlayOnCreatureCenter(beast.Creature, "vfx/vfx_scream");
         }
 
+        /// <summary>咆哮骨骼保持 1 倍速，跟尖啸对齐。世界滚屏仍走 <see cref="SpotlightWorldScale"/>。</summary>
+        private void HoldRoarClock()
+        {
+            _rig?.SetSpineTimeScale(1f);
+        }
+
+        private static float CloseupFrames(int logicFrames) => logicFrames * CloseupDurationScale;
+
         /// <summary>
         /// 尖头朝右时「前」是屏幕 +X。掉头之后尖头朝左，「前」改成屏幕 −X。
-        /// 锚是开场 ①② 的 X，加上镜头位移。星星被清掉也算，不读场上的子弹。
+        /// 锚是开场 ① 的 X，加上镜头位移。星星被清掉也算，不读场上的子弹。
         /// 回卷加速还没完成时不结束。
         /// </summary>
         private bool PassedOriginalPair()
@@ -758,6 +901,10 @@ internal static class DanmakuCeremonialBeastCryPattern
         private float DeerContactX() =>
             _deerAnchorX + (DanmakuOrangeSoulGameplay.FakeCamXDr - _entryCam) * PixelScale;
 
+        /// <summary>Rods glide between logic steps. The deer uses that same X so it does not hitch against the strip.</summary>
+        private float DeerVisualContactX() =>
+            _deerAnchorX + (DanmakuOrangeSoulGameplay.VisualFakeCamXDr - _entryCam) * PixelScale;
+
         private void SyncDeer()
         {
             if (_rig == null || !_rig.IsValid || !GodotObject.IsInstanceValid(_arena.Node))
@@ -772,11 +919,24 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             _rig.SustainAboveBox();
             _rig.UpdateShape();
-            if (TryDeerRect(out var rect))
+            var desiredLeft = (interior.GetGlobalTransform() * new Vector2(DeerVisualContactX(), 0f)).X;
+            if (!_deerXSeated)
+            {
+                if (TryDeerRect(out var rect))
+                {
+                    // One alignment to the contact edge, then the offset is frozen.
+                    // Chasing the idle silhouette every frame shakes the whole body sideways.
+                    _deerPlaceX += desiredLeft - rect.Position.X;
+                    _rig.Place(_deerPlaceX, 0f);
+                    _deerLeftBias = _rig.BodyGlobal.X - desiredLeft;
+                    _deerXSeated = true;
+                }
+            }
+            else
             {
                 // X follows the scroll. Y stays 0 so the deer keeps its combat stance (id=61 d=1/2/3).
-                var target = interior.GetGlobalTransform() * new Vector2(DeerContactX(), 0f);
-                _deerPlaceX += target.X - rect.Position.X;
+                var error = desiredLeft - (_rig.BodyGlobal.X - _deerLeftBias);
+                _deerPlaceX += error;
                 _rig.Place(_deerPlaceX, 0f);
             }
 
@@ -884,20 +1044,23 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 假拼刀特写不要宽橙框包着魂。整棵战斗框 <c>Visible = false</c>（边、内底、边框星一起走），
-        /// 不把这块框抬到暗幕上。暗幕自己盖画面；慢动作已经把框排除，不靠 Z。
-        /// 魂改挂到房间上的空宿主，原点对齐内底，逻辑坐标不变，所以仍是正常大小。
-        /// 中带星留在框里，特写这一拍跟着框一起不画，判定还在；回头时框打开就回到原位。
+        /// 假拼刀只拿掉包住魂的宽内底（实心黑矩形）。长条滚屏框留着：上下绿边、灰杆、边框星、中带星。
+        /// 魂挂到房间上的空宿主，原点对齐内底，逻辑坐标不变，所以仍是正常大小，也不再是内底的子节点。
+        /// 灰杆钉在内底上，避免跟着魂重建成第二块宽盒子。整棵框保持可见，并抬到暗幕上面；
+        /// 填色是透明的，所以这不是「内底仍包着魂时 LiftArena」。
         /// </summary>
         private void HideWideArena()
         {
-            if (_closeupArenaHidden || !GodotObject.IsInstanceValid(_arena.Node) || !GodotObject.IsInstanceValid(_soul.Node))
+            if (_closeupActive || !GodotObject.IsInstanceValid(_arena.Node) || !GodotObject.IsInstanceValid(_soul.Node))
                 return;
 
             var interior = _arena.Interior;
             var room = _arena.Node.GetParent();
             if (!GodotObject.IsInstanceValid(interior) || room == null || !GodotObject.IsInstanceValid(room))
                 return;
+
+            // Pin before the reparent so a Present in this frame cannot rebuild the rods on the host.
+            DanmakuOrangeSoulScroll.SetPinnedHost(interior);
 
             var host = new Control
             {
@@ -923,21 +1086,86 @@ internal static class DanmakuCeremonialBeastCryPattern
             _soul.Node.Position = position;
             if (_soul.Node.GetParent() != host)
             {
+                DanmakuOrangeSoulScroll.SetPinnedHost(null);
                 host.QueueFree();
                 _closeupHost = null;
                 _soulHome = null;
                 return;
             }
 
-            DanmakuOrangeSoulScroll.SetCloseupSuppressed(true);
             _arenaWasVisible = _arena.Node.Visible;
-            _arena.Node.Visible = false;
-            _closeupArenaHidden = true;
+            _closeupActive = true;
+            HoldCloseupStrip();
         }
 
         /// <summary>
-        /// 宿主和战斗框同一个父节点。用框和内底的本地变换对齐，不读 GlobalPosition，
-        /// 框 <c>Visible = false</c> 之后原点也不会漂。
+        /// 长条框可见、画在暗幕上，灰杆不压制。宽内底填色保持透明，避免实心矩形重新包住魂。
+        /// </summary>
+        private void HoldCloseupStrip()
+        {
+            var interior = _arena.Interior;
+            if (GodotObject.IsInstanceValid(interior))
+                DanmakuOrangeSoulScroll.SetPinnedHost(interior);
+
+            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+
+            if (GodotObject.IsInstanceValid(_arena.Node))
+            {
+                if (!_arena.Node.Visible)
+                    _arena.Node.Visible = true;
+
+                if (!_stripLifted)
+                {
+                    _savedArenaZ = _arena.Node.ZIndex;
+                    _savedArenaZRelative = _arena.Node.ZAsRelative;
+                    _stripLifted = true;
+                }
+
+                _arena.Node.ZAsRelative = false;
+                if (_arena.Node.ZIndex != StripAboveDimZ)
+                    _arena.Node.ZIndex = StripAboveDimZ;
+            }
+
+            if (interior is ColorRect fill)
+            {
+                if (!_fillCleared)
+                {
+                    _savedFill = fill.Color;
+                    _fillCleared = true;
+                }
+
+                if (fill.Color.A > 0.001f)
+                    _arena.SetInteriorFill(new Color(fill.Color.R, fill.Color.G, fill.Color.B, 0f));
+            }
+        }
+
+        private void ReleaseCloseupStrip()
+        {
+            if (_fillCleared && GodotObject.IsInstanceValid(_arena.Node))
+            {
+                _arena.SetInteriorFill(_savedFill);
+                _fillCleared = false;
+            }
+            else
+            {
+                _fillCleared = false;
+            }
+
+            if (_stripLifted && GodotObject.IsInstanceValid(_arena.Node))
+            {
+                _arena.Node.ZIndex = _savedArenaZ;
+                _arena.Node.ZAsRelative = _savedArenaZRelative;
+                _stripLifted = false;
+            }
+
+            if (!SoulStillOnCloseupHost())
+                DanmakuOrangeSoulScroll.SetPinnedHost(null);
+
+            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+        }
+
+        /// <summary>
+        /// 宿主和战斗框同一个父节点。用框和内底的本地变换对齐，不读 GlobalPosition。
         /// </summary>
         private void AlignCloseupHost()
         {
@@ -971,15 +1199,15 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 特写结束。先尽量把魂送回内底。送不回去也要把宽橙框的 Visible 放回特写前的值，
-        /// 并关掉灰杆压制，免得框一直藏着、灰杆也不再画。
-        /// 魂还挂在宿主上时不释放宿主，避免把魂一起清掉；<see cref="Cleanup"/> 和回头开始会再试一次。
+        /// 特写结束。先尽量把魂送回内底。送不回去也要恢复内底填色和长条层级，并放开灰杆压制。
+        /// 魂还挂在宿主上时不释放宿主，避免把魂一起清掉；灰杆继续钉在内底上，免得包住魂。
+        /// <see cref="Cleanup"/> 和回头开始会再试一次。
         /// </summary>
         private void RestoreWideArena()
         {
-            if (!_closeupArenaHidden && _closeupHost == null)
+            if (!_closeupActive && _closeupHost == null)
             {
-                DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+                ReleaseCloseupStrip();
                 return;
             }
 
@@ -993,11 +1221,10 @@ internal static class DanmakuCeremonialBeastCryPattern
             }
             finally
             {
-                _closeupArenaHidden = false;
+                _closeupActive = false;
+                ReleaseCloseupStrip();
                 if (GodotObject.IsInstanceValid(_arena.Node))
                     _arena.Node.Visible = _arenaWasVisible;
-
-                DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
 
                 if (!SoulStillOnCloseupHost())
                 {

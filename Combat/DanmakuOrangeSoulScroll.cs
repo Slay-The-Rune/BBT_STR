@@ -25,10 +25,22 @@ internal static class DanmakuOrangeSoulScroll
     internal static float Alpha { get; set; } = 1f;
 
     /// <summary>
-    /// 假拼刀特写时不画灰杆。魂临时挂到框外时，滚屏会跟着新父节点重建，
-    /// 那些竖杆会变成另一块宽内底，把橙魂又包住。
+    /// 把滚屏钉在长条战斗框的内底上。假拼刀会把魂挂到框外；不钉的话下一帧
+    /// <see cref="Tick"/> 会跟着魂的新父节点重建，竖杆变成另一块包住魂的宽内底。
+    /// 长条本身要留着，所以这里只换父节点，不把杆藏掉。
+    /// </summary>
+    private static Control? _pinnedHost;
+
+    /// <summary>
+    /// 旧路径会把整条滚屏藏掉。假拼刀不能再用它：长条战斗框要保持可见。
+    /// 留着是为了收招时清掉误开的压制。
     /// </summary>
     private static bool _closeupSuppressed;
+
+    internal static void SetPinnedHost(Control? host)
+    {
+        _pinnedHost = host != null && GodotObject.IsInstanceValid(host) ? host : null;
+    }
 
     internal static void SetCloseupSuppressed(bool suppressed)
     {
@@ -47,6 +59,14 @@ internal static class DanmakuOrangeSoulScroll
 
     internal static void Tick(Control interior, float cameraDr)
     {
+        if (_pinnedHost != null)
+        {
+            if (GodotObject.IsInstanceValid(_pinnedHost))
+                interior = _pinnedHost;
+            else
+                _pinnedHost = null;
+        }
+
         if (!GodotObject.IsInstanceValid(interior))
         {
             Clear();
@@ -64,6 +84,7 @@ internal static class DanmakuOrangeSoulScroll
     internal static void Clear()
     {
         _closeupSuppressed = false;
+        _pinnedHost = null;
         DestroyNodes();
         Restart();
     }
