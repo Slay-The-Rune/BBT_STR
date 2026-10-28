@@ -658,7 +658,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     /// <summary>
     /// 每帧都把身体和网格钉在框上面。Spine 会把网格的 <c>ShowBehindParent</c> 清回去，
-    /// 只钉开头两帧的话，不透明内底会重新盖住鹿。
+    /// 只钉开头两帧的话，不透明内底会重新盖住鹿。只改绘制层，不改世界坐标。
     /// </summary>
     internal void SustainAboveBox()
     {
@@ -1332,69 +1332,20 @@ internal sealed partial class DanmakuCeremonialBeastRig
     }
 
     /// <summary>
-    /// The orange box is a direct child of the combat room (z 0). Cry's close-up hides that box
-    /// instead of lifting it over the dim.
-    /// The deer sprite starts under SceneContainer (z -10). Absolute z there does not paint over the box
-    /// when an ancestor canvas group, clip, or viewport flattens the subtree. Reparenting without
-    /// <c>TopLevel</c> still left the art under that flatten (PR#31, z 3012).
-    /// Cry (<see cref="_sustainAbove"/> only) puts the drawable on the room, just after the arena, and
-    /// sets <c>TopLevel</c> so it sorts on the same canvas as the dim and the close-up prompt.
-    /// Sort key is <see cref="DanmakuCeremonialBeastCryPattern.BeastDrawZ"/> (3012). Prompt stays at 3024.
-    /// Spine slot meshes set <c>ShowBehindParent</c> every skeleton update; each pre-draw clears that
-    /// and pins them to the same absolute z, otherwise the pixels stay in the old parent.
+    /// Cry keeps the id=61 draw order for the whole turn: absolute z on the body and slot meshes,
+    /// <c>ShowBehindParent</c> cleared when Spine turns it back on. The sprite stays in the creature
+    /// slot. Reparenting onto the combat room and <c>TopLevel</c> moved world Y and left the deer
+    /// floating above the frame, so this path does not change parent, <c>TopLevel</c>, or position.
+    /// Sort key is <see cref="DanmakuCeremonialBeastCryPattern.BeastDrawZ"/> (3012).
     /// </summary>
     private void MountBesideArena()
     {
         if (!_sustainAbove || _phantom || !IsValid)
             return;
 
-        AdoptSpriteUnderBody();
-
-        var arena = DanmakuArenaHost.Arena;
-        var room = arena != null && GodotObject.IsInstanceValid(arena.Node) ? arena.Node.GetParent() : null;
-        if (room != null && GodotObject.IsInstanceValid(room) && arena != null)
-        {
-            try
-            {
-                if (_body.GetParent() != room)
-                {
-                    var home = _body.GetParent();
-                    if (!_mountedBeside)
-                    {
-                        if (home != null && GodotObject.IsInstanceValid(home))
-                        {
-                            _mountHome = home;
-                            _mountHomeIndex = _body.GetIndex();
-                            _mountOwner = _body.Owner;
-                            _mountUnique = _body.UniqueNameInOwner;
-                            _mountedBeside = true;
-                        }
-                    }
-
-                    if (_mountedBeside)
-                    {
-                        var xf = _body.IsInsideTree() ? _body.GlobalTransform : _body.Transform;
-                        if (home != null && GodotObject.IsInstanceValid(home) && home != room)
-                            home.RemoveChild(_body);
-                        if (_body.GetParent() != room)
-                            room.AddChild(_body);
-                        if (_body.IsInsideTree())
-                            _body.GlobalTransform = xf;
-                    }
-                }
-
-                SeatAfterArena(room, arena.Node);
-            }
-            catch (Exception)
-            {
-                // A failed reparent must not abort the turn. TopLevel below still runs in place.
-            }
-        }
-
-        RaiseDrawAnchor();
+        PinBody();
+        HoldMeshesAboveBox();
         PinSlotMeshes(_body, 0);
-        if (IsValid && _body.IsInsideTree())
-            _body.GlobalPosition = _homeGlobal + new Vector2(_x, _y);
     }
 
     /// <summary>

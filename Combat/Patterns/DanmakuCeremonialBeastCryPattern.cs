@@ -11,7 +11,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
-/// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿的 Spine 以 TopLevel 画在框上面，姿势不缩放、不旋转，X 跟着世界。
+/// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
 /// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽：
 /// ①② 同一 X 上下对称（开场那对就是回卷后的结束锚）、相向一对、三星公转、向上传送、向下传送。
@@ -33,10 +33,9 @@ internal static class DanmakuCeremonialBeastCryPattern
     internal const int StarContactDamage = 8;
 
     /// <summary>
-    /// Sort key after the drawable is <c>TopLevel</c> on the combat room (same canvas as the dim).
-    /// Above the dim (3000) and the battle box (the close-up hides the box instead of lifting it),
-    /// below the Z prompt (3024).
-    /// Absolute z inside SceneContainer does not paint over the box; the rig's sustain path is what does.
+    /// Same kind of absolute draw order id=61 uses (<c>DimZ + 10</c>).
+    /// Above the dim (3000) and the battle box, below the Z prompt (3024).
+    /// Applied in place on the creature sprite. It does not move world Y.
     /// </summary>
     internal const int BeastDrawZ = 3012;
 
@@ -47,6 +46,13 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>开场 ①② 的 X，按内宽的比例。落在框内偏右，回卷后仍用这一对的锚，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
+
+    /// <summary>
+    /// Extra lead-in for stations ①–⑥, in outer-widths, added to every anchor including the deer contact.
+    /// Shifts the whole set to the right of the soul so the first station is not on top of the heart at entry.
+    /// Border stars do not read this.
+    /// </summary>
+    private const float SpawnLeadOuterFrac = 0.5f;
 
     /// <summary>下传送带再往前这么多外宽，是鹿左缘的接触点。</summary>
     private const float DeerPastFrac = 0.42f;
@@ -81,16 +87,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>边框星最大半径。中带星的中心要离开这条，免得和边框叠在一起。</summary>
     private const float BorderReachPx = 60f;
 
-    /// <summary>鹿立绘底边停在战斗框顶边上方这么多像素。对齐一次就停，免得把待机和咆哮的起伏抹平。</summary>
-    private const float DeerAboveGapPx = 10f;
-
     /// <summary>
     /// <c>Visuals.Bounds</c> stays on the creature if the drawable is lifted out of it.
     /// Farther than this from the skeleton, it is a stale marker and must not pull the seat.
     /// </summary>
     private const float StaleBoundsPx = 180f;
-
-    private const float DeerSeatPx = 3f;
 
     private const float MaxRunSec = 90f;
 
@@ -199,10 +200,6 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private float _deerPlaceX;
 
-        private float _deerPlaceY;
-
-        private bool _deerYSeated;
-
         private float _speedAtRoar;
 
         private float _rewindBase;
@@ -281,9 +278,11 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
             // 战斗框是平的。回头只改假镜头和尖头，这里不转框。
             _arena.Node.Rotation = 0f;
+            HoldGrazeFrame();
 
             if (_rig != null && _rig.IsValid)
             {
+                // Same absolute z as id=61. Sustain keeps the pin without moving world Y.
                 _rig.Lift(BeastDrawZ);
                 _rig.SustainAboveBox();
                 _rig.PlayStand();
@@ -296,7 +295,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             var outerW = _arena.ComputeOrangeSoulOuterSize().X;
             var round = RoundSpacingScale * outerW;
             _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
-            _pairAnchorX = bounds.Position.X + bounds.Size.X * PairAnchorFrac;
+            _pairAnchorX = bounds.Position.X + bounds.Size.X * PairAnchorFrac + SpawnLeadOuterFrac * outerW;
             var opposingX = _pairAnchorX + round;
             var orbitX = _pairAnchorX + round * 2f;
             var upX = _pairAnchorX + round * 3f;
@@ -329,6 +328,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 if (GodotObject.IsInstanceValid(_arena.Node))
                     _arena.Node.Rotation = 0f;
 
+                HoldGrazeFrame();
                 SyncDeer();
                 if (_phase == Phase.Approach)
                 {
@@ -367,6 +367,8 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
             DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
             Face(0f);
+            if (GodotObject.IsInstanceValid(_soul.Node))
+                _soul.GrazeAppear.SetHoldFrame(false);
             DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             if (DanmakuOrangeSoulGameplay.IsActive)
@@ -443,9 +445,16 @@ internal static class DanmakuCeremonialBeastCryPattern
         private void SpawnOrbit(float x, ClearBand band)
         {
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
-            var radius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
-            if (radius < 16f)
+            var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
+            if (baseRadius < 16f)
                 return;
+
+            // +30% radius. Clamp only so the star center stays inside the clear band.
+            // Along-track speed is compensated in PathScale so the bigger circle is not a faster orbit.
+            var radius = baseRadius * DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale;
+            var fit = Mathf.Max(baseRadius, band.Span * 0.5f - 4f);
+            if (radius > fit)
+                radius = fit;
 
             for (var i = 0; i < 3; i++)
             {
@@ -458,7 +467,8 @@ internal static class DanmakuCeremonialBeastCryPattern
                     spin,
                     orbitRadius: radius,
                     orbitOmega: OrbitOmega,
-                    orbitPhase: i * Mathf.Tau / 3f);
+                    orbitPhase: i * Mathf.Tau / 3f,
+                    pathSpeedScale: PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, baseRadius, radius));
             }
         }
 
@@ -499,8 +509,11 @@ internal static class DanmakuCeremonialBeastCryPattern
             float orbitPhase = 0f,
             float belt = 0f,
             float loopPeriod = 0f,
-            float loopOffset = 0f)
+            float loopOffset = 0f,
+            float pathSpeedScale = 0f)
         {
+            if (pathSpeedScale <= 0f)
+                pathSpeedScale = PathScale(kind, 1f, 1f);
             _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
                 kind,
                 new Vector2(x, y),
@@ -516,7 +529,24 @@ internal static class DanmakuCeremonialBeastCryPattern
                 orbitPhase,
                 belt,
                 loopPeriod,
-                loopOffset));
+                loopOffset,
+                pathSpeedScale));
+        }
+
+        /// <summary>
+        /// ①②③ vertical and ④ along-track: 0.85 on top of the 0.7 baseline.
+        /// ④ also divides by the radius growth so along-track speed stays at that 0.85 and does not rise with the circle.
+        /// ⑤⑥: 1.25, not 0.85. Spin is not in either number.
+        /// </summary>
+        private static float PathScale(DanmakuCeremonialBeastCryStarKind kind, float baseRadius, float radius)
+        {
+            if (kind == DanmakuCeremonialBeastCryStarKind.Conveyor)
+                return DanmakuCeremonialBeastCryStarBullet.ConveyorSpeedScale;
+
+            var scale = DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+            if (kind == DanmakuCeremonialBeastCryStarKind.Orbit && baseRadius > 1f && radius > 1f)
+                scale *= baseRadius / radius;
+            return scale;
         }
 
         private void BeginSpotlight()
@@ -660,6 +690,9 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             // 特写到这里结束。魂尽量回内底；框的 Visible 和灰杆压制一定放开。慢动作和暗幕从这一拍收回。
             RestoreWideArena();
+            // Reparent can run between the sign flip and the next orange-soul tick. Put the
+            // graze frame and mask back on the soul in the same frame, still facing π.
+            HoldGrazeFrame();
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             _slow?.Restore();
             _slow = null;
@@ -741,18 +774,10 @@ internal static class DanmakuCeremonialBeastCryPattern
             _rig.UpdateShape();
             if (TryDeerRect(out var rect))
             {
+                // X follows the scroll. Y stays 0 so the deer keeps its combat stance (id=61 d=1/2/3).
                 var target = interior.GetGlobalTransform() * new Vector2(DeerContactX(), 0f);
-                var desiredBottom = _arena.Node.GetGlobalRect().Position.Y - DeerAboveGapPx;
                 _deerPlaceX += target.X - rect.Position.X;
-                if (!_deerYSeated)
-                {
-                    var yError = desiredBottom - rect.End.Y;
-                    _deerPlaceY += yError;
-                    if (Mathf.Abs(yError) <= DeerSeatPx)
-                        _deerYSeated = true;
-                }
-
-                _rig.Place(_deerPlaceX, _deerPlaceY);
+                _rig.Place(_deerPlaceX, 0f);
             }
 
             // 钉在框上面之后身体仍可能探进内底。相交才叠蓝雾，离开就卸。
@@ -770,7 +795,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             _rig.SetBoxFog(hasBody && body.Intersects(box, includeBorders: true));
         }
 
-        /// <summary>立绘包围盒和碰撞形状取并。左缘对齐接触点，底边坐在框顶上方。不缩放、不旋转。</summary>
+        /// <summary>立绘包围盒和碰撞形状取并。左缘对齐接触点。纵向留在原位。不缩放、不旋转。</summary>
         private bool TryDeerRect(out Rect2 rect)
         {
             rect = default;
@@ -809,16 +834,29 @@ internal static class DanmakuCeremonialBeastCryPattern
             return true;
         }
 
-        /// <summary>尖头角度和擦弹环同一帧写上。橙魂逻辑下一拍也会再写一次。</summary>
+        /// <summary>尖头角度和擦弹环同一帧写上。橙魂逻辑下一拍也会再写一次。回头之后也每帧再写，符号翻转不会把环清掉。</summary>
         private void Face(float radians)
         {
             DanmakuOrangeSoulGameplay.SetFacingRadians(radians);
+            HoldGrazeFrame();
+        }
+
+        /// <summary>
+        /// Orange-soul graze mask and the graze frame stay up for the whole turn, including after
+        /// <see cref="DanmakuOrangeSoulGameplay.SetForwardSign"/> flips to +1. 0 and π keep the same axis.
+        /// </summary>
+        private void HoldGrazeFrame()
+        {
+            var radians = DanmakuOrangeSoulGameplay.FacingRadians;
+            DanmakuGraze.SetLyingFlat(true);
             DanmakuGraze.SetTipRadians(radians);
             if (!GodotObject.IsInstanceValid(_soul.Node))
                 return;
 
+            _soul.Node.ClipContents = false;
             _soul.GrazeAppear.SetLyingFlat(true);
             _soul.GrazeAppear.SetTipRadians(radians);
+            _soul.GrazeAppear.SetHoldFrame(true);
         }
 
         private void ApplyWorldScale(float scale)

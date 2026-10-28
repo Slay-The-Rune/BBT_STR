@@ -624,7 +624,7 @@ internal sealed class DanmakuBulletField
         if (creature == null)
             return;
 
-        var soulHitbox = _soul.GetHitbox();
+        var soulHitbox = SoulRectInField();
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
@@ -683,7 +683,7 @@ internal sealed class DanmakuBulletField
         if (playerNetId is not ulong netId)
             return;
 
-        var soulHitbox = _soul.GetHitbox();
+        var soulHitbox = SoulRectInField();
 
         foreach (var (data, _) in _entries)
         {
@@ -739,7 +739,7 @@ internal sealed class DanmakuBulletField
             return;
         }
 
-        var maskHitbox = DanmakuGraze.GetMaskHitbox(_soul.GetHitbox());
+        var maskHitbox = DanmakuGraze.GetMaskHitbox(SoulRectInField());
         var isGrazing = false;
         var totalAwarded = 0f;
         var anyFirstGraze = false;
@@ -810,6 +810,60 @@ internal sealed class DanmakuBulletField
 
         if (anyFirstGraze)
             _soul.GrazeAppear.NotifyFirstGrazeReward();
+    }
+
+    /// <summary>
+    /// Soul hitbox in bullet-field space. Same numbers as <see cref="DanmakuSoul.GetHitbox"/>
+    /// while the soul and the field share the interior. After Cry's close-up reparent the soul
+    /// can sit on another host; mapping through the canvas keeps graze and hits on the heart
+    /// when FakeCam flips and the wide arena comes back.
+    /// </summary>
+    private Rect2 SoulRectInField()
+    {
+        var local = _soul!.GetHitbox();
+        var soulParent = _soul.Node.GetParent() as CanvasItem;
+        if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))
+            return local;
+
+        var fieldParent = Node.GetParent() as CanvasItem;
+        if (soulParent == fieldParent
+            && Mathf.IsZeroApprox(Node.Position.X)
+            && Mathf.IsZeroApprox(Node.Position.Y)
+            && Mathf.IsZeroApprox(Node.Rotation)
+            && Node.Scale.IsEqualApprox(Vector2.One))
+            return local;
+
+        try
+        {
+            var soulXf = soulParent.GetGlobalTransformWithCanvas();
+            var toField = Node.GetGlobalTransformWithCanvas().AffineInverse();
+            var p0 = toField * (soulXf * local.Position);
+            var p1 = toField * (soulXf * new Vector2(local.End.X, local.Position.Y));
+            var p2 = toField * (soulXf * local.End);
+            var p3 = toField * (soulXf * new Vector2(local.Position.X, local.End.Y));
+            var min = p0;
+            var max = p0;
+            Include(p1, ref min, ref max);
+            Include(p2, ref min, ref max);
+            Include(p3, ref min, ref max);
+            var size = max - min;
+            if (size.X < 1f || size.Y < 1f)
+                return local;
+
+            return new Rect2(min, size);
+        }
+        catch (Exception)
+        {
+            return local;
+        }
+    }
+
+    private static void Include(Vector2 point, ref Vector2 min, ref Vector2 max)
+    {
+        min.X = Mathf.Min(min.X, point.X);
+        min.Y = Mathf.Min(min.Y, point.Y);
+        max.X = Mathf.Max(max.X, point.X);
+        max.Y = Mathf.Max(max.Y, point.Y);
     }
 
     private float? TryGetSoulCenterX()

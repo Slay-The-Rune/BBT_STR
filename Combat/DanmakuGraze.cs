@@ -35,16 +35,20 @@ internal static class DanmakuGraze
         }
 
         var size = _maskSize.Value;
+        if (size.X < 1f || size.Y < 1f)
+            size = new Vector2(24f, 24f);
+
         if (_lyingFlat && !Mathf.IsEqualApprox(size.X, size.Y))
             size = new Vector2(size.Y, size.X);
 
-        // 0 和 π：|cos| ≥ |sin|，长轴留在水平方向，180° 不会把擦弹盒翻反。
-        // 接近 ±π/2 才把长轴转到竖直。正方形两次交换都是原样。
-        if (Mathf.Abs(Mathf.Cos(_tipRadians)) < Mathf.Abs(Mathf.Sin(_tipRadians))
-            && !Mathf.IsEqualApprox(size.X, size.Y))
-            return new Vector2(size.Y, size.X);
+        // 0 and π are both horizontal. A sign flip must not swap axes or drop the box.
+        // Near ±π/2 the long axis turns vertical. A square mask is unchanged either way.
+        var along = Mathf.Abs(Mathf.Cos(_tipRadians));
+        var across = Mathf.Abs(Mathf.Sin(_tipRadians));
+        if (along + 0.02f < across && !Mathf.IsEqualApprox(size.X, size.Y))
+            return new Vector2(Mathf.Max(1f, size.Y), Mathf.Max(1f, size.X));
 
-        return size;
+        return new Vector2(Mathf.Max(1f, size.X), Mathf.Max(1f, size.Y));
     }
 
     internal static Rect2 GetMaskHitbox(Rect2 soulHitbox)
