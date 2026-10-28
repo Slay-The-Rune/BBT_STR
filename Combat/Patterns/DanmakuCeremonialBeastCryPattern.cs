@@ -372,6 +372,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (DanmakuOrangeSoulGameplay.IsActive)
                 DanmakuOrangeSoulGameplay.InterruptCharge();
 
+            // 魂送不回去也要放开宽橙框和灰杆。保证在 RestoreWideArena 里。
             RestoreWideArena();
             _slow?.Restore();
             _slow = null;
@@ -657,7 +658,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.Node.Rotation = 0f;
 
-            // 特写到这里结束。框回到原来的可见状态，魂回到内底，慢动作和暗幕从这一拍收回。
+            // 特写到这里结束。魂尽量回内底；框的 Visible 和灰杆压制一定放开。慢动作和暗幕从这一拍收回。
             RestoreWideArena();
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             _slow?.Restore();
@@ -931,7 +932,11 @@ internal static class DanmakuCeremonialBeastCryPattern
                 host.Size = interior.Size;
         }
 
-        /// <summary>特写结束：魂回到内底，宽橙框恢复可见。空宿主在魂离开之后才释放。</summary>
+        /// <summary>
+        /// 特写结束。先尽量把魂送回内底。送不回去也要把宽橙框的 Visible 放回特写前的值，
+        /// 并关掉灰杆压制，免得框一直藏着、灰杆也不再画。
+        /// 魂还挂在宿主上时不释放宿主，避免把魂一起清掉；<see cref="Cleanup"/> 和回头开始会再试一次。
+        /// </summary>
         private void RestoreWideArena()
         {
             if (!_closeupArenaHidden && _closeupHost == null)
@@ -940,39 +945,67 @@ internal static class DanmakuCeremonialBeastCryPattern
                 return;
             }
 
-            if (GodotObject.IsInstanceValid(_soul.Node))
+            try
             {
-                var position = _soul.Node.Position;
-                var home = _soulHome != null && GodotObject.IsInstanceValid(_soulHome)
-                    ? _soulHome
-                    : _arena.Interior;
-                if (home != null && GodotObject.IsInstanceValid(home) && _soul.Node.GetParent() != home)
+                ReturnSoulFromCloseupHost();
+            }
+            catch (Exception)
+            {
+                // 送回中途抛错也不能挡住下面的放开。
+            }
+            finally
+            {
+                _closeupArenaHidden = false;
+                if (GodotObject.IsInstanceValid(_arena.Node))
+                    _arena.Node.Visible = _arenaWasVisible;
+
+                DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+
+                if (!SoulStillOnCloseupHost())
                 {
-                    _soul.ReparentTo(home);
+                    if (_closeupHost != null && GodotObject.IsInstanceValid(_closeupHost))
+                        _closeupHost.QueueFree();
+
+                    _closeupHost = null;
+                    _soulHome = null;
+                    _soulHomeIndex = -1;
+                }
+            }
+        }
+
+        /// <summary>把魂送回内底。失败就留在宿主上，由 <see cref="RestoreWideArena"/> 放开框。</summary>
+        private void ReturnSoulFromCloseupHost()
+        {
+            if (!GodotObject.IsInstanceValid(_soul.Node))
+                return;
+
+            var position = _soul.Node.Position;
+            var home = _soulHome != null && GodotObject.IsInstanceValid(_soulHome)
+                ? _soulHome
+                : _arena.Interior;
+            if (home != null && GodotObject.IsInstanceValid(home) && _soul.Node.GetParent() != home)
+            {
+                _soul.ReparentTo(home);
+                if (_soul.Node.GetParent() == home)
+                {
                     _soul.Node.Position = position;
                     if (_soulHomeIndex >= 0 && _soulHomeIndex < home.GetChildCount())
                         home.MoveChild(_soul.Node, _soulHomeIndex);
                 }
+            }
 
-                if (_closeupHost != null && _soul.Node.GetParent() == _closeupHost)
-                    return;
-
+            if (!SoulStillOnCloseupHost())
+            {
                 _soul.Node.ZAsRelative = _soulZRelative;
                 _soul.Node.ZIndex = _soulZ;
             }
-
-            _closeupArenaHidden = false;
-            if (GodotObject.IsInstanceValid(_arena.Node))
-                _arena.Node.Visible = _arenaWasVisible;
-
-            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
-            if (_closeupHost != null && GodotObject.IsInstanceValid(_closeupHost))
-                _closeupHost.QueueFree();
-
-            _closeupHost = null;
-            _soulHome = null;
-            _soulHomeIndex = -1;
         }
+
+        private bool SoulStillOnCloseupHost() =>
+            _closeupHost != null
+            && GodotObject.IsInstanceValid(_closeupHost)
+            && GodotObject.IsInstanceValid(_soul.Node)
+            && _soul.Node.GetParent() == _closeupHost;
 
         private void FreeDim()
         {
