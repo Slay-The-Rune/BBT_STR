@@ -28,6 +28,9 @@ internal sealed class DanmakuGrazeAppearVisual
 
     private bool _grazing;
 
+    /// <summary>Cry keeps the graze frame up even between overlaps, including after the scroll sign flips.</summary>
+    private bool _holdFrame;
+
     private bool _dimming;
 
     private bool _fadingOut;
@@ -37,6 +40,8 @@ internal sealed class DanmakuGrazeAppearVisual
     private float _fadeElapsed;
 
     private Color _fadeStartColor = Colors.White;
+
+    private static readonly Color HeldFrameColor = new(1f, 1f, 1f, 0.92f);
 
     private DanmakuGrazeAppearVisual(Control node, TextureRect? sprite, Vector2 textureSize)
     {
@@ -112,6 +117,64 @@ internal sealed class DanmakuGrazeAppearVisual
         // 绕中心旋转。贴图为正方形时 AABB 不随 0 / π 改变。
         _sprite.Position = Vector2.Zero;
         _sprite.PivotOffset = _textureSize * 0.5f;
+        if (_textureSize.X > 1f && GodotObject.IsInstanceValid(Node))
+        {
+            Node.Size = _textureSize;
+            Node.Position = DanmakuSoul.HitboxSize * 0.5f - _textureSize * 0.5f;
+            Node.PivotOffset = Vector2.Zero;
+            Node.Rotation = 0f;
+            Node.ClipContents = false;
+        }
+    }
+
+    /// <summary>
+    /// Keep the graze frame drawn on the soul. Overlap still flashes it; leaving an overlap
+    /// does not hide it. Cry calls this every frame so a FakeCam sign flip cannot drop the box.
+    /// </summary>
+    internal void SetHoldFrame(bool hold)
+    {
+        _holdFrame = hold;
+        if (!IsNodeAlive)
+            return;
+
+        if (hold)
+        {
+            PresentHeldFrame();
+            return;
+        }
+
+        if (!_grazing && !_fadingOut)
+        {
+            Node.Visible = false;
+            Node.Modulate = Colors.White;
+        }
+    }
+
+    private void PresentHeldFrame()
+    {
+        if (!IsNodeAlive)
+            return;
+
+        Node.Visible = true;
+        Node.ZIndex = 6;
+        Node.ClipContents = false;
+        Node.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
+        if (Node.GetParent() is Control parent)
+        {
+            parent.ClipContents = false;
+            parent.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
+        }
+
+        if (_textureSize.X > 1f)
+        {
+            Node.Size = _textureSize;
+            Node.Position = DanmakuSoul.HitboxSize * 0.5f - _textureSize * 0.5f;
+        }
+
+        if (!_grazing && !_fadingOut && !_dimming)
+            Node.Modulate = HeldFrameColor;
+
+        ApplyOrientation();
     }
 
     internal void NotifyGrazing(bool isGrazing)
@@ -132,6 +195,15 @@ internal sealed class DanmakuGrazeAppearVisual
             }
 
             _grazing = true;
+            return;
+        }
+
+        if (_holdFrame)
+        {
+            _grazing = false;
+            _fadingOut = false;
+            _dimming = false;
+            PresentHeldFrame();
             return;
         }
 
@@ -175,6 +247,12 @@ internal sealed class DanmakuGrazeAppearVisual
             if (t >= 1f)
             {
                 _fadingOut = false;
+                if (_holdFrame)
+                {
+                    PresentHeldFrame();
+                    return;
+                }
+
                 Node.Visible = false;
                 Node.Modulate = Colors.White;
             }
@@ -199,6 +277,7 @@ internal sealed class DanmakuGrazeAppearVisual
     internal void Reset()
     {
         _grazing = false;
+        _holdFrame = false;
         _dimming = false;
         _fadingOut = false;
         _dimElapsed = 0f;
