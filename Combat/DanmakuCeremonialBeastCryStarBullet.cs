@@ -13,7 +13,7 @@ namespace BBT_STR.Combat;
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：三颗绕中线上同一点，120° 公转。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：竖直传送带。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
-/// 全部跟镜头，FIRST=8，可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
+/// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
 /// </summary>
 internal enum DanmakuCeremonialBeastCryStarKind
 {
@@ -73,7 +73,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 {
     internal const string TypeId = "ceremonial_beast_cry_star";
 
-    internal const float GrazePoints = 1f;
+    /// <summary>不可擦。擦弹环不给 TP，也不算擦到这颗星。</summary>
+    internal const float GrazePoints = 0f;
 
     internal const float HitboxScale = 0.75f;
 
@@ -88,12 +89,19 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     internal const float MidBandSizeScale = 1.5f;
 
     /// <summary>
-    /// Vertical displacement rate for mid-band stations ①–⑥.
-    /// Multiplies bob frequency, conveyor belt speed, and orbit angular speed (that angle is what carries them on Y).
-    /// Bob amplitude stays at the initial swing so the path does not grow into the border.
+    /// Playtest after PR#31: bullet motion feels about 30% slower than the installed 3× Y rate.
+    /// Multiplies self-spin. Folded into <see cref="MidBandYSpeedScale"/> for bob, conveyor, and orbit.
     /// FakeCam X follow, deer contact, and rewind stay at 1×.
     /// </summary>
-    internal const float MidBandYSpeedScale = 3f;
+    internal const float BulletMotionScale = 0.7f;
+
+    /// <summary>
+    /// Vertical displacement rate for mid-band stations ①–⑥.
+    /// PR#31 locked this at 3× on Y only. This pass is that rate times <see cref="BulletMotionScale"/>.
+    /// Multiplies bob frequency, conveyor belt speed, and orbit angular speed (that angle is what carries them on Y).
+    /// Bob amplitude stays at the initial swing so the path does not grow into the border.
+    /// </summary>
+    internal const float MidBandYSpeedScale = 3f * BulletMotionScale;
 
     internal const float MidBandExtentPx =
         DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale * MidBandSizeScale;
@@ -146,7 +154,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             HitboxSize = size * HitboxScale,
             TexturePath = TexturePath,
             GrazePoints = GrazePoints,
-            Indestructible = false,
+            Indestructible = true,
             Damage = damage,
             DamageSource = damageSource,
             OutOfBoundsFadeSeconds = null,
@@ -182,7 +190,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         var world = Mathf.Clamp(DanmakuOrangeSoulGameplay.WorldTimeScale, 0f, 1f);
         var dt = rt.FollowsWorld ? delta * world : delta;
         rt.Elapsed += dt;
-        rt.Spin += rt.SpinRate * dt;
+        // Self-spin uses the same 0.7 feel scale. It is not FakeCam scroll and not a second Y multiplier.
+        rt.Spin += rt.SpinRate * BulletMotionScale * dt;
         if (rt.BeltSpeedPxPerSec != 0f)
             rt.BeltOffset += rt.BeltSpeedPxPerSec * MidBandYSpeedScale * dt;
 
@@ -227,49 +236,53 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
     internal static Control CreateVisual(DanmakuBullet data)
     {
+        // The Control stays at the field origin. Godot snaps Control origins to pixels, which
+        // makes spin and orbit step. A Sprite2D child keeps the fractional center and angle.
         var node = new Control
         {
             Name = $"Bullet_{data.TypeId}",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            CustomMinimumSize = data.VisualSize,
-            Size = data.VisualSize,
-            PivotOffset = data.VisualSize * 0.5f,
-            Position = data.Position,
-            Rotation = data.RotationRadians,
+            CustomMinimumSize = Vector2.Zero,
+            Size = Vector2.Zero,
+            Position = Vector2.Zero,
+            Rotation = 0f,
+            PivotOffset = Vector2.Zero,
             ZIndex = 1,
             ClipContents = false,
         };
 
-        node.Material = AdditiveMaterial();
+        var motion = new Node2D
+        {
+            Name = "Motion",
+            ZIndex = 1,
+            YSortEnabled = false,
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+        };
+        node.AddChildSafely(motion);
         if (ResourceLoader.Exists(TexturePath))
         {
             var texture = GD.Load<Texture2D>(TexturePath);
             if (texture != null)
             {
-                var glowSize = data.VisualSize * GlowSizeMul;
-                node.AddChildSafely(new TextureRect
+                motion.AddChildSafely(new Sprite2D
                 {
                     Name = "Glow",
-                    MouseFilter = Control.MouseFilterEnum.Ignore,
                     Texture = texture,
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale,
-                    Size = glowSize,
-                    Position = (data.VisualSize - glowSize) * 0.5f,
-                    PivotOffset = glowSize * 0.5f,
+                    Centered = true,
+                    ZIndex = 0,
                     Modulate = GlowTint,
                     Material = AdditiveMaterial(),
+                    TextureFilter = CanvasItem.TextureFilterEnum.Linear,
                 });
-                node.AddChildSafely(new TextureRect
+                motion.AddChildSafely(new Sprite2D
                 {
                     Name = "Sprite",
-                    MouseFilter = Control.MouseFilterEnum.Ignore,
                     Texture = texture,
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale,
-                    Size = data.VisualSize,
-                    PivotOffset = data.VisualSize * 0.5f,
+                    Centered = true,
+                    ZIndex = 1,
+                    Modulate = CyanTint,
                     Material = AdditiveMaterial(),
+                    TextureFilter = CanvasItem.TextureFilterEnum.Linear,
                 });
             }
         }
@@ -280,25 +293,37 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
     internal static void SyncVisual(Control node, DanmakuBullet data)
     {
-        node.Position = data.Position;
-        node.Size = data.VisualSize;
-        node.CustomMinimumSize = data.VisualSize;
-        node.PivotOffset = data.VisualSize * 0.5f;
-        node.Rotation = data.RotationRadians;
+        node.Position = Vector2.Zero;
+        node.Rotation = 0f;
+        node.Size = Vector2.Zero;
+        node.CustomMinimumSize = Vector2.Zero;
+        node.PivotOffset = Vector2.Zero;
+        if (node.GetNodeOrNull<Node2D>("Motion") is not { } motion)
+            return;
 
-        if (node.GetNodeOrNull<TextureRect>("Sprite") is { } sprite)
+        motion.Position = data.Position + data.VisualSize * 0.5f;
+        motion.Rotation = data.RotationRadians;
+        FitSprites(motion, data.VisualSize.X);
+    }
+
+    private static void FitSprites(Node2D motion, float extent)
+    {
+        var sprite = motion.GetNodeOrNull<Sprite2D>("Sprite");
+        var glow = motion.GetNodeOrNull<Sprite2D>("Glow");
+        var texture = sprite?.Texture ?? glow?.Texture;
+        var tex = texture == null ? Vector2.One : texture.GetSize();
+        var sx = tex.X < 1f ? 1f : extent / tex.X;
+        var sy = tex.Y < 1f ? 1f : extent / tex.Y;
+        var fit = new Vector2(sx, sy);
+        if (sprite != null)
         {
-            sprite.Size = data.VisualSize;
-            sprite.PivotOffset = data.VisualSize * 0.5f;
+            sprite.Scale = fit;
             sprite.Modulate = CyanTint;
         }
 
-        if (node.GetNodeOrNull<TextureRect>("Glow") is { } glow)
+        if (glow != null)
         {
-            var glowSize = data.VisualSize * GlowSizeMul;
-            glow.Size = glowSize;
-            glow.Position = (data.VisualSize - glowSize) * 0.5f;
-            glow.PivotOffset = glowSize * 0.5f;
+            glow.Scale = fit * GlowSizeMul;
             glow.Modulate = GlowTint;
         }
     }

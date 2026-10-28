@@ -71,6 +71,10 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private readonly bool _homeZRelative;
 
+    private readonly bool _homeTopLevel;
+
+    private readonly bool _homeYSort;
+
     private readonly Color _homeModulate;
 
     /// <summary>Phantom rest opacity multiplier on home modulate alpha. Real body stays 1.</summary>
@@ -178,6 +182,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>Cry moved the sprite onto the combat room. Plow never sets this.</summary>
     private bool _mountedBeside;
 
+    private bool _spriteAdopted;
+
+    private Node? _spriteHome;
+
+    private int _spriteHomeIndex = -1;
+
     private Node? _mountHome;
 
     private int _mountHomeIndex = -1;
@@ -246,6 +256,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _homeGlobal = _anchorGlobal;
         _homeZ = body.ZIndex;
         _homeZRelative = body.ZAsRelative;
+        _homeTopLevel = body.TopLevel;
+        _homeYSort = body.YSortEnabled;
         _homeScale = body.Scale;
         _homeModulate = body.Modulate;
         _fallbackRect = fallbackRect;
@@ -986,6 +998,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         if (!IsValid)
         {
+            ReleaseAdoptedSprite();
             Unhook();
             Dispose();
             return;
@@ -1004,6 +1017,9 @@ internal sealed partial class DanmakuCeremonialBeastRig
             _body.ZIndex = _homeZ;
             _body.ZAsRelative = _homeZRelative;
         }
+
+        // Sprite follows the body home first, then goes back to its old parent at that pose.
+        ReleaseAdoptedSprite();
 
         if (!_hooked)
         {
@@ -1317,60 +1333,195 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     /// <summary>
     /// The orange box is a direct child of the combat room (z 0, or 3001 while the spotlight lifts it).
-    /// The deer sprite is under SceneContainer (z -10). Absolute z on that sprite does not paint over
-    /// the box when an ancestor canvas group, clip, or viewport flattens the subtree.
-    /// Cry (<see cref="_sustainAbove"/> only) reparents the sprite onto the room, just after the arena,
-    /// at <see cref="DanmakuCeremonialBeastCryPattern.BeastDrawZ"/> (3012). Prompt stays at 3024.
-    /// Spine slot meshes redraw <c>ShowBehindParent</c> every skeleton update and otherwise keep a
-    /// relative z that still sorts inside the old parent, so each mesh is forced to that same absolute z.
+    /// The deer sprite starts under SceneContainer (z -10). Absolute z there does not paint over the box
+    /// when an ancestor canvas group, clip, or viewport flattens the subtree. Reparenting without
+    /// <c>TopLevel</c> still left the art under that flatten (PR#31, z 3012).
+    /// Cry (<see cref="_sustainAbove"/> only) puts the drawable on the room, just after the arena, and
+    /// sets <c>TopLevel</c> so it sorts on the same canvas as the dim and the close-up prompt.
+    /// Sort key is <see cref="DanmakuCeremonialBeastCryPattern.BeastDrawZ"/> (3012). Prompt stays at 3024.
+    /// Spine slot meshes set <c>ShowBehindParent</c> every skeleton update; each pre-draw clears that
+    /// and pins them to the same absolute z, otherwise the pixels stay in the old parent.
     /// </summary>
     private void MountBesideArena()
     {
         if (!_sustainAbove || _phantom || !IsValid)
             return;
 
+        AdoptSpriteUnderBody();
+
         var arena = DanmakuArenaHost.Arena;
-        if (arena == null || !GodotObject.IsInstanceValid(arena.Node))
+        var room = arena != null && GodotObject.IsInstanceValid(arena.Node) ? arena.Node.GetParent() : null;
+        if (room != null && GodotObject.IsInstanceValid(room) && arena != null)
+        {
+            try
+            {
+                if (_body.GetParent() != room)
+                {
+                    var home = _body.GetParent();
+                    if (!_mountedBeside)
+                    {
+                        if (home != null && GodotObject.IsInstanceValid(home))
+                        {
+                            _mountHome = home;
+                            _mountHomeIndex = _body.GetIndex();
+                            _mountOwner = _body.Owner;
+                            _mountUnique = _body.UniqueNameInOwner;
+                            _mountedBeside = true;
+                        }
+                    }
+
+                    if (_mountedBeside)
+                    {
+                        var xf = _body.IsInsideTree() ? _body.GlobalTransform : _body.Transform;
+                        if (home != null && GodotObject.IsInstanceValid(home) && home != room)
+                            home.RemoveChild(_body);
+                        if (_body.GetParent() != room)
+                            room.AddChild(_body);
+                        if (_body.IsInsideTree())
+                            _body.GlobalTransform = xf;
+                    }
+                }
+
+                SeatAfterArena(room, arena.Node);
+            }
+            catch (Exception)
+            {
+                // A failed reparent must not abort the turn. TopLevel below still runs in place.
+            }
+        }
+
+        RaiseDrawAnchor();
+        PinSlotMeshes(_body, 0);
+        if (IsValid && _body.IsInsideTree())
+            _body.GlobalPosition = _homeGlobal + new Vector2(_x, _y);
+    }
+
+    /// <summary>
+    /// <see cref="NCreature.Body"/> is not always the SpineSprite. Slot meshes that stay under
+    /// SceneContainer keep drawing under the box no matter what z the body node uses.
+    /// Pull the sprite under the body once so place, reparent, and TopLevel move the pixels.
+    /// </summary>
+    private void AdoptSpriteUnderBody()
+    {
+        if (_spriteAdopted || _phantom || !IsValid)
             return;
 
-        var room = arena.Node.GetParent();
-        if (room == null || !GodotObject.IsInstanceValid(room))
+        var sprite = SpineSpriteNode();
+        if (sprite == null || sprite == _body || IsDescendant(_body, sprite))
+            return;
+
+        var home = sprite.GetParent();
+        if (home == null || !GodotObject.IsInstanceValid(home))
             return;
 
         try
         {
-            if (_body.GetParent() != room)
+            var index = sprite.GetIndex();
+            var hasXf = sprite is Node2D && sprite.IsInsideTree();
+            var xf = hasXf ? ((Node2D)sprite).GlobalTransform : default;
+            home.RemoveChild(sprite);
+            _body.AddChild(sprite);
+            if (hasXf && sprite is Node2D placed && placed.IsInsideTree())
+                placed.GlobalTransform = xf;
+            if (sprite is Node2D adopted)
             {
-                var home = _body.GetParent();
-                if (!_mountedBeside)
-                {
-                    if (home == null || !GodotObject.IsInstanceValid(home))
-                        return;
-
-                    _mountHome = home;
-                    _mountHomeIndex = _body.GetIndex();
-                    _mountOwner = _body.Owner;
-                    _mountUnique = _body.UniqueNameInOwner;
-                    _mountedBeside = true;
-                }
-
-                var xf = _body.IsInsideTree() ? _body.GlobalTransform : _body.Transform;
-                if (home != null && GodotObject.IsInstanceValid(home))
-                    home.RemoveChild(_body);
-                room.AddChild(_body);
-                _body.GlobalTransform = xf;
+                if (adopted.TopLevel)
+                    adopted.TopLevel = false;
+                if (adopted.ShowBehindParent)
+                    adopted.ShowBehindParent = false;
             }
 
-            SeatAfterArena(room, arena.Node);
-            if (_body.ClipChildren != CanvasItem.ClipChildrenMode.Disabled)
-                _body.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
-            PinBody();
-            PinSlotMeshes(_body, 0);
+            _spriteHome = home;
+            _spriteHomeIndex = index;
+            _spriteAdopted = true;
         }
         catch (Exception)
         {
-            // A failed reparent must not abort the turn. The pre-draw hook tries again.
+            // The body TopLevel path still runs when the sprite cannot move.
         }
+    }
+
+    /// <summary>
+    /// Same trick as <see cref="DanmakuScreenDim"/> and the Z prompt: TopLevel plus an absolute z
+    /// on the combat-room canvas. That is what actually draws above the arena control.
+    /// </summary>
+    private void RaiseDrawAnchor()
+    {
+        if (!GodotObject.IsInstanceValid(_body))
+            return;
+
+        var inTree = _body.IsInsideTree();
+        var xf = inTree ? _body.GlobalTransform : _body.Transform;
+        if (!_body.TopLevel)
+        {
+            _body.TopLevel = true;
+            if (inTree)
+                _body.GlobalTransform = xf;
+        }
+
+        if (_body.YSortEnabled)
+            _body.YSortEnabled = false;
+        if (_body.ShowBehindParent)
+            _body.ShowBehindParent = false;
+        if (_body.ClipChildren != CanvasItem.ClipChildrenMode.Disabled)
+            _body.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
+        if (_body.ZAsRelative)
+            _body.ZAsRelative = false;
+        if (_body.ZIndex != _liftZ)
+            _body.ZIndex = _liftZ;
+    }
+
+    private void ReleaseAdoptedSprite()
+    {
+        if (!_spriteAdopted)
+            return;
+
+        _spriteAdopted = false;
+        var sprite = _spineNode;
+        var home = _spriteHome;
+        var index = _spriteHomeIndex;
+        _spriteHome = null;
+        _spriteHomeIndex = -1;
+        if (sprite == null || home == null || !GodotObject.IsInstanceValid(sprite) || !GodotObject.IsInstanceValid(home))
+            return;
+        if (sprite.GetParent() == home)
+            return;
+
+        try
+        {
+            var hasXf = sprite is Node2D && sprite.IsInsideTree();
+            var xf = hasXf ? ((Node2D)sprite).GlobalTransform : default;
+            var parent = sprite.GetParent();
+            if (parent != null && GodotObject.IsInstanceValid(parent))
+                parent.RemoveChild(sprite);
+            if (sprite.GetParent() != home)
+                home.AddChild(sprite);
+            if (hasXf && sprite is Node2D placed && placed.IsInsideTree())
+                placed.GlobalTransform = xf;
+            if (index >= 0 && index < home.GetChildCount() && sprite.GetIndex() != index)
+                home.MoveChild(sprite, index);
+        }
+        catch (Exception)
+        {
+            // The body restore still puts the rig back if the sprite parent cannot be restored.
+        }
+    }
+
+    private void ReleaseTopLevel()
+    {
+        if (!GodotObject.IsInstanceValid(_body))
+            return;
+
+        if (_body.YSortEnabled != _homeYSort)
+            _body.YSortEnabled = _homeYSort;
+        if (_body.TopLevel == _homeTopLevel)
+            return;
+
+        var inTree = _body.IsInsideTree();
+        var xf = inTree ? _body.GlobalTransform : _body.Transform;
+        _body.TopLevel = _homeTopLevel;
+        if (inTree)
+            _body.GlobalTransform = xf;
     }
 
     /// <summary>
@@ -1405,8 +1556,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
             if (!GodotObject.IsInstanceValid(child))
                 continue;
 
-            if (child is CanvasItem canvas && child != _body && IsSlotMesh(child))
-                PinMeshAtLift(canvas);
+            if (child is CanvasItem canvas && child != _body)
+            {
+                // sort_slot_nodes turns ShowBehindParent back on for every child. That flag draws the
+                // art behind the lifted node, into the flattened scene container, under the box.
+                if (IsSlotMesh(child) || IsSpineSpriteNode(child))
+                    PinMeshAtLift(canvas);
+                else
+                    ClearBehindOnly(canvas);
+            }
             PinSlotMeshes(child, depth + 1);
         }
     }
@@ -1424,6 +1582,38 @@ internal sealed partial class DanmakuCeremonialBeastRig
         {
             return false;
         }
+    }
+
+    private static bool IsSpineSpriteNode(Node node)
+    {
+        try
+        {
+            return node.GetClass() == "SpineSprite" || node.IsClass("SpineSprite");
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Drop <c>ShowBehindParent</c> without changing z. The home is restored with the meshes.</summary>
+    private void ClearBehindOnly(CanvasItem item)
+    {
+        if (!GodotObject.IsInstanceValid(item) || !item.ShowBehindParent)
+            return;
+
+        var id = item.GetInstanceId();
+        if (!_layerHomes.ContainsKey(id))
+        {
+            _layerHomes[id] = new LayerHome
+            {
+                Z = item.ZIndex,
+                Relative = item.ZAsRelative,
+                Behind = true,
+            };
+        }
+
+        item.ShowBehindParent = false;
     }
 
     /// <summary>
@@ -1529,6 +1719,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private void ReleaseLift()
     {
+        ReleaseTopLevel();
         UnmountBesideArena();
         DisarmAboveBox();
         _liftReapplyQueued = false;
