@@ -21,6 +21,9 @@ internal sealed class DanmakuGrazeAppearVisual
 
     private readonly Vector2 _textureSize;
 
+    /// <summary>Matches the orange heart's interpolated draw offset. Hit testing stays on the logic node.</summary>
+    private Vector2 _heartOffset;
+
     private bool _lyingFlat;
 
     /// <summary>尖头朝向。平躺时环的旋转是 -90° 加上这个角：0 朝右，π 朝左。</summary>
@@ -104,6 +107,19 @@ internal sealed class DanmakuGrazeAppearVisual
         ApplyOrientation();
     }
 
+    /// <summary>
+    /// Cry holds this frame while the orange heart is drawn on an interpolated offset.
+    /// This node is a sibling of that heart, so it takes the same offset. The hitbox stays on the logic sample.
+    /// </summary>
+    internal void SetHeartOffset(Vector2 offset)
+    {
+        if (_heartOffset.IsEqualApprox(offset))
+            return;
+
+        _heartOffset = offset;
+        ApplyFramePosition();
+    }
+
     private void ApplyOrientation()
     {
         if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
@@ -117,14 +133,19 @@ internal sealed class DanmakuGrazeAppearVisual
         // 绕中心旋转。贴图为正方形时 AABB 不随 0 / π 改变。
         _sprite.Position = Vector2.Zero;
         _sprite.PivotOffset = _textureSize * 0.5f;
-        if (_textureSize.X > 1f && GodotObject.IsInstanceValid(Node))
-        {
-            Node.Size = _textureSize;
-            Node.Position = DanmakuSoul.HitboxSize * 0.5f - _textureSize * 0.5f;
-            Node.PivotOffset = Vector2.Zero;
-            Node.Rotation = 0f;
-            Node.ClipContents = false;
-        }
+        ApplyFramePosition();
+    }
+
+    private void ApplyFramePosition()
+    {
+        if (_textureSize.X <= 1f || !GodotObject.IsInstanceValid(Node))
+            return;
+
+        Node.Size = _textureSize;
+        Node.Position = DanmakuSoul.HitboxSize * 0.5f - _textureSize * 0.5f + _heartOffset;
+        Node.PivotOffset = Vector2.Zero;
+        Node.Rotation = 0f;
+        Node.ClipContents = false;
     }
 
     /// <summary>
@@ -165,11 +186,7 @@ internal sealed class DanmakuGrazeAppearVisual
             parent.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
         }
 
-        if (_textureSize.X > 1f)
-        {
-            Node.Size = _textureSize;
-            Node.Position = DanmakuSoul.HitboxSize * 0.5f - _textureSize * 0.5f;
-        }
+        ApplyFramePosition();
 
         if (!_grazing && !_fadingOut && !_dimming)
             Node.Modulate = HeldFrameColor;
@@ -283,6 +300,7 @@ internal sealed class DanmakuGrazeAppearVisual
         _dimElapsed = 0f;
         _fadeElapsed = 0f;
         _tipRadians = 0f;
+        _heartOffset = Vector2.Zero;
         ApplyOrientation();
 
         if (!GodotObject.IsInstanceValid(Node))

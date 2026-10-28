@@ -14,9 +14,10 @@ namespace BBT_STR.Combat.Patterns;
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
 /// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽，再整体右移半个外宽：
-/// ① 在魂右侧，上下两星跨过魂的水平轴。两道横杠是靠近魂的内界（不生成墙）：上星留在上杠外，先向上；下星留在下杠外，先向下。
-/// ② 再往右，同一条轴上更紧的一竖对，没有横杠，上星先上、下星先下。
-/// ③ 在魂的水平中轴上三星逆时针公转（起势为上、左下、右下）；然后向上传送、向下传送。鹿在最右。
+/// ① 整组在魂右上方，两星和摆动都留在战斗框水平中轴之上，挡住右上的路。上星先向上，下星先向下，互不穿过。
+/// ② 再往右，整组在水平中轴之下，更紧的一竖对，挡住右下的路。没有一上一下跨轴的对。
+/// ③ 三组相同的逆时针公转（每组起势为上、左下、右下）。保留原来那一组，在它中心的左上和右上各放一组，
+/// 再把三组一起下移，使三个圆心的重心落在橙魂战斗框的水平中轴上。然后向上传送、向下传送。鹿在最右。
 /// ① 的 X 仍是回卷结束锚。草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
@@ -337,10 +338,10 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _border = DanmakuCryBorderStars.Create(interior, bounds.Size);
 
             var band = ComputeClearBand(bounds.Size.Y);
-            var soulY = SoulEntryY();
-            SpawnWidePair(band, soulY);
-            SpawnTightPair(opposingX, band, soulY);
-            SpawnOrbit(orbitX, band, soulY);
+            var axisY = bounds.GetCenter().Y;
+            SpawnUpperRightStation(band, axisY);
+            SpawnLowerRightStation(opposingX, band, axisY);
+            SpawnOrbitGroups(orbitX, band, axisY);
             SpawnConveyor(upX, bounds.Size.Y, upward: true);
             SpawnConveyor(downX, bounds.Size.Y, upward: false);
             SyncDeer();
@@ -457,113 +458,124 @@ internal static class DanmakuCeremonialBeastCryPattern
             return new ClearBand(top, bottom);
         }
 
-        /// <summary>魂进场时的竖直中心。①②都跨过这条轴，③绕着它转。</summary>
-        private float SoulEntryY()
+        /// <summary>
+        /// ① Upper-right half of the box. Both stars and their bob stay above the horizontal mid-axis,
+        /// so the pair blocks the up-right lane instead of straddling it.
+        /// </summary>
+        private void SpawnUpperRightStation(ClearBand band, float axisY)
         {
-            if (GodotObject.IsInstanceValid(_soul.Node))
-            {
-                var y = _soul.GetHitbox().GetCenter().Y;
-                if (y > 1f)
-                    return y;
-            }
-
-            return _arena.BulletCoordinateBounds.GetCenter().Y;
+            var lane = LaneOnSide(band, axisY, upper: true);
+            // Wide: centers sit near the two ends of the upper lane. The outer star moves up first.
+            SpawnConfinedPair(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lane.Min, lane.Max, 0.72f, 1f);
         }
 
         /// <summary>
-        /// ① 魂的右侧。草图是跨过水平轴的宽对：两道横杠夹着魂，星在杠外。
-        /// 横杠不生成墙，只当作靠近魂的内界。上星先向上，下星先向下，再在杠和边框之间折返。
+        /// ② Lower-right half. A tighter pair, both stars below the mid-axis, blocking the down-right lane.
         /// </summary>
-        private void SpawnWidePair(ClearBand band, float soulY)
+        private void SpawnLowerRightStation(float x, ClearBand band, float axisY)
         {
-            var keep = Mathf.Max(16f, band.Span * 0.12f);
-            const float margin = 6f;
-            var topOuter = band.Top + margin;
-            var topInner = soulY - keep;
-            var bottomInner = soulY + keep;
-            var bottomOuter = band.Bottom - margin;
-            if (topInner - topOuter < 20f || bottomOuter - bottomInner < 20f)
+            var lane = LaneOnSide(band, axisY, upper: false);
+            SpawnConfinedPair(DanmakuCeremonialBeastCryStarKind.Opposing, x, lane.Min, lane.Max, 0.42f, 0.35f);
+        }
+
+        /// <summary>Y range whose centers stay on one side of <paramref name="axisY"/>. Min is the smaller Y.</summary>
+        private readonly struct SideLane
+        {
+            internal SideLane(float min, float max)
             {
-                SpawnOffsetPair(
-                    DanmakuCeremonialBeastCryStarKind.Pair,
-                    _pairAnchorX,
-                    band,
-                    soulY,
-                    Mathf.Max(18f, band.Span * 0.28f),
-                    8f);
+                Min = min;
+                Max = max;
+            }
+
+            internal float Min { get; }
+
+            internal float Max { get; }
+        }
+
+        /// <summary>
+        /// Prefer a lane inset by half a mid-band sprite so the drawn star does not cross the axis.
+        /// On a short box that inset collapses; the centers still stay strictly on this side.
+        /// </summary>
+        private static SideLane LaneOnSide(ClearBand band, float axisY, bool upper)
+        {
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            const float gap = 4f;
+            if (upper)
+            {
+                var inner = axisY - half - gap;
+                if (inner - band.Top >= 24f)
+                    return new SideLane(band.Top, inner);
+
+                var fallback = Mathf.Max(band.Top, axisY - gap);
+                return new SideLane(Mathf.Min(band.Top, fallback - 8f), fallback);
+            }
+
+            var outerInner = axisY + half + gap;
+            if (band.Bottom - outerInner >= 24f)
+                return new SideLane(outerInner, band.Bottom);
+
+            var floor = Mathf.Min(band.Bottom, axisY + gap);
+            return new SideLane(floor, Mathf.Max(band.Bottom, floor + 8f));
+        }
+
+        /// <summary>
+        /// Two stars on one X. <paramref name="spread"/> is the fraction of [yMin, yMax] between the centers.
+        /// Bob is the leftover room at each end, capped by <paramref name="ampRoomFrac"/> of that room.
+        /// Travel stays inside the lane: the upper star moves up first, the lower star moves down first.
+        /// </summary>
+        private void SpawnConfinedPair(
+            DanmakuCeremonialBeastCryStarKind kind,
+            float x,
+            float yMin,
+            float yMax,
+            float spread,
+            float ampRoomFrac)
+        {
+            if (yMax < yMin)
+                (yMin, yMax) = (yMax, yMin);
+
+            var span = yMax - yMin;
+            if (span < 8f)
+            {
+                var y = (yMin + yMax) * 0.5f;
+                SpawnMid(kind, x, y - span * 0.25f, 0f, PairSpin);
+                SpawnMid(kind, x, y + span * 0.25f, 0f, -PairSpin);
                 return;
             }
 
-            var top = (topOuter + topInner) * 0.5f;
-            var bottom = (bottomInner + bottomOuter) * 0.5f;
-            var amp = Mathf.Min(topInner - top, bottom - bottomInner) - 2f;
-            amp = Mathf.Min(amp, Mathf.Min(top - band.Top, band.Bottom - bottom));
-            if (amp < 4f)
-                amp = 4f;
-
-            // 相位 0、上星振幅为负：上星先向上（离开魂），下星先向下。
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, top, -amp, PairSpin);
-            SpawnMid(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, bottom, amp, -PairSpin);
-        }
-
-        /// <summary>
-        /// ② 再往右。同一条水平轴上更紧的一竖对，没有横杠。上星在魂上方，下星在魂下方。
-        /// 振幅比 ① 短，不会扫到边框，也不会穿过魂。
-        /// </summary>
-        private void SpawnTightPair(float x, ClearBand band, float soulY)
-        {
-            SpawnOffsetPair(
-                DanmakuCeremonialBeastCryStarKind.Opposing,
-                x,
-                band,
-                soulY,
-                Mathf.Max(18f, band.Span * 0.20f),
-                Mathf.Max(6f, band.Span * 0.08f));
-        }
-
-        /// <summary>上下两星分居魂的两侧。振幅被魂和边框夹住，两星不会穿过对方。</summary>
-        private void SpawnOffsetPair(
-            DanmakuCeremonialBeastCryStarKind kind,
-            float x,
-            ClearBand band,
-            float soulY,
-            float offset,
-            float amp)
-        {
-            var floor = band.Top + 6f;
-            var ceil = band.Bottom - 6f;
-            var top = soulY - offset;
-            var bottom = soulY + offset;
-            if (ceil - floor < 28f)
-            {
-                top = floor;
-                bottom = floor + 16f;
-                amp = 4f;
-            }
-            else
-            {
-                top = Mathf.Clamp(top, floor, soulY - 12f);
-                bottom = Mathf.Clamp(bottom, soulY + 12f, ceil);
-                var side = Mathf.Min(soulY - top, bottom - soulY) - 4f;
-                var border = Mathf.Min(top - band.Top, band.Bottom - bottom);
-                amp = Mathf.Min(amp, Mathf.Min(side, border));
-                if (amp < 4f)
-                    amp = 4f;
-            }
+            spread = Mathf.Clamp(spread, 0.2f, 0.92f);
+            var mid = (yMin + yMax) * 0.5f;
+            var gap = span * spread;
+            var top = mid - gap * 0.5f;
+            var bottom = mid + gap * 0.5f;
+            var room = Mathf.Min(top - yMin, yMax - bottom);
+            var amp = room * Mathf.Clamp(ampRoomFrac, 0f, 1f);
+            if (amp < 0f)
+                amp = 0f;
 
             SpawnMid(kind, x, top, -amp, PairSpin);
             SpawnMid(kind, x, bottom, amp, -PairSpin);
         }
 
-        private void SpawnOrbit(float x, ClearBand band, float centerY)
+        /// <summary>
+        /// ③ Three identical orbits. The original group is the one this station used to spawn
+        /// (same radius, same counter-clockwise pose). Copies sit upper-left and upper-right of that
+        /// center, one radius to the side. The rise is 1.5× the clear-band slack left after
+        /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/>, so the shifted trio
+        /// still keeps every star center inside the band. A full radius upward would bury the
+        /// lower group in the border stars. All three then move down together
+        /// until the centroid of the three centers is on the battle-box horizontal mid-axis.
+        /// <see cref="PathScale"/> divides angular rate by the radius growth, so the larger circle is not faster.
+        /// </summary>
+        private void SpawnOrbitGroups(float x, ClearBand band, float axisY)
         {
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
             var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
             if (baseRadius < 16f)
                 return;
 
-            // 1.3 × 1.2 radius. Clamp only so the star center stays inside the clear band.
-            // Along-track speed is compensated in PathScale so the bigger circle is not a faster orbit.
+            // Clamp only so one circle's star centers would stay inside the clear band.
+            // The orange frame does not hit this clamp at 1.3 × 1.2. Do not replace 1.3 with 1.2.
             var radius = baseRadius * DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale;
             var fit = Mathf.Max(baseRadius, band.Span * 0.5f - 4f);
             if (radius > fit)
@@ -571,22 +583,40 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             var low = band.Top + radius;
             var high = band.Bottom - radius;
-            centerY = high >= low ? Mathf.Clamp(centerY, low, high) : band.Mid;
+            var originalY = high >= low ? Mathf.Clamp(axisY, low, high) : band.Mid;
+            var original = new Vector2(x, originalY);
+            // Screen Y grows downward. Side step is one radius so the rings stay separate groups.
+            // Rise is 1.5× the clear-band slack. After the downward centroid shift, the lowest star
+            // center sits on the bottom of the band and the highest stays inside the top.
+            var slack = Mathf.Max(0f, band.Span * 0.5f - radius);
+            var rise = slack * 1.5f;
+            var upLeft = original + new Vector2(-radius, -rise);
+            var upRight = original + new Vector2(radius, -rise);
+            var centroid = (original + upLeft + upRight) / 3f;
+            var shift = new Vector2(0f, axisY - centroid.Y);
+            var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, baseRadius, radius);
+            SpawnOrbitGroup(original + shift, radius, speed);
+            SpawnOrbitGroup(upLeft + shift, radius, speed);
+            SpawnOrbitGroup(upRight + shift, radius, speed);
+        }
 
+        private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale)
+        {
             for (var i = 0; i < 3; i++)
             {
                 var spin = i == 1 ? -1.8f : 1.8f;
                 SpawnMid(
                     DanmakuCeremonialBeastCryStarKind.Orbit,
-                    x,
-                    centerY,
+                    center.X,
+                    center.Y,
                     0f,
                     spin,
                     orbitRadius: radius,
                     orbitOmega: OrbitOmega,
-                    // π/2 把一颗放在正上方，另外两颗在左下和右下，和草图一致。角度增加是逆时针。
+                    // π/2 puts one star straight up; the other two are lower-left and lower-right.
+                    // +angle with y = center - sin(angle) * r is counter-clockwise on screen.
                     orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
-                    pathSpeedScale: PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, baseRadius, radius));
+                    pathSpeedScale: pathSpeedScale);
             }
         }
 
@@ -654,7 +684,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Evening motion rates, by kind. Sketch ①② are the vertical pairs, sketch ③ is the orbit, then the two conveyors.
+        /// Evening motion rates, by kind. ①② are the vertical pairs, ③ is the orbit, then the two conveyors.
         /// Vertical pairs and the orbit along-track: 0.85 on top of the 0.7 baseline.
         /// The orbit also divides by the radius growth so along-track speed stays at that 0.85 and does not rise with the circle.
         /// Conveyors: 1.25, not 0.85. Spin is not in either number.

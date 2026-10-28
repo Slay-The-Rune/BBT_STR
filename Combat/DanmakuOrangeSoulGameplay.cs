@@ -583,8 +583,11 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         Array.Copy(_prev, _prevFrom, TrailCount);
-        var camDr = CameraTrailDr();
-        var camPx = camDr * DanmakuOrangeSoulAssets.PixelScale;
+        // The camera step already includes WorldTimeScale. Trails used the unscaled
+        // formula, so cry's 0.22 spotlight threw the ghosts ahead of the heart once
+        // per logic tick. Scale 1 is the original DR step.
+        var camPx = CameraTrailDr() * DanmakuOrangeSoulAssets.PixelScale
+            * Mathf.Clamp(WorldTimeScale, 0f, 1f);
         for (var a = TrailCount - 1; a > 0; a--)
             _prev[a] = _prev[a - 1] + new Vector2(camPx, 0f);
 
@@ -621,7 +624,7 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void StepBursts()
     {
-        var cam = _fakeCamSpeed * DanmakuOrangeSoulAssets.PixelScale;
+        var cam = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f) * DanmakuOrangeSoulAssets.PixelScale;
         for (var i = Bursts.Count - 1; i >= 0; i--)
         {
             if (!Bursts[i].Tick(cam))
@@ -643,11 +646,19 @@ internal static class DanmakuOrangeSoulGameplay
             DanmakuOrangeSoulScroll.Tick(parent, visualCamDr);
         }
 
+        var drawnOffset = Vector2.Zero;
         if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
         {
             var visualY = Mathf.Lerp(_fromY, _toY, fraction);
-            _fxRoot.Position = new Vector2(0f, visualY - soul.Node.Position.Y);
+            // Node Y is the logic sample (it steps at 30 Hz). The heart lives on this
+            // offset so it glides. Cry holds the graze frame for the whole turn; that
+            // frame is a sibling of the heart, so it has to take the same offset or it
+            // leaps a full logic step ahead of the heart every tick.
+            drawnOffset = new Vector2(0f, visualY - soul.Node.Position.Y);
+            _fxRoot.Position = drawnOffset;
         }
+
+        soul.GrazeAppear.SetHeartOffset(drawnOffset);
 
         if (_heart == null || !GodotObject.IsInstanceValid(_heart))
             return;
