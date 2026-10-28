@@ -8,9 +8,9 @@ namespace BBT_STR.Combat;
 /// id=62 中带的死亡粒子星。边框四芒星不是子弹，蓝锯齿这一层不存在。
 /// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Pair"/>：①②，同一 X，上下对称，竖直方向相反。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Opposing"/>：一对星，中点都在水平中线上，相向再分开。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：三颗绕中线上同一点，120° 公转。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Pair"/>：①，魂的右侧，跨过水平轴的宽对。上星在横杠外先向上，下星在横杠外先向下。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Opposing"/>：②，同一条轴上更紧的一竖对。上星先向上，下星先向下。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三颗绕魂的水平中轴逆时针公转，起势为上、左下、右下。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：竖直传送带。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
 /// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
@@ -70,7 +70,7 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
 
     /// <summary>
     /// Extra multiplier on bob / orbit / conveyor rates, on top of <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale"/>.
-    /// Stations ①–③ use 0.85. Station ④ uses 0.85 times the radius compensation so along-track speed
+    /// Vertical pairs use 0.85. The orbit uses 0.85 times the radius compensation so along-track speed
     /// does not rise with the larger orbit. Conveyors use 1.25 and do not take the 0.85.
     /// Spin and FakeCam do not read this.
     /// </summary>
@@ -115,20 +115,25 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
     /// <summary>
     /// Vertical displacement rate locked by PR#31 (3×) times <see cref="BulletMotionScale"/> (0.7).
-    /// This is the pre-Oct-28 baseline. Stations ①–③ and ④ multiply <see cref="NonConveyorMotionScale"/>
+    /// This is the pre-Oct-28 baseline. The vertical pairs and the orbit multiply <see cref="NonConveyorMotionScale"/>
     /// on top. Conveyors multiply <see cref="ConveyorSpeedScale"/> instead, and do not take the 0.85.
     /// Bob amplitude is unchanged. FakeCam X follow is not this scale.
     /// </summary>
     internal const float MidBandYSpeedScale = 3f * BulletMotionScale;
 
-    /// <summary>Stations ①②③ vertical rate and station ④ along-track rate, on top of <see cref="MidBandYSpeedScale"/>.</summary>
+    /// <summary>Vertical-pair rate and orbit along-track rate, on top of <see cref="MidBandYSpeedScale"/>.</summary>
     internal const float NonConveyorMotionScale = 0.85f;
 
     /// <summary>Conveyor ⑤⑥ vertical rate, on top of <see cref="MidBandYSpeedScale"/>. Not combined with the 0.85.</summary>
     internal const float ConveyorSpeedScale = 1.25f;
 
-    /// <summary>Station ④ orbit radius versus the previous clear-band radius. Angular rate is compensated so along-track speed does not rise with it.</summary>
-    internal const float OrbitRadiusScale = 1.3f;
+    /// <summary>
+    /// Orbit radius versus the clear-band radius. Sketch station ③.
+    /// 1.3 is the evening lock (+30%). The 2026-10-28 playtest multiplies that current radius by 1.2 again
+    /// (about ×1.56 from the original clear-band radius). Do not replace 1.3 with 1.2.
+    /// Cry's path scale divides angular rate by this growth so a larger circle is not a faster spin.
+    /// </summary>
+    internal const float OrbitRadiusScale = 1.3f * 1.2f;
 
     internal const float MidBandExtentPx =
         DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale * MidBandSizeScale;
@@ -177,7 +182,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         float beltSpeedPxPerSec = 0f,
         float loopPeriod = 0f,
         float loopOffset = 0f,
-        float pathSpeedScale = 1f)
+        float pathSpeedScale = 1f,
+        float bobPhase = 0f)
     {
         var extent = Mathf.Clamp(MidBandExtentPx, 8f, MaxDisplayHeightPx);
         var size = new Vector2(extent, extent);
@@ -205,7 +211,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
                 BeltSpeedPxPerSec = beltSpeedPxPerSec,
                 BobAmp = bobAmp,
                 BobOmega = bobOmega,
-                BobPhase = 0f,
+                BobPhase = bobPhase,
                 Spin = spin,
                 SpinRate = spinRate,
                 OrbitRadius = orbitRadius,
@@ -236,8 +242,9 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         var camDx = 0f;
         if (rt.FollowsWorld)
         {
-            // WorldTimeScale is already baked into FakeCamXDr. This follow stays 1×.
-            camDx = (DanmakuOrangeSoulGameplay.FakeCamXDr - rt.EntryCamXDr)
+            // WorldTimeScale is already baked into the camera step. Follow the same
+            // interpolated X the rods use, still at 1×, so the strip does not hitch each logic tick.
+            camDx = (DanmakuOrangeSoulGameplay.VisualFakeCamXDr - rt.EntryCamXDr)
                 * DanmakuOrangeSoulAssets.PixelScale;
         }
 
@@ -257,11 +264,12 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         {
             // Along-track rate is PathSpeedScale (0.85 compensated by the radius growth).
             // FakeCam stays in camDx and is not part of this angle.
+            // Screen Y grows downward: +sin would be clockwise. The sketch goes counter-clockwise.
             var target = rt.Elapsed * rt.OrbitOmega * MidBandYSpeedScale * path + rt.OrbitPhase;
             var ang = Damp(rt.SmoothedOrbitPhase, target, dt, snap);
             rt.SmoothedOrbitPhase = ang;
             x += Mathf.Cos(ang) * rt.OrbitRadius;
-            y = rt.BaseY + Mathf.Sin(ang) * rt.OrbitRadius;
+            y = rt.BaseY - Mathf.Sin(ang) * rt.OrbitRadius;
         }
         else
         {
