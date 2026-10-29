@@ -9,7 +9,7 @@ namespace BBT_STR.Combat;
 /// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，三星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条三星直线，绕中轴那颗逆时针转。枢轴间距是一条臂长。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条三星直线，绕中轴那颗逆时针转。枢轴间距是三条臂长。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，尖朝下的大三角（左上、右上、正下）。左上和右上顺时针，正下逆时针。每组起势为上、左下、右下，是相位 π/2 的公转快照。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：④ 向上、⑤ 向下。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>

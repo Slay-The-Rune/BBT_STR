@@ -16,13 +16,13 @@ namespace BBT_STR.Combat.Patterns;
 /// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组公转，④ 向上传送，⑤ 向下传送。鹿在最右。
 /// ① 三颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
 /// 相邻间距是最短贴边臂的 1.245 倍，仍是三颗，不回到五颗密墙。竖直过魂时外端判定仍盖住贴顶贴底。
-/// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
+/// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距三条臂长：两条扫过半径，再加一条臂长的空隙。相邻星距仍是一条臂长。
 /// ③ 左上、右上两组顺时针公转，正下那组逆时针。三组不共用一个角速度符号。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是六点二倍半径，下组在它们的水平中点。
+/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是六点五倍半径，下组在它们的水平中点。
 /// 上两组同高，下组在中轴下方同样的深度。几何中心的 X 在站位上；Y 比中轴高三分之一深度，因为贴顶贴底都要用满这段深度，圆心不能再压回中轴。
 /// 竖直跨度仍用尽圆外的内高，拉宽不压扁。贴顶贴底都会被扫到。
 /// 每组起势是尖朝上的小三角（正上、左下、右下）。那是三颗星共用公转相位 π/2 的同一快照，不是另写的出生偏移，顶星也不另放大。
-/// ④⑤ 接在公转后面。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
+/// ④⑤ 接在公转后面。直线和最近的公转组之间再留一条臂长的空隙。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
 /// ① 的 X 仍是回卷结束锚。②③④⑤ 都在 ① 右边，回卷先过它们，越过 ① 时开场已经过完。
 /// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
@@ -56,7 +56,7 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>一轮的水平间距 = 0.4 × 橙框外宽。不用 1.3，也不用 336。</summary>
     private const float RoundSpacingScale = 0.4f;
 
-    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧一条臂长处，不是一个直径。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
+    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧三条臂长处。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
 
     /// <summary>
@@ -132,8 +132,8 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// 1.245 is the last thousandth under that cap (arm 240.472, top overlap 6.178). The sprite's inner
     /// edge is then 37.928, 0.072 short of the top soul's inner edge at 38, so the sprite no longer
     /// contains that soul. The hitbox still does. 1.246 asks for 240.665 and the helper clamps it to
-    /// the 6 px floor. The pivot stays on the mid-axis. The gap between the two pivots stays one arm —
-    /// this widened radius — not two arms, and the circles stay overlapping rather than tangent.
+    /// the 6 px floor. The pivot stays on the mid-axis. This scale is only the neighbor gap.
+    /// The pivot pitch is <see cref="LineStationPitchArms"/> and does not move when this stops at the hug floor.
     /// </summary>
     private const float LineNeighborSpacingScale = 1.245f;
 
@@ -147,6 +147,29 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
     private const float LineCoveragePadPx = 1f;
+
+    /// <summary>
+    /// Open rim between two different portions, in line-arm lengths.
+    /// Measured between swept circles, not between neighbors on one line.
+    /// 0 would set those circles tangent, so a star of each portion can sit on the same point.
+    /// 1 leaves one arm of air. On the nominal interior that arm is 240.472, so the sprite
+    /// daylight at closest approach is 240.472 − 78 = 162.472, just over two 78 px sprites.
+    /// Stations ① and ② spend it as <see cref="LineStationPitchArms"/>. The line pair and the
+    /// nearest orbit group spend the same rim; the orbit depth is folded into the scroll step.
+    /// The three orbit groups cannot spend a full arm without crossing
+    /// <see cref="OrbitColinearSpanFraction"/>. Their base is <see cref="OrbitGroupSideRadii"/>.
+    /// The arm and <see cref="LineOmega"/> stay put, so the outer tip's linear speed does not change.
+    /// </summary>
+    private const float PortionRimGapArms = 1f;
+
+    /// <summary>
+    /// Pivot pitch of stations ① and ②, in outer-radius units.
+    /// Two units are the two swept radii. The rest is <see cref="PortionRimGapArms"/> of open rim.
+    /// 1, the previous pitch, parks each outer star on the other pivot (sprite daylight −78).
+    /// 2 makes the outer circles tangent (sprite daylight −78, the sprites can occupy one point).
+    /// 3 leaves the open rim above. Nominal float32 pitch is 721.415. Neighbor spacing is not this number.
+    /// </summary>
+    private const float LineStationPitchArms = 2f + PortionRimGapArms;
 
     /// <summary>
     /// Angular rate of one orbit group, before the mid-band speed scales and before the per-group sign.
@@ -171,22 +194,26 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>
     /// Distance between the top-left and top-right orbit centers, in orbit radii.
-    /// The bottom group sits on the midpoint, so each top group is 3.1 radii out from the station.
+    /// The bottom group sits on the midpoint, so each top group is half of this out from the station.
     /// One radius piled the three rings together. Four radii still let a top group's star sprite
     /// overlap the bottom group's star at closest approach (about 11 px). 5.5 leaves 60.648 px of
     /// sprite daylight on that pair, less than one 78 px star, so the two still read as one clump.
-    /// The open target is one sprite plus one soul hitbox (78 + 16 = 94 px) of daylight between
-    /// those sprites at closest approach. That needs at least 6.161 radii. 6.1 only reaches 90.873.
-    /// 6.2 reaches 95.980, with 127.231 px between the horizontal projections. Vertical span / base
-    /// is 0.264, and the span sits 9.691 px above the near-colinear product. 6.5 would pass that
-    /// bar by only 1.016 px. Vertical depth is separate and is not scaled.
+    /// 6.2 reaches 95.980 (one sprite plus one soul hitbox is 94) and 127.231 px between the
+    /// horizontal projections. Playtest still crowds that pair. Vertical depth is the hug depth
+    /// and is not scaled, so the base stops at <see cref="OrbitColinearSpanFraction"/>.
+    /// 6.5 is the last tenth that stays above the bar: vertical span 188.971, base 751.820,
+    /// span − base×0.25 = 1.016. The check is strict, so the nominal interior does not warn.
+    /// Closest top-to-bottom star centers are 189.406 apart, 111.406 px of sprite daylight
+    /// (was 95.980). The swept circles' horizontal projections are 144.581 px apart (was 127.231).
+    /// 6.54 crosses the bar. A full line-arm of rim does not fit on this base.
     /// </summary>
-    private const float OrbitGroupSideRadii = 6.2f;
+    private const float OrbitGroupSideRadii = 6.5f;
 
     /// <summary>
     /// Vertical span / base below this reads as nearly colinear.
     /// The retired flattened rise was about 25 px on a 347 px step (about 0.07), and that layout
-    /// still falls under this bar. A 6.2-radius base on the nominal interior is about 0.264.
+    /// still falls under this bar. A 6.5-radius base on the nominal interior is about 0.251,
+    /// 1.016 px above this bar. Depth is not reduced to buy a wider base.
     /// </summary>
     private const float OrbitColinearSpanFraction = 0.25f;
 
@@ -432,7 +459,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             var band = ComputeClearBand(bounds.Size.Y);
             var line = ComputeSpinLine(bounds, band);
-            // ①② pivots are one arm apart. Not two arms, and not an externally tangent pair of circles.
+            // ①② pivots are LineStationPitchArms apart: two swept radii plus one arm of open rim.
             var secondX = _pairAnchorX + line.StationSeparation;
             if (!line.CoversClearBand || !line.CoversWalkable || !line.UprightHugOverlaps)
             {
@@ -455,7 +482,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             {
                 var pad = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
                     + DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx;
-                var afterLine = Mathf.Max(round, line.OuterRadius + orbit.LeftReach + pad);
+                var afterLine = LineOrbitStationStep(round, pad, line, orbit);
                 var orbitX = secondX + afterLine;
                 SpawnOrbitGroups(orbitX, bounds, line.AxisY, orbit);
                 var beforeBelt = Mathf.Max(round, orbit.RightReach + pad);
@@ -595,7 +622,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// half-length <see cref="SpinLineCoverage.OuterRadius"/> sweeps center Y
         /// [<see cref="SpinLineCoverage.CenterTop"/>, <see cref="SpinLineCoverage.CenterBottom"/>],
         /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm.
-        /// ② sits one arm to the right of ①. That gap is not two arms, and the outer circles are not tangent.
+        /// ② sits <see cref="LineStationPitchArms"/> arms to the right of ①. The neighbor gap stays one arm.
         /// </summary>
         private readonly struct SpinLineCoverage
         {
@@ -603,7 +630,10 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             internal float Spacing { get; init; }
 
-            /// <summary>Distance between the two pivots. One arm, equal to <see cref="OuterRadius"/>.</summary>
+            /// <summary>
+            /// Distance between the two pivots. <see cref="LineStationPitchArms"/> times
+            /// <see cref="OuterRadius"/>. The neighbor gap stays one arm.
+            /// </summary>
             internal float StationSeparation { get; init; }
 
             internal float AxisY { get; init; }
@@ -648,16 +678,15 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <see cref="LineNeighborSpacingScale"/>. Evaluated in float32:
         /// clear band [107, 371.8], soul hitbox union [22, 460.8], shortest sweep 193.150,
         /// widened arm 240.472, spacing 240.472 (one step each side, three stars),
-        /// pivot gap 240.472 (one arm; two arms would be 480.944).
+        /// pivot gap 721.415 (three arms: two swept radii plus one arm of open rim).
         /// Center sweep [−1.072, 479.872] covers the clear band.
         /// Hit sweep [−30.322, 509.122] covers the clamped soul.
         /// The upright window ends at 230.650. This arm is 9.822 past it, so the outer hitbox no longer
         /// fully contains the soul. It still overlaps the top soul [22, 38] by 6.178 px and the bottom
         /// soul [444.8, 460.8] by 10.178 px, both above <see cref="LineHugOverlapPx"/>. The 78 px sprite's
         /// inner edge is at 37.928, 0.072 short of the top soul, so the sprite no longer contains it.
-        /// The next thousandth clamps to the 6 px floor. The pivot gap equals this arm. The outer circles
-        /// overlap; they are not placed tangent. Still three stars. A shorter live box runs the same
-        /// helper and stops at the overlap limit instead of opening a hole.
+        /// The next thousandth clamps to the 6 px floor. The pivot gap is not this arm. Still three stars.
+        /// A shorter live box runs the same helper and stops at the overlap limit instead of opening a hole.
         /// </summary>
         private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
@@ -717,7 +746,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             {
                 OuterRadius = radius,
                 Spacing = radius / steps,
-                StationSeparation = radius,
+                StationSeparation = radius * LineStationPitchArms,
                 AxisY = axisY,
                 CenterTop = centerTop,
                 CenterBottom = centerBottom,
@@ -935,7 +964,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <summary>
         /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
         /// so that one circle's star centers would stay inside the band. The orange frame does not
-        /// hit that clamp. The base between the two top centers is 6.2 radii.
+        /// hit that clamp. The base between the two top centers is 6.5 radii.
         /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so a
         /// top group's upper star and the bottom group's lower star each contain the clamped soul.
         /// Widening the base does not reduce that depth. Putting the centroid back on the axis would
@@ -943,13 +972,13 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// The retired right-pointing layout (high and low sharing an X, side group on the axis)
         /// is not this triangle.
         /// Nominal float32 (interior 478.8, axis 239.4): radius 115.665, depth 94.485, vertical span
-        /// 188.971, base 717.121. Offsets from the station on the axis:
-        /// top-left (−358.560, 144.915), top-right (358.560, 144.915), bottom (0, 333.885).
+        /// 188.971, base 751.820. Offsets from the station on the axis:
+        /// top-left (−375.910, 144.915), top-right (375.910, 144.915), bottom (0, 333.885).
         /// Centroid (0, 207.905), depth/3 above the axis. Top apex star center Y 29.25, bottom apex
         /// star center Y 449.55. Those centers sit inside the top soul [22, 38] and the bottom soul
-        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.264,
-        /// above the near-colinear bar of 0.25. Closest top-to-bottom centers are 405.309 apart,
-        /// which is 95.980 px of sprite daylight.
+        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.251,
+        /// above the near-colinear bar of 0.25 by 1.016 px. Closest top-to-bottom centers are 420.736
+        /// apart, which is 111.406 px of sprite daylight. The chord inside one group is unchanged.
         /// </summary>
         private static OrbitTrioLayout ComputeOrbitTrio(Rect2 bounds, ClearBand band, float axisY)
         {
@@ -1000,6 +1029,29 @@ internal static class DanmakuCeremonialBeastCryPattern
                 CoversTopHug = coversTop,
                 CoversBottomHug = coversBottom,
             };
+        }
+
+        /// <summary>
+        /// Along-scroll distance from station ②'s pivot to station ③'s centroid.
+        /// The nearest orbit center is the top-left group, one <see cref="OrbitTrioLayout.Depth"/>
+        /// above the pivot. Center distance to that group is the line arm, plus the orbit radius,
+        /// plus <see cref="PortionRimGapArms"/> of line arm. Nominal float32: depth 94.485,
+        /// center distance 596.608, along-scroll dx 589.079. The tight clearance before this rim
+        /// was line arm + orbit radius + pad = 474.136, so the extra is 114.942. Sprite daylight
+        /// at closest approach is 162.472 (was 49.323). The extra sits outside the 0.4-outer-width
+        /// floor. A wide frame keeps that extra, then gives back the half-base growth from 6.2 to 6.5
+        /// (17.350). The nearest-center dx is still wider by 97.593. Conveyor ④ still uses the
+        /// swept reach plus the same pad, with no extra rim.
+        /// </summary>
+        private static float LineOrbitStationStep(float round, float pad, SpinLineCoverage line, OrbitTrioLayout orbit)
+        {
+            var rim = line.OuterRadius * PortionRimGapArms;
+            var minDist = line.OuterRadius + orbit.Radius + rim;
+            var under = minDist * minDist - orbit.Depth * orbit.Depth;
+            var dx = under > 0f ? Mathf.Sqrt(under) : 0f;
+            var tightNearest = line.OuterRadius + orbit.Radius + pad;
+            var extra = Mathf.Max(0f, dx - tightNearest);
+            return Mathf.Max(round, line.OuterRadius + orbit.LeftReach + pad) + extra;
         }
 
         private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale, float omegaSign)
