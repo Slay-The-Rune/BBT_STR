@@ -15,10 +15,10 @@ namespace BBT_STR.Combat.Patterns;
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
 /// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组相同公转，④ 向上传送，⑤ 向下传送。鹿在最右。
 /// ① 三颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
-/// 相邻两颗比刚好盖住贴边的最短臂再疏一截，仍是三颗，不回到五颗密墙。
+/// 相邻间距是最短贴边臂的 1.24 倍，仍是三颗，不回到五颗密墙。竖直过魂时外端星仍压住贴顶贴底。
 /// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
 /// ③ 三组相同的逆时针公转。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距仍是四倍半径，下组在它们的水平中点。
+/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是五点五倍半径，下组在它们的水平中点。
 /// 上两组同高，下组在中轴下方同样的深度。几何中心的 X 在站位上；Y 比中轴高三分之一深度，因为贴顶贴底都要用满这段深度，圆心不能再压回中轴。
 /// 竖直跨度仍用尽圆外的内高，拉宽不压扁。贴顶贴底都会被扫到。
 /// 每组起势是尖朝上的小三角（正上、左下、右下）。那是三颗星共用公转相位 π/2 的同一快照，不是另写的出生偏移，顶星也不另放大。
@@ -124,13 +124,22 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>
     /// Neighbor gap on a three-star line, as a multiple of the shortest arm that still sweeps the hug.
     /// Slots are −1, 0, and +1, so this multiple is the distance from the pivot to each outer star.
-    /// 1 leaves the stars on that shortest arm (they read as tight). A little above 1 opens the lane
-    /// between neighbors without going back to a five-star wall. The product is clamped to the
-    /// upright-pose window, so a top or bottom hug still sits inside the outer hitbox. The pivot
-    /// stays on the mid-axis. The gap between the two pivots stays one arm — this widened radius —
-    /// not two arms, and the circles stay overlapping rather than tangent.
+    /// 1 leaves the stars on that shortest arm (they read as tight). 1.15 was still tight in play.
+    /// 1.24 is the last step whose upright 78 px sprite still covers a soul clamped to the top or bottom.
+    /// Past that the straight-up star slides off the edge and that hug becomes a hole: an X-locked soul
+    /// meets the three stars together only while the line is vertical. The hitbox still overlaps that
+    /// soul by more than <see cref="LineHugOverlapPx"/>. The pivot stays on the mid-axis. The gap between
+    /// the two pivots stays one arm — this widened radius — not two arms, and the circles stay overlapping
+    /// rather than tangent.
     /// </summary>
-    private const float LineNeighborSpacingScale = 1.15f;
+    private const float LineNeighborSpacingScale = 1.24f;
+
+    /// <summary>
+    /// Upright hitbox overlap with a soul clamped to the top or bottom, in pixels.
+    /// Full containment ends at the pose window. This is the overlap that still kills that hug
+    /// after the arm grows past the window. The 1.24 arm clears it without dropping the sprite off the soul.
+    /// </summary>
+    private const float LineHugOverlapPx = 6f;
 
     /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
     private const float LineCoveragePadPx = 1f;
@@ -144,12 +153,21 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>
     /// Distance between the top-left and top-right orbit centers, in orbit radii.
-    /// The bottom group sits on the midpoint, so each top group is two radii out from the station.
+    /// The bottom group sits on the midpoint, so each top group is 2.75 radii out from the station.
     /// One radius piled the three rings together. Three radii left about one radius of open
-    /// space and still read as crowded. Four radii leaves about two radii of open space
-    /// between the top groups. Vertical depth is separate and is not scaled.
+    /// space and still read as crowded. Four radii still let a top group's star sprite overlap the
+    /// bottom group's star at closest approach (about 11 px). 5.5 leaves about 61 px of sprite
+    /// daylight on that pair, and about 87 px between their horizontal projections.
+    /// Vertical depth is separate and is not scaled.
     /// </summary>
-    private const float OrbitGroupSideRadii = 4f;
+    private const float OrbitGroupSideRadii = 5.5f;
+
+    /// <summary>
+    /// Vertical span / base below this reads as nearly colinear.
+    /// The retired flattened rise was about 25 px on a 347 px step (about 0.07), and that layout
+    /// still falls under this bar. A 5.5-radius base on the nominal interior is about 0.297.
+    /// </summary>
+    private const float OrbitColinearSpanFraction = 0.25f;
 
     /// <summary>
     /// 边框星最大半径。净空带用它把普通中带圆心和边框错开。
@@ -395,12 +413,13 @@ internal static class DanmakuCeremonialBeastCryPattern
             var line = ComputeSpinLine(bounds, band);
             // ①② pivots are one arm apart. Not two arms, and not an externally tangent pair of circles.
             var secondX = _pairAnchorX + line.StationSeparation;
-            if (!line.CoversClearBand || !line.CoversWalkable)
+            if (!line.CoversClearBand || !line.CoversWalkable || !line.UprightHugOverlaps)
             {
                 GD.PushWarning(
                     "BBT cry 62 spin line missed Y coverage "
                     + $"(clear {line.CoversClearBand}, walk {line.CoversWalkable}, "
-                    + $"vertical {line.VerticalPoseContainsExtremes}, radius {line.OuterRadius:0.###}, "
+                    + $"vertical {line.VerticalPoseContainsExtremes}, "
+                    + $"hug {line.UprightHugOverlaps}, radius {line.OuterRadius:0.###}, "
                     + $"pivot gap {line.StationSeparation:0.###}).");
             }
 
@@ -589,10 +608,17 @@ internal static class DanmakuCeremonialBeastCryPattern
             internal bool CoversWalkable { get; init; }
 
             /// <summary>
-            /// Straight up and down, the outer star's hitbox contains the clamped soul at that end.
-            /// A much longer arm would lift that pose off the hug even though tilted phases still cross it.
+            /// Straight up and down, the outer star's hitbox fully contains the clamped soul at that end.
+            /// False once the arm passes the upright window. <see cref="UprightHugOverlaps"/> is the
+            /// weaker check that the same pose still hits that soul.
             /// </summary>
             internal bool VerticalPoseContainsExtremes { get; init; }
+
+            /// <summary>
+            /// Straight up and down, the outer hitbox overlaps a soul clamped to that edge by at least
+            /// <see cref="LineHugOverlapPx"/>.
+            /// </summary>
+            internal bool UprightHugOverlaps { get; init; }
         }
 
         /// <summary>
@@ -600,14 +626,17 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// hit sweep, which is longer than the clear band, plus one pixel, then
         /// <see cref="LineNeighborSpacingScale"/>. Evaluated in float32:
         /// clear band [107, 371.8], soul hitbox union [22, 460.8], shortest sweep 193.150,
-        /// widened arm 222.123, spacing 222.123 (one step each side, three stars),
-        /// pivot gap 222.123 (one arm; two arms would be 444.245).
-        /// Center sweep [17.277, 461.523] covers the clear band.
-        /// Hit sweep [−11.973, 490.773] covers the clamped soul. Straight up and down, those outer hitboxes
-        /// also contain the top soul [22, 38] and the bottom soul [444.8, 460.8]. The pose window ends
-        /// at 230.650; the widened arm stays 8.527 inside it, so the hug is not a tangent touch.
-        /// The pivot gap equals this arm. The outer circles overlap; they are not placed tangent.
-        /// Still three stars. A shorter live box runs the same helper and does not grow past the pose window.
+        /// widened arm 239.506, spacing 239.506 (one step each side, three stars),
+        /// pivot gap 239.506 (one arm; two arms would be 479.012).
+        /// Center sweep [−0.106, 478.906] covers the clear band.
+        /// Hit sweep [−29.356, 508.156] covers the clamped soul.
+        /// The upright window ends at 230.650. This arm is 8.856 past it, so the outer hitbox no longer
+        /// fully contains the soul. It still overlaps the top soul [22, 38] by 7.144 px and the bottom
+        /// soul [444.8, 460.8] by 11.144 px, both above <see cref="LineHugOverlapPx"/>. The 78 px sprite
+        /// still covers both souls (top sprite ends at 38.894). The next hundredth of scale puts the
+        /// sprite past the top soul. The pivot gap equals this arm. The outer circles overlap; they are
+        /// not placed tangent. Still three stars. A shorter live box runs the same helper and stops at
+        /// the overlap limit instead of opening a hole.
         /// </summary>
         private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
@@ -630,15 +659,18 @@ internal static class DanmakuCeremonialBeastCryPattern
             var radiusForWalk = Mathf.Max(axisY - walkTop - hitHalf, walkBottom - axisY - hitHalf);
             var sweep = Mathf.Max(0f, Mathf.Max(radiusForClear, radiusForWalk)) + LineCoveragePadPx;
 
-            // Three slots: the neighbor gap is this radius. Open it past the shortest sweep.
-            // Past poseMax the straight-up star has slid beyond the hug. When the window can still
-            // hold the unpadded sweep, stop there. The pad may be eaten; the sweep itself is not shortened.
+            // Three slots: the neighbor gap is this radius. The scale opens it past the shortest sweep.
+            // Full containment ends at poseMax. Stop instead at the overlap that still hits a hugged soul,
+            // which is as far as the upright sprite can go and still cover that soul.
             var radius = sweep * LineNeighborSpacingScale;
             var poseMax = Mathf.Min(
                 axisY - walkTop - soulH + hitHalf,
                 walkBottom - soulH - axisY + hitHalf);
-            if (poseMax >= sweep - LineCoveragePadPx && radius > poseMax)
-                radius = poseMax;
+            var hugLimit = Mathf.Min(
+                axisY - walkTop + hitHalf - LineHugOverlapPx,
+                walkBottom - LineHugOverlapPx - axisY + hitHalf);
+            if (hugLimit >= sweep - LineCoveragePadPx && radius > hugLimit)
+                radius = hugLimit;
 
             var steps = (LineStarCount - 1) / 2;
             if (steps < 1)
@@ -654,6 +686,12 @@ internal static class DanmakuCeremonialBeastCryPattern
             var poseContains = radius <= poseMax + slack
                 && centerTop + hitHalf >= walkTop + soulH - slack
                 && centerBottom - hitHalf <= walkBottom - soulH + slack;
+            // Overlap of the upright outer hitbox with the soul clamped to that edge.
+            var topOverlap = Mathf.Min(centerTop + hitHalf, walkTop + soulH) - Mathf.Max(centerTop - hitHalf, walkTop);
+            var bottomOverlap = Mathf.Min(centerBottom + hitHalf, walkBottom)
+                - Mathf.Max(centerBottom - hitHalf, walkBottom - soulH);
+            var hugOverlaps = topOverlap >= LineHugOverlapPx - slack
+                && bottomOverlap >= LineHugOverlapPx - slack;
             return new SpinLineCoverage
             {
                 OuterRadius = radius,
@@ -671,6 +709,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 CoversClearBand = coversClear,
                 CoversWalkable = coversWalk,
                 VerticalPoseContainsExtremes = poseContains && coversWalk,
+                UprightHugOverlaps = hugOverlaps && coversWalk,
             };
         }
 
@@ -699,7 +738,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// Slots −1, 0, +1. Slot 0 is the pivot. The negative slot takes phase +π so it stays opposite
         /// the positive slot. Clockwise stores a negative angular rate. The pivot has radius 0 and does
         /// not leave the axis. The shared phase is chosen so the line is vertical when the pivot reaches
-        /// the soul at idle scroll. That is the moment a top or bottom hug sits inside the outer stars.
+        /// the soul at idle scroll. That is the moment a top or bottom hug meets the outer stars.
         /// A dash changes the scroll and can walk the crossing off that pose.
         /// </summary>
         private void SpawnSpinLine(DanmakuCeremonialBeastCryStarKind kind, float x, SpinLineCoverage line)
@@ -804,7 +843,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             var verticalSpan = bottom.Y - topLeft.Y;
             // Flat when the altitude is a small fraction of the base. The retired
             // upper-left / upper-right rise was about 25 px on a 347 px step.
-            if (layout.Side > 1f && verticalSpan < layout.Side * 0.35f)
+            if (layout.Side > 1f && verticalSpan < layout.Side * OrbitColinearSpanFraction)
             {
                 GD.PushWarning(
                     "BBT cry 62 orbit centers are still nearly colinear "
@@ -871,7 +910,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <summary>
         /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
         /// so that one circle's star centers would stay inside the band. The orange frame does not
-        /// hit that clamp. The base between the two top centers is four radii.
+        /// hit that clamp. The base between the two top centers is 5.5 radii.
         /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so a
         /// top group's upper star and the bottom group's lower star each contain the clamped soul.
         /// Widening the base does not reduce that depth. Putting the centroid back on the axis would
@@ -879,12 +918,12 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// The retired right-pointing layout (high and low sharing an X, side group on the axis)
         /// is not this triangle.
         /// Nominal float32 (interior 478.8, axis 239.4): radius 115.665, depth 94.485, vertical span
-        /// 188.971, base 462.659. Offsets from the station on the axis:
-        /// top-left (−231.329, 144.915), top-right (231.329, 144.915), bottom (0, 333.885).
+        /// 188.971, base 636.156. Offsets from the station on the axis:
+        /// top-left (−318.078, 144.915), top-right (318.078, 144.915), bottom (0, 333.885).
         /// Centroid (0, 207.905), depth/3 above the axis. Top apex star center Y 29.25, bottom apex
         /// star center Y 449.55. Those centers sit inside the top soul [22, 38] and the bottom soul
-        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.408,
-        /// above the near-colinear bar of 0.35.
+        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.297,
+        /// above the near-colinear bar of 0.25.
         /// </summary>
         private static OrbitTrioLayout ComputeOrbitTrio(Rect2 bounds, ClearBand band, float axisY)
         {
