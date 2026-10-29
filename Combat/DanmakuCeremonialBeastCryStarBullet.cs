@@ -120,7 +120,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     /// <summary>
     /// Playtest after PR#31: bullet motion feels about 30% slower than the installed 3× Y rate.
     /// Multiplies self-spin. Folded into <see cref="MidBandYSpeedScale"/> for the spinning lines, the orbit, and the conveyors.
-    /// FakeCam X follow, deer contact, and rewind stay at 1×.
+    /// FakeCam X follow, deer contact, and rewind stay at 1× relative to this factor.
+    /// <see cref="MidBandPaceScale"/> is a later nudge and is not folded in here, so it does not slow self-spin or conveyor vertical.
     /// </summary>
     internal const float BulletMotionScale = 0.7f;
 
@@ -139,7 +140,21 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     /// </summary>
     internal const float NonConveyorMotionScale = 0.85f;
 
-    /// <summary>Conveyor ④⑤ vertical rate, on top of <see cref="MidBandYSpeedScale"/>. Not combined with the 0.85.</summary>
+    /// <summary>
+    /// Another −12% on mid-band pace, after the 0.85 nudge. 0.88, not a new motion system.
+    /// The cry pattern multiplies the idle camera base by this, so the spinning lines, the orbits,
+    /// conveyors ④⑤, and the deer share one slower horizontal scroll and the formation stays locked.
+    /// Line and orbit path scale take it too, so their angular rate slows with that scroll and the
+    /// vertical-crossing pose does not walk off. Conveyor vertical does not take it.
+    /// Self-spin stays on <see cref="BulletMotionScale"/> only.
+    /// Float32 at 0.88: camera base −14.08 DR/logic frame, idle scroll 844.8 px/s (was −16 and 960).
+    /// Line angular rate 2.19912 rad/s. Nominal outer tip (arm 240.472) 528.827 px/s (was 600.940).
+    /// Orbit angular rate after the 1.56 radius compensation is 1.40969 rad/s; along-track stays
+    /// baseRadius × 2.19912. Conveyor vertical stays 262.5 px/s. Conveyor horizontal idle is 844.8 px/s.
+    /// </summary>
+    internal const float MidBandPaceScale = 0.88f;
+
+    /// <summary>Conveyor ④⑤ vertical rate, on top of <see cref="MidBandYSpeedScale"/>. Not combined with the 0.85 or <see cref="MidBandPaceScale"/>.</summary>
     internal const float ConveyorSpeedScale = 1.25f;
 
     /// <summary>
@@ -285,8 +300,9 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         else if (rt.OrbitRadius > 0f
             && (SpinsAsLine(rt.Kind) || rt.Kind == DanmakuCeremonialBeastCryStarKind.Orbit))
         {
-            // Along-track rate is PathSpeedScale. A line uses 0.85 on one angle shared by all three stars.
-            // An orbit uses 0.85 compensated by the radius growth, so the larger circle is not faster.
+            // Along-track rate is PathSpeedScale. A line uses 0.85 × pace on one angle shared by all three stars.
+            // An orbit uses that product compensated by the radius growth, so the larger circle is not faster.
+            // Conveyors do not take the pace here; their horizontal slowdown is the paced camera in camDx.
             // FakeCam stays in camDx and is not part of this angle.
             // Screen Y grows downward. Positive omega moves from +X toward up, counter-clockwise.
             // Station ① stores a negative omega, which is clockwise. The two top orbit groups do too.

@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -34,6 +35,9 @@ namespace BBT_STR.Combat.Patterns;
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
+/// 中带水平滚屏和直线、公转的角速度再乘 <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/>（0.88）。传送带只慢水平，纵向仍是 1.25。
+/// 尖啸挂在被抬起的身体上，和鹿同一层一起走，不留在 CombatVfxContainer 的旧中心点。
+/// 特写里三层声波各把魂往左轻推一下，回头时清掉。
 /// 战斗框保持平放。擦弹环跟着尖头，0 和 π 不交换判定轴。
 /// 回卷后越过开场 ① 的 X 结束。结算只上耳鸣，不再打第二下 8。
 /// </summary>
@@ -101,7 +105,8 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>
     /// Angular rate of a three-star line, before the mid-band speed scales.
     /// Positive is counter-clockwise. Station ① negates it. The three stars share it, so the line stays straight.
-    /// Was 1.55. Stays 1.40 with <see cref="OrbitOmega"/>. The idle-crossing phase lead reads this same value.
+    /// Was 1.55. Stays 1.40 with <see cref="OrbitOmega"/>. <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/> multiplies on top and does not replace this.
+    /// The idle-crossing phase lead reads this same value, times that pace scale.
     /// <see cref="LineNeighborSpacingScale"/> lengthens the arm, so the outer tip's linear speed rises;
     /// this rate is not reduced to cancel that.
     /// </summary>
@@ -175,7 +180,8 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// Angular rate of one orbit group, before the mid-band speed scales and before the per-group sign.
     /// Positive is counter-clockwise. <see cref="PathScale"/> then divides by the radius growth,
     /// so the larger circle is not a faster spin. Was 1.55, nudged to 1.40 with <see cref="LineOmega"/>.
-    /// The magnitude stays 1.40. Direction is <see cref="OrbitTopLeftOmegaSign"/> and the two siblings.
+    /// The magnitude stays 1.40. <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/> multiplies on top.
+    /// Direction is <see cref="OrbitTopLeftOmegaSign"/> and the two siblings.
     /// </summary>
     private const float OrbitOmega = 1.40f;
 
@@ -216,6 +222,37 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// 1.016 px above this bar. Depth is not reduced to buy a wider base.
     /// </summary>
     private const float OrbitColinearSpanFraction = 0.25f;
+
+    /// <summary>
+    /// Idle camera for this pattern. <see cref="DanmakuOrangeSoulGameplay.CameraBaseDr"/> stays −16
+    /// so cleanup can put it back. Rewind flips this paced value, not the unpaced −16, or the
+    /// rewind would outrun the approach. Float32: −14.08 DR/logic frame, 844.8 px/s.
+    /// </summary>
+    private static float PacedCameraBaseDr =>
+        DanmakuOrangeSoulGameplay.CameraBaseDr * DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale;
+
+    /// <summary>
+    /// One leftward step per roar-wave layer, in soul-node pixels. Negative is left.
+    /// Three steps stack. Each eases on its own beat. Tension, not a knockback:
+    /// a plow kick is 28 px, and the old roar shove of 96 was rejected.
+    /// </summary>
+    private const float WaveNudgePx = -5f;
+
+    /// <summary>How long one step takes to arrive. Short enough that the three beats stay separate.</summary>
+    private const float WaveNudgeEaseSec = 0.07f;
+
+    /// <summary>
+    /// Seconds after the roar. The scream is one effect with three visible layers
+    /// (polar ring, streaks, distortion), not three timed particle bursts, so these are the keys.
+    /// Decel is 0.36 s and the turn ends at 1.08 s. Rewind clears the shift.
+    /// </summary>
+    private const float WaveNudgeInnerSec = 0.12f;
+
+    /// <summary>Second wave layer. Starts after the inner step has settled.</summary>
+    private const float WaveNudgeMiddleSec = 0.40f;
+
+    /// <summary>Third wave layer. Settles before the close-up ends.</summary>
+    private const float WaveNudgeOuterSec = 0.68f;
 
     /// <summary>
     /// 边框星最大半径。净空带用它把普通中带圆心和边框错开。
@@ -350,6 +387,9 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private float _rewindBase;
 
+        /// <summary>Seconds since the roar. Negative means the close-up nudges are off.</summary>
+        private float _roarTime = -1f;
+
         private bool _pairAhead;
 
         private DanmakuScreenDim? _dim;
@@ -426,7 +466,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulScroll.Alpha = 1f;
             _soul.ScriptedMotion = false;
             // chargetype 默认就是 1，X 锁在框的固定比例上。基础速度为负：世界向左。尖头朝右。
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
+            DanmakuOrangeSoulGameplay.SetCameraBaseDr(PacedCameraBaseDr);
             DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
             Face(0f);
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
@@ -553,6 +593,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
             DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
             Face(0f);
+            ClearWaveNudges();
             if (GodotObject.IsInstanceValid(_soul.Node))
                 _soul.GrazeAppear.SetHoldFrame(false);
             DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
@@ -822,9 +863,10 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Idle scroll is |base camera| × 30 logic frames × pixel scale (960 px/s at the normal −16).
-        /// Star angle uses the same world-time scale as that step, so the travel angle is
-        /// ω × pixels / 960 with ω = line rate × mid-band scale × 0.85.
+        /// Idle scroll is |paced camera| × 30 logic frames × pixel scale.
+        /// At pace 0.88 that is 844.8 px/s (camera −14.08 DR/frame), not the unpaced 960.
+        /// Star angle uses the same world-time scale and the same pace factor, so the travel
+        /// angle is unchanged from the 0.85-only pose: both the scroll and ω are ×0.88.
         /// The drawn pose trails that integral by ω / <see cref="DanmakuCeremonialBeastCryStarBullet.PoseEaseRate"/>.
         /// The spawn phase leads by that lag, so the picture is vertical at the crossing.
         /// Clockwise integrates the negated rate and therefore leads π/2 instead of lagging it.
@@ -833,7 +875,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         {
             var soulX = _soul.GetHitbox().GetCenter().X;
             var pixels = stationX - soulX;
-            var scroll = Mathf.Abs(DanmakuOrangeSoulGameplay.CameraBaseDr)
+            var scroll = Mathf.Abs(PacedCameraBaseDr)
                 * DanmakuOrangeSoulGameplay.LogicFps
                 * PixelScale;
             if (scroll < 1f)
@@ -841,7 +883,8 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             var omega = LineOmega
                 * DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale
-                * DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+                * DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale
+                * DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale;
             var advance = omega * (pixels / scroll);
             var ease = DanmakuCeremonialBeastCryStarBullet.PoseEaseRate;
             var lag = ease > 1f ? omega / ease : 0f;
@@ -1145,10 +1188,10 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Along-track rate. The spinning lines use 0.85 on the shared angle and are not divided by arm length.
-        /// The orbit uses that 0.85 times <paramref name="baseRadius"/> / <paramref name="radius"/>,
-        /// so a larger circle keeps the same along-track speed. Conveyors use 1.25 and do not take the 0.85.
-        /// Self-spin is outside this number.
+        /// Along-track rate. The spinning lines use 0.85 × pace on the shared angle and are not divided by arm length.
+        /// The orbit uses that product times <paramref name="baseRadius"/> / <paramref name="radius"/>,
+        /// so a larger circle keeps the same along-track speed. Conveyors use 1.25 and do not take the 0.85 or the pace.
+        /// Self-spin is outside this number. Horizontal scroll is the paced camera, not a second factor here.
         /// </summary>
         private static float PathScale(
             DanmakuCeremonialBeastCryStarKind kind,
@@ -1158,7 +1201,8 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (kind == DanmakuCeremonialBeastCryStarKind.Conveyor)
                 return DanmakuCeremonialBeastCryStarBullet.ConveyorSpeedScale;
 
-            var scale = DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+            var scale = DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale
+                * DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale;
             if (kind == DanmakuCeremonialBeastCryStarKind.Orbit && baseRadius > 1f && radius > 1f)
                 scale *= baseRadius / radius;
             return scale;
@@ -1233,6 +1277,8 @@ internal static class DanmakuCeremonialBeastCryPattern
                 _closeup.Tick(center, _spotWeight);
             }
 
+            TickWaveNudges(dt);
+
             // 慢动作若在这一拍之后又写了骨骼倍率，咆哮嘴型仍拉回 1，跟尖啸同一速度。
             if (_phase == Phase.Decel || _phase == Phase.Turn)
                 HoldRoarClock();
@@ -1257,6 +1303,8 @@ internal static class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = speed;
             Face(0f);
             _prompt?.Retire();
+            _roarTime = 0f;
+            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
             PlayRoar();
         }
 
@@ -1302,9 +1350,11 @@ internal static class DanmakuCeremonialBeastCryPattern
         {
             _phase = Phase.RewindAccel;
             _phaseFrames = 0f;
+            ClearWaveNudges();
             DanmakuOrangeSoulGameplay.SetForwardSign(1f);
             Face(Mathf.Pi);
-            _rewindBase = -DanmakuOrangeSoulGameplay.CameraBaseDr;
+            // Flip the paced base. Negating the unpaced −16 would rewind faster than the approach.
+            _rewindBase = -PacedCameraBaseDr;
             DanmakuOrangeSoulGameplay.SetCameraBaseDr(_rewindBase);
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = 0f;
             if (GodotObject.IsInstanceValid(_arena.Node))
@@ -1352,7 +1402,61 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             HoldRoarClock();
             SfxCmd.Play(RoarSfx);
+            PlayRoarWave(beast);
+        }
+
+        /// <summary>
+        /// <c>VfxCmd.PlayOnCreatureCenter</c> parents <c>vfx/vfx_scream</c> into CombatVfxContainer
+        /// at CenterPos. That marker does not follow <c>Place</c>, and the container sits under the dim,
+        /// so the rings leave the body and read as another layer. Mount on the lifted sprite instead.
+        /// The container spawn remains only when that mount fails.
+        /// </summary>
+        private void PlayRoarWave(CeremonialBeast beast)
+        {
+            var wave = NScreamVfx.Create(Vector2.Zero);
+            if (wave != null && _rig != null && _rig.TryMountCryWave(wave))
+                return;
+
+            if (wave != null && GodotObject.IsInstanceValid(wave) && wave.GetParent() == null)
+                wave.QueueFree();
+
             VfxCmd.PlayOnCreatureCenter(beast.Creature, "vfx/vfx_scream");
+        }
+
+        /// <summary>
+        /// Three stacked leftward steps, one per roar-wave layer. Each beat eases on its own.
+        /// They run only through the close-up. Rewind and cleanup clear the shift so dodging
+        /// uses the locked X again.
+        /// </summary>
+        private void TickWaveNudges(float dt)
+        {
+            if (_roarTime < 0f)
+                return;
+
+            if (_phase != Phase.Decel && _phase != Phase.Turn)
+                return;
+
+            _roarTime += dt;
+            var shift = WaveStep(_roarTime, WaveNudgeInnerSec)
+                + WaveStep(_roarTime, WaveNudgeMiddleSec)
+                + WaveStep(_roarTime, WaveNudgeOuterSec);
+            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, shift);
+        }
+
+        private static float WaveStep(float time, float beat)
+        {
+            var t = time - beat;
+            if (t <= 0f || WaveNudgeEaseSec <= 0f)
+                return 0f;
+
+            var u = Mathf.Clamp(t / WaveNudgeEaseSec, 0f, 1f);
+            return WaveNudgePx * EaseOutCubic(u);
+        }
+
+        private void ClearWaveNudges()
+        {
+            _roarTime = -1f;
+            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
         }
 
         /// <summary>咆哮骨骼保持 1 倍速，跟尖啸对齐。世界滚屏仍走 <see cref="SpotlightWorldScale"/>。</summary>

@@ -67,6 +67,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
     /// <summary>这一招的开场站位。<c>Place(0, 0)</c> 回到这里。d=3 会把它挪进橙框。</summary>
     private Vector2 _homeGlobal;
 
+    /// <summary>
+    /// World offset from the body origin to CenterPos, captured before <see cref="Place"/>.
+    /// CenterPos is a sibling of the sprite, so a later read of the marker does not include the scroll.
+    /// </summary>
+    private readonly Vector2 _cryCenterOffset;
+
     private readonly int _homeZ;
 
     private readonly bool _homeZRelative;
@@ -254,6 +260,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _phantom = phantom;
         _anchorGlobal = body.GlobalPosition;
         _homeGlobal = _anchorGlobal;
+        _cryCenterOffset = phantom || !isBeast ? Vector2.Zero : CryCenterOffset(node, body);
         _homeZ = body.ZIndex;
         _homeZRelative = body.ZAsRelative;
         _homeTopLevel = body.TopLevel;
@@ -309,6 +316,32 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _boneMatrix = new float[boneNames.Length * 6];
         _srcVerts = new Vector2[DanmakuCeremonialBeastHitShape.VertexStart.Length - 1];
         _verts = new Vector2[DanmakuCeremonialBeastHitShape.PieceSource.Length];
+    }
+
+    /// <summary>
+    /// CenterPos relative to the body before any <see cref="Place"/>. A marker under the body
+    /// already follows it, so the mount reads that marker live and this offset stays zero.
+    /// </summary>
+    private static Vector2 CryCenterOffset(NCreature node, Node2D body)
+    {
+        try
+        {
+            if (!GodotObject.IsInstanceValid(node) || !GodotObject.IsInstanceValid(body))
+                return Vector2.Zero;
+
+            var marker = node.Visuals.VfxSpawnPosition;
+            if (marker == null || !GodotObject.IsInstanceValid(marker) || !marker.IsInsideTree())
+                return Vector2.Zero;
+
+            if (body.IsAncestorOf(marker))
+                return Vector2.Zero;
+
+            return marker.GlobalPosition - body.GlobalPosition;
+        }
+        catch (Exception)
+        {
+            return Vector2.Zero;
+        }
     }
 
     internal bool IsValid => GodotObject.IsInstanceValid(_node) && GodotObject.IsInstanceValid(_body);

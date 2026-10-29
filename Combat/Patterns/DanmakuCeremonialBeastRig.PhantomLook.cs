@@ -238,4 +238,57 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _node.SetAnimationTrigger("Cast");
     }
+
+    /// <summary>
+    /// Parent a roar wave to the lifted body so it scrolls with <see cref="DanmakuCeremonialBeastRig.Place"/>
+    /// and stays in that sprite's z family.
+    /// CenterPos is a sibling of the sprite. <c>Place</c> moves only the body, so a wave spawned at the
+    /// marker stays in the creature slot while the deer travels, and CombatVfxContainer draws it under the dim.
+    /// Inverse scale keeps the rings world-sized on the scaled sprite. Relative z 1 sits just in front of
+    /// the body (absolute 3012) and under the Z prompt (3024).
+    /// </summary>
+    internal bool TryMountCryWave(Node2D wave)
+    {
+        if (!IsValid || !GodotObject.IsInstanceValid(wave))
+            return false;
+
+        var target = _body.GlobalPosition + _cryCenterOffset;
+        var marker = _node.Visuals.VfxSpawnPosition;
+        if (_cryCenterOffset == Vector2.Zero
+            && marker != null
+            && GodotObject.IsInstanceValid(marker)
+            && marker.IsInsideTree()
+            && _body.IsAncestorOf(marker))
+            target = marker.GlobalPosition;
+
+        var scale = _body.GlobalScale;
+        wave.Scale = new Vector2(
+            Mathf.Abs(scale.X) < 0.0001f ? 1f : 1f / scale.X,
+            Mathf.Abs(scale.Y) < 0.0001f ? 1f : 1f / scale.Y);
+        wave.TopLevel = false;
+        wave.ZAsRelative = true;
+        wave.ZIndex = 1;
+        wave.ShowBehindParent = false;
+        if (wave.YSortEnabled)
+            wave.YSortEnabled = false;
+
+        _body.AddChildSafely(wave);
+        if (wave.GetParent() != _body)
+            return false;
+
+        // _Ready already started the particles in local space. Put the world scale and the origin
+        // back after parenting, before the frame draws, so the rings are not born at the unmoved marker
+        // or shrunk by the sprite scale.
+        wave.Scale = new Vector2(
+            Mathf.Abs(scale.X) < 0.0001f ? 1f : 1f / scale.X,
+            Mathf.Abs(scale.Y) < 0.0001f ? 1f : 1f / scale.Y);
+        wave.GlobalPosition = target;
+        wave.ZAsRelative = true;
+        wave.ZIndex = 1;
+        if (wave.ShowBehindParent)
+            wave.ShowBehindParent = false;
+        if (wave.TopLevel)
+            wave.TopLevel = false;
+        return true;
+    }
 }
