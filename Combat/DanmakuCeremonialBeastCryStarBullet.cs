@@ -8,18 +8,17 @@ namespace BBT_STR.Combat;
 /// id=62 中带的死亡粒子星。边框四芒星不是子弹，蓝锯齿这一层不存在。
 /// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Pair"/>：①，整组在战斗框水平中轴之上的右上半区。上星先向上，下星先向下，摆动不跨轴。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Opposing"/>：②，整组在水平中轴之下的右下半区，更紧的一竖对。上星先向上，下星先向下。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三组相同的逆时针公转。原组中心的左上、右上各一组，三组下移后圆心重心在水平中轴上。每组起势为上、左下、右下。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：竖直传送带。正速度向下，离开框的一侧就从对面绕回来。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，五星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条五星直线，绕中轴那颗逆时针转。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：③ 向上、④ 向下。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
 /// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
+/// 旧的上下半区对星和三组公转三角形不再生成。
 /// </summary>
 internal enum DanmakuCeremonialBeastCryStarKind
 {
-    Pair = 1,
-    Opposing = 2,
-    Orbit = 3,
+    ClockwiseLine = 1,
+    CounterClockwiseLine = 2,
     Conveyor = 4,
 }
 
@@ -56,8 +55,10 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
 
     internal float Elapsed { get; set; }
 
+    /// <summary>Distance from the line pivot. Zero keeps the mid-axis star on the pivot.</summary>
     internal float OrbitRadius { get; init; }
 
+    /// <summary>Signed angular rate before speed scales. Positive is counter-clockwise. Station ① is negative.</summary>
     internal float OrbitOmega { get; init; }
 
     internal float OrbitPhase { get; init; }
@@ -69,10 +70,10 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
     internal float LoopOffset { get; init; }
 
     /// <summary>
-    /// Extra multiplier on bob / orbit / conveyor rates, on top of <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale"/>.
-    /// Vertical pairs use 0.85. The orbit uses 0.85 times the radius compensation so along-track speed
-    /// does not rise with the larger orbit. Conveyors use 1.25 and do not take the 0.85.
-    /// Spin and FakeCam do not read this.
+    /// Extra multiplier on the line's angle and on conveyor travel, on top of
+    /// <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale"/>.
+    /// Both spinning lines use 0.85 on one shared angular rate, so the five stars stay rigid.
+    /// Conveyors use 1.25 and do not take the 0.85. Self-spin and FakeCam do not read this.
     /// </summary>
     internal float PathSpeedScale { get; init; } = 1f;
 
@@ -100,7 +101,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
     internal const float MaxDisplayHeightPx = 120f;
 
     /// <summary>
-    /// Mid-band stations ①–⑥ only: death-star 26 DR × pixel scale × <see cref="MidBandSizeScale"/> (78px).
+    /// Mid-band stations ①–④ only: death-star 26 DR × pixel scale × <see cref="MidBandSizeScale"/> (78px).
     /// Initial size before this scale is 52px. Still under <see cref="MaxDisplayHeightPx"/>, so sprite and hitbox are both 1.5×.
     /// Border stars read <see cref="MaxDisplayHeightPx"/> and are not scaled.
     /// </summary>
@@ -108,32 +109,24 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
     /// <summary>
     /// Playtest after PR#31: bullet motion feels about 30% slower than the installed 3× Y rate.
-    /// Multiplies self-spin. Folded into <see cref="MidBandYSpeedScale"/> for bob, conveyor, and orbit.
+    /// Multiplies self-spin. Folded into <see cref="MidBandYSpeedScale"/> for the spinning lines and the conveyors.
     /// FakeCam X follow, deer contact, and rewind stay at 1×.
     /// </summary>
     internal const float BulletMotionScale = 0.7f;
 
     /// <summary>
     /// Vertical displacement rate locked by PR#31 (3×) times <see cref="BulletMotionScale"/> (0.7).
-    /// This is the pre-Oct-28 baseline. The vertical pairs and the orbit multiply <see cref="NonConveyorMotionScale"/>
-    /// on top. Conveyors multiply <see cref="ConveyorSpeedScale"/> instead, and do not take the 0.85.
-    /// Bob amplitude is unchanged. FakeCam X follow is not this scale.
+    /// This is the pre-Oct-28 baseline. The spinning lines multiply <see cref="NonConveyorMotionScale"/>
+    /// on the shared angle. Conveyors multiply <see cref="ConveyorSpeedScale"/> instead, and do not take the 0.85.
+    /// FakeCam X follow is not this scale.
     /// </summary>
     internal const float MidBandYSpeedScale = 3f * BulletMotionScale;
 
-    /// <summary>Vertical-pair rate and orbit along-track rate, on top of <see cref="MidBandYSpeedScale"/>.</summary>
+    /// <summary>Spinning-line angular rate, on top of <see cref="MidBandYSpeedScale"/>. Not divided by arm length.</summary>
     internal const float NonConveyorMotionScale = 0.85f;
 
-    /// <summary>Conveyor ⑤⑥ vertical rate, on top of <see cref="MidBandYSpeedScale"/>. Not combined with the 0.85.</summary>
+    /// <summary>Conveyor ③④ vertical rate, on top of <see cref="MidBandYSpeedScale"/>. Not combined with the 0.85.</summary>
     internal const float ConveyorSpeedScale = 1.25f;
-
-    /// <summary>
-    /// Orbit radius versus the clear-band radius. Sketch station ③.
-    /// 1.3 is the evening lock (+30%). The 2026-10-28 playtest multiplies that current radius by 1.2 again
-    /// (about ×1.56 from the original clear-band radius). Do not replace 1.3 with 1.2.
-    /// Cry's path scale divides angular rate by this growth so a larger circle is not a faster spin.
-    /// </summary>
-    internal const float OrbitRadiusScale = 1.3f * 1.2f;
 
     internal const float MidBandExtentPx =
         DanmakuCeremonialBeastDeathStarBullet.DisplayDr * DanmakuOrangeSoulAssets.PixelScale * MidBandSizeScale;
@@ -150,8 +143,11 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
     internal static float ConveyorGapPx => DrawnSoulHeightPx * ConveyorGapSoulHeights;
 
-    /// <summary>How fast the drawn pose chases the integrated phase. Steady speed is unchanged; hitches ease instead of snapping.</summary>
-    private const float PoseEaseRate = 16f;
+    /// <summary>
+    /// How fast the drawn pose chases the integrated phase. Steady speed is unchanged; hitches ease instead of snapping.
+    /// Cry's line phase leads by ω / this so the picture, not the integral, is vertical at the soul.
+    /// </summary>
+    internal const float PoseEaseRate = 16f;
 
     /// <summary>传送带速度（px/秒）。正值向下。</summary>
     internal const float ConveyorSpeedPx = 100f;
@@ -224,6 +220,10 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         };
     }
 
+    private static bool SpinsAsLine(DanmakuCeremonialBeastCryStarKind kind) =>
+        kind == DanmakuCeremonialBeastCryStarKind.ClockwiseLine
+        || kind == DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine;
+
     internal static void TickMotion(DanmakuBullet bullet, float delta)
     {
         var rt = bullet.CryStarRuntime;
@@ -260,11 +260,12 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             rt.SmoothedBelt = belt;
             y = Mod(rt.LoopOffset + belt, rt.LoopPeriod);
         }
-        else if (rt.Kind == DanmakuCeremonialBeastCryStarKind.Orbit && rt.OrbitRadius > 0f)
+        else if (SpinsAsLine(rt.Kind) && rt.OrbitRadius > 0f)
         {
-            // Along-track rate is PathSpeedScale (0.85 compensated by the radius growth).
+            // Along-track rate is PathSpeedScale (0.85) on one angle shared by the whole line.
             // FakeCam stays in camDx and is not part of this angle.
-            // Screen Y grows downward: +sin would be clockwise. The sketch goes counter-clockwise.
+            // Screen Y grows downward. Positive omega moves from +X toward up, counter-clockwise.
+            // Station ① stores a negative omega, which is clockwise. A radius of 0 is the pivot and stays put.
             var target = rt.Elapsed * rt.OrbitOmega * MidBandYSpeedScale * path + rt.OrbitPhase;
             var ang = Damp(rt.SmoothedOrbitPhase, target, dt, snap);
             rt.SmoothedOrbitPhase = ang;
