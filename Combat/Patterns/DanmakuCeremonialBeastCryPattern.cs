@@ -13,11 +13,14 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏四段，整组右移半个外宽。开场只有两条五星直线，然后向上传送（③）、向下传送（④）。鹿在最右。
+/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条五星直线，③ 是三组相同公转，④ 向上传送，⑤ 向下传送。鹿在最右。
 /// ① 五颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
-/// ② 同一条直线，绕中轴那颗逆时针转。两条最外圈星各扫一个圆，两圆外切；间距按这个直径算，不用 0.4 外宽。
-/// ③④ 仍按 0.4 外宽接在 ② 后面。没有第三组开场，也没有上下半区对星，也没有三组公转。
-/// ① 的 X 仍是回卷结束锚。② 在 ① 右边，回卷时先过 ②，越过 ① 时两条线都已经过完。
+/// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
+/// ③ 三组相同的逆时针公转。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
+/// 原来那一组留着，左上和右上各放一份。横向是三倍半径；一倍半径会让三圈叠在一起。上升是净空的 1.5 倍，再高星心就会进边框。
+/// 三组一起下移，三个圆心的几何中心落在橙魂战斗框的水平中轴上。
+/// ④⑤ 接在公转后面。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
+/// ① 的 X 仍是回卷结束锚。②③④⑤ 都在 ① 右边，回卷先过它们，越过 ① 时开场已经过完。
 /// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
@@ -49,11 +52,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>一轮的水平间距 = 0.4 × 橙框外宽。不用 1.3，也不用 336。</summary>
     private const float RoundSpacingScale = 0.4f;
 
-    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧一个外切直径处。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
+    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧一条臂长处，不是一个直径。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
 
     /// <summary>
-    /// Extra lead-in for stations ①–④ and the deer, in outer-widths, added to every anchor including the deer contact.
+    /// Extra lead-in for stations ①–⑤ and the deer, in outer-widths, added to every anchor including the deer contact.
     /// Shifts the whole set to the right of the soul so the first station is not on top of the heart at entry.
     /// Border stars do not read this.
     /// </summary>
@@ -113,6 +116,34 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
     private const float LineCoveragePadPx = 1f;
+
+    /// <summary>
+    /// Angular rate of one orbit group, before the mid-band speed scales.
+    /// Positive is counter-clockwise. <see cref="PathScale"/> then divides by the radius growth.
+    /// </summary>
+    private const float OrbitOmega = 1.55f;
+
+    /// <summary>
+    /// Upper-left and upper-right copies, measured in orbit radii from the original center.
+    /// One radius was the PR #37 step. On the nominal frame that put each upper center about
+    /// 118 px from the lower center while each circle is about 231 px across, so the three rings
+    /// were one pile. Three radii leaves about one radius of open space between the swept circles.
+    /// </summary>
+    private const float OrbitGroupSideRadii = 3f;
+
+    /// <summary>
+    /// Rise of those copies, in clear-band slack (half the band minus the orbit radius).
+    /// 1.5 is the largest rise that still keeps every star center inside the band after the
+    /// centroid is set on the mid-axis. The nominal rise is about 25 px. The cramped layout
+    /// was the one-radius side step, not this rise.
+    /// </summary>
+    private const float OrbitGroupRiseSlack = 1.5f;
+
+    /// <summary>
+    /// Center-to-center distance, in orbit radii, at or under which the trio is still too tight.
+    /// Two radii would be tangent circles. The spawned side step is <see cref="OrbitGroupSideRadii"/>.
+    /// </summary>
+    private const float OrbitGroupMinSeparationRadii = 2.5f;
 
     /// <summary>边框星最大半径。中带星的中心要离开这条，免得和边框叠在一起。</summary>
     private const float BorderReachPx = 60f;
@@ -353,21 +384,43 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             var band = ComputeClearBand(bounds.Size.Y);
             var line = ComputeSpinLine(bounds, band);
-            // ①② are one diameter apart: the outermost circles touch. ③④ keep the 0.4-width step after ②.
+            // ①② pivots are one arm apart. Not two arms, and not an externally tangent pair of circles.
             var secondX = _pairAnchorX + line.StationSeparation;
-            var upX = secondX + round;
-            var downX = secondX + round * 2f;
-            _deerAnchorX = downX + DeerPastFrac * outerW;
             if (!line.CoversClearBand || !line.CoversWalkable)
             {
                 GD.PushWarning(
                     "BBT cry 62 spin line missed Y coverage "
                     + $"(clear {line.CoversClearBand}, walk {line.CoversWalkable}, "
-                    + $"vertical {line.VerticalPoseContainsExtremes}, radius {line.OuterRadius:0.###}).");
+                    + $"vertical {line.VerticalPoseContainsExtremes}, radius {line.OuterRadius:0.###}, "
+                    + $"pivot gap {line.StationSeparation:0.###}).");
             }
 
             SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.ClockwiseLine, _pairAnchorX, line);
             SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine, secondX, line);
+
+            // ③ then ④⑤. The orbit cluster is wider than one round on a narrow frame, so the
+            // step grows until the swept circles clear the line and the up conveyor.
+            var orbit = ComputeOrbitTrio(band, line.AxisY);
+            float upX;
+            if (orbit.Ok)
+            {
+                var cluster = orbit.Side + orbit.Radius;
+                var pad = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
+                    + DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx;
+                var afterLine = Mathf.Max(round, line.OuterRadius + cluster + pad);
+                var orbitX = secondX + afterLine;
+                SpawnOrbitGroups(orbitX, band, line.AxisY, orbit);
+                var beforeBelt = Mathf.Max(round, cluster + pad);
+                upX = orbitX + beforeBelt;
+            }
+            else
+            {
+                GD.PushWarning("BBT cry 62 orbit trio skipped (clear band too short for one circle).");
+                upX = secondX + round;
+            }
+
+            var downX = upX + round;
+            _deerAnchorX = downX + DeerPastFrac * outerW;
             SpawnConveyor(upX, bounds.Size.Y, upward: true);
             SpawnConveyor(downX, bounds.Size.Y, upward: false);
             SyncDeer();
@@ -462,6 +515,10 @@ internal static class DanmakuCeremonialBeastCryPattern
             internal float Top { get; }
 
             internal float Bottom { get; }
+
+            internal float Span => Mathf.Max(0f, Bottom - Top);
+
+            internal float Mid => (Top + Bottom) * 0.5f;
         }
 
         /// <summary>
@@ -489,8 +546,8 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// One five-star line. The middle star is the pivot. Over a full turn the segment of
         /// half-length <see cref="SpinLineCoverage.OuterRadius"/> sweeps center Y
         /// [<see cref="SpinLineCoverage.CenterTop"/>, <see cref="SpinLineCoverage.CenterBottom"/>],
-        /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm, so placing
-        /// ② one diameter to the right makes the outermost circles externally tangent.
+        /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm.
+        /// ② sits one arm to the right of ①. That gap is not two arms, and the outer circles are not tangent.
         /// </summary>
         private readonly struct SpinLineCoverage
         {
@@ -498,7 +555,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             internal float Spacing { get; init; }
 
-            /// <summary>Distance between the two pivots. Equal to twice <see cref="OuterRadius"/>.</summary>
+            /// <summary>Distance between the two pivots. One arm, equal to <see cref="OuterRadius"/>.</summary>
             internal float StationSeparation { get; init; }
 
             internal float AxisY { get; init; }
@@ -534,11 +591,12 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// Arm length for the nominal unclamped interior (180×1.33×2 = 478.8) is the walkable hit sweep,
         /// which is longer than the clear band, plus one pixel. Evaluated in float32:
         /// clear band [107, 371.8], soul hitbox union [22, 460.8], arm 193.15, spacing 96.575,
-        /// pivot gap 386.3. Center sweep [46.25, 432.55] covers the clear band.
+        /// pivot gap 193.15 (one arm; two arms would be 386.3). Center sweep [46.25, 432.55] covers the clear band.
         /// Hit sweep [17, 461.8] covers the clamped soul. Straight up and down, those outer hitboxes
         /// also contain the top soul [22, 38] and the bottom soul [444.8, 460.8]. The pose stays
         /// inside that window out to about 230.7; the chosen arm does not go that far.
-        /// The two outer circles meet on the mid-axis. A shorter live box runs the same helper.
+        /// The pivot gap does not change the arm. The outer circles overlap; they are not placed tangent.
+        /// A shorter live box runs the same helper.
         /// </summary>
         private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
@@ -588,7 +646,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             {
                 OuterRadius = radius,
                 Spacing = radius / steps,
-                StationSeparation = radius * 2f,
+                StationSeparation = radius,
                 AxisY = axisY,
                 CenterTop = centerTop,
                 CenterBottom = centerBottom,
@@ -691,6 +749,142 @@ internal static class DanmakuCeremonialBeastCryPattern
             return clockwise ? LinePhase + advance - lag : LinePhase - advance + lag;
         }
 
+        /// <summary>
+        /// ③ Three identical orbits. The original group keeps the clear-band radius times
+        /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/> (1.3 × 1.2).
+        /// <see cref="PathScale"/> divides the angular rate by that growth.
+        /// Copies are placed upper-left and upper-right, <see cref="OrbitGroupSideRadii"/> radii
+        /// to the side and <see cref="OrbitGroupRiseSlack"/> × the clear-band slack upward.
+        /// The three centers then shift so their centroid lies on <paramref name="axisY"/>.
+        /// </summary>
+        private void SpawnOrbitGroups(float x, ClearBand band, float axisY, OrbitTrioLayout layout)
+        {
+            if (!layout.Ok)
+                return;
+
+            var low = band.Top + layout.Radius;
+            var high = band.Bottom - layout.Radius;
+            var originalY = high >= low ? Mathf.Clamp(axisY, low, high) : band.Mid;
+            var original = new Vector2(x, originalY);
+            // Screen Y grows downward, so a negative Y step is up.
+            var upLeft = original + new Vector2(-layout.Side, -layout.Rise);
+            var upRight = original + new Vector2(layout.Side, -layout.Rise);
+            var centroid = (original + upLeft + upRight) / 3f;
+            var shift = new Vector2(0f, axisY - centroid.Y);
+            var placedOriginal = original + shift;
+            var placedLeft = upLeft + shift;
+            var placedRight = upRight + shift;
+            var placedCentroid = (placedOriginal + placedLeft + placedRight) / 3f;
+            if (Mathf.Abs(placedCentroid.Y - axisY) > 0.05f || Mathf.Abs(placedCentroid.X - x) > 0.05f)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 orbit centroid missed the mid-axis "
+                    + $"(centroid {placedCentroid.X:0.###},{placedCentroid.Y:0.###}, axis {axisY:0.###}).");
+            }
+
+            var minD = Mathf.Min(
+                placedOriginal.DistanceTo(placedLeft),
+                Mathf.Min(placedOriginal.DistanceTo(placedRight), placedLeft.DistanceTo(placedRight)));
+            var minOpen = layout.Radius * OrbitGroupMinSeparationRadii;
+            if (minD <= minOpen)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 orbit groups are still too close "
+                    + $"(min center distance {minD:0.###}, open bar {minOpen:0.###}, "
+                    + $"side {layout.Side:0.###}, rise {layout.Rise:0.###}, radius {layout.Radius:0.###}).");
+            }
+
+            var highest = Mathf.Min(placedLeft.Y, placedRight.Y) - layout.Radius;
+            var lowest = placedOriginal.Y + layout.Radius;
+            if (highest < band.Top - 0.05f || lowest > band.Bottom + 0.05f)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 orbit star centers left the clear band "
+                    + $"(highest {highest:0.###}, lowest {lowest:0.###}, band {band.Top:0.###}..{band.Bottom:0.###}).");
+            }
+
+            var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, layout.BaseRadius, layout.Radius);
+            SpawnOrbitGroup(placedOriginal, layout.Radius, speed);
+            SpawnOrbitGroup(placedLeft, layout.Radius, speed);
+            SpawnOrbitGroup(placedRight, layout.Radius, speed);
+        }
+
+        private readonly struct OrbitTrioLayout
+        {
+            internal bool Ok { get; init; }
+
+            internal float Radius { get; init; }
+
+            internal float BaseRadius { get; init; }
+
+            internal float Side { get; init; }
+
+            internal float Rise { get; init; }
+        }
+
+        /// <summary>
+        /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
+        /// so that one circle's star centers would stay inside the band. The orange frame does not
+        /// hit that clamp. The side step is three radii. The rise starts at 1.5 × slack and is
+        /// reduced only when that would push a star center out of the band once the centroid is
+        /// on the mid-axis. On the nominal frame the reduction does not happen: rise stays 25.1 px,
+        /// side is 347.0 px, and the lower-to-upper center distance is about 347.9 px
+        /// (circle diameter about 231.3 px, so about 116.6 px of open space between the swept circles).
+        /// </summary>
+        private static OrbitTrioLayout ComputeOrbitTrio(ClearBand band, float axisY)
+        {
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
+            if (baseRadius < 16f)
+                return default;
+
+            var radius = baseRadius * DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale;
+            var fit = Mathf.Max(baseRadius, band.Span * 0.5f - 4f);
+            if (radius > fit)
+                radius = fit;
+
+            var slack = Mathf.Max(0f, band.Span * 0.5f - radius);
+            var rise = slack * OrbitGroupRiseSlack;
+            // After the shift, the lower center is (2/3) rise below the axis and each upper center
+            // is (1/3) rise above it. Star centers have to stay inside the clear band.
+            var roomBelow = band.Bottom - axisY - radius;
+            var roomAbove = axisY - band.Top - radius;
+            var riseBelow = roomBelow > 0f ? roomBelow * 1.5f : 0f;
+            var riseAbove = roomAbove > 0f ? roomAbove * 3f : 0f;
+            var riseFit = Mathf.Min(riseBelow, riseAbove);
+            if (rise > riseFit)
+                rise = Mathf.Max(0f, riseFit);
+
+            return new OrbitTrioLayout
+            {
+                Ok = true,
+                Radius = radius,
+                BaseRadius = baseRadius,
+                Side = radius * OrbitGroupSideRadii,
+                Rise = rise,
+            };
+        }
+
+        private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale)
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var spin = i == 1 ? -1.8f : 1.8f;
+                SpawnMid(
+                    DanmakuCeremonialBeastCryStarKind.Orbit,
+                    center.X,
+                    center.Y,
+                    0f,
+                    spin,
+                    orbitRadius: radius,
+                    orbitOmega: OrbitOmega,
+                    // π/2 puts one star straight up; the other two are lower-left and lower-right.
+                    // +angle with y = center - sin(angle) * r is counter-clockwise on screen.
+                    orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
+                    pathSpeedScale: pathSpeedScale);
+            }
+        }
+
         private void SpawnConveyor(float x, float height, bool upward)
         {
             var gap = DanmakuCeremonialBeastCryStarBullet.ConveyorGapPx;
@@ -755,15 +949,23 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Along-track rate. The spinning lines use 0.85 on the shared angle.
-        /// Conveyors use 1.25 and do not take the 0.85. Self-spin is outside this number.
+        /// Along-track rate. The spinning lines use 0.85 on the shared angle and are not divided by arm length.
+        /// The orbit uses that 0.85 times <paramref name="baseRadius"/> / <paramref name="radius"/>,
+        /// so a larger circle keeps the same along-track speed. Conveyors use 1.25 and do not take the 0.85.
+        /// Self-spin is outside this number.
         /// </summary>
-        private static float PathScale(DanmakuCeremonialBeastCryStarKind kind)
+        private static float PathScale(
+            DanmakuCeremonialBeastCryStarKind kind,
+            float baseRadius = 1f,
+            float radius = 1f)
         {
             if (kind == DanmakuCeremonialBeastCryStarKind.Conveyor)
                 return DanmakuCeremonialBeastCryStarBullet.ConveyorSpeedScale;
 
-            return DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+            var scale = DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+            if (kind == DanmakuCeremonialBeastCryStarKind.Orbit && baseRadius > 1f && radius > 1f)
+                scale *= baseRadius / radius;
+            return scale;
         }
 
         private void BeginSpotlight()
@@ -967,7 +1169,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         /// <summary>
         /// 尖头朝右时「前」是屏幕 +X。掉头之后尖头朝左，「前」改成屏幕 −X。
-        /// 锚是开场 ① 的 X，加上镜头位移。② 在 ① 右边，回卷朝左时先过 ②，越过 ① 时两条线都已经过完。
+        /// 锚是开场 ① 的 X，加上镜头位移。②③④⑤ 都在 ① 右边，回卷朝左时先过它们，越过 ① 时开场已经过完。
         /// 星星被清掉也算，不读场上的子弹。回卷加速还没完成时不结束。
         /// </summary>
         private bool PassedOriginalPair()
