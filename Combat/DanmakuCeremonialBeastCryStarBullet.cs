@@ -10,7 +10,7 @@ namespace BBT_STR.Combat;
 /// <list type="bullet">
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，三星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条三星直线，绕中轴那颗逆时针转。枢轴间距是一条臂长。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三组相同的逆时针公转。圆心是尖朝下的大三角（左上、右上、正下）。每组起势为上、左下、右下，是相位 π/2 的公转快照。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，尖朝下的大三角（左上、右上、正下）。左上和右上顺时针，正下逆时针。每组起势为上、左下、右下，是相位 π/2 的公转快照。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：④ 向上、⑤ 向下。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
 /// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
@@ -65,7 +65,8 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
 
     /// <summary>
     /// Signed angular rate before speed scales. Positive is counter-clockwise.
-    /// Station ① is negative. An orbit group stores a positive rate.
+    /// Station ① is negative. Orbit top-left and top-right are negative. The bottom orbit group is positive.
+    /// Path scale does not flip the sign.
     /// </summary>
     internal float OrbitOmega { get; init; }
 
@@ -288,7 +289,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             // An orbit uses 0.85 compensated by the radius growth, so the larger circle is not faster.
             // FakeCam stays in camDx and is not part of this angle.
             // Screen Y grows downward. Positive omega moves from +X toward up, counter-clockwise.
-            // Station ① stores a negative omega, which is clockwise. A radius of 0 is the pivot and stays put.
+            // Station ① stores a negative omega, which is clockwise. The two top orbit groups do too.
+            // The bottom orbit group stores a positive omega. A radius of 0 is the pivot and stays put.
             var target = rt.Elapsed * rt.OrbitOmega * MidBandYSpeedScale * path + rt.OrbitPhase;
             var ang = Damp(rt.SmoothedOrbitPhase, target, dt, snap);
             rt.SmoothedOrbitPhase = ang;
