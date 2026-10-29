@@ -13,12 +13,12 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏六段，间距是 0.4 × <see cref="DanmakuArena.ComputeOrangeSoulOuterSize"/> 的外宽，再整体右移半个外宽：
-/// ① 整组在魂右上方，两星和摆动都留在战斗框水平中轴之上，挡住右上的路。上星先向上，下星先向下，互不穿过。
-/// ② 再往右，整组在水平中轴之下，更紧的一竖对，挡住右下的路。没有一上一下跨轴的对。
-/// ③ 三组相同的逆时针公转（每组起势为上、左下、右下）。保留原来那一组，在它中心的左上和右上各放一组，
-/// 再把三组一起下移，使三个圆心的重心落在橙魂战斗框的水平中轴上。然后向上传送、向下传送。鹿在最右。
-/// ① 的 X 仍是回卷结束锚。草图把六段画在一屏里；间距沿滚屏展开，不会同时挤在框里。
+/// 中带沿滚屏四段，整组右移半个外宽。开场只有两条五星直线，然后向上传送（③）、向下传送（④）。鹿在最右。
+/// ① 五颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
+/// ② 同一条直线，绕中轴那颗逆时针转。两条最外圈星各扫一个圆，两圆外切；间距按这个直径算，不用 0.4 外宽。
+/// ③④ 仍按 0.4 外宽接在 ② 后面。没有第三组开场，也没有上下半区对星，也没有三组公转。
+/// ① 的 X 仍是回卷结束锚。② 在 ① 右边，回卷时先过 ②，越过 ① 时两条线都已经过完。
+/// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
 /// 特写只关掉包住魂的宽内底填色，并把魂挂到框外。长条滚屏框（上下绿边、灰杆、边框星、中带星）留在暗幕上面。
@@ -49,11 +49,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>一轮的水平间距 = 0.4 × 橙框外宽。不用 1.3，也不用 336。</summary>
     private const float RoundSpacingScale = 0.4f;
 
-    /// <summary>开场 ①② 的 X，按内宽的比例。落在框内偏右，回卷后仍用这一对的锚，不读已经被清掉的子弹。</summary>
+    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧一个外切直径处。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
 
     /// <summary>
-    /// Extra lead-in for stations ①–⑥, in outer-widths, added to every anchor including the deer contact.
+    /// Extra lead-in for stations ①–④ and the deer, in outer-widths, added to every anchor including the deer contact.
     /// Shifts the whole set to the right of the soul so the first station is not on top of the heart at entry.
     /// Border stars do not read this.
     /// </summary>
@@ -91,9 +91,28 @@ internal static class DanmakuCeremonialBeastCryPattern
 
     private const float BobOmega = 2.4f;
 
-    private const float PairSpin = 2.2f;
+    /// <summary>
+    /// Angular rate of a five-star line, before the mid-band speed scales.
+    /// Positive is counter-clockwise. Station ① negates it. The five stars share it, so the line stays straight.
+    /// </summary>
+    private const float LineOmega = 1.55f;
 
-    private const float OrbitOmega = 1.55f;
+    /// <summary>
+    /// Self-spin of a line star. The ticker multiplies bullet motion scale on top. Sign alternates along the line.
+    /// </summary>
+    private const float LineSpin = 1.8f;
+
+    /// <summary>
+    /// Angle at which the line stands vertical (positive slot straight up).
+    /// Spawn offsets this by the idle-scroll travel, so the line is vertical when its pivot crosses the soul.
+    /// </summary>
+    private const float LinePhase = Mathf.Pi / 2f;
+
+    /// <summary>Odd. The middle star is the pivot on the box mid-axis.</summary>
+    private const int LineStarCount = 5;
+
+    /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
+    private const float LineCoveragePadPx = 1f;
 
     /// <summary>边框星最大半径。中带星的中心要离开这条，免得和边框叠在一起。</summary>
     private const float BorderReachPx = 60f;
@@ -327,21 +346,28 @@ internal static class DanmakuCeremonialBeastCryPattern
             var round = RoundSpacingScale * outerW;
             _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
             _pairAnchorX = bounds.Position.X + bounds.Size.X * PairAnchorFrac + SpawnLeadOuterFrac * outerW;
-            var opposingX = _pairAnchorX + round;
-            var orbitX = _pairAnchorX + round * 2f;
-            var upX = _pairAnchorX + round * 3f;
-            var downX = _pairAnchorX + round * 4f;
-            _deerAnchorX = downX + DeerPastFrac * outerW;
 
             var interior = _arena.Interior;
             if (GodotObject.IsInstanceValid(interior))
                 _border = DanmakuCryBorderStars.Create(interior, bounds.Size);
 
             var band = ComputeClearBand(bounds.Size.Y);
-            var axisY = bounds.GetCenter().Y;
-            SpawnUpperRightStation(band, axisY);
-            SpawnLowerRightStation(opposingX, band, axisY);
-            SpawnOrbitGroups(orbitX, band, axisY);
+            var line = ComputeSpinLine(bounds, band);
+            // ①② are one diameter apart: the outermost circles touch. ③④ keep the 0.4-width step after ②.
+            var secondX = _pairAnchorX + line.StationSeparation;
+            var upX = secondX + round;
+            var downX = secondX + round * 2f;
+            _deerAnchorX = downX + DeerPastFrac * outerW;
+            if (!line.CoversClearBand || !line.CoversWalkable)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 spin line missed Y coverage "
+                    + $"(clear {line.CoversClearBand}, walk {line.CoversWalkable}, "
+                    + $"vertical {line.VerticalPoseContainsExtremes}, radius {line.OuterRadius:0.###}).");
+            }
+
+            SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.ClockwiseLine, _pairAnchorX, line);
+            SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine, secondX, line);
             SpawnConveyor(upX, bounds.Size.Y, upward: true);
             SpawnConveyor(downX, bounds.Size.Y, upward: false);
             SyncDeer();
@@ -436,13 +462,14 @@ internal static class DanmakuCeremonialBeastCryPattern
             internal float Top { get; }
 
             internal float Bottom { get; }
-
-            internal float Span => Mathf.Max(0f, Bottom - Top);
-
-            internal float Mid => (Top + Bottom) * 0.5f;
         }
 
-        /// <summary>中带星的中心离开上下边框星。边框最大半径 60，再让出半颗中带星。</summary>
+        /// <summary>
+        /// Interior Y a mid-band center would use to stay clear of the border sprites
+        /// (border reach 60, plus half a mid-band star, plus 8). The spinning line does not clamp to this.
+        /// It is the band the center paths have to cover. The clamped soul sits further out, inside the
+        /// border reach, and those stars deal no damage, so that margin is not already safe.
+        /// </summary>
         private static ClearBand ComputeClearBand(float height)
         {
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
@@ -459,165 +486,209 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// ① Upper-right half of the box. Both stars and their bob stay above the horizontal mid-axis,
-        /// so the pair blocks the up-right lane instead of straddling it.
+        /// One five-star line. The middle star is the pivot. Over a full turn the segment of
+        /// half-length <see cref="SpinLineCoverage.OuterRadius"/> sweeps center Y
+        /// [<see cref="SpinLineCoverage.CenterTop"/>, <see cref="SpinLineCoverage.CenterBottom"/>],
+        /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm, so placing
+        /// ② one diameter to the right makes the outermost circles externally tangent.
         /// </summary>
-        private void SpawnUpperRightStation(ClearBand band, float axisY)
+        private readonly struct SpinLineCoverage
         {
-            var lane = LaneOnSide(band, axisY, upper: true);
-            // Wide: centers sit near the two ends of the upper lane. The outer star moves up first.
-            SpawnConfinedPair(DanmakuCeremonialBeastCryStarKind.Pair, _pairAnchorX, lane.Min, lane.Max, 0.72f, 1f);
+            internal float OuterRadius { get; init; }
+
+            internal float Spacing { get; init; }
+
+            /// <summary>Distance between the two pivots. Equal to twice <see cref="OuterRadius"/>.</summary>
+            internal float StationSeparation { get; init; }
+
+            internal float AxisY { get; init; }
+
+            internal float CenterTop { get; init; }
+
+            internal float CenterBottom { get; init; }
+
+            internal float HitTop { get; init; }
+
+            internal float HitBottom { get; init; }
+
+            internal float ClearTop { get; init; }
+
+            internal float ClearBottom { get; init; }
+
+            internal float WalkTop { get; init; }
+
+            internal float WalkBottom { get; init; }
+
+            internal bool CoversClearBand { get; init; }
+
+            internal bool CoversWalkable { get; init; }
+
+            /// <summary>
+            /// Straight up and down, the outer star's hitbox contains the clamped soul at that end.
+            /// A much longer arm would lift that pose off the hug even though tilted phases still cross it.
+            /// </summary>
+            internal bool VerticalPoseContainsExtremes { get; init; }
         }
 
         /// <summary>
-        /// ② Lower-right half. A tighter pair, both stars below the mid-axis, blocking the down-right lane.
+        /// Arm length for the nominal unclamped interior (180×1.33×2 = 478.8) is the walkable hit sweep,
+        /// which is longer than the clear band, plus one pixel. Evaluated in float32:
+        /// clear band [107, 371.8], soul hitbox union [22, 460.8], arm 193.15, spacing 96.575,
+        /// pivot gap 386.3. Center sweep [46.25, 432.55] covers the clear band.
+        /// Hit sweep [17, 461.8] covers the clamped soul. Straight up and down, those outer hitboxes
+        /// also contain the top soul [22, 38] and the bottom soul [444.8, 460.8]. The pose stays
+        /// inside that window out to about 230.7; the chosen arm does not go that far.
+        /// The two outer circles meet on the mid-axis. A shorter live box runs the same helper.
         /// </summary>
-        private void SpawnLowerRightStation(float x, ClearBand band, float axisY)
+        private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
-            var lane = LaneOnSide(band, axisY, upper: false);
-            SpawnConfinedPair(DanmakuCeremonialBeastCryStarKind.Opposing, x, lane.Min, lane.Max, 0.42f, 0.35f);
+            var axisY = bounds.GetCenter().Y;
+            var clearTop = bounds.Position.Y + band.Top;
+            var clearBottom = bounds.Position.Y + band.Bottom;
+            ClampedSoulNodeY(bounds, out var nodeTop, out var nodeBottom);
+            var soulH = DanmakuSoul.HitboxSize.Y;
+            var walkTop = nodeTop;
+            var walkBottom = nodeBottom + soulH;
+            var hitHalf = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
+                * DanmakuCeremonialBeastCryStarBullet.HitboxScale
+                * 0.5f;
+
+            // Center paths must reach both edges of the clear band.
+            var radiusForClear = Mathf.Max(axisY - clearTop, clearBottom - axisY);
+            // Swept hitbox must reach both edges of the clamped soul. The extremes of that sweep
+            // are the outer star at the top and bottom of the circle, so this is also the shortest
+            // arm whose vertical pose still touches those edges.
+            var radiusForWalk = Mathf.Max(axisY - walkTop - hitHalf, walkBottom - axisY - hitHalf);
+            var radius = Mathf.Max(0f, Mathf.Max(radiusForClear, radiusForWalk)) + LineCoveragePadPx;
+
+            // Vertical pose contains the soul while the hitbox still covers that soul's inner edge.
+            // Past this, the straight-up star has slid beyond the hug. Keep the pad inside the window
+            // when the window exists; never shorten below the sweep requirement.
+            var poseMax = Mathf.Min(
+                axisY - walkTop - soulH + hitHalf,
+                walkBottom - soulH - axisY + hitHalf);
+            if (poseMax >= radius - LineCoveragePadPx && radius > poseMax)
+                radius = poseMax;
+
+            var steps = (LineStarCount - 1) / 2;
+            if (steps < 1)
+                steps = 1;
+
+            var centerTop = axisY - radius;
+            var centerBottom = axisY + radius;
+            var hitTop = centerTop - hitHalf;
+            var hitBottom = centerBottom + hitHalf;
+            const float slack = 0.05f;
+            var coversClear = centerTop <= clearTop + slack && centerBottom >= clearBottom - slack;
+            var coversWalk = hitTop <= walkTop + slack && hitBottom >= walkBottom - slack;
+            var poseContains = radius <= poseMax + slack
+                && centerTop + hitHalf >= walkTop + soulH - slack
+                && centerBottom - hitHalf <= walkBottom - soulH + slack;
+            return new SpinLineCoverage
+            {
+                OuterRadius = radius,
+                Spacing = radius / steps,
+                StationSeparation = radius * 2f,
+                AxisY = axisY,
+                CenterTop = centerTop,
+                CenterBottom = centerBottom,
+                HitTop = hitTop,
+                HitBottom = hitBottom,
+                ClearTop = clearTop,
+                ClearBottom = clearBottom,
+                WalkTop = walkTop,
+                WalkBottom = walkBottom,
+                CoversClearBand = coversClear,
+                CoversWalkable = coversWalk,
+                VerticalPoseContainsExtremes = poseContains && coversWalk,
+            };
         }
 
-        /// <summary>Y range whose centers stay on one side of <paramref name="axisY"/>. Min is the smaller Y.</summary>
-        private readonly struct SideLane
+        /// <summary>
+        /// Same margins as the orange soul's private Y clamp: 5 DR from the top, 23 DR from the bottom,
+        /// times the pixel scale, then shifted by the drawn-heart offset. Returns the legal node Y.
+        /// The hitbox is <see cref="DanmakuSoul.HitboxSize"/> tall with its top on that node.
+        /// </summary>
+        private static void ClampedSoulNodeY(Rect2 bounds, out float nodeTop, out float nodeBottom)
         {
-            internal SideLane(float min, float max)
+            var scale = DanmakuOrangeSoulAssets.PixelScale;
+            var heartTop = DanmakuSoul.HitboxSize.Y * 0.5f
+                - DanmakuOrangeSoulAssets.HeartSourceSize * scale * 0.5f;
+            nodeTop = bounds.Position.Y + 5f * scale - heartTop;
+            nodeBottom = bounds.End.Y - 23f * scale - heartTop;
+            if (nodeBottom < nodeTop)
             {
-                Min = min;
-                Max = max;
+                var mid = (nodeTop + nodeBottom) * 0.5f;
+                nodeTop = mid;
+                nodeBottom = mid;
             }
-
-            internal float Min { get; }
-
-            internal float Max { get; }
         }
 
         /// <summary>
-        /// Prefer a lane inset by half a mid-band sprite so the drawn star does not cross the axis.
-        /// On a short box that inset collapses; the centers still stay strictly on this side.
+        /// Five stars on one straight line through <see cref="SpinLineCoverage.AxisY"/>.
+        /// Slots −2…+2. The negative slots take phase +π so they stay opposite the positive slots.
+        /// Clockwise stores a negative angular rate. The pivot has radius 0 and does not leave the axis.
+        /// The shared phase is chosen so the line is vertical when the pivot reaches the soul at idle scroll.
+        /// That is the moment a top or bottom hug sits inside the outer stars. A dash changes the scroll
+        /// and can walk the crossing off that pose.
         /// </summary>
-        private static SideLane LaneOnSide(ClearBand band, float axisY, bool upper)
+        private void SpawnSpinLine(DanmakuCeremonialBeastCryStarKind kind, float x, SpinLineCoverage line)
         {
-            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
-            const float gap = 4f;
-            if (upper)
+            var clockwise = kind == DanmakuCeremonialBeastCryStarKind.ClockwiseLine;
+            var omega = (clockwise ? -1f : 1f) * LineOmega;
+            var speed = PathScale(kind);
+            var steps = (LineStarCount - 1) / 2;
+            if (steps < 1)
+                steps = 1;
+
+            var phase0 = PhaseForVerticalCrossing(x, clockwise);
+            for (var slot = -steps; slot <= steps; slot++)
             {
-                var inner = axisY - half - gap;
-                if (inner - band.Top >= 24f)
-                    return new SideLane(band.Top, inner);
-
-                var fallback = Mathf.Max(band.Top, axisY - gap);
-                return new SideLane(Mathf.Min(band.Top, fallback - 8f), fallback);
-            }
-
-            var outerInner = axisY + half + gap;
-            if (band.Bottom - outerInner >= 24f)
-                return new SideLane(outerInner, band.Bottom);
-
-            var floor = Mathf.Min(band.Bottom, axisY + gap);
-            return new SideLane(floor, Mathf.Max(band.Bottom, floor + 8f));
-        }
-
-        /// <summary>
-        /// Two stars on one X. <paramref name="spread"/> is the fraction of [yMin, yMax] between the centers.
-        /// Bob is the leftover room at each end, capped by <paramref name="ampRoomFrac"/> of that room.
-        /// Travel stays inside the lane: the upper star moves up first, the lower star moves down first.
-        /// </summary>
-        private void SpawnConfinedPair(
-            DanmakuCeremonialBeastCryStarKind kind,
-            float x,
-            float yMin,
-            float yMax,
-            float spread,
-            float ampRoomFrac)
-        {
-            if (yMax < yMin)
-                (yMin, yMax) = (yMax, yMin);
-
-            var span = yMax - yMin;
-            if (span < 8f)
-            {
-                var y = (yMin + yMax) * 0.5f;
-                SpawnMid(kind, x, y - span * 0.25f, 0f, PairSpin);
-                SpawnMid(kind, x, y + span * 0.25f, 0f, -PairSpin);
-                return;
-            }
-
-            spread = Mathf.Clamp(spread, 0.2f, 0.92f);
-            var mid = (yMin + yMax) * 0.5f;
-            var gap = span * spread;
-            var top = mid - gap * 0.5f;
-            var bottom = mid + gap * 0.5f;
-            var room = Mathf.Min(top - yMin, yMax - bottom);
-            var amp = room * Mathf.Clamp(ampRoomFrac, 0f, 1f);
-            if (amp < 0f)
-                amp = 0f;
-
-            SpawnMid(kind, x, top, -amp, PairSpin);
-            SpawnMid(kind, x, bottom, amp, -PairSpin);
-        }
-
-        /// <summary>
-        /// ③ Three identical orbits. The original group is the one this station used to spawn
-        /// (same radius, same counter-clockwise pose). Copies sit upper-left and upper-right of that
-        /// center, one radius to the side. The rise is 1.5× the clear-band slack left after
-        /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/>, so the shifted trio
-        /// still keeps every star center inside the band. A full radius upward would bury the
-        /// lower group in the border stars. All three then move down together
-        /// until the centroid of the three centers is on the battle-box horizontal mid-axis.
-        /// <see cref="PathScale"/> divides angular rate by the radius growth, so the larger circle is not faster.
-        /// </summary>
-        private void SpawnOrbitGroups(float x, ClearBand band, float axisY)
-        {
-            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
-            var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
-            if (baseRadius < 16f)
-                return;
-
-            // Clamp only so one circle's star centers would stay inside the clear band.
-            // The orange frame does not hit this clamp at 1.3 × 1.2. Do not replace 1.3 with 1.2.
-            var radius = baseRadius * DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale;
-            var fit = Mathf.Max(baseRadius, band.Span * 0.5f - 4f);
-            if (radius > fit)
-                radius = fit;
-
-            var low = band.Top + radius;
-            var high = band.Bottom - radius;
-            var originalY = high >= low ? Mathf.Clamp(axisY, low, high) : band.Mid;
-            var original = new Vector2(x, originalY);
-            // Screen Y grows downward. Side step is one radius so the rings stay separate groups.
-            // Rise is 1.5× the clear-band slack. After the downward centroid shift, the lowest star
-            // center sits on the bottom of the band and the highest stays inside the top.
-            var slack = Mathf.Max(0f, band.Span * 0.5f - radius);
-            var rise = slack * 1.5f;
-            var upLeft = original + new Vector2(-radius, -rise);
-            var upRight = original + new Vector2(radius, -rise);
-            var centroid = (original + upLeft + upRight) / 3f;
-            var shift = new Vector2(0f, axisY - centroid.Y);
-            var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, baseRadius, radius);
-            SpawnOrbitGroup(original + shift, radius, speed);
-            SpawnOrbitGroup(upLeft + shift, radius, speed);
-            SpawnOrbitGroup(upRight + shift, radius, speed);
-        }
-
-        private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale)
-        {
-            for (var i = 0; i < 3; i++)
-            {
-                var spin = i == 1 ? -1.8f : 1.8f;
+                var radius = Mathf.Abs(slot) == steps
+                    ? line.OuterRadius
+                    : line.Spacing * Mathf.Abs(slot);
+                var phase = phase0 + (slot < 0 ? Mathf.Pi : 0f);
+                var spin = (slot & 1) == 0 ? LineSpin : -LineSpin;
                 SpawnMid(
-                    DanmakuCeremonialBeastCryStarKind.Orbit,
-                    center.X,
-                    center.Y,
+                    kind,
+                    x,
+                    line.AxisY,
                     0f,
                     spin,
                     orbitRadius: radius,
-                    orbitOmega: OrbitOmega,
-                    // π/2 puts one star straight up; the other two are lower-left and lower-right.
-                    // +angle with y = center - sin(angle) * r is counter-clockwise on screen.
-                    orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
-                    pathSpeedScale: pathSpeedScale);
+                    orbitOmega: omega,
+                    orbitPhase: phase,
+                    pathSpeedScale: speed);
             }
+        }
+
+        /// <summary>
+        /// Idle scroll is |base camera| × 30 logic frames × pixel scale (960 px/s at the normal −16).
+        /// Star angle uses the same world-time scale as that step, so the travel angle is
+        /// ω × pixels / 960 with ω = line rate × mid-band scale × 0.85.
+        /// The drawn pose trails that integral by ω / <see cref="DanmakuCeremonialBeastCryStarBullet.PoseEaseRate"/>.
+        /// The spawn phase leads by that lag, so the picture is vertical at the crossing.
+        /// Clockwise integrates the negated rate and therefore leads π/2 instead of lagging it.
+        /// </summary>
+        private float PhaseForVerticalCrossing(float stationX, bool clockwise)
+        {
+            var soulX = _soul.GetHitbox().GetCenter().X;
+            var pixels = stationX - soulX;
+            var scroll = Mathf.Abs(DanmakuOrangeSoulGameplay.CameraBaseDr)
+                * DanmakuOrangeSoulGameplay.LogicFps
+                * PixelScale;
+            if (scroll < 1f)
+                return LinePhase;
+
+            var omega = LineOmega
+                * DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale
+                * DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
+            var advance = omega * (pixels / scroll);
+            var ease = DanmakuCeremonialBeastCryStarBullet.PoseEaseRate;
+            var lag = ease > 1f ? omega / ease : 0f;
+            // CCW: phase + ωt, so start behind π/2 and add the chase lag.
+            // CW: phase − ωt, so start ahead of π/2 and subtract the chase lag.
+            return clockwise ? LinePhase + advance - lag : LinePhase - advance + lag;
         }
 
         private void SpawnConveyor(float x, float height, bool upward)
@@ -662,7 +733,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             float bobPhase = 0f)
         {
             if (pathSpeedScale <= 0f)
-                pathSpeedScale = PathScale(kind, 1f, 1f);
+                pathSpeedScale = PathScale(kind);
             _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
                 kind,
                 new Vector2(x, y),
@@ -684,20 +755,15 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Evening motion rates, by kind. ①② are the vertical pairs, ③ is the orbit, then the two conveyors.
-        /// Vertical pairs and the orbit along-track: 0.85 on top of the 0.7 baseline.
-        /// The orbit also divides by the radius growth so along-track speed stays at that 0.85 and does not rise with the circle.
-        /// Conveyors: 1.25, not 0.85. Spin is not in either number.
+        /// Along-track rate. The spinning lines use 0.85 on the shared angle.
+        /// Conveyors use 1.25 and do not take the 0.85. Self-spin is outside this number.
         /// </summary>
-        private static float PathScale(DanmakuCeremonialBeastCryStarKind kind, float baseRadius, float radius)
+        private static float PathScale(DanmakuCeremonialBeastCryStarKind kind)
         {
             if (kind == DanmakuCeremonialBeastCryStarKind.Conveyor)
                 return DanmakuCeremonialBeastCryStarBullet.ConveyorSpeedScale;
 
-            var scale = DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
-            if (kind == DanmakuCeremonialBeastCryStarKind.Orbit && baseRadius > 1f && radius > 1f)
-                scale *= baseRadius / radius;
-            return scale;
+            return DanmakuCeremonialBeastCryStarBullet.NonConveyorMotionScale;
         }
 
         private void BeginSpotlight()
@@ -901,8 +967,8 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         /// <summary>
         /// 尖头朝右时「前」是屏幕 +X。掉头之后尖头朝左，「前」改成屏幕 −X。
-        /// 锚是开场 ① 的 X，加上镜头位移。星星被清掉也算，不读场上的子弹。
-        /// 回卷加速还没完成时不结束。
+        /// 锚是开场 ① 的 X，加上镜头位移。② 在 ① 右边，回卷朝左时先过 ②，越过 ① 时两条线都已经过完。
+        /// 星星被清掉也算，不读场上的子弹。回卷加速还没完成时不结束。
         /// </summary>
         private bool PassedOriginalPair()
         {
