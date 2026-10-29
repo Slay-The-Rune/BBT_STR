@@ -13,12 +13,12 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组相同公转，④ 向上传送，⑤ 向下传送。鹿在最右。
+/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组公转，④ 向上传送，⑤ 向下传送。鹿在最右。
 /// ① 三颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
-/// 相邻间距是最短贴边臂的 1.24 倍，仍是三颗，不回到五颗密墙。竖直过魂时外端星仍压住贴顶贴底。
+/// 相邻间距是最短贴边臂的 1.245 倍，仍是三颗，不回到五颗密墙。竖直过魂时外端判定仍盖住贴顶贴底。
 /// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
-/// ③ 三组相同的逆时针公转。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是五点五倍半径，下组在它们的水平中点。
+/// ③ 左上、右上两组顺时针公转，正下那组逆时针。三组不共用一个角速度符号。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
+/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是六点二倍半径，下组在它们的水平中点。
 /// 上两组同高，下组在中轴下方同样的深度。几何中心的 X 在站位上；Y 比中轴高三分之一深度，因为贴顶贴底都要用满这段深度，圆心不能再压回中轴。
 /// 竖直跨度仍用尽圆外的内高，拉宽不压扁。贴顶贴底都会被扫到。
 /// 每组起势是尖朝上的小三角（正上、左下、右下）。那是三颗星共用公转相位 π/2 的同一快照，不是另写的出生偏移，顶星也不另放大。
@@ -124,20 +124,24 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// <summary>
     /// Neighbor gap on a three-star line, as a multiple of the shortest arm that still sweeps the hug.
     /// Slots are −1, 0, and +1, so this multiple is the distance from the pivot to each outer star.
-    /// 1 leaves the stars on that shortest arm (they read as tight). 1.15 was still tight in play.
-    /// 1.24 is the last step whose upright 78 px sprite still covers a soul clamped to the top or bottom.
-    /// Past that the straight-up star slides off the edge and that hug becomes a hole: an X-locked soul
-    /// meets the three stars together only while the line is vertical. The hitbox still overlaps that
-    /// soul by more than <see cref="LineHugOverlapPx"/>. The pivot stays on the mid-axis. The gap between
-    /// the two pivots stays one arm — this widened radius — not two arms, and the circles stay overlapping
-    /// rather than tangent.
+    /// 1 leaves the stars on that shortest arm (they read as tight). 1.15 and 1.24 were still tight in play.
+    /// 1.24 was the last hundredth whose upright 78 px sprite fully contained a soul clamped to the top.
+    /// The hug gate is <see cref="LineHugOverlapPx"/> of hitbox overlap, not that full sprite containment.
+    /// An X-locked soul meets the three stars together only while the line is vertical, so the arm stops
+    /// at that overlap. Nominal float32: hug-limited arm 240.650 / sweep 193.150 = 1.24592.
+    /// 1.245 is the last thousandth under that cap (arm 240.472, top overlap 6.178). The sprite's inner
+    /// edge is then 37.928, 0.072 short of the top soul's inner edge at 38, so the sprite no longer
+    /// contains that soul. The hitbox still does. 1.246 asks for 240.665 and the helper clamps it to
+    /// the 6 px floor. The pivot stays on the mid-axis. The gap between the two pivots stays one arm —
+    /// this widened radius — not two arms, and the circles stay overlapping rather than tangent.
     /// </summary>
-    private const float LineNeighborSpacingScale = 1.24f;
+    private const float LineNeighborSpacingScale = 1.245f;
 
     /// <summary>
     /// Upright hitbox overlap with a soul clamped to the top or bottom, in pixels.
     /// Full containment ends at the pose window. This is the overlap that still kills that hug
-    /// after the arm grows past the window. The 1.24 arm clears it without dropping the sprite off the soul.
+    /// after the arm grows past the window. The 1.245 arm clears it. The sprite no longer contains
+    /// the top soul; the hitbox still overlaps it.
     /// </summary>
     private const float LineHugOverlapPx = 6f;
 
@@ -145,27 +149,44 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const float LineCoveragePadPx = 1f;
 
     /// <summary>
-    /// Angular rate of one orbit group, before the mid-band speed scales.
+    /// Angular rate of one orbit group, before the mid-band speed scales and before the per-group sign.
     /// Positive is counter-clockwise. <see cref="PathScale"/> then divides by the radius growth,
     /// so the larger circle is not a faster spin. Was 1.55, nudged to 1.40 with <see cref="LineOmega"/>.
+    /// The magnitude stays 1.40. Direction is <see cref="OrbitTopLeftOmegaSign"/> and the two siblings.
     /// </summary>
     private const float OrbitOmega = 1.40f;
 
     /// <summary>
-    /// Distance between the top-left and top-right orbit centers, in orbit radii.
-    /// The bottom group sits on the midpoint, so each top group is 2.75 radii out from the station.
-    /// One radius piled the three rings together. Three radii left about one radius of open
-    /// space and still read as crowded. Four radii still let a top group's star sprite overlap the
-    /// bottom group's star at closest approach (about 11 px). 5.5 leaves about 61 px of sprite
-    /// daylight on that pair, and about 87 px between their horizontal projections.
-    /// Vertical depth is separate and is not scaled.
+    /// Sign stored on the top-left group's angular rate. Negative is clockwise.
+    /// The ticker multiplies this by <see cref="OrbitOmega"/> and a positive path scale, so the sign
+    /// is the whole direction. The three groups do not share one sign.
     /// </summary>
-    private const float OrbitGroupSideRadii = 5.5f;
+    private const float OrbitTopLeftOmegaSign = -1f;
+
+    /// <summary>Sign stored on the top-right group. Negative is clockwise, same as the top-left group.</summary>
+    private const float OrbitTopRightOmegaSign = -1f;
+
+    /// <summary>Sign stored on the bottom-center group. Positive is counter-clockwise.</summary>
+    private const float OrbitBottomOmegaSign = 1f;
+
+    /// <summary>
+    /// Distance between the top-left and top-right orbit centers, in orbit radii.
+    /// The bottom group sits on the midpoint, so each top group is 3.1 radii out from the station.
+    /// One radius piled the three rings together. Four radii still let a top group's star sprite
+    /// overlap the bottom group's star at closest approach (about 11 px). 5.5 leaves 60.648 px of
+    /// sprite daylight on that pair, less than one 78 px star, so the two still read as one clump.
+    /// The open target is one sprite plus one soul hitbox (78 + 16 = 94 px) of daylight between
+    /// those sprites at closest approach. That needs at least 6.161 radii. 6.1 only reaches 90.873.
+    /// 6.2 reaches 95.980, with 127.231 px between the horizontal projections. Vertical span / base
+    /// is 0.264, and the span sits 9.691 px above the near-colinear product. 6.5 would pass that
+    /// bar by only 1.016 px. Vertical depth is separate and is not scaled.
+    /// </summary>
+    private const float OrbitGroupSideRadii = 6.2f;
 
     /// <summary>
     /// Vertical span / base below this reads as nearly colinear.
     /// The retired flattened rise was about 25 px on a 347 px step (about 0.07), and that layout
-    /// still falls under this bar. A 5.5-radius base on the nominal interior is about 0.297.
+    /// still falls under this bar. A 6.2-radius base on the nominal interior is about 0.264.
     /// </summary>
     private const float OrbitColinearSpanFraction = 0.25f;
 
@@ -626,17 +647,17 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// hit sweep, which is longer than the clear band, plus one pixel, then
         /// <see cref="LineNeighborSpacingScale"/>. Evaluated in float32:
         /// clear band [107, 371.8], soul hitbox union [22, 460.8], shortest sweep 193.150,
-        /// widened arm 239.506, spacing 239.506 (one step each side, three stars),
-        /// pivot gap 239.506 (one arm; two arms would be 479.012).
-        /// Center sweep [−0.106, 478.906] covers the clear band.
-        /// Hit sweep [−29.356, 508.156] covers the clamped soul.
-        /// The upright window ends at 230.650. This arm is 8.856 past it, so the outer hitbox no longer
-        /// fully contains the soul. It still overlaps the top soul [22, 38] by 7.144 px and the bottom
-        /// soul [444.8, 460.8] by 11.144 px, both above <see cref="LineHugOverlapPx"/>. The 78 px sprite
-        /// still covers both souls (top sprite ends at 38.894). The next hundredth of scale puts the
-        /// sprite past the top soul. The pivot gap equals this arm. The outer circles overlap; they are
-        /// not placed tangent. Still three stars. A shorter live box runs the same helper and stops at
-        /// the overlap limit instead of opening a hole.
+        /// widened arm 240.472, spacing 240.472 (one step each side, three stars),
+        /// pivot gap 240.472 (one arm; two arms would be 480.944).
+        /// Center sweep [−1.072, 479.872] covers the clear band.
+        /// Hit sweep [−30.322, 509.122] covers the clamped soul.
+        /// The upright window ends at 230.650. This arm is 9.822 past it, so the outer hitbox no longer
+        /// fully contains the soul. It still overlaps the top soul [22, 38] by 6.178 px and the bottom
+        /// soul [444.8, 460.8] by 10.178 px, both above <see cref="LineHugOverlapPx"/>. The 78 px sprite's
+        /// inner edge is at 37.928, 0.072 short of the top soul, so the sprite no longer contains it.
+        /// The next thousandth clamps to the 6 px floor. The pivot gap equals this arm. The outer circles
+        /// overlap; they are not placed tangent. Still three stars. A shorter live box runs the same
+        /// helper and stops at the overlap limit instead of opening a hole.
         /// </summary>
         private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
@@ -801,9 +822,13 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// ③ Three identical orbits. Radius stays the clear-band radius times
+        /// ③ Three orbits of equal radius. Top-left and top-right spin clockwise
+        /// (<see cref="OrbitTopLeftOmegaSign"/>, <see cref="OrbitTopRightOmegaSign"/>).
+        /// Bottom-center spins counter-clockwise (<see cref="OrbitBottomOmegaSign"/>).
+        /// They do not share one sign. Radius stays the clear-band radius times
         /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/> (1.3 × 1.2).
-        /// <see cref="PathScale"/> divides the angular rate by that growth.
+        /// <see cref="PathScale"/> divides the angular rate by that growth and stays positive,
+        /// so it does not flip a group's sign.
         /// Centers form a large tip-down triangle: top-left, top-right, bottom-center.
         /// Screen Y grows downward, so the two top groups share the smaller Y.
         /// The centroid X is the station. The centroid Y sits above <paramref name="axisY"/>
@@ -871,9 +896,9 @@ internal static class DanmakuCeremonialBeastCryPattern
             }
 
             var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, layout.BaseRadius, layout.Radius);
-            SpawnOrbitGroup(topLeft, layout.Radius, speed);
-            SpawnOrbitGroup(topRight, layout.Radius, speed);
-            SpawnOrbitGroup(bottom, layout.Radius, speed);
+            SpawnOrbitGroup(topLeft, layout.Radius, speed, OrbitTopLeftOmegaSign);
+            SpawnOrbitGroup(topRight, layout.Radius, speed, OrbitTopRightOmegaSign);
+            SpawnOrbitGroup(bottom, layout.Radius, speed, OrbitBottomOmegaSign);
         }
 
         private readonly struct OrbitTrioLayout
@@ -910,7 +935,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <summary>
         /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
         /// so that one circle's star centers would stay inside the band. The orange frame does not
-        /// hit that clamp. The base between the two top centers is 5.5 radii.
+        /// hit that clamp. The base between the two top centers is 6.2 radii.
         /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so a
         /// top group's upper star and the bottom group's lower star each contain the clamped soul.
         /// Widening the base does not reduce that depth. Putting the centroid back on the axis would
@@ -918,12 +943,13 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// The retired right-pointing layout (high and low sharing an X, side group on the axis)
         /// is not this triangle.
         /// Nominal float32 (interior 478.8, axis 239.4): radius 115.665, depth 94.485, vertical span
-        /// 188.971, base 636.156. Offsets from the station on the axis:
-        /// top-left (−318.078, 144.915), top-right (318.078, 144.915), bottom (0, 333.885).
+        /// 188.971, base 717.121. Offsets from the station on the axis:
+        /// top-left (−358.560, 144.915), top-right (358.560, 144.915), bottom (0, 333.885).
         /// Centroid (0, 207.905), depth/3 above the axis. Top apex star center Y 29.25, bottom apex
         /// star center Y 449.55. Those centers sit inside the top soul [22, 38] and the bottom soul
-        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.297,
-        /// above the near-colinear bar of 0.25.
+        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.264,
+        /// above the near-colinear bar of 0.25. Closest top-to-bottom centers are 405.309 apart,
+        /// which is 95.980 px of sprite daylight.
         /// </summary>
         private static OrbitTrioLayout ComputeOrbitTrio(Rect2 bounds, ClearBand band, float axisY)
         {
@@ -976,8 +1002,10 @@ internal static class DanmakuCeremonialBeastCryPattern
             };
         }
 
-        private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale)
+        private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale, float omegaSign)
         {
+            // Path scale is positive. This sign is the only direction bit for the group.
+            var omega = omegaSign * OrbitOmega;
             for (var i = 0; i < 3; i++)
             {
                 var spin = i == 1 ? -1.8f : 1.8f;
@@ -988,12 +1016,14 @@ internal static class DanmakuCeremonialBeastCryPattern
                     0f,
                     spin,
                     orbitRadius: radius,
-                    orbitOmega: OrbitOmega,
+                    orbitOmega: omega,
                     // Shared phase, not a per-star offset. π/2 puts one star straight up; +120° and
-                    // +240° are lower-left and lower-right, so the group is a tip-up triangle.
+                    // +240° are lower-left and lower-right, so the group starts as a tip-up triangle.
                     // The layout sketch draws that upper star larger. The three centers sit on this
                     // one circle, so the bullet size stays the shared mid-band extent.
-                    // +angle with y = center - sin(angle) * r is counter-clockwise on screen.
+                    // +angle with y = center − sin(angle) * r is counter-clockwise on screen.
+                    // A negative omega decreases that angle, which is clockwise. The top groups store
+                    // the negative sign. The bottom group stores the positive sign.
                     orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
                     pathSpeedScale: pathSpeedScale);
             }
