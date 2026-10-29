@@ -8,9 +8,9 @@ namespace BBT_STR.Combat;
 /// id=62 中带的死亡粒子星。边框四芒星不是子弹，蓝锯齿这一层不存在。
 /// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，五星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条五星直线，绕中轴那颗逆时针转。枢轴间距是一条臂长。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三组相同的逆时针公转。原组中心的左上、右上各一组，三组下移后圆心几何中心在水平中轴上。每组起势为上、左下、右下。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，三星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条三星直线，绕中轴那颗逆时针转。枢轴间距是一条臂长。</item>
+/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，三组相同的逆时针公转。上、下两组在同一条竖线，侧组在中轴上，几何中心在水平中轴。每组起势为上、左下、右下。</item>
 /// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：④ 向上、⑤ 向下。正速度向下，离开框的一侧就从对面绕回来。</item>
 /// </list>
 /// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
@@ -80,7 +80,7 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
     /// <summary>
     /// Extra multiplier on the line's angle, the orbit's angle, and conveyor travel, on top of
     /// <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale"/>.
-    /// Both spinning lines use 0.85 on one shared angular rate, so the five stars stay rigid.
+    /// Both spinning lines use 0.85 on one shared angular rate, so the three stars stay rigid.
     /// The orbit uses 0.85 times the radius compensation, so along-track speed does not rise with the circle.
     /// Conveyors use 1.25 and do not take the 0.85. Self-spin and FakeCam do not read this.
     /// </summary>
@@ -284,7 +284,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         else if (rt.OrbitRadius > 0f
             && (SpinsAsLine(rt.Kind) || rt.Kind == DanmakuCeremonialBeastCryStarKind.Orbit))
         {
-            // Along-track rate is PathSpeedScale. A line uses 0.85 on one angle shared by all five stars.
+            // Along-track rate is PathSpeedScale. A line uses 0.85 on one angle shared by all three stars.
             // An orbit uses 0.85 compensated by the radius growth, so the larger circle is not faster.
             // FakeCam stays in camDx and is not part of this angle.
             // Screen Y grows downward. Positive omega moves from +X toward up, counter-clockwise.
