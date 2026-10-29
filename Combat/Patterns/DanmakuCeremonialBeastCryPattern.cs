@@ -13,12 +13,12 @@ namespace BBT_STR.Combat.Patterns;
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条五星直线，③ 是三组相同公转，④ 向上传送，⑤ 向下传送。鹿在最右。
-/// ① 五颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
+/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组相同公转，④ 向上传送，⑤ 向下传送。鹿在最右。
+/// ① 三颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
 /// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
 /// ③ 三组相同的逆时针公转。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 原来那一组留着，左上和右上各放一份。横向是三倍半径；一倍半径会让三圈叠在一起。上升是净空的 1.5 倍，再高星心就会进边框。
-/// 三组一起下移，三个圆心的几何中心落在橙魂战斗框的水平中轴上。
+/// 横向仍是三倍半径。上、下两组在同一条竖线上，侧组留在中轴；三个圆心的几何中心在水平中轴上。
+/// 竖直跨度用尽圆外的内高，贴顶贴底都会被扫到，不再是一条横线。
 /// ④⑤ 接在公转后面。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
 /// ① 的 X 仍是回卷结束锚。②③④⑤ 都在 ① 右边，回卷先过它们，越过 ① 时开场已经过完。
 /// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
@@ -95,10 +95,12 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const float BobOmega = 2.4f;
 
     /// <summary>
-    /// Angular rate of a five-star line, before the mid-band speed scales.
-    /// Positive is counter-clockwise. Station ① negates it. The five stars share it, so the line stays straight.
+    /// Angular rate of a three-star line, before the mid-band speed scales.
+    /// Positive is counter-clockwise. Station ① negates it. The three stars share it, so the line stays straight.
+    /// Was 1.55. Nudged to 1.40 together with <see cref="OrbitOmega"/> so the outer tip and the orbit
+    /// along-track are a little slower. The idle-crossing phase lead reads this same value.
     /// </summary>
-    private const float LineOmega = 1.55f;
+    private const float LineOmega = 1.40f;
 
     /// <summary>
     /// Self-spin of a line star. The ticker multiplies bullet motion scale on top. Sign alternates along the line.
@@ -111,41 +113,30 @@ internal static class DanmakuCeremonialBeastCryPattern
     /// </summary>
     private const float LinePhase = Mathf.Pi / 2f;
 
-    /// <summary>Odd. The middle star is the pivot on the box mid-axis.</summary>
-    private const int LineStarCount = 5;
+    /// <summary>Odd. The middle star is the pivot on the box mid-axis. Three, not five.</summary>
+    private const int LineStarCount = 3;
 
     /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
     private const float LineCoveragePadPx = 1f;
 
     /// <summary>
     /// Angular rate of one orbit group, before the mid-band speed scales.
-    /// Positive is counter-clockwise. <see cref="PathScale"/> then divides by the radius growth.
+    /// Positive is counter-clockwise. <see cref="PathScale"/> then divides by the radius growth,
+    /// so the larger circle is not a faster spin. Was 1.55, nudged to 1.40 with <see cref="LineOmega"/>.
     /// </summary>
-    private const float OrbitOmega = 1.55f;
+    private const float OrbitOmega = 1.40f;
 
     /// <summary>
-    /// Upper-left and upper-right copies, measured in orbit radii from the original center.
-    /// One radius was the PR #37 step. On the nominal frame that put each upper center about
-    /// 118 px from the lower center while each circle is about 231 px across, so the three rings
-    /// were one pile. Three radii leaves about one radius of open space between the swept circles.
+    /// Horizontal distance from the top/bottom pair to the side group, in orbit radii.
+    /// One radius piled the three rings together. Three radii leaves about one radius of open
+    /// space between the side group and each edge group.
     /// </summary>
     private const float OrbitGroupSideRadii = 3f;
 
     /// <summary>
-    /// Rise of those copies, in clear-band slack (half the band minus the orbit radius).
-    /// 1.5 is the largest rise that still keeps every star center inside the band after the
-    /// centroid is set on the mid-axis. The nominal rise is about 25 px. The cramped layout
-    /// was the one-radius side step, not this rise.
+    /// 边框星最大半径。净空带用它把普通中带圆心和边框错开。
+    /// 直线外端和公转的上下两组会进入这条：边框星不造成伤害，贴边的魂还走得到。
     /// </summary>
-    private const float OrbitGroupRiseSlack = 1.5f;
-
-    /// <summary>
-    /// Center-to-center distance, in orbit radii, at or under which the trio is still too tight.
-    /// Two radii would be tangent circles. The spawned side step is <see cref="OrbitGroupSideRadii"/>.
-    /// </summary>
-    private const float OrbitGroupMinSeparationRadii = 2.5f;
-
-    /// <summary>边框星最大半径。中带星的中心要离开这条，免得和边框叠在一起。</summary>
     private const float BorderReachPx = 60f;
 
     /// <summary>
@@ -400,17 +391,16 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             // ③ then ④⑤. The orbit cluster is wider than one round on a narrow frame, so the
             // step grows until the swept circles clear the line and the up conveyor.
-            var orbit = ComputeOrbitTrio(band, line.AxisY);
+            var orbit = ComputeOrbitTrio(bounds, band, line.AxisY);
             float upX;
             if (orbit.Ok)
             {
-                var cluster = orbit.Side + orbit.Radius;
                 var pad = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
                     + DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx;
-                var afterLine = Mathf.Max(round, line.OuterRadius + cluster + pad);
+                var afterLine = Mathf.Max(round, line.OuterRadius + orbit.LeftReach + pad);
                 var orbitX = secondX + afterLine;
-                SpawnOrbitGroups(orbitX, band, line.AxisY, orbit);
-                var beforeBelt = Mathf.Max(round, cluster + pad);
+                SpawnOrbitGroups(orbitX, bounds, line.AxisY, orbit);
+                var beforeBelt = Mathf.Max(round, orbit.RightReach + pad);
                 upX = orbitX + beforeBelt;
             }
             else
@@ -543,7 +533,7 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// One five-star line. The middle star is the pivot. Over a full turn the segment of
+        /// One three-star line. The middle star is the pivot. Over a full turn the segment of
         /// half-length <see cref="SpinLineCoverage.OuterRadius"/> sweeps center Y
         /// [<see cref="SpinLineCoverage.CenterTop"/>, <see cref="SpinLineCoverage.CenterBottom"/>],
         /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm.
@@ -590,13 +580,14 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <summary>
         /// Arm length for the nominal unclamped interior (180×1.33×2 = 478.8) is the walkable hit sweep,
         /// which is longer than the clear band, plus one pixel. Evaluated in float32:
-        /// clear band [107, 371.8], soul hitbox union [22, 460.8], arm 193.15, spacing 96.575,
-        /// pivot gap 193.15 (one arm; two arms would be 386.3). Center sweep [46.25, 432.55] covers the clear band.
+        /// clear band [107, 371.8], soul hitbox union [22, 460.8], arm 193.15, spacing 193.15
+        /// (one step each side, three stars), pivot gap 193.15 (one arm; two arms would be 386.3).
+        /// Center sweep [46.25, 432.55] covers the clear band.
         /// Hit sweep [17, 461.8] covers the clamped soul. Straight up and down, those outer hitboxes
         /// also contain the top soul [22, 38] and the bottom soul [444.8, 460.8]. The pose stays
         /// inside that window out to about 230.7; the chosen arm does not go that far.
         /// The pivot gap does not change the arm. The outer circles overlap; they are not placed tangent.
-        /// A shorter live box runs the same helper.
+        /// Cutting the line from five stars to three does not shorten the arm. A shorter live box runs the same helper.
         /// </summary>
         private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
         {
@@ -683,12 +674,12 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Five stars on one straight line through <see cref="SpinLineCoverage.AxisY"/>.
-        /// Slots −2…+2. The negative slots take phase +π so they stay opposite the positive slots.
-        /// Clockwise stores a negative angular rate. The pivot has radius 0 and does not leave the axis.
-        /// The shared phase is chosen so the line is vertical when the pivot reaches the soul at idle scroll.
-        /// That is the moment a top or bottom hug sits inside the outer stars. A dash changes the scroll
-        /// and can walk the crossing off that pose.
+        /// Three stars on one straight line through <see cref="SpinLineCoverage.AxisY"/>.
+        /// Slots −1, 0, +1. Slot 0 is the pivot. The negative slot takes phase +π so it stays opposite
+        /// the positive slot. Clockwise stores a negative angular rate. The pivot has radius 0 and does
+        /// not leave the axis. The shared phase is chosen so the line is vertical when the pivot reaches
+        /// the soul at idle scroll. That is the moment a top or bottom hug sits inside the outer stars.
+        /// A dash changes the scroll and can walk the crossing off that pose.
         /// </summary>
         private void SpawnSpinLine(DanmakuCeremonialBeastCryStarKind kind, float x, SpinLineCoverage line)
         {
@@ -750,63 +741,63 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// ③ Three identical orbits. The original group keeps the clear-band radius times
+        /// ③ Three identical orbits. Radius stays the clear-band radius times
         /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/> (1.3 × 1.2).
         /// <see cref="PathScale"/> divides the angular rate by that growth.
-        /// Copies are placed upper-left and upper-right, <see cref="OrbitGroupSideRadii"/> radii
-        /// to the side and <see cref="OrbitGroupRiseSlack"/> × the clear-band slack upward.
-        /// The three centers then shift so their centroid lies on <paramref name="axisY"/>.
+        /// Centers form a triangle with real depth, centroid on <paramref name="axisY"/>:
+        /// the high and low groups share an X left of the centroid, and the third sits on the
+        /// axis to the right. Screen Y grows downward, so the high group has the smaller Y.
         /// </summary>
-        private void SpawnOrbitGroups(float x, ClearBand band, float axisY, OrbitTrioLayout layout)
+        private void SpawnOrbitGroups(float x, Rect2 bounds, float axisY, OrbitTrioLayout layout)
         {
             if (!layout.Ok)
                 return;
 
-            var low = band.Top + layout.Radius;
-            var high = band.Bottom - layout.Radius;
-            var originalY = high >= low ? Mathf.Clamp(axisY, low, high) : band.Mid;
-            var original = new Vector2(x, originalY);
-            // Screen Y grows downward, so a negative Y step is up.
-            var upLeft = original + new Vector2(-layout.Side, -layout.Rise);
-            var upRight = original + new Vector2(layout.Side, -layout.Rise);
-            var centroid = (original + upLeft + upRight) / 3f;
-            var shift = new Vector2(0f, axisY - centroid.Y);
-            var placedOriginal = original + shift;
-            var placedLeft = upLeft + shift;
-            var placedRight = upRight + shift;
-            var placedCentroid = (placedOriginal + placedLeft + placedRight) / 3f;
-            if (Mathf.Abs(placedCentroid.Y - axisY) > 0.05f || Mathf.Abs(placedCentroid.X - x) > 0.05f)
+            var high = new Vector2(x + layout.PairX, axisY - layout.Depth);
+            var low = new Vector2(x + layout.PairX, axisY + layout.Depth);
+            var side = new Vector2(x + layout.SideX, axisY);
+            var centroid = (high + low + side) / 3f;
+            if (Mathf.Abs(centroid.Y - axisY) > 0.05f || Mathf.Abs(centroid.X - x) > 0.05f)
             {
                 GD.PushWarning(
                     "BBT cry 62 orbit centroid missed the mid-axis "
-                    + $"(centroid {placedCentroid.X:0.###},{placedCentroid.Y:0.###}, axis {axisY:0.###}).");
+                    + $"(centroid {centroid.X:0.###},{centroid.Y:0.###}, axis {axisY:0.###}).");
             }
 
-            var minD = Mathf.Min(
-                placedOriginal.DistanceTo(placedLeft),
-                Mathf.Min(placedOriginal.DistanceTo(placedRight), placedLeft.DistanceTo(placedRight)));
-            var minOpen = layout.Radius * OrbitGroupMinSeparationRadii;
-            if (minD <= minOpen)
+            var verticalSpan = Mathf.Abs(low.Y - high.Y);
+            // Flat when the altitude is a small fraction of the horizontal step. The old
+            // upper-left / upper-right rise was about 25 px on a 347 px step.
+            if (layout.Side > 1f && verticalSpan < layout.Side * 0.35f)
             {
                 GD.PushWarning(
-                    "BBT cry 62 orbit groups are still too close "
-                    + $"(min center distance {minD:0.###}, open bar {minOpen:0.###}, "
-                    + $"side {layout.Side:0.###}, rise {layout.Rise:0.###}, radius {layout.Radius:0.###}).");
+                    "BBT cry 62 orbit centers are still nearly colinear "
+                    + $"(vertical span {verticalSpan:0.###}, side {layout.Side:0.###}, "
+                    + $"depth {layout.Depth:0.###}, radius {layout.Radius:0.###}).");
             }
 
-            var highest = Mathf.Min(placedLeft.Y, placedRight.Y) - layout.Radius;
-            var lowest = placedOriginal.Y + layout.Radius;
-            if (highest < band.Top - 0.05f || lowest > band.Bottom + 0.05f)
+            var highest = high.Y - layout.Radius;
+            var lowest = low.Y + layout.Radius;
+            if (highest < bounds.Position.Y - 0.05f || lowest > bounds.End.Y + 0.05f)
             {
                 GD.PushWarning(
-                    "BBT cry 62 orbit star centers left the clear band "
-                    + $"(highest {highest:0.###}, lowest {lowest:0.###}, band {band.Top:0.###}..{band.Bottom:0.###}).");
+                    "BBT cry 62 orbit star centers left the interior "
+                    + $"(highest {highest:0.###}, lowest {lowest:0.###}, "
+                    + $"interior {bounds.Position.Y:0.###}..{bounds.End.Y:0.###}).");
+            }
+
+            if (!layout.CoversTopHug || !layout.CoversBottomHug)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 orbit triangle misses an edge hug "
+                    + $"(top {layout.CoversTopHug}, bottom {layout.CoversBottomHug}, "
+                    + $"vertical span {verticalSpan:0.###}, depth {layout.Depth:0.###}, "
+                    + $"radius {layout.Radius:0.###}).");
             }
 
             var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, layout.BaseRadius, layout.Radius);
-            SpawnOrbitGroup(placedOriginal, layout.Radius, speed);
-            SpawnOrbitGroup(placedLeft, layout.Radius, speed);
-            SpawnOrbitGroup(placedRight, layout.Radius, speed);
+            SpawnOrbitGroup(high, layout.Radius, speed);
+            SpawnOrbitGroup(low, layout.Radius, speed);
+            SpawnOrbitGroup(side, layout.Radius, speed);
         }
 
         private readonly struct OrbitTrioLayout
@@ -817,21 +808,42 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             internal float BaseRadius { get; init; }
 
+            /// <summary>Horizontal distance from the high/low pair to the side group.</summary>
             internal float Side { get; init; }
 
-            internal float Rise { get; init; }
+            /// <summary>How far the high and low centers sit from the mid-axis. Vertical span is twice this.</summary>
+            internal float Depth { get; init; }
+
+            /// <summary>X offset of the high and low centers from the centroid. Negative.</summary>
+            internal float PairX { get; init; }
+
+            /// <summary>X offset of the on-axis side group from the centroid. Positive.</summary>
+            internal float SideX { get; init; }
+
+            /// <summary>How far left of the centroid a swept circle extends.</summary>
+            internal float LeftReach { get; init; }
+
+            /// <summary>How far right of the centroid a swept circle extends.</summary>
+            internal float RightReach { get; init; }
+
+            internal bool CoversTopHug { get; init; }
+
+            internal bool CoversBottomHug { get; init; }
         }
 
         /// <summary>
         /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
         /// so that one circle's star centers would stay inside the band. The orange frame does not
-        /// hit that clamp. The side step is three radii. The rise starts at 1.5 × slack and is
-        /// reduced only when that would push a star center out of the band once the centroid is
-        /// on the mid-axis. On the nominal frame the reduction does not happen: rise stays 25.1 px,
-        /// side is 347.0 px, and the lower-to-upper center distance is about 347.9 px
-        /// (circle diameter about 231.3 px, so about 116.6 px of open space between the swept circles).
+        /// hit that clamp. The horizontal step stays three radii.
+        /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so the
+        /// high group's top star and the low group's bottom star each contain the clamped soul.
+        /// The old 1.5× clear-band slack rise was about 25 px and left both hugs in an empty band.
+        /// Nominal float32 (interior 478.8, axis 239.4): radius 115.665, depth 94.485, vertical span
+        /// 188.971, side 346.994, high star center Y 29.25, low star center Y 449.55. Those centers
+        /// sit inside the top soul [22, 38] and the bottom soul [444.8, 460.8], and the apex hitboxes
+        /// contain those souls. Centroid Y is the axis.
         /// </summary>
-        private static OrbitTrioLayout ComputeOrbitTrio(ClearBand band, float axisY)
+        private static OrbitTrioLayout ComputeOrbitTrio(Rect2 bounds, ClearBand band, float axisY)
         {
             var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
             var baseRadius = Mathf.Min(band.Span * 0.28f, band.Span * 0.5f - half - 8f);
@@ -843,25 +855,43 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (radius > fit)
                 radius = fit;
 
-            var slack = Mathf.Max(0f, band.Span * 0.5f - radius);
-            var rise = slack * OrbitGroupRiseSlack;
-            // After the shift, the lower center is (2/3) rise below the axis and each upper center
-            // is (1/3) rise above it. Star centers have to stay inside the clear band.
-            var roomBelow = band.Bottom - axisY - radius;
-            var roomAbove = axisY - band.Top - radius;
-            var riseBelow = roomBelow > 0f ? roomBelow * 1.5f : 0f;
-            var riseAbove = roomAbove > 0f ? roomAbove * 3f : 0f;
-            var riseFit = Mathf.Min(riseBelow, riseAbove);
-            if (rise > riseFit)
-                rise = Mathf.Max(0f, riseFit);
+            var hitHalf = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
+                * DanmakuCeremonialBeastCryStarBullet.HitboxScale
+                * 0.5f;
+            // Star-center inset so the apex hitbox reaches the interior edge.
+            var room = Mathf.Min(axisY - bounds.Position.Y, bounds.End.Y - axisY) - radius - hitHalf;
+            var depth = Mathf.Max(0f, room);
+            var side = radius * OrbitGroupSideRadii;
+            var pairX = -side / 3f;
+            var sideX = side * 2f / 3f;
+
+            ClampedSoulNodeY(bounds, out var nodeTop, out var nodeBottom);
+            var soulH = DanmakuSoul.HitboxSize.Y;
+            var walkTop = nodeTop;
+            var walkBottom = nodeBottom + soulH;
+            const float slack = 0.05f;
+            // At the apex the star center is one radius beyond the group center.
+            // Its hitbox has to contain the soul that is clamped against that edge.
+            var highApex = axisY - depth - radius;
+            var lowApex = axisY + depth + radius;
+            var coversTop = highApex - hitHalf <= walkTop + slack
+                && highApex + hitHalf >= walkTop + soulH - slack;
+            var coversBottom = lowApex + hitHalf >= walkBottom - slack
+                && lowApex - hitHalf <= walkBottom - soulH + slack;
 
             return new OrbitTrioLayout
             {
                 Ok = true,
                 Radius = radius,
                 BaseRadius = baseRadius,
-                Side = radius * OrbitGroupSideRadii,
-                Rise = rise,
+                Side = side,
+                Depth = depth,
+                PairX = pairX,
+                SideX = sideX,
+                LeftReach = -pairX + radius,
+                RightReach = sideX + radius,
+                CoversTopHug = coversTop,
+                CoversBottomHug = coversBottom,
             };
         }
 
