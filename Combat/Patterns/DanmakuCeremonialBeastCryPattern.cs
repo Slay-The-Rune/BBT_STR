@@ -18,15 +18,18 @@ namespace BBT_STR.Combat.Patterns;
 /// 相邻两颗比刚好盖住贴边的最短臂再疏一截，仍是三颗，不回到五颗密墙。
 /// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距一条臂长（外侧星到枢轴的 OuterRadius），不是两条臂长，也不把两圆摆成外切。
 /// ③ 三组相同的逆时针公转。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 横向是四倍半径。上、下两组在同一条竖线上，侧组留在中轴；三个圆心的几何中心在水平中轴上。
+/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距仍是四倍半径，下组在它们的水平中点。
+/// 上两组同高，下组在中轴下方同样的深度。几何中心的 X 在站位上；Y 比中轴高三分之一深度，因为贴顶贴底都要用满这段深度，圆心不能再压回中轴。
 /// 竖直跨度仍用尽圆外的内高，拉宽不压扁。贴顶贴底都会被扫到。
+/// 每组起势是尖朝上的小三角（正上、左下、右下）。那是三颗星共用公转相位 π/2 的同一快照，不是另写的出生偏移，顶星也不另放大。
 /// ④⑤ 接在公转后面。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
 /// ① 的 X 仍是回卷结束锚。②③④⑤ 都在 ① 右边，回卷先过它们，越过 ① 时开场已经过完。
 /// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
 /// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
-/// 特写只关掉包住魂的宽内底填色，并把魂挂到框外。长条滚屏框（上下绿边、灰杆、边框星、中带星）留在暗幕上面。
-/// 不把整棵框 <c>Visible = false</c>，也不只摘绿边，也不在内底仍包着魂时把框抬到暗幕上。回头开始时填色和层级放回。
+/// 特写把魂挂到框外，不另造一块包住魂的宽橙框。长条滚屏框（上下绿边、灰杆、边框星、中带星）留在暗幕上面。
+/// 内底纯黑在特写期间保持不透明，和特写前同一块实心黑。魂在更高的空宿主上，填色在魂后面，不会把魂重新包进填色节点。
+/// 不把整棵框 <c>Visible = false</c>，也不只摘绿边，也不在内底仍包着魂时把框抬到暗幕上，也不把填色调成半透明。回头开始时层级放回。
 /// 特写时长是原来的 1.2 倍（淡入、停、减速、转身）。180 DR 仍只是开始距离。
 /// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
@@ -140,10 +143,11 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const float OrbitOmega = 1.40f;
 
     /// <summary>
-    /// Horizontal distance from the top/bottom pair to the side group, in orbit radii.
+    /// Distance between the top-left and top-right orbit centers, in orbit radii.
+    /// The bottom group sits on the midpoint, so each top group is two radii out from the station.
     /// One radius piled the three rings together. Three radii left about one radius of open
     /// space and still read as crowded. Four radii leaves about two radii of open space
-    /// between the side group and each edge group. Vertical depth is separate and is not scaled.
+    /// between the top groups. Vertical depth is separate and is not scaled.
     /// </summary>
     private const float OrbitGroupSideRadii = 4f;
 
@@ -179,7 +183,7 @@ internal static class DanmakuCeremonialBeastCryPattern
     private const int CloseupSoulHostZ = DimZ + 4;
 
     /// <summary>
-    /// 长条滚屏框画在暗幕上，魂仍在它上面。内底填色是关掉的，所以这不是包着魂的宽盒子。
+    /// 长条滚屏框画在暗幕上，魂仍在它上面。内底填色保持不透明黑，魂不在这个填色节点里。
     /// </summary>
     private const int StripAboveDimZ = DimZ + 1;
 
@@ -298,7 +302,7 @@ internal static class DanmakuCeremonialBeastCryPattern
 
         private bool _savedArenaZRelative = true;
 
-        private bool _fillCleared;
+        private bool _fillPinned;
 
         private Color _savedFill = DanmakuArena.FrameInteriorFill;
 
@@ -489,7 +493,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (DanmakuOrangeSoulGameplay.IsActive)
                 DanmakuOrangeSoulGameplay.InterruptCharge();
 
-            // 魂送不回去也要恢复内底填色、长条层级和灰杆。保证在 RestoreWideArena 里。
+            // 魂送不回去也要放回长条层级和灰杆。内底若被改过，这里恢复特写前的不透明黑。保证在 RestoreWideArena 里。
             RestoreWideArena();
             _slow?.Restore();
             _slow = null;
@@ -761,39 +765,55 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// ③ Three identical orbits. Radius stays the clear-band radius times
         /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/> (1.3 × 1.2).
         /// <see cref="PathScale"/> divides the angular rate by that growth.
-        /// Centers form a triangle with real depth, centroid on <paramref name="axisY"/>:
-        /// the high and low groups share an X left of the centroid, and the third sits on the
-        /// axis to the right. Screen Y grows downward, so the high group has the smaller Y.
+        /// Centers form a large tip-down triangle: top-left, top-right, bottom-center.
+        /// Screen Y grows downward, so the two top groups share the smaller Y.
+        /// The centroid X is the station. The centroid Y sits above <paramref name="axisY"/>
+        /// by one third of the depth, because both edge hugs use that full depth.
         /// </summary>
         private void SpawnOrbitGroups(float x, Rect2 bounds, float axisY, OrbitTrioLayout layout)
         {
             if (!layout.Ok)
                 return;
 
-            var high = new Vector2(x + layout.PairX, axisY - layout.Depth);
-            var low = new Vector2(x + layout.PairX, axisY + layout.Depth);
-            var side = new Vector2(x + layout.SideX, axisY);
-            var centroid = (high + low + side) / 3f;
-            if (Mathf.Abs(centroid.Y - axisY) > 0.05f || Mathf.Abs(centroid.X - x) > 0.05f)
+            var topLeft = new Vector2(x - layout.HalfBase, axisY - layout.Depth);
+            var topRight = new Vector2(x + layout.HalfBase, axisY - layout.Depth);
+            var bottom = new Vector2(x, axisY + layout.Depth);
+            var centroid = (topLeft + topRight + bottom) / 3f;
+            var expectedCentroidY = axisY - layout.Depth / 3f;
+            if (Mathf.Abs(centroid.X - x) > 0.05f || Mathf.Abs(centroid.Y - expectedCentroidY) > 0.05f)
             {
                 GD.PushWarning(
-                    "BBT cry 62 orbit centroid missed the mid-axis "
-                    + $"(centroid {centroid.X:0.###},{centroid.Y:0.###}, axis {axisY:0.###}).");
+                    "BBT cry 62 orbit centroid missed the tip-down seat "
+                    + $"(centroid {centroid.X:0.###},{centroid.Y:0.###}, "
+                    + $"expected {x:0.###},{expectedCentroidY:0.###}).");
             }
 
-            var verticalSpan = Mathf.Abs(low.Y - high.Y);
-            // Flat when the altitude is a small fraction of the horizontal step. The old
+            var tipDown = Mathf.Abs(topLeft.Y - topRight.Y) <= 0.05f
+                && bottom.Y > topLeft.Y + 0.05f
+                && Mathf.Abs(bottom.X - x) <= 0.05f
+                && Mathf.Abs((topLeft.X + topRight.X) * 0.5f - x) <= 0.05f;
+            if (!tipDown)
+            {
+                GD.PushWarning(
+                    "BBT cry 62 orbit centers are not a tip-down triangle "
+                    + $"(top-left {topLeft.X:0.###},{topLeft.Y:0.###}, "
+                    + $"top-right {topRight.X:0.###},{topRight.Y:0.###}, "
+                    + $"bottom {bottom.X:0.###},{bottom.Y:0.###}).");
+            }
+
+            var verticalSpan = bottom.Y - topLeft.Y;
+            // Flat when the altitude is a small fraction of the base. The retired
             // upper-left / upper-right rise was about 25 px on a 347 px step.
             if (layout.Side > 1f && verticalSpan < layout.Side * 0.35f)
             {
                 GD.PushWarning(
                     "BBT cry 62 orbit centers are still nearly colinear "
-                    + $"(vertical span {verticalSpan:0.###}, side {layout.Side:0.###}, "
+                    + $"(vertical span {verticalSpan:0.###}, base {layout.Side:0.###}, "
                     + $"depth {layout.Depth:0.###}, radius {layout.Radius:0.###}).");
             }
 
-            var highest = high.Y - layout.Radius;
-            var lowest = low.Y + layout.Radius;
+            var highest = topLeft.Y - layout.Radius;
+            var lowest = bottom.Y + layout.Radius;
             if (highest < bounds.Position.Y - 0.05f || lowest > bounds.End.Y + 0.05f)
             {
                 GD.PushWarning(
@@ -812,9 +832,9 @@ internal static class DanmakuCeremonialBeastCryPattern
             }
 
             var speed = PathScale(DanmakuCeremonialBeastCryStarKind.Orbit, layout.BaseRadius, layout.Radius);
-            SpawnOrbitGroup(high, layout.Radius, speed);
-            SpawnOrbitGroup(low, layout.Radius, speed);
-            SpawnOrbitGroup(side, layout.Radius, speed);
+            SpawnOrbitGroup(topLeft, layout.Radius, speed);
+            SpawnOrbitGroup(topRight, layout.Radius, speed);
+            SpawnOrbitGroup(bottom, layout.Radius, speed);
         }
 
         private readonly struct OrbitTrioLayout
@@ -825,17 +845,17 @@ internal static class DanmakuCeremonialBeastCryPattern
 
             internal float BaseRadius { get; init; }
 
-            /// <summary>Horizontal distance from the high/low pair to the side group.</summary>
+            /// <summary>Distance between the top-left and top-right centers. The near-colinear bar reads this.</summary>
             internal float Side { get; init; }
 
-            /// <summary>How far the high and low centers sit from the mid-axis. Vertical span is twice this.</summary>
+            /// <summary>
+            /// How far the top centers sit above the mid-axis, and how far the bottom center sits below it.
+            /// Vertical span is twice this. The centroid is one third of this above the axis.
+            /// </summary>
             internal float Depth { get; init; }
 
-            /// <summary>X offset of the high and low centers from the centroid. Negative.</summary>
-            internal float PairX { get; init; }
-
-            /// <summary>X offset of the on-axis side group from the centroid. Positive.</summary>
-            internal float SideX { get; init; }
+            /// <summary>Half the base. Top-left is minus this, top-right is plus this, bottom X is the station.</summary>
+            internal float HalfBase { get; init; }
 
             /// <summary>How far left of the centroid a swept circle extends.</summary>
             internal float LeftReach { get; init; }
@@ -851,16 +871,20 @@ internal static class DanmakuCeremonialBeastCryPattern
         /// <summary>
         /// One circle's radius matches the old station: clear-band radius × 1.3 × 1.2, clamped only
         /// so that one circle's star centers would stay inside the band. The orange frame does not
-        /// hit that clamp. The horizontal step is four radii (was three).
-        /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so the
-        /// high group's top star and the low group's bottom star each contain the clamped soul.
-        /// Widening the step does not reduce that depth. The old 1.5× clear-band slack rise was about
-        /// 25 px and left both hugs in an empty band.
+        /// hit that clamp. The base between the two top centers is four radii.
+        /// Depth uses the interior room beyond that circle, inset by one hitbox half-extent, so a
+        /// top group's upper star and the bottom group's lower star each contain the clamped soul.
+        /// Widening the base does not reduce that depth. Putting the centroid back on the axis would
+        /// drop one of those hugs: the bottom vertex would need twice the offset of the top edge.
+        /// The retired right-pointing layout (high and low sharing an X, side group on the axis)
+        /// is not this triangle.
         /// Nominal float32 (interior 478.8, axis 239.4): radius 115.665, depth 94.485, vertical span
-        /// 188.971, side 462.659 (three radii was 346.994), high star center Y 29.25, low star center Y 449.55.
-        /// Those centers sit inside the top soul [22, 38] and the bottom soul [444.8, 460.8], and the apex
-        /// hitboxes contain those souls. Centroid Y is the axis. Vertical span / side is 0.408, above the
-        /// near-colinear bar of 0.35.
+        /// 188.971, base 462.659. Offsets from the station on the axis:
+        /// top-left (−231.329, 144.915), top-right (231.329, 144.915), bottom (0, 333.885).
+        /// Centroid (0, 207.905), depth/3 above the axis. Top apex star center Y 29.25, bottom apex
+        /// star center Y 449.55. Those centers sit inside the top soul [22, 38] and the bottom soul
+        /// [444.8, 460.8], and the apex hitboxes contain those souls. Vertical span / base is 0.408,
+        /// above the near-colinear bar of 0.35.
         /// </summary>
         private static OrbitTrioLayout ComputeOrbitTrio(Rect2 bounds, ClearBand band, float axisY)
         {
@@ -881,8 +905,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             var room = Mathf.Min(axisY - bounds.Position.Y, bounds.End.Y - axisY) - radius - hitHalf;
             var depth = Mathf.Max(0f, room);
             var side = radius * OrbitGroupSideRadii;
-            var pairX = -side / 3f;
-            var sideX = side * 2f / 3f;
+            var halfBase = side * 0.5f;
 
             ClampedSoulNodeY(bounds, out var nodeTop, out var nodeBottom);
             var soulH = DanmakuSoul.HitboxSize.Y;
@@ -891,6 +914,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             const float slack = 0.05f;
             // At the apex the star center is one radius beyond the group center.
             // Its hitbox has to contain the soul that is clamped against that edge.
+            // Both top groups share the high apex. The bottom group owns the low apex.
             var highApex = axisY - depth - radius;
             var lowApex = axisY + depth + radius;
             var coversTop = highApex - hitHalf <= walkTop + slack
@@ -905,10 +929,9 @@ internal static class DanmakuCeremonialBeastCryPattern
                 BaseRadius = baseRadius,
                 Side = side,
                 Depth = depth,
-                PairX = pairX,
-                SideX = sideX,
-                LeftReach = -pairX + radius,
-                RightReach = sideX + radius,
+                HalfBase = halfBase,
+                LeftReach = halfBase + radius,
+                RightReach = halfBase + radius,
                 CoversTopHug = coversTop,
                 CoversBottomHug = coversBottom,
             };
@@ -927,7 +950,10 @@ internal static class DanmakuCeremonialBeastCryPattern
                     spin,
                     orbitRadius: radius,
                     orbitOmega: OrbitOmega,
-                    // π/2 puts one star straight up; the other two are lower-left and lower-right.
+                    // Shared phase, not a per-star offset. π/2 puts one star straight up; +120° and
+                    // +240° are lower-left and lower-right, so the group is a tip-up triangle.
+                    // The layout sketch draws that upper star larger. The three centers sit on this
+                    // one circle, so the bullet size stays the shared mid-band extent.
                     // +angle with y = center - sin(angle) * r is counter-clockwise on screen.
                     orbitPhase: Mathf.Pi / 2f + i * Mathf.Tau / 3f,
                     pathSpeedScale: pathSpeedScale);
@@ -1032,7 +1058,7 @@ internal static class DanmakuCeremonialBeastCryPattern
                 // 框排除掉，魂还在框里时不会被骨骼放慢。鹿也排除：Cast 必须和尖啸同一速度。
                 Node? beastNode = NCombatRoom.Instance?.GetCreatureNode(_enemy.Creature);
                 _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node, beastNode);
-                // 只拿掉包住魂的宽内底。长条滚屏框留着，不走 LiftArena 那条还包着魂的旧路。
+                // 魂挂到框外，不另造包住魂的宽框。长条滚屏框留着，内底纯黑保持不透明。不走 LiftArena 那条还包着魂的旧路。
                 HideWideArena();
                 // 不画绿框，开场尺寸只用于 Z 提示的高度。
                 _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
@@ -1163,7 +1189,7 @@ internal static class DanmakuCeremonialBeastCryPattern
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.Node.Rotation = 0f;
 
-            // 特写到这里结束。魂尽量回内底；内底填色和长条层级放回。慢动作和暗幕从这一拍收回。
+            // 特写到这里结束。魂尽量回内底；长条层级放回，内底仍是不透明黑。慢动作和暗幕从这一拍收回。
             RestoreWideArena();
             // Reparent can run between the sign flip and the next orange-soul tick. Put the
             // graze frame and mask back on the soul in the same frame, still facing π.
@@ -1391,10 +1417,10 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 假拼刀只拿掉包住魂的宽内底（实心黑矩形）。长条滚屏框留着：上下绿边、灰杆、边框星、中带星。
+        /// 假拼刀把魂挂出宽框，不另造一块包住魂的宽橙框。长条滚屏框留着：上下绿边、灰杆、边框星、中带星，内底纯黑保持不透明。
         /// 魂挂到房间上的空宿主，原点对齐内底，逻辑坐标不变，所以仍是正常大小，也不再是内底的子节点。
-        /// 灰杆钉在内底上，避免跟着魂重建成第二块宽盒子。整棵框保持可见，并抬到暗幕上面；
-        /// 填色是透明的，所以这不是「内底仍包着魂时 LiftArena」。
+        /// 灰杆钉在内底上，避免跟着魂重建成第二块宽盒子。整棵框保持可见，并抬到暗幕上面。
+        /// 实心黑在这条长条上，魂在更高的宿主上，所以这不是「内底仍包着魂时 LiftArena」，也不是把填色调透明。
         /// </summary>
         private void HideWideArena()
         {
@@ -1446,7 +1472,8 @@ internal static class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 长条框可见、画在暗幕上，灰杆不压制。宽内底填色保持透明，避免实心矩形重新包住魂。
+        /// 长条框可见、画在暗幕上，灰杆不压制。内底保持特写前的不透明黑。
+        /// 魂在更高的空宿主上，实心填色不会重新把魂包进这个节点。
         /// </summary>
         private void HoldCloseupStrip()
         {
@@ -1474,28 +1501,41 @@ internal static class DanmakuCeremonialBeastCryPattern
             }
 
             if (interior is ColorRect fill)
-            {
-                if (!_fillCleared)
-                {
-                    _savedFill = fill.Color;
-                    _fillCleared = true;
-                }
+                PinOpaqueInterior(fill);
+        }
 
-                if (fill.Color.A > 0.001f)
-                    _arena.SetInteriorFill(new Color(fill.Color.R, fill.Color.G, fill.Color.B, 0f));
+        /// <summary>
+        /// Close-up used to write fill alpha 0. The box then showed the dim through it and read as
+        /// semi-transparent black. The interior stays the opaque black from before the close-up.
+        /// A fill that is already faded is replaced with <see cref="DanmakuArena.FrameInteriorFill"/>.
+        /// </summary>
+        private void PinOpaqueInterior(ColorRect fill)
+        {
+            if (!_fillPinned)
+            {
+                _savedFill = fill.Color.A >= 0.999f ? fill.Color : DanmakuArena.FrameInteriorFill;
+                _fillPinned = true;
             }
+
+            var opaque = _savedFill.A >= 0.999f ? _savedFill : DanmakuArena.FrameInteriorFill;
+            if (opaque.A < 0.999f)
+                opaque = new Color(opaque.R, opaque.G, opaque.B, 1f);
+
+            if (!fill.Color.IsEqualApprox(opaque))
+                _arena.SetInteriorFill(opaque);
         }
 
         private void ReleaseCloseupStrip()
         {
-            if (_fillCleared && GodotObject.IsInstanceValid(_arena.Node))
+            if (_fillPinned && GodotObject.IsInstanceValid(_arena.Node))
             {
-                _arena.SetInteriorFill(_savedFill);
-                _fillCleared = false;
+                var restore = _savedFill.A >= 0.999f ? _savedFill : DanmakuArena.FrameInteriorFill;
+                _arena.SetInteriorFill(restore);
+                _fillPinned = false;
             }
             else
             {
-                _fillCleared = false;
+                _fillPinned = false;
             }
 
             if (_stripLifted && GodotObject.IsInstanceValid(_arena.Node))

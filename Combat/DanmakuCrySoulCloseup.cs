@@ -7,7 +7,8 @@ namespace BBT_STR.Combat;
 /// <see cref="Patterns.DanmakuCeremonialBeastPlowPattern.OpeningOuterSize"/>（心 40px + 两条 12px 绿边），
 /// 只用来把长按 Z 摆在魂上方，和开场小框同一段空隙。
 /// 不画战斗框，也不另放一颗放大的心，不套黄心残影。橙魂保持场上那颗正常大小的心。
-/// 招式关掉的是包住魂的宽内底填色，不是整条滚屏战斗框。上下绿边、灰杆和星星留着。这里不负责那块框。
+/// 招式留着长条滚屏战斗框，内底纯黑保持不透明。上下绿边、灰杆和星星留着。这里不负责那块框。
+/// 魂挂在框外，不另放一块包住魂的宽橙框。
 /// 慢动作和长按 Z 由招式自己做。这里不拦截按键。
 /// </summary>
 internal sealed class DanmakuCrySoulCloseup
