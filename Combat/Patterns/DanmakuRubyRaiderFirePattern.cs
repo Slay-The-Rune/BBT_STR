@@ -13,15 +13,28 @@ internal static class DanmakuRubyRaiderFirePattern
 {
     internal const int PatternId = 41;
 
-    private const float AimSeconds = 1.5f;
-
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, rounds: 2);
+        RunAsync(
+            enemy,
+            damagePerBullet,
+            rounds: 2,
+            gapSeconds: DanmakuRubyRaiderPace.FireGapD0Seconds,
+            tailSeconds: DanmakuRubyRaiderPace.FireTailD0Seconds);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, rounds: 3);
+        RunAsync(
+            enemy,
+            damagePerBullet,
+            rounds: 3,
+            gapSeconds: DanmakuRubyRaiderPace.FireGapD1Seconds,
+            tailSeconds: DanmakuRubyRaiderPace.FireTailD1Seconds);
 
-    private static Task RunAsync(MonsterModel enemy, int damagePerBullet, int rounds) =>
+    private static Task RunAsync(
+        MonsterModel enemy,
+        int damagePerBullet,
+        int rounds,
+        float gapSeconds,
+        float tailSeconds) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
             for (var round = 0; round < rounds; round++)
@@ -34,7 +47,7 @@ internal static class DanmakuRubyRaiderFirePattern
                 var stuckAt = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? bounds.GetCenter();
                 try
                 {
-                    while (elapsed < AimSeconds)
+                    while (elapsed < DanmakuRubyRaiderPace.FireAimSeconds)
                     {
                         await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                         if (!DanmakuRubyRaiderSession.Alive(enemy, field))
@@ -44,7 +57,7 @@ internal static class DanmakuRubyRaiderFirePattern
                         elapsed += dt;
                         var soul = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? stuckAt;
                         stuckAt = soul;
-                        aim?.Tick(soul, dt, Mathf.Clamp(elapsed / AimSeconds, 0f, 1f));
+                        aim?.Tick(soul, dt, Mathf.Clamp(elapsed / DanmakuRubyRaiderPace.FireAimSeconds, 0f, 1f));
                     }
                 }
                 finally
@@ -75,8 +88,11 @@ internal static class DanmakuRubyRaiderFirePattern
                         0.85f))
                     return;
 
-                if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, 0.46f))
+                if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, gapSeconds))
                     return;
             }
+
+            if (tailSeconds > 0f)
+                await DanmakuRubyRaiderSession.Wait(enemy, field, tailSeconds);
         });
 }

@@ -148,11 +148,13 @@ internal static class DanmakuRubyRaiderBullets
             indestructible: false,
             DanmakuBulletAssets.RubyRaiderHandledAxe);
         var scale = spatialScale;
+        var time = DanmakuRubyRaiderPace.SwingTimeScale;
         var hDr = -7.6f - Random.Shared.NextSingle() * 1.5f;
         var vDr = -2f + Random.Shared.NextSingle() * 4f;
         var runtime = bullet.RubyRaiderRuntime!;
-        runtime.Velocity = new Vector2(hDr, vDr) * SwingLogicFps * scale;
-        runtime.Gravity = 0.13f * SwingLogicFps * SwingLogicFps * scale;
+        // 速度 ×k、重力 ×k²：弧线形状不动，整段飞行按 1/k 变短。
+        runtime.Velocity = new Vector2(hDr, vDr) * SwingLogicFps * scale * time;
+        runtime.Gravity = 0.13f * SwingLogicFps * SwingLogicFps * scale * time * time;
         runtime.DestroyX = destroyX;
         SetPose(bullet, center, 0f);
         return bullet;
@@ -185,7 +187,8 @@ internal static class DanmakuRubyRaiderBullets
         runtime.Heavy = true;
         runtime.PhaseFrom = start;
         runtime.PhaseTo = enter;
-        runtime.PhaseDuration = 0.62f;
+        runtime.PhaseDuration = DanmakuRubyRaiderPace.HeavyEnterSeconds;
+        runtime.PeakHoldSeconds = DanmakuRubyRaiderPace.HeavyPeakSeconds;
         runtime.LiftTo = lift;
         runtime.SlamTo = slam;
         runtime.StrongShake = strongShake;
@@ -214,11 +217,19 @@ internal static class DanmakuRubyRaiderBullets
         runtime.Box = box;
         runtime.FromAbove = fromAbove;
         runtime.Direction = fromAbove ? Vector2.Down : Vector2.Up;
-        // 指节沿贴图长边。过框大约 0.52 秒，能看见拳进来并让开。
+        // 先在框外露出来并往后收一截，再打穿。击打本身短于蓄力，能看清但不拖。
         var lead = visual.X * 0.5f + 8f;
-        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.52f;
         var y = fromAbove ? box.Position.Y - lead : box.Position.Y + box.Size.Y + lead;
-        SetPose(bullet, new Vector2(columnCenterX, y), FistRotation(runtime.Direction));
+        var origin = new Vector2(columnCenterX, y);
+        runtime.WindupOrigin = origin;
+        runtime.WindupSeconds = DanmakuRubyRaiderPace.BeatWindupSeconds;
+        runtime.StrikeSeconds = DanmakuRubyRaiderPace.BeatStrikeSeconds;
+        runtime.Pullback = 22f;
+        var exitY = fromAbove ? box.Position.Y + box.Size.Y + 10f : box.Position.Y - 10f;
+        var pulled = origin - runtime.Direction * runtime.Pullback;
+        var travel = Mathf.Abs(exitY - pulled.Y);
+        runtime.FistSpeed = travel / Mathf.Max(0.05f, runtime.StrikeSeconds);
+        SetPose(bullet, origin, FistRotation(runtime.Direction));
         return bullet;
     }
 
@@ -352,28 +363,28 @@ internal static class DanmakuRubyRaiderBullets
 
     private static bool TickHeavy(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
     {
-        if (runtime.Phase >= 3)
+        if (runtime.Phase >= 4)
             return true;
 
         runtime.PhaseTime += delta;
         var u = runtime.PhaseDuration <= 0f
             ? 1f
             : Mathf.Clamp(runtime.PhaseTime / runtime.PhaseDuration, 0f, 1f);
-        var shaped = runtime.Phase == 2 ? u * u : Mathf.SmoothStep(0f, 1f, u);
+        var shaped = runtime.Phase == 3 ? u * u : Mathf.SmoothStep(0f, 1f, u);
         var pos = runtime.PhaseFrom.Lerp(runtime.PhaseTo, shaped);
         if (runtime.StrongShake)
         {
             runtime.ShakeTime += delta;
-            var amp = runtime.Phase >= 2 ? 7f : 3f;
+            var amp = runtime.Phase == 3 ? 7f : 3f;
             pos += new Vector2(
                 Mathf.Sin(runtime.ShakeTime * 22f) * amp,
                 Mathf.Sin(runtime.ShakeTime * 31f + 1.2f) * amp * 0.55f);
         }
-        var rotFrom = runtime.Phase == 2 ? runtime.RotLift : runtime.RotEnter;
+        var rotFrom = runtime.Phase is 0 or 1 ? runtime.RotEnter : runtime.RotLift;
         var rotTo = runtime.Phase switch
         {
             0 => runtime.RotEnter,
-            1 => runtime.RotLift,
+            1 or 2 => runtime.RotLift,
             _ => runtime.RotSlam,
         };
         SetPose(bullet, pos, Mathf.Lerp(rotFrom, rotTo, shaped));
@@ -387,12 +398,17 @@ internal static class DanmakuRubyRaiderBullets
         if (runtime.Phase == 1)
         {
             runtime.PhaseTo = runtime.LiftTo;
-            runtime.PhaseDuration = 0.55f;
+            runtime.PhaseDuration = DanmakuRubyRaiderPace.HeavyLiftSeconds;
         }
         else if (runtime.Phase == 2)
         {
+            runtime.PhaseTo = runtime.LiftTo;
+            runtime.PhaseDuration = runtime.PeakHoldSeconds;
+        }
+        else if (runtime.Phase == 3)
+        {
             runtime.PhaseTo = runtime.SlamTo;
-            runtime.PhaseDuration = 0.24f;
+            runtime.PhaseDuration = DanmakuRubyRaiderPace.HeavySlamSeconds;
             if (runtime.Shakes)
                 ShakeSlam(runtime.StrongShake);
         }
@@ -406,6 +422,21 @@ internal static class DanmakuRubyRaiderBullets
 
     private static bool TickFist(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
     {
+        if (!runtime.WindupDone)
+        {
+            runtime.PhaseTime += delta;
+            var wind = runtime.WindupSeconds <= 0f
+                ? 1f
+                : Mathf.Clamp(runtime.PhaseTime / runtime.WindupSeconds, 0f, 1f);
+            var pulled = runtime.WindupOrigin - runtime.Direction * runtime.Pullback * Mathf.SmoothStep(0f, 1f, wind);
+            SetPose(bullet, pulled, FistRotation(runtime.Direction));
+            if (wind < 1f)
+                return false;
+
+            runtime.WindupDone = true;
+            runtime.PhaseTime = 0f;
+        }
+
         var previous = runtime.Center;
         var next = previous + runtime.Direction * runtime.FistSpeed * delta;
         SetPose(bullet, next, FistRotation(runtime.Direction));
@@ -577,8 +608,21 @@ internal sealed class DanmakuRubyRaiderRuntime
 
     internal bool Shakes;
 
+    /// <summary>抬到顶之后停住，再落下。0 表示没有这一拍。</summary>
+    internal float PeakHoldSeconds;
+
     /// <summary>d≥1 大力挥舞时斧身自己抖，和屏幕震动叠在一起。</summary>
     internal float ShakeTime;
+
+    internal Vector2 WindupOrigin;
+
+    internal float WindupSeconds;
+
+    internal float StrikeSeconds;
+
+    internal float Pullback;
+
+    internal bool WindupDone;
 
     internal Vector2 Direction;
 

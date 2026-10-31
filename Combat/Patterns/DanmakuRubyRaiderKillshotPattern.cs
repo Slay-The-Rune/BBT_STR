@@ -11,45 +11,45 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=38</c> 致命射击。预警线是穿过战斗框的贯穿直线，约 1 秒跟着灵魂，然后固定。
 /// 固定后再空一拍，刺客才沿这条已经不动的线突进，去回各一次。跟踪时不攻击。
-/// 开场等待仍按原文 d=0 的 0.6:0.4、d≥1 的 0.4:0.6 比例，只是跟踪窗改成约 1 秒。
-/// 突进留全身残影。刺穿后在对面站定，再出同款回刺预警。
+/// 突进残影照骑士身体残影：复制当前姿态，半透明，马上淡，并沿突进方向滑。
 /// </summary>
 internal static class DanmakuRubyRaiderKillshotPattern
 {
     internal const int PatternId = 38;
 
-    /// <summary>预警线跟着灵魂走的时间。口述约 1 秒，两档一样，不把整回合都锁在灵魂上。</summary>
-    private const float TrackSeconds = 1f;
+    /// <summary>预警线跟着灵魂走的时间。口述约 1 秒，两档一样。</summary>
+    private const float TrackSeconds = DanmakuRubyRaiderPace.KillshotTrackSeconds;
 
     /// <summary>线固定之后、出招之前。灵魂约 300px/s，这段够横着离开贯穿线。</summary>
-    private const float LockedHoldSeconds = 0.6f;
+    private const float LockedHoldSeconds = DanmakuRubyRaiderPace.KillshotLockedHoldSeconds;
 
-    /// <summary>刺穿后在对面站定。比原先一闪而过的突进长，残影来得及看清。</summary>
-    private const float PierceHoldSeconds = 1.45f;
+    /// <summary>刺穿后在对面站定，去程残影在这一拍里淡完。</summary>
+    private const float PierceHoldSeconds = DanmakuRubyRaiderPace.KillshotPierceSeconds;
 
-    /// <summary>回到原位。跟着整段节奏放慢，不再一拽就位。</summary>
-    private const float SlideHomeSeconds = 0.9f;
+    /// <summary>回到原位。盖住返程残影的淡出，不再一拽就位。</summary>
+    private const float SlideHomeSeconds = DanmakuRubyRaiderPace.KillshotSlideSeconds;
 
     /// <summary>
-    /// 突进速度。可玩区大约三百多像素宽，穿过去大约半秒多，能看见人过去。
-    /// 下限避免短距离仍被收成一帧。
+    /// 突进速度。代表路程 450px 时大约 <see cref="DanmakuRubyRaiderPace.KillshotDashModelSeconds"/> 秒。
+    /// 上下限避免短距离收成一帧，也避免从很远的出生点拖太久。
     /// </summary>
-    private const float DashSpeed = 620f;
+    private const float DashSpeed = 714f;
 
-    private const float DashMinSeconds = 0.5f;
+    private const float DashMinSeconds = 0.55f;
 
-    private const float DashMaxSeconds = 0.9f;
+    private const float DashMaxSeconds = 0.72f;
 
-    /// <summary>残影间距。620px/s 时大约每 28 像素一具，连成一道身体拖影。</summary>
-    private const float GhostSpacingSeconds = 0.045f;
+    /// <summary>
+    /// 骑士待机是每 4 帧盖一次（身体几乎不动，残影只差几像素）。
+    /// 突进快得多，改成每 2 帧，沿路仍叠成一道身体，而不是散开的人影。
+    /// </summary>
+    private const float GhostSpacingSeconds = 2f / 30f;
 
-    /// <summary>d=0 原文开场:跟踪 = 0.6:0.4。跟踪改成 1 秒后，开场按同一比例拉长。</summary>
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, openDelay: TrackSeconds * (0.6f / 0.4f));
+        RunAsync(enemy, damagePerBullet, openDelay: DanmakuRubyRaiderPace.KillshotOpenSeconds);
 
-    /// <summary>d≥1 原文开场:跟踪 = 0.4:0.6。跟踪仍是约 1 秒，开场更短。</summary>
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, openDelay: TrackSeconds * (0.4f / 0.6f));
+        RunAsync(enemy, damagePerBullet, openDelay: DanmakuRubyRaiderPace.KillshotOpenSeconds);
 
     private static Task RunAsync(MonsterModel enemy, int damagePerBullet, float openDelay) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
@@ -154,8 +154,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         var duration = Mathf.Clamp(distance / DashSpeed, DashMinSeconds, DashMaxSeconds);
         var traveled = 0f;
         var sinceGhost = 0f;
-        var droppedMidSpine = false;
-        actor.LeaveAfterimage(arena.Interior, from, direction, spine: true);
+        actor.LeaveAfterimage(direction);
         while (traveled < duration)
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -169,13 +168,10 @@ internal static class DanmakuRubyRaiderKillshotPattern
             actor.Place(point);
             DanmakuRubyRaiderBullets.SetPose(bullet, point, direction.Angle());
             sinceGhost += dt;
-            if (sinceGhost >= GhostSpacingSeconds)
+            while (sinceGhost >= GhostSpacingSeconds)
             {
                 sinceGhost -= GhostSpacingSeconds;
-                var spine = !droppedMidSpine && t >= 0.5f;
-                if (spine)
-                    droppedMidSpine = true;
-                actor.LeaveAfterimage(arena.Interior, point, direction, spine);
+                actor.LeaveAfterimage(direction);
             }
 
             actor.TickGhosts(dt);
@@ -183,7 +179,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         bullet.Consumed = true;
         actor.Place(fore);
-        actor.LeaveAfterimage(arena.Interior, fore, direction, spine: true);
+        actor.LeaveAfterimage(direction);
         return true;
     }
 
@@ -457,24 +453,25 @@ internal static class DanmakuRubyRaiderKillshotPattern
         }
 
         /// <summary>
-        /// 突进残影。真身复制能成时留下姿态；复制经常是空的，所以每一下都再画一具亮的全身。
-        /// 黑底上深红色块会看不见，残影用浅色。
+        /// 骑士身体残影。对照 <c>obj_knight_enemy</c> Draw_0 和
+        /// <c>obj_roaringknight_quickslash_attack</c> Draw_0 的 <c>scr_afterimage</c>：
+        /// 复制当前精灵和帧，<c>image_alpha = 0.6</c>，<c>fadeSpeed = 0.02</c>（30 帧），
+        /// <c>hspeed = 2</c>。这里的滑移沿着突进方向，好让残影跟着位移走。
+        /// 淡出是 <c>obj_afterimage</c> Step 的 <c>image_alpha -= fadeSpeed</c>，没有先停住再淡。
+        /// 骨架重挂和 <see cref="DanmakuCeremonialBeastRig"/> 的分身一样，避免复制出来是空的。
         /// </summary>
-        internal void LeaveAfterimage(Control parent, Vector2 fieldPoint, Vector2 direction, bool spine)
+        internal void LeaveAfterimage(Vector2 direction)
         {
-            if (spine)
-            {
-                var body = TryDuplicateBody();
-                if (body != null)
-                    _ghosts.Add(new Ghost(body));
-            }
+            var body = TryDuplicateBody();
+            if (body == null)
+                return;
 
-            SpawnBodySilhouette(parent, fieldPoint, direction);
+            var drift = direction.LengthSquared() < 1e-6f ? Vector2.Right : direction.Normalized();
+            _ghosts.Add(new Ghost(body, drift));
         }
 
         /// <summary>
-        /// 复制刺客当前的身体节点，冻在这一帧的姿态上。
-        /// 残影是全身轮廓，不是单独的刀。复制失败时改画一具完整的突进身形。
+        /// 复制刺客当前的身体，冻在这一帧。颜色用身体自己的，只把 alpha 收到 0.6。
         /// </summary>
         private Node2D? TryDuplicateBody()
         {
@@ -507,20 +504,28 @@ internal static class DanmakuRubyRaiderKillshotPattern
             try
             {
                 copy.Name = "RubyAssassinAfterimage";
-                copy.ZIndex = _visuals.ZIndex;
-                copy.Modulate = new Color(1f, 0.72f, 0.76f, 0.82f);
+                var tint = _visuals.Modulate;
+                copy.Modulate = new Color(tint.R, tint.G, tint.B, KnightGhostAlpha);
                 ClearUniqueNames(copy, 0);
+                StripCopiedScript(copy);
                 parent.AddChildSafely(copy);
+                var bodyIndex = _visuals.GetIndex();
+                if (bodyIndex >= 0)
+                    parent.MoveChild(copy, Math.Min(bodyIndex, parent.GetChildCount() - 1));
+
+                copy.GlobalTransform = transform;
+                copy.TopLevel = true;
                 copy.GlobalTransform = transform;
                 QuietDrivers(copy, 0);
                 var spine = FindSpineSprite(copy, 0);
                 if (spine != null)
                 {
+                    // 父节点停脚本，Spine 自己还要刷新网格，否则残影是空的。
+                    spine.ProcessMode = Node.ProcessModeEnum.Always;
                     ReseatSpineSkeleton(spine);
                     FreezePose(spine, pose);
                 }
 
-                // 整棵关掉之后 Spine 不再画网格，残影会空。动画播放器已经停过，身体留着画。
                 return copy;
             }
             catch (Exception)
@@ -531,49 +536,14 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
         }
 
-        /// <summary>
-        /// 朝突进方向画一具亮的全身：头、斗篷、躯干、双臂、双腿。黑底上深色块会看不见。
-        /// 比 40px 的心大出两倍以上，是人划过去，不是刀光。
-        /// </summary>
-        private void SpawnBodySilhouette(Control parent, Vector2 fieldPoint, Vector2 direction)
-        {
-            if (!GodotObject.IsInstanceValid(parent))
-                return;
+        /// <summary><c>obj_knight_enemy</c> 把残影 alpha 设成 0.6，不另染一色。</summary>
+        private const float KnightGhostAlpha = 0.6f;
 
-            var root = new Node2D
-            {
-                Name = "RubyAssassinBodyGhost",
-                Position = fieldPoint,
-                Rotation = direction.Angle(),
-                Scale = new Vector2(1.45f, 1.45f),
-                ZIndex = 1,
-                Modulate = new Color(1f, 1f, 1f, 0.9f),
-            };
+        /// <summary><c>fadeSpeed = 0.02</c>，按 30 帧，每秒掉 0.6。</summary>
+        private const float KnightFadePerSecond = 0.02f * 30f;
 
-            var cloak = new Color(0.78f, 0.1f, 0.16f);
-            var body = new Color(0.96f, 0.28f, 0.32f);
-            var limb = new Color(0.9f, 0.34f, 0.38f);
-            var hood = new Color(1f, 0.46f, 0.48f);
-            var face = new Color(1f, 0.9f, 0.84f);
-            Poly(root, new Color(1f, 0.82f, 0.84f, 0.42f), [new Vector2(-86f, 0f), new Vector2(-10f, -42f), new Vector2(18f, -6f), new Vector2(4f, 38f), new Vector2(-70f, 34f)]);
-            Poly(root, cloak, [new Vector2(-72f, 2f), new Vector2(-8f, -34f), new Vector2(6f, -8f), new Vector2(-4f, 30f), new Vector2(-58f, 26f)]);
-            Poly(root, limb, [new Vector2(-6f, 6f), new Vector2(8f, 2f), new Vector2(-18f, 40f), new Vector2(-34f, 34f)]);
-            Poly(root, limb, [new Vector2(8f, 4f), new Vector2(22f, 0f), new Vector2(52f, 28f), new Vector2(36f, 36f)]);
-            Poly(root, body, [new Vector2(-4f, -30f), new Vector2(30f, -34f), new Vector2(34f, 12f), new Vector2(0f, 16f)]);
-            Poly(root, limb, [new Vector2(2f, -16f), new Vector2(16f, -22f), new Vector2(-8f, 6f), new Vector2(-16f, -2f)]);
-            Poly(root, limb, [new Vector2(12f, -18f), new Vector2(24f, -24f), new Vector2(68f, -8f), new Vector2(62f, 4f), new Vector2(20f, -6f)]);
-            Poly(root, hood, [new Vector2(16f, -22f), new Vector2(28f, -62f), new Vector2(58f, -48f), new Vector2(52f, -16f), new Vector2(26f, -12f)]);
-            Poly(root, face, [new Vector2(30f, -46f), new Vector2(46f, -52f), new Vector2(50f, -34f), new Vector2(34f, -28f)]);
-            parent.AddChildSafely(root);
-            _ghosts.Add(new Ghost(root));
-        }
-
-        private static void Poly(Node2D root, Color color, Vector2[] points) =>
-            root.AddChild(new Polygon2D
-            {
-                Color = color,
-                Polygon = points,
-            });
+        /// <summary><c>hspeed = 2</c> 像素/帧，按 30 帧。</summary>
+        private const float KnightDriftPerSecond = 2f * 30f;
 
         private readonly struct SpinePose
         {
@@ -650,7 +620,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
             catch (Exception)
             {
-                // 姿态对不上时仍留着复制出来的全身，不能退回刀光。
+                // 姿态对不上时仍留着复制出来的全身。
             }
         }
 
@@ -748,34 +718,45 @@ internal static class DanmakuRubyRaiderKillshotPattern
             _ghosts.Clear();
         }
 
+        private static void StripCopiedScript(Node node)
+        {
+            try
+            {
+                if (node.GetScript().VariantType != Variant.Type.Nil)
+                    node.SetScript(new Variant());
+            }
+            catch (Exception)
+            {
+                // 清不掉脚本就靠下面停掉动画播放器。
+            }
+        }
+
         private sealed class Ghost
         {
             private readonly Node2D _node;
-            private readonly float _startAlpha;
-            private float _elapsed;
+            private readonly Vector2 _drift;
+            private float _alpha;
 
-            internal Ghost(Node2D node)
+            internal Ghost(Node2D node, Vector2 drift)
             {
                 _node = node;
-                _startAlpha = node.Modulate.A;
+                _drift = drift;
+                _alpha = node.Modulate.A;
             }
 
             internal bool Tick(float delta)
             {
-                _elapsed += delta;
                 if (!GodotObject.IsInstanceValid(_node))
                     return true;
 
-                const float hold = 0.7f;
-                const float fade = 0.85f;
-                if (_elapsed < hold)
-                    return false;
-
-                var t = Mathf.Clamp((_elapsed - hold) / fade, 0f, 1f);
+                _alpha -= KnightFadePerSecond * delta;
+                _node.GlobalPosition += _drift * KnightDriftPerSecond * delta;
                 var held = _node.Modulate;
-                _node.Modulate = held with { A = _startAlpha * (1f - t) };
-                if (t < 1f)
+                if (_alpha > 0f)
+                {
+                    _node.Modulate = held with { A = _alpha };
                     return false;
+                }
 
                 _node.QueueFree();
                 return true;

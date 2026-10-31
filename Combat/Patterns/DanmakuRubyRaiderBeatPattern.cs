@@ -8,6 +8,7 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=39</c> 殴打。框分三列，选列权重与小啃兽相同。
 /// <c>spr_ruby_fist</c> 从框外打穿，击打把框往该向推，打中灵魂就僵直飞偏。不可消弹。
+/// 每拳先在框外露脸并往后收，再打穿。三列、不可消弹、击中僵直都不变。
 /// d=0 和 d≥1 都是三次。d=0 只从下方往上，d≥1 每次可从下或上。
 /// </summary>
 internal static class DanmakuRubyRaiderBeatPattern
@@ -57,7 +58,10 @@ internal static class DanmakuRubyRaiderBeatPattern
                             1.8f))
                         return;
 
-                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, 0.5f))
+                    var pause = i + 1 < StrikeCount
+                        ? DanmakuRubyRaiderPace.BeatGapSeconds
+                        : DanmakuRubyRaiderPace.BeatTailSeconds;
+                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, pause))
                         return;
                 }
             }

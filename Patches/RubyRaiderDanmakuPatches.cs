@@ -144,8 +144,23 @@ internal static class RubyRaiderDanmakuMoves
         if (!raider.Creature.IsAlive)
             return;
 
+        // 空场：不打开战斗框。装填动画在空等里播完，整段对齐其它红宝石回合。
         SfxCmd.Play("event:/sfx/enemy/enemy_attacks/crossbow_ruby_raider/crossbow_ruby_raider_reload");
-        await CreatureCmd.TriggerAnim(raider.Creature, "Reload", 0.25f);
+        var reloadAnim = CreatureCmd.TriggerAnim(raider.Creature, "Reload", DanmakuRubyRaiderPace.ReloadAnimSeconds);
+        var held = 0f;
+        while (held < DanmakuRubyRaiderPace.TurnSeconds)
+        {
+            if (!raider.Creature.IsAlive)
+                return;
+
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            held += await DanmakuFrameWait.NextClampedDeltaAsync();
+        }
+
+        if (!raider.Creature.IsAlive)
+            return;
+
+        await reloadAnim;
         await CreatureCmd.GainBlock(raider.Creature, ReloadBlock, ValueProp.Move, null);
         SetCrossbowReloaded(raider, true);
     }

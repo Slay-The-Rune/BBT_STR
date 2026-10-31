@@ -7,7 +7,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=37</c> 大力挥舞。<c>spr_whiteax2</c> 两帧无柄大斧从框外相向进入，
-/// 抬起时继续向对侧前进，再落下。抬和落都留得见。d≥1 是沉的强震，斧身只轻轻颤，不抖糊。
+/// 抬起后在顶上停一拍再落下。落下仍然快。d≥1 是沉的强震，斧身只轻轻颤。
 /// </summary>
 internal static class DanmakuRubyRaiderHeavySwingPattern
 {
@@ -29,11 +29,14 @@ internal static class DanmakuRubyRaiderHeavySwingPattern
             if (left == null || right == null)
                 return;
 
-            await DanmakuRubyRaiderSession.WaitWhile(
-                enemy,
-                field,
-                () => field.AnyUnconsumed(bullet => ReferenceEquals(bullet, left) || ReferenceEquals(bullet, right)),
-                2.8f);
+            if (!await DanmakuRubyRaiderSession.WaitWhile(
+                    enemy,
+                    field,
+                    () => field.AnyUnconsumed(bullet => ReferenceEquals(bullet, left) || ReferenceEquals(bullet, right)),
+                    6.5f))
+                return;
+
+            await DanmakuRubyRaiderSession.Wait(enemy, field, DanmakuRubyRaiderPace.HeavyTailSeconds);
         });
 
     private static DanmakuBullet? Spawn(
