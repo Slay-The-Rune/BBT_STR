@@ -30,6 +30,11 @@ internal static class DanmakuSlitheringStranglerBullets
 
     internal const float TailHalfWidth = 11f;
 
+    /// <summary>tip：红色蛇尾。两股只是尾身的明暗，不是第二根藤。</summary>
+    private static readonly Color TailColor = new(0.86f, 0.09f, 0.08f, 1f);
+
+    private static readonly Color TailShade = new(0.42f, 0.03f, 0.04f, 1f);
+
     internal static DanmakuBullet CreateThwack(Vector2 topLeft, Vector2 velocity, int damage) =>
         new()
         {
@@ -245,6 +250,19 @@ internal static class DanmakuSlitheringStranglerBullets
         line.Points = points;
     }
 
+    /// <summary>尾巴尖端在弹场里的位置。伙伴勾在这一端上。</summary>
+    internal static bool TryGetTip(DanmakuBullet bullet, out Vector2 tip)
+    {
+        if (bullet.SlitheringStranglerRuntime is not { } runtime)
+        {
+            tip = default;
+            return false;
+        }
+
+        tip = Tip(runtime);
+        return true;
+    }
+
     private static bool SegmentHits(Vector2 a, Vector2 b, Rect2 rect, float padding)
     {
         var box = new Rect2(
@@ -288,7 +306,7 @@ internal static class DanmakuSlitheringStranglerBullets
             {
                 Name = name,
                 Width = DanmakuVineShamblerGraspingVinesConstants.BodyWidthPx,
-                DefaultColor = DanmakuVineShamblerGraspingVinesConstants.BodyColor,
+                DefaultColor = name == "StrandB" ? TailShade : TailColor,
                 JointMode = Line2D.LineJointMode.Round,
                 BeginCapMode = Line2D.LineCapMode.Round,
                 EndCapMode = Line2D.LineCapMode.Round,
