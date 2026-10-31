@@ -7,7 +7,8 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 红宝石劫掠者弹：挥舞用 <c>spr_ruby_axe_handled</c>，大力挥舞用 <c>spr_whiteax2</c> 两帧。
+/// 红宝石劫掠者弹：挥舞用 <c>spr_ruby_axe_handled</c>（<c>obj_axebullet</c> 初速、向右重力和三帧一转），
+/// 大力挥舞用 <c>spr_whiteax2</c> 两帧。
 /// 拳头和弩箭仍是色块占位。弩箭命中不消失，可消可擦，并跨回合留在框上。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
@@ -22,7 +23,8 @@ internal static class DanmakuRubyRaiderBullets
 
     internal const string DashTypeId = "ruby_raider_dash";
 
-    internal const float SwingSpeed = 680f;
+    /// <summary>Deltarune 房间速度。位移按帧值乘这个数，再乘框高比例，得到像素/秒。</summary>
+    internal const float SwingLogicFps = 30f;
 
     internal const float BoltSpeed = 1100f;
 
@@ -113,7 +115,12 @@ internal static class DanmakuRubyRaiderBullets
         return node;
     }
 
-    internal static DanmakuBullet CreateSwingAxe(Vector2[] path, int damage)
+    /// <summary>
+    /// <c>obj_axebullet</c> Create：<c>hspeed = -7.6 - random(1.5)</c>，<c>vspeed = -2 + random(4)</c>，
+    /// <c>gravity = 0.13</c>，<c>gravity_direction = 0</c>（加速度朝 +X）。
+    /// 比例与骑士齿弹相同：像素/帧 × <see cref="SwingLogicFps"/> × <paramref name="spatialScale"/>。
+    /// </summary>
+    internal static DanmakuBullet CreateSwingAxe(Vector2 center, float spatialScale, float destroyX, int damage)
     {
         var visual = new Vector2(32f, 30f);
         var bullet = Create(
@@ -124,11 +131,14 @@ internal static class DanmakuRubyRaiderBullets
             graze: 2f,
             indestructible: false,
             DanmakuBulletAssets.RubyRaiderHandledAxe);
+        var scale = spatialScale;
+        var hDr = -7.6f - Random.Shared.NextSingle() * 1.5f;
+        var vDr = -2f + Random.Shared.NextSingle() * 4f;
         var runtime = bullet.RubyRaiderRuntime!;
-        runtime.Path = path;
-        runtime.Speed = SwingSpeed;
-        runtime.RemoveAtPathEnd = true;
-        PoseAtPath(bullet, 0f);
+        runtime.Velocity = new Vector2(hDr, vDr) * SwingLogicFps * scale;
+        runtime.Gravity = 0.13f * SwingLogicFps * SwingLogicFps * scale;
+        runtime.DestroyX = destroyX;
+        SetPose(bullet, center, 0f);
         return bullet;
     }
 
@@ -228,8 +238,8 @@ internal static class DanmakuRubyRaiderBullets
         if (runtime == null)
             return true;
 
-        if (bullet.TypeId is SwingAxeTypeId)
-            return TickPath(bullet, runtime, delta);
+        if (bullet.TypeId == SwingAxeTypeId)
+            return TickSwing(bullet, runtime, delta);
 
         if (bullet.TypeId == HeavyAxeTypeId)
             return TickHeavy(bullet, runtime, delta);
@@ -258,22 +268,30 @@ internal static class DanmakuRubyRaiderBullets
         }
     }
 
-    private static bool TickPath(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
+    /// <summary>GameMaker <c>image_angle += 45</c> 是屏幕逆时针。Godot 正角度顺时针，所以这里减。</summary>
+    private const float SwingSpinRadians = -Mathf.Pi * 0.25f;
+
+    /// <summary><c>obj_axebullet</c> Step：未抓住时每 3 帧转一次。本弹幕没有抓住。</summary>
+    private const float SwingSpinSeconds = 3f / SwingLogicFps;
+
+    private static bool TickSwing(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
     {
-        if (runtime.Path.Length < 2)
-            return true;
+        if (delta < 0f)
+            delta = 0f;
 
-        runtime.Distance += runtime.Speed * delta;
-        var length = DanmakuPolylinePath.GetLength(runtime.Path);
-        if (runtime.RemoveAtPathEnd && runtime.Distance >= length)
-            return true;
+        // 与 GM 末步相同：先把重力加进速度，再用新速度位移。重力只在 +X。
+        runtime.Velocity += new Vector2(runtime.Gravity, 0f) * delta;
+        var next = runtime.Center + runtime.Velocity * delta;
+        runtime.SpinTime += delta;
+        var rotation = runtime.Rotation;
+        while (runtime.SpinTime >= SwingSpinSeconds)
+        {
+            runtime.SpinTime -= SwingSpinSeconds;
+            rotation += SwingSpinRadians;
+        }
 
-        var distance = Mathf.Min(runtime.Distance, length);
-        var pos = DanmakuPolylinePath.Sample(runtime.Path, distance);
-        var tangent = DanmakuPolylinePath.SampleTangent(runtime.Path, distance);
-        // 小柄斧刃口朝上，转到行进方向。
-        SetPose(bullet, pos, tangent.Angle() + Mathf.Pi * 0.5f);
-        return false;
+        SetPose(bullet, next, rotation);
+        return next.X >= runtime.DestroyX;
     }
 
     private static bool TickHeavy(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
@@ -368,14 +386,6 @@ internal static class DanmakuRubyRaiderBullets
         return false;
     }
 
-    private static void PoseAtPath(DanmakuBullet bullet, float distance)
-    {
-        var runtime = bullet.RubyRaiderRuntime!;
-        var pos = DanmakuPolylinePath.Sample(runtime.Path, distance);
-        var tangent = DanmakuPolylinePath.SampleTangent(runtime.Path, distance);
-        SetPose(bullet, pos, tangent.Angle() + Mathf.Pi * 0.5f);
-    }
-
     private static void ShakeSlam(bool strong)
     {
         if (strong)
@@ -455,13 +465,17 @@ internal sealed class DanmakuRubyRaiderRuntime
 
     internal float RotSlam;
 
-    internal Vector2[] Path = [];
+    /// <summary>挥舞斧的像素/秒速度。重力只改 X。</summary>
+    internal Vector2 Velocity;
 
-    internal float Distance;
+    /// <summary>向右的加速度（像素/秒²），对应 <c>gravity_direction = 0</c>。</summary>
+    internal float Gravity;
 
-    internal float Speed;
+    /// <summary>中心 X 达到这条线就销毁（可玩区右缘之外）。</summary>
+    internal float DestroyX;
 
-    internal bool RemoveAtPathEnd;
+    /// <summary>累计到 <c>3/30</c> 秒转 45°。</summary>
+    internal float SpinTime;
 
     internal bool Heavy;
 
