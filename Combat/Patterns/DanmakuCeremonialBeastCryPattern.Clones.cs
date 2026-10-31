@@ -2,10 +2,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using BBT_STR.Combat;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -57,8 +61,9 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     /// 六只假身用 id=61 d≥3 的 <see cref="DanmakuCeremonialBeastRig.SpawnPhantom"/>。
     /// 开场是同一套咆哮变白、缩到一半、从叠位滑出。滑完真身回到原大，不留常驻白雾，也不参加冲撞。
     /// 假身休息态跟现仓 d≥3 一样：0.5 倍、雾着色器关掉、半透明 alpha，判定走骨骼网格。
-    /// 整回合从六只里随机抽，正好冲 6 次，可以重复抽到同一只。短闪结束的那一帧就开冲，没有预告串，也不响铃。
-    /// 假身右缘离开框左缘的那一帧，真身从头后掷出两颗 id=61 d≥4 的即时追踪四角星。
+    /// 六只落在真身周围的正六边形顶点。整回合从六只里随机抽，正好冲 6 次，可以重复抽到同一只。
+    /// 短闪结束的那一帧就向左满速开冲，没有预告串，也不响铃。冲的途中橙魂正在冲刺，就按 id=61 拼刀挡住：这次不打接触伤，假身顿帧后弹回自己的顶点。
+    /// 没挡住并冲出框左缘的那一帧，真身从头后掷出两颗 id=61 d≥4 的即时追踪四角星。星能不能挡，沿用这颗弹自己的规则。
     /// 上一只回到自己站位之前，不开始下一次短闪。
     /// </summary>
     private sealed class CloneChargeRun
@@ -112,12 +117,34 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         /// <summary>跟 id=61 冲撞相同：每逻辑帧 20 DR 像素。短闪结束就用这个速度，不再另做加速。</summary>
         private const float ChargeSpeedPx = 20f * PixelScale * DanmakuOrangeSoulGameplay.LogicFps;
 
-        /// <summary>站位右缘离内底右缘。假身整只留在框内右侧，短闪在画面里。</summary>
-        private const float RightInsetPx = 16f;
+        /// <summary>
+        /// 六边形外接圆半径，相对真身满尺寸较长边。
+        /// 实战可调。初值 0.92：顶点离真身中心约等于满尺寸较长边的 0.92 倍，六只落在轮廓外面。
+        /// </summary>
+        private const float HexRadiusFrac = 0.92f;
 
-        private const float LaneMarginPx = 12f;
+        /// <summary>去程把假身的高度往红心收，和 id=61 连撞的 <c>ChainTrackLerp</c> 相同。</summary>
+        private const float ChargeTrackLerp = 0.4f;
 
         private const float ExitPadPx = 12f;
+
+        /// <summary>和 id=61 拼刀相同：冲刺力度超过这个 DR 算强挡，顿帧 8 帧，否则 6 帧。</summary>
+        private const float ParryStrongDashDr = 13f;
+
+        private const int ParryHitstopFrames = 6;
+
+        private const int ParryStrongHitstopFrames = 8;
+
+        private const float ParryTpPercent = 6f;
+
+        private const float ParryJitterPx = 4f * PixelScale;
+
+        /// <summary>挡住之后先沿回站方向弹开这么多，和 id=61 的 <c>ChainRepelDr</c> 相同，再走回程。</summary>
+        private const float ParryRepelPx = 80f * PixelScale;
+
+        private const int ParryRepelFrames = 8;
+
+        private const int ParryFxZ = BeastDrawZ + 2;
 
         /// <summary>
         /// 头骨再沿后脑方向推出的距离，与 id=61 d≥4 身后星的 <c>EmergeBehindDeerDr</c> 相同。
@@ -139,6 +166,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         private const string ChargeSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_plow";
 
+        private const string PlowEndSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_plow_end";
+
         private const string CrySfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill";
 
         private readonly DanmakuArena _arena;
@@ -158,6 +187,14 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private readonly List<int> _picks = [];
 
         private readonly RandomNumberGenerator _rng = new();
+
+        private readonly DanmakuCeremonialBeastHitFx _hitFx = new();
+
+        private float _hexRadius;
+
+        private float _jitterClock;
+
+        private Vector2 _jitter;
 
         private float _runTime;
 
@@ -229,7 +266,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             field.ConfigureBounds(_arena.BulletCoordinateBounds);
             field.BeginSimulation(_enemy, _soul);
             _sim = true;
-            Log($"难度 1：六只假身，冲撞 {ChargeCount} 次，每次出框 {StarsPerCharge} 颗星。短闪 {FlashFrames} 帧，星后至少 {AfterStarsReadFrames} 帧，回程 {ReturnSpeedScale:0.00} 倍，星距 {StarPairGapPx:0} 像素。");
+            Log($"难度 1：六只围着真身，半径比 {HexRadiusFrac:0.00}。冲撞 {ChargeCount} 次，冲出框才掷 {StarsPerCharge} 颗星。短闪 {FlashFrames} 帧，星后至少 {AfterStarsReadFrames} 帧，回程 {ReturnSpeedScale:0.00} 倍。橙魂冲刺撞上假身按 id=61 拼刀挡住。");
 
             if (!await WaitUntilReadyAsync())
             {
@@ -241,13 +278,14 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             {
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
                 _runTime += dt;
+                _hitFx.Tick(dt);
                 if (!TryBox(out var box))
                     break;
 
                 if (!_introDone)
                 {
                     _introTime += dt;
-                    TickIntro(box, dt);
+                    TickIntro(dt);
                     if (_abort || !_introDone)
                         continue;
                 }
@@ -268,8 +306,11 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Cleanup()
         {
+            DanmakuOrangeSoulGameplay.Hitstop = false;
+            _hitFx.Clear();
             foreach (var clone in _clones)
             {
+                clone.Rig.SetSpineTimeScale(1f);
                 clone.Rig.SetTelegraphFlash(0f);
                 clone.Rig.SetFogAlpha(0f);
                 clone.Rig.Restore();
@@ -327,10 +368,10 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 跟 id=61 d≥3 一样：先咆哮变白并缩到一半，再一次把假身从叠位滑出去。
+        /// 跟 id=61 d≥3 一样：先咆哮变白并缩到一半，再一次把假身从叠位滑到真身周围的六个顶点。
         /// 滑的同时真身缩回原大，白雾褪尽。真身不留下常驻白雾，之后也不参加冲撞。
         /// </summary>
-        private void TickIntro(Rect2 box, float dt)
+        private void TickIntro(float dt)
         {
             if (!_cryPlayed)
             {
@@ -360,7 +401,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 if (shrinkU < 0.999f)
                     return;
 
-                if (!TrySpawnClones(box))
+                if (!TrySpawnClones())
                 {
                     if (++_spawnTries < 8)
                         return;
@@ -371,7 +412,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 }
 
                 _spawned = true;
-                Log($"分身={_clones.Count} 比例={CloneScale:0.00} 休息透明度={CloneRestAlpha:0.00}");
+                Log($"分身={_clones.Count} 比例={CloneScale:0.00} 休息透明度={CloneRestAlpha:0.00} 六边形半径={_hexRadius:0.0}");
             }
             else
             {
@@ -417,6 +458,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 rig.SetTelegraphFlash(0f);
                 rig.UpdateShape();
                 clone.X = 0f;
+                clone.Y = 0f;
             }
 
             _real.SetVisualScale(1f);
@@ -429,8 +471,13 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             Log($"开场结束 t={_runTime:0.00}");
         }
 
-        private bool TrySpawnClones(Rect2 box)
+        private bool TrySpawnClones()
         {
+            if (!TryMeasureFullBody(out var fullCenter, out var fullSize))
+                return false;
+
+            var radius = Mathf.Max(fullSize.X, fullSize.Y) * HexRadiusFrac;
+            _hexRadius = radius;
             var spawned = new List<Clone>();
             for (var i = 0; i < CloneCount; i++)
             {
@@ -458,18 +505,29 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                     return false;
                 }
 
-                var laneY = Mathf.Lerp(
-                    box.Position.Y + LaneMarginPx,
-                    box.End.Y - LaneMarginPx,
-                    (i + 0.5f) / CloneCount);
-                var seat = new Vector2(
-                    box.End.X - RightInsetPx - bounds.End.X,
-                    laneY - bounds.GetCenter().Y);
+                var angle = -Mathf.Pi * 0.5f + i * (Mathf.Tau / CloneCount);
+                var vertex = fullCenter + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
+                var seat = vertex - bounds.GetCenter();
                 spawned.Add(new Clone(i, rig, seat));
             }
 
             _clones.AddRange(spawned);
             return _clones.Count == CloneCount;
+        }
+
+        /// <summary>量满尺寸真身的中心，用来把六边形套在滑完之后的原大身体上。量完把缩放放回一半，开场滑出还从缩半开始。</summary>
+        private bool TryMeasureFullBody(out Vector2 center, out Vector2 size)
+        {
+            _real.SetVisualScale(1f);
+            _real.Place(0f, 0f);
+            _real.UpdateShape();
+            var full = _real.Bounds;
+            _real.SetVisualScale(CloneScale);
+            _real.Place(0f, 0f);
+            _real.UpdateShape();
+            center = full.GetCenter();
+            size = full.Size;
+            return full.Size.X >= 8f && full.Size.Y >= 8f;
         }
 
         private static void ReleasePartial(List<Clone> spawned)
@@ -493,10 +551,14 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             var rig = clone.Rig;
             if (!rig.IsValid)
             {
+                if (clone.Move == Move.Hitstop)
+                    DanmakuOrangeSoulGameplay.Hitstop = false;
+
                 if (clone.Move != Move.Wait)
                 {
                     clone.Move = Move.Wait;
                     clone.X = 0f;
+                    clone.Y = 0f;
                     if (!clone.StarsSent)
                     {
                         clone.StarsSent = true;
@@ -521,6 +583,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
                 clone.Move = Move.Out;
                 clone.FromX = clone.X;
+                clone.FromY = clone.Y;
                 rig.SetTelegraphFlash(0f);
                 rig.SetFogAlpha(0f);
                 rig.SetGhostAlpha(CloneRestAlpha);
@@ -529,14 +592,34 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 Log($"冲撞 {clone.Index} 第{_picks.Count}次 t={_runTime:0.00}");
             }
 
+            if (clone.Move == Move.Hitstop)
+            {
+                TickHitstop(clone, dt);
+                return;
+            }
+
+            if (clone.Move == Move.Repel)
+            {
+                TickRepel(clone, dt);
+                return;
+            }
+
             if (clone.Move == Move.Out)
             {
                 clone.FromX = clone.X;
+                clone.FromY = clone.Y;
                 clone.X -= (ChargeSpeedPx + DashPushPxPerSec()) * dt;
                 HoldClone(clone, 0f);
                 rig.UpdateShape();
-                TryHit(clone, heart);
-                if (rig.Bounds.End.X < box.Position.X - ExitPadPx)
+                TrackChargeY(clone, dt, heart);
+                HoldClone(clone, 0f);
+                rig.UpdateShape();
+                if (TryParryOrHit(clone, heart))
+                    return;
+
+                if (rig.Bounds.End.X >= box.Position.X - ExitPadPx)
+                    clone.EnteredLane = true;
+                else if (clone.EnteredLane || new Vector2(clone.X, clone.Y).Length() > 24f)
                 {
                     clone.Move = Move.Back;
                     rig.PlayStand();
@@ -547,25 +630,141 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             }
 
             clone.FromX = clone.X;
-            clone.X = Mathf.Min(0f, clone.X + ChargeSpeedPx * ReturnSpeedScale * dt);
+            clone.FromY = clone.Y;
+            StepTowardHome(clone, ChargeSpeedPx * ReturnSpeedScale * dt);
             HoldClone(clone, 0f);
             rig.UpdateShape();
-            TryHit(clone, heart);
+            if (TryParryOrHit(clone, heart))
+                return;
+
             if (!clone.StarsSent)
                 TrySpawnStars(clone);
 
-            if (clone.X < -0.5f)
+            if (!AtHome(clone))
                 return;
 
+            ArriveHome(clone);
+        }
+
+        private void TickHitstop(Clone clone, float dt)
+        {
+            _jitterClock += dt;
+            if (_jitterClock >= 1f / DanmakuOrangeSoulGameplay.LogicFps)
+            {
+                _jitterClock = 0f;
+                _jitter = new Vector2(
+                    _rng.RandfRange(-ParryJitterPx, ParryJitterPx),
+                    _rng.RandfRange(-ParryJitterPx, ParryJitterPx));
+            }
+
+            HoldClone(clone, 0f, _jitter);
+            clone.PhaseTime += dt;
+            if (clone.PhaseTime < clone.HitstopFrames / DanmakuOrangeSoulGameplay.LogicFps)
+                return;
+
+            _jitter = Vector2.Zero;
+            DanmakuOrangeSoulGameplay.Hitstop = false;
+            clone.Rig.SetSpineTimeScale(1f);
+            clone.Frozen = false;
+            DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1.2f);
+            if (clone.Strong)
+                DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
+
+            SfxCmd.Play(PlowEndSfx);
+            clone.Rig.PlayEndCharge();
+            BeginRepel(clone);
+        }
+
+        private void BeginRepel(Clone clone)
+        {
+            var from = new Vector2(clone.X, clone.Y);
+            clone.RepelFrom = from;
+            clone.RepelTo = RepelTowardHome(from);
+            clone.PhaseTime = 0f;
+            clone.Move = Move.Repel;
+            Log($"挡住后弹开 {clone.Index} ({from.X:0.0},{from.Y:0.0})→({clone.RepelTo.X:0.0},{clone.RepelTo.Y:0.0})");
+        }
+
+        private void TickRepel(Clone clone, float dt)
+        {
+            clone.PhaseTime += dt;
+            var sec = ParryRepelFrames / DanmakuOrangeSoulGameplay.LogicFps;
+            var u = EaseOutCubic(sec <= 0.0001f ? 1f : clone.PhaseTime / sec);
+            clone.X = Mathf.Lerp(clone.RepelFrom.X, clone.RepelTo.X, u);
+            clone.Y = Mathf.Lerp(clone.RepelFrom.Y, clone.RepelTo.Y, u);
+            HoldClone(clone, 0f);
+            if (clone.PhaseTime < sec)
+                return;
+
+            clone.X = clone.RepelTo.X;
+            clone.Y = clone.RepelTo.Y;
+            if (AtHome(clone))
+            {
+                ArriveHome(clone);
+                return;
+            }
+
+            clone.Move = Move.Back;
+            clone.Rig.PlayStand();
+        }
+
+        private void ArriveHome(Clone clone)
+        {
             clone.X = 0f;
+            clone.Y = 0f;
             clone.Move = Move.Wait;
             HoldClone(clone, 0f);
+            clone.Rig.PlayStand();
             if (!clone.StarsSent)
             {
                 clone.StarsSent = true;
                 ArmNextFlashGap();
                 Log($"冲撞 {clone.Index} 出框后没有掷出星");
             }
+        }
+
+        private static bool AtHome(Clone clone) =>
+            Mathf.Abs(clone.X) <= 0.5f && Mathf.Abs(clone.Y) <= 0.5f;
+
+        private static void StepTowardHome(Clone clone, float step)
+        {
+            var offset = new Vector2(clone.X, clone.Y);
+            var dist = offset.Length();
+            if (dist <= step || dist <= 0.01f)
+            {
+                clone.X = 0f;
+                clone.Y = 0f;
+                return;
+            }
+
+            offset -= offset / dist * step;
+            clone.X = offset.X;
+            clone.Y = offset.Y;
+        }
+
+        private static Vector2 RepelTowardHome(Vector2 offset)
+        {
+            var dist = offset.Length();
+            if (dist <= 0.01f)
+                return Vector2.Zero;
+
+            var pull = Mathf.Min(dist, ParryRepelPx);
+            return offset - offset / dist * pull;
+        }
+
+        private void TrackChargeY(Clone clone, float dt, Rect2 heart)
+        {
+            var rig = clone.Rig;
+            if (!rig.IsValid || rig.Bounds.Size.Y < 1f)
+                return;
+
+            var error = heart.GetCenter().Y - rig.Bounds.GetCenter().Y;
+            if (Mathf.Abs(error) < 0.01f)
+                return;
+
+            var frames = dt * DanmakuOrangeSoulGameplay.LogicFps;
+            var gain = 1f - Mathf.Pow(1f - ChargeTrackLerp, frames);
+            clone.Y += error * gain;
         }
 
         private void ConsiderNextFlash()
@@ -588,14 +787,20 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             _picks.Add(picked.Index);
             picked.Move = Move.Flash;
             picked.FlashStart = _logicFrames;
+            picked.X = 0f;
+            picked.Y = 0f;
             picked.Struck = false;
+            picked.Parried = false;
             picked.StarsSent = false;
+            picked.EnteredLane = false;
+            picked.Frozen = false;
             picked.FromX = picked.X;
+            picked.FromY = picked.Y;
             HoldClone(picked, 1f);
             Log($"短闪 {picked.Index} 第{_chargesStarted}次");
         }
 
-        private void HoldClone(Clone clone, float flash)
+        private void HoldClone(Clone clone, float flash, Vector2 jitter = default)
         {
             var rig = clone.Rig;
             if (!rig.IsValid)
@@ -607,27 +812,110 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             rig.SetFogAlpha(0f);
             rig.SetGhostAlpha(Mathf.Lerp(CloneRestAlpha, 1f, weight));
             rig.SetTelegraphFlash(weight);
-            rig.Place(clone.X, 0f);
+            rig.Place(clone.X, clone.Y, jitter);
         }
 
-        private void TryHit(Clone clone, Rect2 heart)
+        /// <summary>
+        /// 去程撞上红心：正在冲刺就按 id=61 拼刀挡住，这次不打接触伤。
+        /// 没在冲刺就照旧打一次接触伤，假身继续冲出框。
+        /// </summary>
+        private bool TryParryOrHit(Clone clone, Rect2 heart)
         {
-            if (clone.Struck || DanmakuInvulnerability.IsInvulnerable(_player))
+            if (clone.Parried || clone.Struck)
+                return false;
+
+            if (!SweptOverlaps(clone, heart))
+                return false;
+
+            if (DanmakuOrangeSoulGameplay.IsDashing)
+            {
+                BeginParry(clone, heart);
+                return true;
+            }
+
+            TryDamage(clone, heart);
+            return false;
+        }
+
+        private void TryDamage(Clone clone, Rect2 heart)
+        {
+            if (clone.Struck || clone.Parried || DanmakuInvulnerability.IsInvulnerable(_player))
                 return;
 
-            var step = clone.FromX - clone.X;
-            var swept = heart;
-            if (step > 0.01f)
-                swept = new Rect2(heart.Position, heart.Size + new Vector2(step, 0f));
-            else if (step < -0.01f)
-                swept = new Rect2(heart.Position + new Vector2(step, 0f), heart.Size + new Vector2(-step, 0f));
-
-            if (!clone.Rig.Overlaps(swept))
+            if (!SweptOverlaps(clone, heart))
                 return;
 
             clone.Struck = true;
             var hit = DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _damage);
             HitTask = HitTask == null ? hit : Task.WhenAll(HitTask, hit);
+        }
+
+        private void BeginParry(Clone clone, Rect2 heart)
+        {
+            SettleAtContact(clone, heart);
+            clone.Parried = true;
+            clone.StarsSent = true;
+            var push = DanmakuOrangeSoulGameplay.DashPushDr;
+            DanmakuOrangeSoulGameplay.InterruptCharge();
+            clone.Strong = push > ParryStrongDashDr;
+            DanmakuTensionPoints.AddPercent(ParryTpPercent, _soul.BoundPlayerNetId);
+            clone.Rig.PlayHurt();
+            clone.Rig.SetSpineTimeScale(0f);
+            clone.Frozen = true;
+            DanmakuOrangeSoulSounds.PlayCue("snd_swing", 1f, 1f);
+            var center = heart.GetCenter();
+            var point = new Vector2((clone.Rig.Bounds.Position.X + 20f * PixelScale + center.X) * 0.5f, center.Y);
+            if (NCombatRoom.Instance is { } room)
+                _hitFx.Play(room, point, clone.Strong, ParryFxZ);
+
+            NGame.Instance?.ScreenShake(
+                clone.Strong ? ShakeStrength.Medium : ShakeStrength.Weak,
+                ShakeDuration.Short);
+            clone.HitstopFrames = clone.Strong ? ParryStrongHitstopFrames : ParryHitstopFrames;
+            clone.PhaseTime = 0f;
+            _jitterClock = 0f;
+            _jitter = Vector2.Zero;
+            DanmakuOrangeSoulGameplay.Hitstop = true;
+            clone.Move = Move.Hitstop;
+            HoldClone(clone, 0f);
+            ArmNextFlashGap();
+            Log($"挡住 {clone.Index} strong={clone.Strong} push={push:0.0}dr t={_runTime:0.00}");
+        }
+
+        /// <summary>这一帧从上一位置走到现在。取还没嵌进红心的最远一点停下，和 id=61 接触回退同一用意。</summary>
+        private void SettleAtContact(Clone clone, Rect2 heart)
+        {
+            var dx = clone.X - clone.FromX;
+            var dy = clone.Y - clone.FromY;
+            var lo = 0f;
+            var hi = 1f;
+            for (var i = 0; i < 8; i++)
+            {
+                var mid = (lo + hi) * 0.5f;
+                clone.X = clone.FromX + dx * mid;
+                clone.Y = clone.FromY + dy * mid;
+                HoldClone(clone, 0f);
+                clone.Rig.UpdateShape();
+                if (clone.Rig.Overlaps(heart))
+                    hi = mid;
+                else
+                    lo = mid;
+            }
+
+            clone.X = clone.FromX + dx * lo;
+            clone.Y = clone.FromY + dy * lo;
+            HoldClone(clone, 0f);
+            clone.Rig.UpdateShape();
+        }
+
+        private static bool SweptOverlaps(Clone clone, Rect2 heart)
+        {
+            var dx = clone.X - clone.FromX;
+            var dy = clone.Y - clone.FromY;
+            var swept = new Rect2(
+                heart.Position + new Vector2(Mathf.Min(0f, dx), Mathf.Min(0f, dy)),
+                heart.Size + new Vector2(Mathf.Abs(dx), Mathf.Abs(dy)));
+            return clone.Rig.Overlaps(swept);
         }
 
         private void TrySpawnStars(Clone clone)
@@ -779,6 +1067,13 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 ? DanmakuOrangeSoulGameplay.DashPushDr * PixelScale * DanmakuOrangeSoulGameplay.LogicFps
                 : 0f;
 
+        private static float EaseOutCubic(float t)
+        {
+            t = Mathf.Clamp(t, 0f, 1f);
+            var u = 1f - t;
+            return 1f - u * u * u;
+        }
+
         private static float Smooth(float u)
         {
             u = Mathf.Clamp(u, 0f, 1f);
@@ -798,6 +1093,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             Wait,
             Flash,
             Out,
+            Hitstop,
+            Repel,
             Back,
         }
 
@@ -818,13 +1115,33 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             internal float X { get; set; }
 
+            internal float Y { get; set; }
+
             internal float FromX { get; set; }
 
+            internal float FromY { get; set; }
+
             internal float FlashStart { get; set; }
+
+            internal float PhaseTime { get; set; }
+
+            internal int HitstopFrames { get; set; }
+
+            internal Vector2 RepelFrom { get; set; }
+
+            internal Vector2 RepelTo { get; set; }
 
             internal Move Move { get; set; }
 
             internal bool Struck { get; set; }
+
+            internal bool Parried { get; set; }
+
+            internal bool Strong { get; set; }
+
+            internal bool Frozen { get; set; }
+
+            internal bool EnteredLane { get; set; }
 
             internal bool StarsSent { get; set; }
         }
