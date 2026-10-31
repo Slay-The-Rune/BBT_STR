@@ -33,7 +33,10 @@ internal static class DanmakuRubyRaiderBullets
     /// </summary>
     internal const float SpriteScale = 4f;
 
-    internal const float BoltSpeed = 1100f;
+    internal const float BoltSpeed = 780f;
+
+    /// <summary>箭尖在贴图右侧，插框时让尖落到瞄准点，箭身留在来路上。</summary>
+    private const float BoltTipLead = 38f;
 
     private static readonly Color Steel = new("d7dde6");
 
@@ -182,7 +185,7 @@ internal static class DanmakuRubyRaiderBullets
         runtime.Heavy = true;
         runtime.PhaseFrom = start;
         runtime.PhaseTo = enter;
-        runtime.PhaseDuration = 0.42f;
+        runtime.PhaseDuration = 0.62f;
         runtime.LiftTo = lift;
         runtime.SlamTo = slam;
         runtime.StrongShake = strongShake;
@@ -211,9 +214,9 @@ internal static class DanmakuRubyRaiderBullets
         runtime.Box = box;
         runtime.FromAbove = fromAbove;
         runtime.Direction = fromAbove ? Vector2.Down : Vector2.Up;
-        // 指节沿贴图长边。拳从框外打穿，大约 0.28 秒过框，不是慢慢抬上来。
+        // 指节沿贴图长边。过框大约 0.52 秒，能看见拳进来并让开。
         var lead = visual.X * 0.5f + 8f;
-        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.28f;
+        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.52f;
         var y = fromAbove ? box.Position.Y - lead : box.Position.Y + box.Size.Y + lead;
         SetPose(bullet, new Vector2(columnCenterX, y), FistRotation(runtime.Direction));
         return bullet;
@@ -227,8 +230,8 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
     {
-        var visual = new Vector2(58f, 16f);
-        var bullet = Create(BoltTypeId, visual, new Vector2(50f, 12f), damage, graze: 3f, indestructible: false);
+        var visual = new Vector2(84f, 28f);
+        var bullet = Create(BoltTypeId, visual, new Vector2(70f, 16f), damage, graze: 3f, indestructible: false);
         var runtime = bullet.RubyRaiderRuntime!;
         runtime.StickPoint = stickPoint;
         runtime.BoltSpeed = BoltSpeed;
@@ -337,10 +340,10 @@ internal static class DanmakuRubyRaiderBullets
         if (runtime.StrongShake)
         {
             runtime.ShakeTime += delta;
-            var amp = runtime.Phase >= 2 ? 16f : 6f;
+            var amp = runtime.Phase >= 2 ? 7f : 3f;
             pos += new Vector2(
-                Mathf.Sin(runtime.ShakeTime * 96f) * amp,
-                Mathf.Cos(runtime.ShakeTime * 138f) * amp * 0.72f);
+                Mathf.Sin(runtime.ShakeTime * 22f) * amp,
+                Mathf.Sin(runtime.ShakeTime * 31f + 1.2f) * amp * 0.55f);
         }
         var rotFrom = runtime.Phase == 2 ? runtime.RotLift : runtime.RotEnter;
         var rotTo = runtime.Phase switch
@@ -360,12 +363,12 @@ internal static class DanmakuRubyRaiderBullets
         if (runtime.Phase == 1)
         {
             runtime.PhaseTo = runtime.LiftTo;
-            runtime.PhaseDuration = 0.36f;
+            runtime.PhaseDuration = 0.55f;
         }
         else if (runtime.Phase == 2)
         {
             runtime.PhaseTo = runtime.SlamTo;
-            runtime.PhaseDuration = 0.13f;
+            runtime.PhaseDuration = 0.24f;
             if (runtime.Shakes)
                 ShakeSlam(runtime.StrongShake);
         }
@@ -397,7 +400,7 @@ internal static class DanmakuRubyRaiderBullets
                 runtime.Shifted = true;
                 DanmakuArenaShift.ApplyVerticalShift(
                     DanmakuArenaHost.Arena,
-                    runtime.FromAbove ? 78f : -78f);
+                    runtime.FromAbove ? 62f : -62f);
             }
         }
 
@@ -409,17 +412,26 @@ internal static class DanmakuRubyRaiderBullets
         if (runtime.Stuck)
             return false;
 
-        var toTarget = runtime.StickPoint - runtime.Center;
-        var distance = toTarget.Length();
+        var toTip = runtime.StickPoint - runtime.Center;
+        if (toTip.LengthSquared() < 1f)
+        {
+            runtime.Stuck = true;
+            return false;
+        }
+
+        var dir = toTip / toTip.Length();
+        var park = runtime.StickPoint - dir * BoltTipLead;
+        var toPark = park - runtime.Center;
+        var distance = toPark.Length();
         var step = runtime.BoltSpeed * delta;
         if (distance <= 6f || step >= distance)
         {
             runtime.Stuck = true;
-            SetPose(bullet, runtime.StickPoint, bullet.RotationRadians);
+            SetPose(bullet, park, dir.Angle());
             return false;
         }
 
-        SetPose(bullet, runtime.Center + toTarget / distance * step, toTarget.Angle());
+        SetPose(bullet, runtime.Center + toPark / distance * step, dir.Angle());
         return false;
     }
 
@@ -432,8 +444,7 @@ internal static class DanmakuRubyRaiderBullets
         }
 
         NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal, 90f);
-        NGame.Instance?.DoHitStop(ShakeStrength.Strong, ShakeDuration.Short);
-        NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Short, 90f);
+        NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
     }
 
     private static DanmakuBullet Create(
@@ -461,39 +472,54 @@ internal static class DanmakuRubyRaiderBullets
             },
         };
 
-    /// <summary>贴图还没装上时，按子弹尺寸画一只朝右的拳，避免缩回左上角的小色块。</summary>
+    /// <summary>
+    /// 贴图缺失时的拳。指节朝左，和 <c>spr_ruby_fist</c> 同向，描边、指节、掌分开，不是几块色块。
+    /// </summary>
     private static void AddFistArt(Control root)
     {
         var size = root.Size;
         if (size.X < 1f || size.Y < 1f)
             size = new Vector2(30f, 22f) * SpriteScale;
 
-        Rect(root, new Vector2(size.X * 0.08f, size.Y * 0.22f), new Vector2(size.X * 0.78f, size.Y * 0.62f), Skin);
-        Rect(root, new Vector2(size.X * 0.62f, size.Y * 0.12f), new Vector2(size.X * 0.28f, size.Y * 0.76f), SkinShade);
-        Rect(root, new Vector2(size.X * 0.12f, size.Y * 0.08f), new Vector2(size.X * 0.12f, size.Y * 0.28f), SkinShade);
-        Rect(root, new Vector2(size.X * 0.28f, size.Y * 0.02f), new Vector2(size.X * 0.12f, size.Y * 0.26f), SkinShade);
-        Rect(root, new Vector2(size.X * 0.44f, size.Y * 0.06f), new Vector2(size.X * 0.12f, size.Y * 0.24f), SkinShade);
+        var x = size.X;
+        var y = size.Y;
+        var ink = new Color("1c1a22");
+        Poly(root, ink, V(x * 0.02f, y * 0.28f), V(x * 0.22f, y * 0.08f), V(x * 0.22f, y * 0.42f));
+        Poly(root, ink, V(x * 0.16f, y * 0.04f), V(x * 0.40f, y * 0.0f), V(x * 0.40f, y * 0.30f), V(x * 0.16f, y * 0.28f));
+        Poly(root, ink, V(x * 0.34f, y * 0.0f), V(x * 0.56f, y * 0.02f), V(x * 0.56f, y * 0.28f), V(x * 0.34f, y * 0.26f));
+        Poly(root, ink, V(x * 0.50f, y * 0.06f), V(x * 0.70f, y * 0.10f), V(x * 0.70f, y * 0.34f), V(x * 0.50f, y * 0.30f));
+        Poly(root, SkinShade, V(x * 0.06f, y * 0.34f), V(x * 0.20f, y * 0.16f), V(x * 0.20f, y * 0.46f));
+        Poly(root, Skin, V(x * 0.18f, y * 0.10f), V(x * 0.38f, y * 0.06f), V(x * 0.38f, y * 0.32f), V(x * 0.18f, y * 0.34f));
+        Poly(root, Skin, V(x * 0.36f, y * 0.06f), V(x * 0.54f, y * 0.08f), V(x * 0.54f, y * 0.32f), V(x * 0.36f, y * 0.30f));
+        Poly(root, SkinShade, V(x * 0.52f, y * 0.12f), V(x * 0.66f, y * 0.16f), V(x * 0.66f, y * 0.36f), V(x * 0.52f, y * 0.34f));
+        Poly(root, ink, V(x * 0.14f, y * 0.30f), V(x * 0.92f, y * 0.22f), V(x * 0.96f, y * 0.78f), V(x * 0.18f, y * 0.86f));
+        Poly(root, Skin, V(x * 0.20f, y * 0.36f), V(x * 0.86f, y * 0.30f), V(x * 0.88f, y * 0.72f), V(x * 0.24f, y * 0.78f));
+        Poly(root, SkinShade, V(x * 0.48f, y * 0.34f), V(x * 0.84f, y * 0.32f), V(x * 0.86f, y * 0.70f), V(x * 0.52f, y * 0.66f));
     }
 
+    /// <summary>弩箭：木杆、钢头、尾羽。尖在右侧，插进框里能认出是一支箭。</summary>
     private static void AddBoltArt(Control root)
     {
-        var size = root.Size;
-        if (size.X < 1f || size.Y < 1f)
-            size = new Vector2(58f, 16f);
-
-        Rect(root, new Vector2(size.X * 0.22f, size.Y * 0.34f), new Vector2(size.X * 0.48f, size.Y * 0.32f), Shaft);
-        Rect(root, new Vector2(size.X * 0.68f, size.Y * 0.16f), new Vector2(size.X * 0.26f, size.Y * 0.68f), Steel);
-        Rect(root, new Vector2(size.X * 0.02f, size.Y * 0.12f), new Vector2(size.X * 0.22f, size.Y * 0.28f), Fletch);
-        Rect(root, new Vector2(size.X * 0.02f, size.Y * 0.58f), new Vector2(size.X * 0.22f, size.Y * 0.28f), Fletch);
+        Poly(root, new Color("3a2416"), V(10f, 10f), V(58f, 8f), V(58f, 20f), V(10f, 18f));
+        Poly(root, Shaft, V(12f, 11f), V(56f, 10f), V(56f, 18f), V(12f, 17f));
+        Poly(root, new Color("a56b3c"), V(14f, 12f), V(54f, 11.5f), V(54f, 14.5f), V(14f, 14.5f));
+        Poly(root, new Color("5e6874"), V(50f, 6f), V(80f, 14f), V(50f, 22f));
+        Poly(root, Steel, V(52f, 8.5f), V(74f, 14f), V(52f, 19.5f));
+        Poly(root, new Color(1f, 1f, 1f, 0.72f), V(54f, 11f), V(68f, 13.6f), V(54f, 14.2f));
+        Poly(root, new Color("6e1420"), V(2f, 5f), V(20f, 12f), V(8f, 13f));
+        Poly(root, Fletch, V(3f, 6.5f), V(17f, 12f), V(8f, 12.2f));
+        Poly(root, new Color("6e1420"), V(2f, 23f), V(20f, 16f), V(8f, 15f));
+        Poly(root, Fletch, V(3f, 21.5f), V(17f, 16f), V(8f, 15.8f));
+        Poly(root, new Color("2a160e"), V(6f, 12f), V(12f, 11f), V(12f, 17f), V(6f, 16f));
     }
 
-    private static void Rect(Control parent, Vector2 position, Vector2 size, Color color) =>
-        parent.AddChildSafely(new ColorRect
+    private static Vector2 V(float x, float y) => new(x, y);
+
+    private static void Poly(Control parent, Color color, params Vector2[] points) =>
+        parent.AddChildSafely(new Polygon2D
         {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = position,
-            Size = size,
             Color = color,
+            Polygon = points,
         });
 }
 

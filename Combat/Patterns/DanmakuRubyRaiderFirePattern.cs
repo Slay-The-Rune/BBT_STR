@@ -6,8 +6,8 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=41</c> 射击！红圈瞄准镜跟灵魂 1.5 秒，急变向会甩偏甚至抖，越瞄越红，然后出箭。
-/// 箭插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
+/// <c>id=41</c> 射击！外圈、内圈和四道刻度跟灵魂 1.5 秒，急变向会甩偏甚至抖，红得越来越深，然后出箭。
+/// 箭有杆、头、尾羽，尖插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
 /// </summary>
 internal static class DanmakuRubyRaiderFirePattern
 {
@@ -72,10 +72,10 @@ internal static class DanmakuRubyRaiderFirePattern
                         field,
                         () => field.AnyUnconsumed(bullet =>
                             ReferenceEquals(bullet, bolt) && bullet.RubyRaiderRuntime is { Stuck: false }),
-                        0.55f))
+                        0.85f))
                     return;
 
-                if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, 0.28f))
+                if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, 0.46f))
                     return;
             }
         });

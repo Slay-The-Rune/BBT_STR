@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuRubyRaiderSoulStun
 {
-    private const float DurationSeconds = 0.48f;
+    private const float DurationSeconds = 0.55f;
 
     private sealed class State
     {
@@ -34,7 +34,7 @@ internal static class DanmakuRubyRaiderSoulStun
         var direction = punchDirection.LengthSquared() > 0.01f ? punchDirection.Normalized() : Vector2.Up;
         Active[soul] = new State
         {
-            Velocity = direction * 980f + new Vector2(side * 620f, 0f),
+            Velocity = direction * 640f + new Vector2(side * 380f, 0f),
             Side = side,
         };
     }
@@ -59,10 +59,10 @@ internal static class DanmakuRubyRaiderSoulStun
             return false;
         }
 
-        state.Velocity *= Mathf.Exp(-5.2f * dt);
+        state.Velocity *= Mathf.Exp(-4.2f * dt);
         soul.Node.Position += state.Velocity * dt;
         soul.ClampIntoPlayable();
-        var tilt = state.Side * 0.72f * Mathf.Sin(state.Elapsed / DurationSeconds * Mathf.Pi);
+        var tilt = state.Side * 0.62f * Mathf.Sin(state.Elapsed / DurationSeconds * Mathf.Pi);
         soul.SetSpriteRotation(tilt);
         return true;
     }
