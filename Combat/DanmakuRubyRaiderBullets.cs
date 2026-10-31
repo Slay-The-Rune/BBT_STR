@@ -10,7 +10,7 @@ namespace BBT_STR.Combat;
 /// 红宝石劫掠者弹。挥舞用 <c>spr_ruby_axe_handled</c>：<c>obj_axebullet</c> 的向左初速、向右重力和每 3 帧 45°。
 /// 贴图按原像素放大 4 倍画出（Susie Create 是 2 倍，那一档在这框里比心还小）。判定跟放大走。
 /// 大力挥舞用 <c>spr_whiteax2</c> 两帧。拳头用 <c>spr_ruby_fist</c>（底已是透明，黑边是拳的描边），同样放大。
-/// 弩箭命中不消失，可消可擦，插在框上并跨回合留下。
+/// 弩箭用绿魂矛同一张 <c>spear_arrow</c>，命中不消失，可消可擦，插在框上并跨回合留下。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
 {
@@ -35,18 +35,20 @@ internal static class DanmakuRubyRaiderBullets
 
     internal const float BoltSpeed = 780f;
 
-    /// <summary>箭尖在贴图右侧，插框时让尖落到瞄准点，箭身留在来路上。</summary>
-    private const float BoltTipLead = 38f;
+    /// <summary><c>spear_arrow</c> 原像素。和斧、拳一样按 <see cref="SpriteScale"/> 放大。</summary>
+    private const float BoltNativeWidth = 25f;
 
-    private static readonly Color Steel = new("d7dde6");
+    private const float BoltNativeHeight = 24f;
+
+    /// <summary>尖在贴图左缘。插框时让尖落到瞄准点，箭身留在来路上。</summary>
+    private const float BoltTipLead = BoltNativeWidth * SpriteScale * 0.5f;
+
+    /// <summary>与 <see cref="DanmakuGreenSpearBullet"/> 相同：贴图尖朝左，旋转再减 π。</summary>
+    private const float BoltTipPointsLeft = Mathf.Pi;
 
     private static readonly Color Skin = new("f0c2a0");
 
     private static readonly Color SkinShade = new("c4846a");
-
-    private static readonly Color Shaft = new("6b4428");
-
-    private static readonly Color Fletch = new("c42838");
 
     internal static bool IsRuby(string typeId) =>
         typeId is SwingAxeTypeId or HeavyAxeTypeId or FistTypeId or BoltTypeId or DashTypeId;
@@ -124,8 +126,6 @@ internal static class DanmakuRubyRaiderBullets
         }
         else if (data.TypeId == FistTypeId)
             AddFistArt(node);
-        else if (data.TypeId == BoltTypeId)
-            AddBoltArt(node);
 
         return node;
     }
@@ -230,15 +230,25 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
     {
-        var visual = new Vector2(84f, 28f);
-        var bullet = Create(BoltTypeId, visual, new Vector2(70f, 16f), damage, graze: 3f, indestructible: false);
+        var visual = new Vector2(BoltNativeWidth, BoltNativeHeight) * SpriteScale;
+        var hitbox = new Vector2(21f, 12f) * SpriteScale;
+        var bullet = Create(
+            BoltTypeId,
+            visual,
+            hitbox,
+            damage,
+            graze: 3f,
+            indestructible: false,
+            DanmakuBulletAssets.RubyRaiderBolt);
         var runtime = bullet.RubyRaiderRuntime!;
         runtime.StickPoint = stickPoint;
         runtime.BoltSpeed = BoltSpeed;
-        var delta = stickPoint - from;
-        SetPose(bullet, from, delta.LengthSquared() > 1f ? delta.Angle() : 0f);
+        SetPose(bullet, from, BoltRotation(stickPoint - from));
         return bullet;
     }
+
+    private static float BoltRotation(Vector2 direction) =>
+        (direction.LengthSquared() > 1f ? direction.Angle() : 0f) - BoltTipPointsLeft;
 
     internal static DanmakuBullet CreateStuckBolt(
         Vector2 center,
@@ -427,11 +437,11 @@ internal static class DanmakuRubyRaiderBullets
         if (distance <= 6f || step >= distance)
         {
             runtime.Stuck = true;
-            SetPose(bullet, park, dir.Angle());
+            SetPose(bullet, park, BoltRotation(dir));
             return false;
         }
 
-        SetPose(bullet, runtime.Center + toPark / distance * step, dir.Angle());
+        SetPose(bullet, runtime.Center + toPark / distance * step, BoltRotation(dir));
         return false;
     }
 
@@ -495,22 +505,6 @@ internal static class DanmakuRubyRaiderBullets
         Poly(root, ink, V(x * 0.14f, y * 0.30f), V(x * 0.92f, y * 0.22f), V(x * 0.96f, y * 0.78f), V(x * 0.18f, y * 0.86f));
         Poly(root, Skin, V(x * 0.20f, y * 0.36f), V(x * 0.86f, y * 0.30f), V(x * 0.88f, y * 0.72f), V(x * 0.24f, y * 0.78f));
         Poly(root, SkinShade, V(x * 0.48f, y * 0.34f), V(x * 0.84f, y * 0.32f), V(x * 0.86f, y * 0.70f), V(x * 0.52f, y * 0.66f));
-    }
-
-    /// <summary>弩箭：木杆、钢头、尾羽。尖在右侧，插进框里能认出是一支箭。</summary>
-    private static void AddBoltArt(Control root)
-    {
-        Poly(root, new Color("3a2416"), V(10f, 10f), V(58f, 8f), V(58f, 20f), V(10f, 18f));
-        Poly(root, Shaft, V(12f, 11f), V(56f, 10f), V(56f, 18f), V(12f, 17f));
-        Poly(root, new Color("a56b3c"), V(14f, 12f), V(54f, 11.5f), V(54f, 14.5f), V(14f, 14.5f));
-        Poly(root, new Color("5e6874"), V(50f, 6f), V(80f, 14f), V(50f, 22f));
-        Poly(root, Steel, V(52f, 8.5f), V(74f, 14f), V(52f, 19.5f));
-        Poly(root, new Color(1f, 1f, 1f, 0.72f), V(54f, 11f), V(68f, 13.6f), V(54f, 14.2f));
-        Poly(root, new Color("6e1420"), V(2f, 5f), V(20f, 12f), V(8f, 13f));
-        Poly(root, Fletch, V(3f, 6.5f), V(17f, 12f), V(8f, 12.2f));
-        Poly(root, new Color("6e1420"), V(2f, 23f), V(20f, 16f), V(8f, 15f));
-        Poly(root, Fletch, V(3f, 21.5f), V(17f, 16f), V(8f, 15.8f));
-        Poly(root, new Color("2a160e"), V(6f, 12f), V(12f, 11f), V(12f, 17f), V(6f, 16f));
     }
 
     private static Vector2 V(float x, float y) => new(x, y);
