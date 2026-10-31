@@ -257,14 +257,28 @@ internal static class DanmakuRubyRaiderBullets
         Vector2 hitboxSize,
         int damage,
         float graze,
-        MonsterModel? source)
+        MonsterModel? source,
+        string? texturePath = null)
     {
-        var bullet = Create(BoltTypeId, visualSize, hitboxSize, damage, graze, indestructible: false);
+        var bullet = Create(
+            BoltTypeId,
+            visualSize,
+            hitboxSize,
+            damage,
+            graze,
+            indestructible: false,
+            BoltTexture(texturePath));
         bullet.DamageSource = source;
         bullet.RubyRaiderRuntime!.Stuck = true;
         SetPose(bullet, center, rotation);
         return bullet;
     }
+
+    /// <summary>
+    /// 插上和下一场嵌回都用发射时的 <c>spear_arrow</c>。空路径不能再靠手绘箭身，否则复原箭隐形。
+    /// </summary>
+    internal static string BoltTexture(string? texturePath) =>
+        string.IsNullOrEmpty(texturePath) ? DanmakuBulletAssets.RubyRaiderBolt : texturePath;
 
     internal static DanmakuBullet CreateDash(Vector2 center, float rotation, int damage)
     {
@@ -601,6 +615,9 @@ internal static class DanmakuRubyRaiderBolts
         internal float Graze;
 
         internal MonsterModel? Source;
+
+        /// <summary>与发射时相同，指向 <c>spear_arrow.png</c>。</summary>
+        internal string TexturePath = "";
     }
 
     private static readonly List<StuckBolt> Records = [];
@@ -622,7 +639,8 @@ internal static class DanmakuRubyRaiderBolts
                 record.HitboxSize,
                 record.Damage,
                 record.Graze,
-                record.Source);
+                record.Source,
+                record.TexturePath);
             field.Spawn(bullet, record.Source);
         }
     }
@@ -652,6 +670,7 @@ internal static class DanmakuRubyRaiderBolts
                 Damage = bullet.Damage,
                 Graze = bullet.GrazePoints,
                 Source = bullet.DamageSource,
+                TexturePath = DanmakuRubyRaiderBullets.BoltTexture(bullet.TexturePath),
             });
         });
 
