@@ -162,6 +162,12 @@ internal static class DanmakuBulletVisual
             return;
         }
 
+        if (data.TypeId == DanmakuSlitheringStranglerBullets.ThwackTypeId)
+        {
+            DanmakuSlitheringStranglerBullets.SyncThwack(node, data);
+            return;
+        }
+
         if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
         {
             DanmakuSlitheringStranglerBullets.SyncTail(data);

@@ -155,17 +155,30 @@ internal static class DanmakuSlitheringStrangler
             _ => DanmakuVineSide.Top,
         };
 
-    internal static Vector2 AimAtSoul(Rect2 bounds)
+    /// <summary>每根藤追一个还在场上的灵魂。只有一个时就是那一个。</summary>
+    internal static DanmakuSoul? PickChaseSoul()
     {
-        var soul = DanmakuArenaHost.Arena?.LocalSoul;
-        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
-            return bounds.GetCenter();
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return null;
 
-        var at = soul.GetTrailSampleCenter();
-        var margin = DanmakuVineShamblerGraspingVinesConstants.AimMarginPx;
-        return new Vector2(
-            Mathf.Clamp(at.X, bounds.Position.X + margin, bounds.End.X - margin),
-            Mathf.Clamp(at.Y, bounds.Position.Y + margin, bounds.End.Y - margin));
+        DanmakuSoul? picked = null;
+        var count = 0;
+        foreach (var soul in arena.Souls)
+        {
+            if (!soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            count++;
+            if (Random.Shared.Next(count) == 0)
+                picked = soul;
+        }
+
+        if (picked != null)
+            return picked;
+
+        var local = arena.LocalSoul;
+        return local != null && GodotObject.IsInstanceValid(local.Node) ? local : null;
     }
 
     internal static void PlayAttack(MonsterModel enemy, string anim)
