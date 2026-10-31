@@ -23,7 +23,7 @@ internal sealed class DanmakuBullet
     internal bool FlipHorizontal { get; init; }
 
     /// <summary>擦弹 TP 常量（内部 0～250 刻度；首次进入 + 持续每帧 1/30，不耗尽）。</summary>
-    internal float GrazePoints { get; init; }
+    internal float GrazePoints { get; set; }
 
     internal bool Indestructible { get; set; }
 
@@ -129,6 +129,9 @@ internal sealed class DanmakuBullet
 
     /// <summary>红宝石劫掠者斧、拳、弩箭、突进判定。</summary>
     internal DanmakuRubyRaiderRuntime? RubyRaiderRuntime { get; init; }
+
+    /// <summary>蛇行扼杀者甩动尾巴。</summary>
+    internal DanmakuSlitheringStranglerRuntime? SlitheringStranglerRuntime { get; init; }
 
     internal Rect2 GetHitbox() =>
         TypeId switch

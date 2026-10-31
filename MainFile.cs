@@ -75,6 +75,7 @@ public partial class MainFile : Node
         var harmony = new Harmony(ModId);
         harmony.PatchAll(assembly);
         RubyRaiderDanmakuMoves.Apply(harmony);
+        SlitheringStranglerDanmakuMoves.Apply(harmony);
         DanmakuRubyRaiderBolts.Register();
 
         DanmakuCombatMusic.Register();

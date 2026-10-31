@@ -222,6 +222,9 @@ internal static class DanmakuBulletResolveAction
                     return;
             }
 
+            if (applyDamage)
+                DanmakuSlitheringStrangler.TryApplyContact(bullet, creature, alreadyConsumed);
+
             if (!applyDamage || alreadyConsumed || creature.IsDead || damage <= 0)
             {
                 #region agent log
@@ -335,6 +338,10 @@ internal static class DanmakuBulletResolveAction
             if (bullet.Damage <= 0)
                 return;
         }
+
+        DanmakuSlitheringStrangler.TryApplyContact(bullet, target, alreadyConsumed: false);
+        if ((bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0) > 0 && bullet.Damage <= 0)
+            return;
 
         if (DanmakuInvulnerability.IsInvulnerable(target))
             return;
