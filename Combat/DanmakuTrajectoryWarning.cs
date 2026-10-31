@@ -85,9 +85,50 @@ internal static class DanmakuTrajectoryWarning
         }
     }
 
+    /// <summary>
+    /// 和 <see cref="PlayAllAsync"/> 同一条红线，端点可以跟着改。
+    /// 出现时播放 <c>alert.wav</c>，和井字格直线预警是同一声。
+    /// </summary>
+    internal sealed class LiveLine : IDisposable
+    {
+        private readonly Line2D _line;
+
+        private LiveLine(Line2D line) => _line = line;
+
+        internal static LiveLine? TryShow(Control parent)
+        {
+            if (!GodotObject.IsInstanceValid(parent))
+                return null;
+
+            var line = MakeLine();
+            parent.AddChildSafely(line);
+            DanmakuCombatSounds.PlayAlert();
+            return new LiveLine(line);
+        }
+
+        internal void Set(Vector2 start, Vector2 end)
+        {
+            if (GodotObject.IsInstanceValid(_line))
+                _line.Points = [start, end];
+        }
+
+        public void Dispose()
+        {
+            if (GodotObject.IsInstanceValid(_line))
+                _line.QueueFree();
+        }
+    }
+
     private static ActiveLine CreateActiveLine(Control parent, Spec spec)
     {
-        var line = new Line2D
+        var line = MakeLine();
+        line.Points = [spec.Start, spec.End];
+        parent.AddChildSafely(line);
+        return new ActiveLine(line, spec.DurationSeconds);
+    }
+
+    private static Line2D MakeLine() =>
+        new()
         {
             Name = "TrajectoryWarning",
             ZIndex = 3,
@@ -95,11 +136,7 @@ internal static class DanmakuTrajectoryWarning
             Width = LineWidth,
             DefaultColor = LineColor,
             Antialiased = true,
-            Points = [spec.Start, spec.End],
         };
-        parent.AddChildSafely(line);
-        return new ActiveLine(line, spec.DurationSeconds);
-    }
 
     private sealed class ActiveLine
     {

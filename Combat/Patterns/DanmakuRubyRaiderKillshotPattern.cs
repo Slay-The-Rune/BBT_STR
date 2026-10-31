@@ -11,7 +11,9 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=38</c> 致命射击。预警线是穿过战斗框的贯穿直线，约 1 秒跟着灵魂，然后固定。
 /// 固定后再空一拍，刺客才沿这条已经不动的线突进，去回各一次。跟踪时不攻击。
-/// 突进残影照骑士身体残影：复制当前姿态，半透明，马上淡，并沿突进方向滑。
+/// 线用 <see cref="DanmakuTrajectoryWarning"/> 的通用红线和 <c>alert.wav</c>。
+/// 突进残影照骑士：复制当前姿态，<c>image_alpha = 0.6</c>，每帧减 <c>0.02</c>，沿突进滑 2px/帧。
+/// 刺客本体抬到战斗框之上，残影跟在同一层、画在身体后面。
 /// </summary>
 internal static class DanmakuRubyRaiderKillshotPattern
 {
@@ -40,10 +42,10 @@ internal static class DanmakuRubyRaiderKillshotPattern
     private const float DashMaxSeconds = 0.72f;
 
     /// <summary>
-    /// 骑士待机是每 4 帧盖一次（身体几乎不动，残影只差几像素）。
-    /// 突进快得多，改成每 2 帧，沿路仍叠成一道身体，而不是散开的人影。
+    /// <c>obj_knight_enemy</c> 和 <c>obj_roaringknight_quickslash_attack</c> 的 Draw_0：
+    /// <c>aetimer % 4 == 0</c> 才建残影。突进全程都盖，不是只在半程盖一次。
     /// </summary>
-    private const float GhostSpacingSeconds = 2f / 30f;
+    private const float GhostSpacingSeconds = 4f / 30f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, openDelay: DanmakuRubyRaiderPace.KillshotOpenSeconds);
@@ -55,6 +57,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
             var actor = AssassinActor.TryBind(enemy);
+            actor.LiftAboveBox();
             try
             {
                 if (!await DanmakuRubyRaiderSession.Wait(enemy, field, openDelay))
@@ -71,9 +74,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
             finally
             {
-                DanmakuCombatSounds.StopKnightRotatingLine();
                 actor.ClearGhosts();
                 actor.SnapHome();
+                actor.RestoreLayer();
             }
         });
 
@@ -85,10 +88,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         AssassinActor actor,
         int damage)
     {
-        var line = WarningLine.TryCreate(arena.Interior);
-        // 出现：井字格直线预警同一声 alert.wav。跟踪：旋转斩瞄准的 knight_rotating_line 循环。
-        DanmakuCombatSounds.PlayAlert();
-        DanmakuCombatSounds.PlayKnightRotatingLine();
+        var line = DanmakuTrajectoryWarning.LiveLine.TryShow(arena.Interior);
         var from = actor.CenterField(bounds);
         var soul = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? bounds.GetCenter();
         var direction = AimDirection(from, soul);
@@ -114,10 +114,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 line?.Set(back, fore);
             }
 
-            // 固定：停掉跟踪循环，再响一次直线预警，线不再跟着灵魂。
-            DanmakuCombatSounds.StopKnightRotatingLine();
+            // 固定：线不再跟着灵魂。再响一次通用 alert，不换粗细，也不走旋转斩循环音。
             DanmakuCombatSounds.PlayAlert();
-            line?.ShowLocked();
             committed = true;
 
             var held = 0f;
@@ -135,7 +133,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
         finally
         {
             line?.Dispose();
-            DanmakuCombatSounds.StopKnightRotatingLine();
         }
 
         if (!committed || !DanmakuRubyRaiderSession.Alive(enemy, field))
@@ -145,7 +142,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             fore = EndPastBox(bounds, from, direction);
 
         TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.08f));
-        DanmakuCombatSounds.PlayKnightCut();
         var bullet = DanmakuRubyRaiderBullets.CreateDash(from, direction.Angle(), damage);
         if (field.Spawn(bullet, enemy) == null)
             return false;
@@ -287,87 +283,42 @@ internal static class DanmakuRubyRaiderKillshotPattern
         return from + direction * (bounds.Size.Length() + 80f);
     }
 
-    private sealed class WarningLine : IDisposable
-    {
-        private readonly Line2D _glow;
-        private readonly Line2D _core;
-
-        private WarningLine(Line2D glow, Line2D core)
-        {
-            _glow = glow;
-            _core = core;
-        }
-
-        internal static WarningLine? TryCreate(Control parent)
-        {
-            if (!GodotObject.IsInstanceValid(parent))
-                return null;
-
-            var glow = MakeLine("RubyKillshotWarningGlow", 7f, new Color(1f, 0.14f, 0.1f, 0.32f));
-            var core = MakeLine("RubyKillshotWarning", 2.4f, new Color(1f, 0.22f, 0.16f, 0.95f));
-            parent.AddChildSafely(glow);
-            parent.AddChildSafely(core);
-            return new WarningLine(glow, core);
-        }
-
-        internal void Set(Vector2 start, Vector2 end)
-        {
-            _glow.Points = [start, end];
-            _core.Points = [start, end];
-        }
-
-        /// <summary>线已经不跟灵魂，加粗，方便在空档里读出落点。</summary>
-        internal void ShowLocked()
-        {
-            _glow.Width = 11f;
-            _glow.DefaultColor = new Color(1f, 0.2f, 0.12f, 0.5f);
-            _core.Width = 3.6f;
-            _core.DefaultColor = new Color(1f, 0.05f, 0.03f, 1f);
-        }
-
-        public void Dispose()
-        {
-            if (GodotObject.IsInstanceValid(_glow))
-                _glow.QueueFree();
-            if (GodotObject.IsInstanceValid(_core))
-                _core.QueueFree();
-        }
-
-        private static Line2D MakeLine(string name, float width, Color color) =>
-            new()
-            {
-                Name = name,
-                ZIndex = 3,
-                Width = width,
-                DefaultColor = color,
-                Antialiased = true,
-                BeginCapMode = Line2D.LineCapMode.Round,
-                EndCapMode = Line2D.LineCapMode.Round,
-            };
-    }
-
     private sealed class AssassinActor
     {
         private readonly NCreature? _creature;
+        private readonly NCreatureVisuals? _rig;
         private readonly Node2D? _visuals;
         private readonly Node2D? _marker;
         private readonly Vector2 _home;
         private readonly Vector2 _centerOffsetGlobal;
         private readonly List<Ghost> _ghosts = [];
+        private readonly Callable _preDraw;
+        private int _homeZ;
+        private bool _lifted;
+        private bool _preDrawOn;
 
-        private AssassinActor(NCreature? creature, Node2D? visuals, Node2D? marker, Vector2 home, Vector2 centerOffsetGlobal)
+        private AssassinActor(
+            NCreature? creature,
+            NCreatureVisuals? rig,
+            Node2D? visuals,
+            Node2D? marker,
+            Vector2 home,
+            Vector2 centerOffsetGlobal)
         {
             _creature = creature;
+            _rig = rig;
             _visuals = visuals;
             _marker = marker;
             _home = home;
             _centerOffsetGlobal = centerOffsetGlobal;
+            _preDraw = Callable.From(OnPreDraw);
         }
 
         internal static AssassinActor TryBind(MonsterModel enemy)
         {
             var creature = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
-            var visuals = creature?.Visuals as Node2D;
+            var rig = creature?.Visuals;
+            var visuals = rig as Node2D;
             Node2D? marker = null;
             if (creature != null && GodotObject.IsInstanceValid(creature))
             {
@@ -385,7 +336,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 offset = centerGlobal - visuals.GlobalPosition;
             }
 
-            return new AssassinActor(creature, visuals, marker, home, offset);
+            return new AssassinActor(creature, rig, visuals, marker, home, offset);
         }
 
         internal Vector2 CenterField(Rect2 bounds)
@@ -453,27 +404,51 @@ internal static class DanmakuRubyRaiderKillshotPattern
         }
 
         /// <summary>
-        /// 骑士身体残影。对照 <c>obj_knight_enemy</c> Draw_0 和
-        /// <c>obj_roaringknight_quickslash_attack</c> Draw_0 的 <c>scr_afterimage</c>：
-        /// 复制当前精灵和帧，<c>image_alpha = 0.6</c>，<c>fadeSpeed = 0.02</c>（30 帧），
-        /// <c>hspeed = 2</c>。这里的滑移沿着突进方向，好让残影跟着位移走。
-        /// 淡出是 <c>obj_afterimage</c> Step 的 <c>image_alpha -= fadeSpeed</c>，没有先停住再淡。
-        /// 骨架重挂和 <see cref="DanmakuCeremonialBeastRig"/> 的分身一样，避免复制出来是空的。
+        /// 框挂在房间末尾、同级 Z 为 0，后画的会盖住立绘。和蛇行伙伴压框一样，把整只抬一层。
+        /// 槽位网格的 <c>ShowBehindParent</c> 会把像素送回框下，绘制前清掉。
+        /// 不用 <c>TopLevel</c>：那会把网格留在原来的画布上，残影是空的。
+        /// </summary>
+        internal void LiftAboveBox()
+        {
+            if (_lifted || _creature is not CanvasItem canvas || !GodotObject.IsInstanceValid(canvas))
+                return;
+
+            _homeZ = canvas.ZIndex;
+            canvas.ZIndex = _homeZ + 1;
+            _lifted = true;
+            HoldAboveBox();
+            ArmPreDraw();
+        }
+
+        internal void RestoreLayer()
+        {
+            DisarmPreDraw();
+            if (_lifted && _creature is CanvasItem canvas && GodotObject.IsInstanceValid(canvas))
+                canvas.ZIndex = _homeZ;
+
+            _lifted = false;
+        }
+
+        /// <summary>
+        /// 骑士身体残影。对照 <c>scr_afterimage</c>、<c>obj_afterimage</c> Step、
+        /// <c>obj_knight_enemy</c> Draw_0 和 <c>obj_roaringknight_quickslash_attack</c> Draw_0：
+        /// 复制当前精灵和帧，<c>image_alpha = 0.6</c>，<c>fadeSpeed = 0.02</c>，<c>hspeed = 2</c>。
+        /// 滑移沿着突进方向。淡出是每帧减 alpha，没有先停住再淡。
+        /// 骨架从真身那份资源强制重挂（先清空再写回），和 <see cref="DanmakuCeremonialBeastRig"/> 的分身同一条路。
         /// </summary>
         internal void LeaveAfterimage(Vector2 direction)
         {
-            var body = TryDuplicateBody();
-            if (body == null)
-                return;
-
             var drift = direction.LengthSquared() < 1e-6f ? Vector2.Right : direction.Normalized();
-            _ghosts.Add(new Ghost(body, drift));
+            var ghost = TrySpawnGhost(drift);
+            if (ghost != null)
+                _ghosts.Add(ghost);
         }
 
         /// <summary>
         /// 复制刺客当前的身体，冻在这一帧。颜色用身体自己的，只把 alpha 收到 0.6。
+        /// 残影挂在身体同一父节点、排在身体前面，跟着被抬起的那一层，画在人后面但仍在框上。
         /// </summary>
-        private Node2D? TryDuplicateBody()
+        private Ghost? TrySpawnGhost(Vector2 drift)
         {
             if (_visuals == null || !GodotObject.IsInstanceValid(_visuals))
                 return null;
@@ -482,7 +457,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
             if (parent == null || !GodotObject.IsInstanceValid(parent))
                 return null;
 
-            var pose = ReadSpinePose(_visuals);
+            var live = LiveSpine();
+            var pose = ReadSpinePose(live);
+            var skeleton = ReadSkeletonRes(live);
             var transform = _visuals.GlobalTransform;
             Node copyNode;
             try
@@ -506,27 +483,38 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 copy.Name = "RubyAssassinAfterimage";
                 var tint = _visuals.Modulate;
                 copy.Modulate = new Color(tint.R, tint.G, tint.B, KnightGhostAlpha);
+                copy.ZIndex = _visuals.ZIndex;
+                copy.ZAsRelative = _visuals.ZAsRelative;
+                if (copy.ShowBehindParent)
+                    copy.ShowBehindParent = false;
+                if (copy.TopLevel)
+                    copy.TopLevel = false;
+
                 ClearUniqueNames(copy, 0);
-                StripCopiedScript(copy);
+                StripScripts(copy, 0);
                 parent.AddChildSafely(copy);
                 var bodyIndex = _visuals.GetIndex();
                 if (bodyIndex >= 0)
                     parent.MoveChild(copy, Math.Min(bodyIndex, parent.GetChildCount() - 1));
 
                 copy.GlobalTransform = transform;
-                copy.TopLevel = true;
-                copy.GlobalTransform = transform;
                 QuietDrivers(copy, 0);
                 var spine = FindSpineSprite(copy, 0);
                 if (spine != null)
                 {
-                    // 父节点停脚本，Spine 自己还要刷新网格，否则残影是空的。
+                    spine.Visible = true;
                     spine.ProcessMode = Node.ProcessModeEnum.Always;
-                    ReseatSpineSkeleton(spine);
+                    if (spine is CanvasItem spineItem && spineItem.ShowBehindParent)
+                        spineItem.ShowBehindParent = false;
+
+                    ForceSkeleton(spine, skeleton);
+                    CopySkin(live, spine);
                     FreezePose(spine, pose);
                 }
 
-                return copy;
+                copy.Visible = true;
+                ClearBehind(copy, 0);
+                return new Ghost(copy, drift, spine, skeleton, pose);
             }
             catch (Exception)
             {
@@ -552,12 +540,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
             internal float Time { get; init; }
         }
 
-        private static SpinePose ReadSpinePose(Node visuals)
+        private static SpinePose ReadSpinePose(GodotObject? spine)
         {
             try
             {
-                var spine = FindSpineSprite(visuals, 0);
-                if (spine == null || !spine.HasMethod("get_animation_state"))
+                if (spine == null || !GodotObject.IsInstanceValid(spine) || !spine.HasMethod("get_animation_state"))
                     return default;
 
                 var state = spine.Call("get_animation_state").AsGodotObject();
@@ -596,11 +583,21 @@ internal static class DanmakuRubyRaiderKillshotPattern
         {
             try
             {
-                if (!string.IsNullOrEmpty(pose.Name) && spine.HasMethod("get_animation_state"))
+                if (spine.HasMethod("get_animation_state"))
                 {
                     var state = spine.Call("get_animation_state").AsGodotObject();
                     if (state != null)
                     {
+                        if (state.HasMethod("set_time_scale"))
+                            state.Call("set_time_scale", 0f);
+
+                        if (string.IsNullOrEmpty(pose.Name))
+                        {
+                            if (spine.HasMethod("update_skeleton"))
+                                spine.Call("update_skeleton", 0f);
+                            return;
+                        }
+
                         var entryVar = state.Callv("set_animation", [pose.Name, false, 0]);
                         if (entryVar.VariantType == Variant.Type.Object && entryVar.AsGodotObject() is { } entry)
                         {
@@ -624,21 +621,126 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
         }
 
-        private static void ReseatSpineSkeleton(Node sprite)
+        /// <summary>
+        /// 复制体上的 <c>skeleton_data_res</c> 经常还指着同一份资源，setter 直接返回，网格是空的。
+        /// 先清空再写回真身那份，强制重建。资源从活着的 Spine 读，不从复制体读。
+        /// </summary>
+        private static void ForceSkeleton(Node sprite, Variant res)
         {
-            Variant res = default;
-            if (sprite.HasMethod("get_skeleton_data_res"))
-                res = sprite.Call("get_skeleton_data_res");
-            else
-                res = sprite.Get("skeleton_data_res");
-
             if (res.VariantType != Variant.Type.Object || res.AsGodotObject() == null)
                 return;
 
-            if (sprite.HasMethod("set_skeleton_data_res"))
-                sprite.Call("set_skeleton_data_res", res);
-            else
-                sprite.Set("skeleton_data_res", res);
+            try
+            {
+                if (sprite.HasMethod("set_skeleton_data_res"))
+                    sprite.Call("set_skeleton_data_res", default(Variant));
+                else
+                    sprite.Set("skeleton_data_res", default(Variant));
+            }
+            catch (Exception)
+            {
+                // 清空失败也继续写回真身那份资源。
+            }
+
+            try
+            {
+                if (sprite.HasMethod("set_skeleton_data_res"))
+                    sprite.Call("set_skeleton_data_res", res);
+                else
+                    sprite.Set("skeleton_data_res", res);
+            }
+            catch (Exception)
+            {
+                // 写不回去就留着进树时自己建的骨架。
+            }
+        }
+
+        private static Variant ReadSkeletonRes(GodotObject? spine)
+        {
+            if (spine == null || !GodotObject.IsInstanceValid(spine))
+                return default;
+
+            try
+            {
+                return spine.HasMethod("get_skeleton_data_res")
+                    ? spine.Call("get_skeleton_data_res")
+                    : spine.Get("skeleton_data_res");
+            }
+            catch (Exception)
+            {
+                return default;
+            }
+        }
+
+        private static void CopySkin(GodotObject? source, Node dest)
+        {
+            if (source == null || !GodotObject.IsInstanceValid(source))
+                return;
+
+            try
+            {
+                if (!source.HasMethod("get_skeleton") || !dest.HasMethod("get_skeleton"))
+                    return;
+
+                var srcSkel = source.Call("get_skeleton").AsGodotObject();
+                var dstSkel = dest.Call("get_skeleton").AsGodotObject();
+                if (srcSkel == null || dstSkel == null || !srcSkel.HasMethod("get_skin"))
+                    return;
+
+                var skinVar = srcSkel.Call("get_skin");
+                if (skinVar.VariantType != Variant.Type.Object)
+                    return;
+
+                var skin = skinVar.AsGodotObject();
+                if (skin == null || !skin.HasMethod("get_name"))
+                    return;
+
+                var name = skin.Call("get_name").AsString();
+                if (string.IsNullOrEmpty(name))
+                    return;
+
+                if (dstSkel.HasMethod("set_skin_by_name"))
+                    dstSkel.Call("set_skin_by_name", name);
+                else if (dstSkel.HasMethod("set_skin"))
+                    dstSkel.Call("set_skin", skin);
+            }
+            catch (Exception)
+            {
+                // 皮肤对不上时仍用骨架默认皮。
+            }
+        }
+
+        private static bool HasSkeleton(Node spine)
+        {
+            try
+            {
+                if (!spine.HasMethod("get_skeleton"))
+                    return false;
+
+                var skel = spine.Call("get_skeleton");
+                return skel.VariantType == Variant.Type.Object && skel.AsGodotObject() != null;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private GodotObject? LiveSpine()
+        {
+            try
+            {
+                if (_rig?.SpineBody?.BoundObject is GodotObject bound && GodotObject.IsInstanceValid(bound))
+                    return bound;
+            }
+            catch (Exception)
+            {
+                // 绑定包装不在时再按节点找。
+            }
+
+            return _visuals != null && GodotObject.IsInstanceValid(_visuals)
+                ? FindSpineSprite(_visuals, 0)
+                : null;
         }
 
         private static Node? FindSpineSprite(Node node, int depth)
@@ -649,6 +751,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
             if (node.GetClass() == "SpineSprite" || node.IsClass("SpineSprite"))
                 return node;
 
+            Node? methodMatch = node.HasMethod("set_skeleton_data_res") && node.HasMethod("update_skeleton")
+                ? node
+                : null;
             foreach (var child in node.GetChildren())
             {
                 if (!GodotObject.IsInstanceValid(child))
@@ -659,7 +764,85 @@ internal static class DanmakuRubyRaiderKillshotPattern
                     return found;
             }
 
-            return null;
+            return methodMatch;
+        }
+
+        private void HoldAboveBox()
+        {
+            if (_lifted && _creature is CanvasItem canvas && GodotObject.IsInstanceValid(canvas) && canvas.ZIndex != _homeZ + 1)
+                canvas.ZIndex = _homeZ + 1;
+
+            if (_visuals != null && GodotObject.IsInstanceValid(_visuals))
+                ClearBehind(_visuals, 0);
+
+            if (LiveSpine() is Node spine && GodotObject.IsInstanceValid(spine))
+                ClearBehind(spine, 0);
+
+            foreach (var ghost in _ghosts)
+                ghost.ClearBehind();
+        }
+
+        private static void ClearBehind(Node node, int depth)
+        {
+            if (depth > 8 || !GodotObject.IsInstanceValid(node))
+                return;
+
+            if (node is CanvasItem canvas && canvas.ShowBehindParent)
+                canvas.ShowBehindParent = false;
+
+            foreach (var child in node.GetChildren())
+            {
+                if (GodotObject.IsInstanceValid(child))
+                    ClearBehind(child, depth + 1);
+            }
+        }
+
+        private void ArmPreDraw()
+        {
+            if (_preDrawOn)
+                return;
+
+            try
+            {
+                var server = Engine.GetSingleton("RenderingServer");
+                if (server == null)
+                    return;
+
+                _preDrawOn = server.Connect("frame_pre_draw", _preDraw) == Error.Ok;
+            }
+            catch (Exception)
+            {
+                _preDrawOn = false;
+            }
+        }
+
+        private void DisarmPreDraw()
+        {
+            if (!_preDrawOn)
+                return;
+
+            _preDrawOn = false;
+            try
+            {
+                var server = Engine.GetSingleton("RenderingServer");
+                if (server != null && server.IsConnected("frame_pre_draw", _preDraw))
+                    server.Disconnect("frame_pre_draw", _preDraw);
+            }
+            catch (Exception)
+            {
+                // 卸钩失败也不能挡住复原。
+            }
+        }
+
+        private void OnPreDraw()
+        {
+            if (!_lifted)
+            {
+                DisarmPreDraw();
+                return;
+            }
+
+            HoldAboveBox();
         }
 
         private static void ClearUniqueNames(Node node, int depth)
@@ -703,6 +886,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         internal void TickGhosts(float delta)
         {
+            HoldAboveBox();
             for (var i = _ghosts.Count - 1; i >= 0; i--)
             {
                 if (_ghosts[i].Tick(delta))
@@ -718,8 +902,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
             _ghosts.Clear();
         }
 
-        private static void StripCopiedScript(Node node)
+        private static void StripScripts(Node node, int depth)
         {
+            if (depth > 8 || !GodotObject.IsInstanceValid(node))
+                return;
+
             try
             {
                 if (node.GetScript().VariantType != Variant.Type.Nil)
@@ -729,18 +916,31 @@ internal static class DanmakuRubyRaiderKillshotPattern
             {
                 // 清不掉脚本就靠下面停掉动画播放器。
             }
+
+            foreach (var child in node.GetChildren())
+            {
+                if (GodotObject.IsInstanceValid(child))
+                    StripScripts(child, depth + 1);
+            }
         }
 
         private sealed class Ghost
         {
             private readonly Node2D _node;
+            private readonly Node? _spine;
+            private readonly Variant _skeleton;
+            private readonly SpinePose _pose;
             private readonly Vector2 _drift;
             private float _alpha;
+            private int _rebuilds;
 
-            internal Ghost(Node2D node, Vector2 drift)
+            internal Ghost(Node2D node, Vector2 drift, Node? spine, Variant skeleton, SpinePose pose)
             {
                 _node = node;
                 _drift = drift;
+                _spine = spine;
+                _skeleton = skeleton;
+                _pose = pose;
                 _alpha = node.Modulate.A;
             }
 
@@ -749,17 +949,35 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (!GodotObject.IsInstanceValid(_node))
                     return true;
 
+                if (_rebuilds < 4
+                    && _spine != null
+                    && GodotObject.IsInstanceValid(_spine)
+                    && !HasSkeleton(_spine))
+                {
+                    _rebuilds++;
+                    ForceSkeleton(_spine, _skeleton);
+                    FreezePose(_spine, _pose);
+                }
+
+                ClearBehind();
                 _alpha -= KnightFadePerSecond * delta;
                 _node.GlobalPosition += _drift * KnightDriftPerSecond * delta;
                 var held = _node.Modulate;
                 if (_alpha > 0f)
                 {
                     _node.Modulate = held with { A = _alpha };
+                    _node.Visible = true;
                     return false;
                 }
 
                 _node.QueueFree();
                 return true;
+            }
+
+            internal void ClearBehind()
+            {
+                if (GodotObject.IsInstanceValid(_node))
+                    AssassinActor.ClearBehind(_node, 0);
             }
 
             internal void Free()
