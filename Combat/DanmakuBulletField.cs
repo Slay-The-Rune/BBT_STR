@@ -120,6 +120,7 @@ internal sealed class DanmakuBulletField
             _pendingInvulnConsumeBySpawnIndex.Clear();
             _simulationActive = true;
             SetFrameSignalConnected(true);
+            DanmakuRubyRaiderBolts.Restore(this);
         }
 
         _attacker = attacker;
@@ -150,6 +151,7 @@ internal sealed class DanmakuBulletField
         if (_simulationLeaseCount > 0)
             return;
 
+        DanmakuRubyRaiderBolts.Capture(this);
         ForceEndSimulation();
     }
 
@@ -568,6 +570,16 @@ internal sealed class DanmakuBulletField
 
                 if (DanmakuVantomLanceBullet.TickLifetime(data, deltaF))
                     RemoveAt(i, bulletNode);
+
+                continue;
+            }
+
+            if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
+            {
+                if (DanmakuRubyRaiderBullets.Tick(data, deltaF))
+                    RemoveAt(i, bulletNode);
+                else
+                    DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
                 continue;
             }

@@ -1,6 +1,7 @@
 using System.Reflection;
 using BBT_STR.Achievements;
 using BBT_STR.Combat;
+using BBT_STR.Patches;
 using BBT_STR.Equipments;
 using BBT_STR.Events;
 using Godot;
@@ -71,7 +72,10 @@ public partial class MainFile : Node
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 
-        new Harmony(ModId).PatchAll(assembly);
+        var harmony = new Harmony(ModId);
+        harmony.PatchAll(assembly);
+        RubyRaiderDanmakuMoves.Apply(harmony);
+        DanmakuRubyRaiderBolts.Register();
 
         DanmakuCombatMusic.Register();
         DanmakuCombatSounds.Register();

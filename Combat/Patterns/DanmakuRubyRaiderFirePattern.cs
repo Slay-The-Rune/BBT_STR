@@ -1,0 +1,82 @@
+using Godot;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+
+namespace BBT_STR.Combat.Patterns;
+
+/// <summary>
+/// <c>id=41</c> 射击！红圈瞄准 1.5 秒后出箭，箭插在框上。
+/// 可消可擦，碰撞不消失，回合结束后仍留着。d=0 两轮，d≥1 三轮。
+/// </summary>
+internal static class DanmakuRubyRaiderFirePattern
+{
+    internal const int PatternId = 41;
+
+    private const float AimSeconds = 1.5f;
+
+    internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
+        RunAsync(enemy, damagePerBullet, rounds: 2);
+
+    internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
+        RunAsync(enemy, damagePerBullet, rounds: 3);
+
+    private static Task RunAsync(MonsterModel enemy, int damagePerBullet, int rounds) =>
+        DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                if (!DanmakuRubyRaiderSession.Alive(enemy, field))
+                    return;
+
+                var aim = DanmakuRubyRaiderAim.TryCreate(arena.Interior);
+                var elapsed = 0f;
+                var stuckAt = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? bounds.GetCenter();
+                try
+                {
+                    while (elapsed < AimSeconds)
+                    {
+                        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+                        if (!DanmakuRubyRaiderSession.Alive(enemy, field))
+                            return;
+
+                        var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+                        elapsed += dt;
+                        var soul = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? stuckAt;
+                        stuckAt = soul;
+                        aim?.Tick(soul, dt, Mathf.Clamp(elapsed / AimSeconds, 0f, 1f));
+                    }
+                }
+                finally
+                {
+                    aim?.Dispose();
+                }
+
+                if (!DanmakuRubyRaiderSession.Alive(enemy, field))
+                    return;
+
+                var point = aim?.Point ?? stuckAt;
+                var stick = new Vector2(
+                    Mathf.Clamp(point.X, bounds.Position.X + 12f, bounds.Position.X + bounds.Size.X - 12f),
+                    Mathf.Clamp(point.Y, bounds.Position.Y + 12f, bounds.Position.Y + bounds.Size.Y - 12f));
+                var from = DanmakuRubyRaiderAnchors.TryCenterField(enemy)
+                    ?? new Vector2(bounds.Position.X + bounds.Size.X + 48f, stick.Y);
+                TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.1f));
+                DanmakuCombatSounds.PlayChargeShotFire();
+                var bolt = DanmakuRubyRaiderBullets.CreateBolt(from, stick, damagePerBullet);
+                if (field.Spawn(bolt, enemy) == null)
+                    return;
+
+                if (!await DanmakuRubyRaiderSession.WaitWhile(
+                        enemy,
+                        field,
+                        () => field.AnyUnconsumed(bullet =>
+                            ReferenceEquals(bullet, bolt) && bullet.RubyRaiderRuntime is { Stuck: false }),
+                        0.55f))
+                    return;
+
+                if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, 0.28f))
+                    return;
+            }
+        });
+}

@@ -1,0 +1,310 @@
+using System.Collections.Generic;
+using System.Reflection;
+using System.Threading.Tasks;
+using BBT_STR.Combat;
+using BBT_STR.Combat.Patterns;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.ValueProps;
+
+namespace BBT_STR.Patches;
+
+/// <summary>
+/// 红宝石劫掠者弹幕化。规格 tip <c>735d8ecb2b202a8214b88f86510e902fc569ce7b</c>。
+/// 默认红魂。不实现黄魂 / Big Shot。42 追踪、43 放狗仍待设计，不注册、不进弹场。
+/// 原版 <c>RubyRaidersNormal</c> 已从五种里抽三只且不重复，这里不改遭遇生成。怒吼结算后全局 d+1。
+/// </summary>
+internal static class RubyRaiderDanmakuMoves
+{
+    internal const int SwingDamage = 5;
+
+    internal const int SwingBlock = 5;
+
+    internal const int HeavySwingDamage = 12;
+
+    internal const int KillshotDamage = 10;
+
+    internal const int BeatDamage = 7;
+
+    internal const int ReloadBlock = 3;
+
+    internal const int FireDamage = 14;
+
+    internal static void Apply(Harmony harmony)
+    {
+        Prefix(harmony, typeof(AxeRubyRaider), ["SwingMove"], nameof(SwingPrefix));
+        Prefix(harmony, typeof(AxeRubyRaider), ["BigSwingMove", "HeavySwingMove"], nameof(HeavyPrefix));
+        Prefix(harmony, typeof(AssassinRubyRaider), ["KillshotMove", "KillShotMove"], nameof(KillshotPrefix));
+        Prefix(harmony, typeof(BruteRubyRaider), ["BeatMove", "PunchMove"], nameof(BeatPrefix));
+        Postfix(harmony, typeof(BruteRubyRaider), ["ClapMove", "RoarMove", "BellowMove", "HowlMove"], nameof(ClapPostfix));
+        Prefix(harmony, typeof(CrossbowRubyRaider), ["ReloadMove"], nameof(ReloadPrefix));
+        Prefix(harmony, typeof(CrossbowRubyRaider), ["FireMove", "ShootMove", "FireBoltMove"], nameof(FirePrefix));
+    }
+
+    private static bool SwingPrefix(AxeRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = RunSwing(__instance);
+        return false;
+    }
+
+    private static bool HeavyPrefix(AxeRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(__instance, DanmakuRubyRaiderHeavySwingPattern.PatternId, HeavySwingDamage));
+        return false;
+    }
+
+    private static bool KillshotPrefix(AssassinRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(__instance, DanmakuRubyRaiderKillshotPattern.PatternId, KillshotDamage));
+        return false;
+    }
+
+    private static bool BeatPrefix(BruteRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(__instance, DanmakuRubyRaiderBeatPattern.PatternId, BeatDamage));
+        return false;
+    }
+
+    private static void ClapPostfix(BruteRubyRaider __instance, ref Task __result)
+    {
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return;
+
+        var original = __result;
+        __result = CountAfterClap(original);
+    }
+
+    private static bool ReloadPrefix(CrossbowRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = RunReload(__instance);
+        return false;
+    }
+
+    private static bool FirePrefix(CrossbowRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = RunFire(__instance);
+        return false;
+    }
+
+    private static async Task RunSwing(AxeRubyRaider raider)
+    {
+        await DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(raider, DanmakuRubyRaiderSwingPattern.PatternId, SwingDamage));
+        if (!raider.Creature.IsAlive)
+            return;
+
+        await CreatureCmd.GainBlock(raider.Creature, SwingBlock, ValueProp.Move, null);
+    }
+
+    /// <summary>装填不进弹场。调试覆盖别的 id 时才开框；格挡在弹场（或空场）之后结算。</summary>
+    private static async Task RunReload(CrossbowRubyRaider raider)
+    {
+        if (DanmakuDebugOverride.HasPending)
+        {
+            await DanmakuPhase.RunAsync(() =>
+                DanmakuPatternResolver.RunForMoveAsync(raider, DanmakuRubyRaiderReloadPattern.PatternId, 0));
+        }
+        else
+        {
+            await DanmakuRubyRaiderReloadPattern.RunDifficulty0Async(raider, 0);
+        }
+
+        if (!raider.Creature.IsAlive)
+            return;
+
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/crossbow_ruby_raider/crossbow_ruby_raider_reload");
+        await CreatureCmd.TriggerAnim(raider.Creature, "Reload", 0.25f);
+        await CreatureCmd.GainBlock(raider.Creature, ReloadBlock, ValueProp.Move, null);
+        SetCrossbowReloaded(raider, true);
+    }
+
+    private static async Task RunFire(CrossbowRubyRaider raider)
+    {
+        SetCrossbowReloaded(raider, false);
+        await DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(raider, DanmakuRubyRaiderFirePattern.PatternId, FireDamage));
+    }
+
+    private static async Task CountAfterClap(Task original)
+    {
+        await original;
+        DanmakuStrengthenCounter.Increment();
+    }
+
+    private static void SetCrossbowReloaded(CrossbowRubyRaider raider, bool value)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var property = raider.GetType().GetProperty("IsCrossbowReloaded", flags);
+        if (property?.CanWrite == true)
+        {
+            property.SetValue(raider, value);
+            return;
+        }
+
+        var field = raider.GetType().GetField("IsCrossbowReloaded", flags)
+            ?? raider.GetType().GetField("_isCrossbowReloaded", flags)
+            ?? raider.GetType().GetField("<IsCrossbowReloaded>k__BackingField", flags);
+        if (field == null)
+        {
+            MainFile.Logger.Warn("CrossbowRubyRaider.IsCrossbowReloaded 未找到，装填后的空弩姿态可能不对。");
+            return;
+        }
+
+        field.SetValue(raider, value);
+    }
+
+    private static void Prefix(Harmony harmony, Type owner, string[] names, string patchName)
+    {
+        var target = Find(owner, names);
+        if (target == null)
+        {
+            MainFile.Logger.Error($"红宝石劫掠者未找到 {owner.Name} 招式：{string.Join("/", names)}");
+            return;
+        }
+
+        harmony.Patch(target, prefix: new HarmonyMethod(typeof(RubyRaiderDanmakuMoves), patchName));
+        MainFile.Logger.Info($"红宝石劫掠者已挂钩 {owner.Name}.{target.Name}");
+    }
+
+    private static void Postfix(Harmony harmony, Type owner, string[] names, string patchName)
+    {
+        var target = Find(owner, names);
+        if (target == null)
+        {
+            MainFile.Logger.Error($"红宝石劫掠者未找到 {owner.Name} 招式：{string.Join("/", names)}");
+            return;
+        }
+
+        harmony.Patch(target, postfix: new HarmonyMethod(typeof(RubyRaiderDanmakuMoves), patchName));
+        MainFile.Logger.Info($"红宝石劫掠者已挂钩 {owner.Name}.{target.Name}");
+    }
+
+    private static MethodInfo? Find(Type owner, IEnumerable<string> names)
+    {
+        foreach (var name in names)
+        {
+            var method = AccessTools.Method(owner, name);
+            if (method != null)
+                return method;
+        }
+
+        return null;
+    }
+}
+
+[HarmonyPatch(typeof(AxeRubyRaider), "GenerateMoveStateMachine")]
+internal static class AxeRubyRaiderIntentPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result) =>
+        RubyRaiderIntentRewrite.ApplyAxe(__result);
+}
+
+[HarmonyPatch(typeof(AssassinRubyRaider), "GenerateMoveStateMachine")]
+internal static class AssassinRubyRaiderIntentPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result) =>
+        RubyRaiderIntentRewrite.ApplyAttack(__result, "KILL", RubyRaiderDanmakuMoves.KillshotDamage);
+}
+
+[HarmonyPatch(typeof(BruteRubyRaider), "GenerateMoveStateMachine")]
+internal static class BruteRubyRaiderIntentPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result) =>
+        RubyRaiderIntentRewrite.ApplyAttackAny(__result, ["BEAT", "PUNCH", "SLAM"], RubyRaiderDanmakuMoves.BeatDamage);
+}
+
+[HarmonyPatch(typeof(CrossbowRubyRaider), "GenerateMoveStateMachine")]
+internal static class CrossbowRubyRaiderIntentPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result) =>
+        RubyRaiderIntentRewrite.ApplyFire(__result);
+}
+
+internal static class RubyRaiderIntentRewrite
+{
+    private static readonly MethodInfo SetIntentsMethod =
+        typeof(MoveState).GetProperty(nameof(MoveState.Intents))?.GetSetMethod(nonPublic: true)
+        ?? throw new InvalidOperationException("MoveState.Intents setter is missing.");
+
+    internal static void ApplyAxe(MonsterMoveStateMachine machine)
+    {
+        foreach (var (key, state) in machine.States)
+        {
+            if (state is not MoveState move)
+                continue;
+
+            var id = key.ToUpperInvariant();
+            if (id.Contains("BIG") || id.Contains("HEAVY"))
+                Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.HeavySwingDamage));
+            else if (id.Contains("SWING"))
+                Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.SwingDamage), new DefendIntent());
+        }
+    }
+
+    internal static void ApplyAttack(MonsterMoveStateMachine machine, string token, int damage) =>
+        ApplyAttackAny(machine, [token], damage);
+
+    internal static void ApplyAttackAny(MonsterMoveStateMachine machine, string[] tokens, int damage)
+    {
+        foreach (var (key, state) in machine.States)
+        {
+            if (state is not MoveState move)
+                continue;
+
+            var id = key.ToUpperInvariant();
+            if (tokens.Any(token => id.Contains(token)))
+                Set(move, new SingleAttackIntent(damage));
+        }
+    }
+
+    internal static void ApplyFire(MonsterMoveStateMachine machine)
+    {
+        foreach (var (key, state) in machine.States)
+        {
+            if (state is not MoveState move)
+                continue;
+
+            var id = key.ToUpperInvariant();
+            if (id.Contains("FIRE") || id.Contains("SHOOT"))
+                Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.FireDamage));
+        }
+    }
+
+    private static void Set(MoveState move, params AbstractIntent[] intents) =>
+        SetIntentsMethod.Invoke(move, [intents]);
+}

@@ -35,11 +35,22 @@ internal static class DanmakuBulletVisual
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.CreateVisual(data),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CreateVisual(data),
             DanmakuInkletBallBullet.TypeId => DanmakuInkletBallBullet.CreateVisual(data),
+            DanmakuRubyRaiderBullets.SwingAxeTypeId
+                or DanmakuRubyRaiderBullets.HeavyAxeTypeId
+                or DanmakuRubyRaiderBullets.FistTypeId
+                or DanmakuRubyRaiderBullets.BoltTypeId
+                or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.CreateVisual(data),
             _ => CreateLegacy(data),
         };
 
     internal static void SyncFromData(Control node, DanmakuBullet data)
     {
+        if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
+        {
+            DanmakuRubyRaiderBullets.SyncVisual(node, data);
+            return;
+        }
+
         if (data.TypeId == DanmakuKnifeFanBullet.TypeId)
         {
             DanmakuKnifeFanBullet.SyncVisual(node, data);

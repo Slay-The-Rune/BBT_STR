@@ -1282,7 +1282,11 @@ internal sealed class DanmakuSoul
         TickInvulnerabilityFlash(now);
         if (!DanmakuTimeStopController.IsActive)
         {
-            if (DanmakuGreenSoulGameplay.IsActive)
+            if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
+            {
+                // 拳头僵直期间不吃方向键。
+            }
+            else if (DanmakuGreenSoulGameplay.IsActive)
                 SnapToPlayableCenter();
             else if (DanmakuBlueSoulGameplay.IsActive)
             {

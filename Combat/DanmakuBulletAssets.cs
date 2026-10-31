@@ -53,6 +53,18 @@ internal static class DanmakuBulletAssets
     internal static string NibbitStrikeVertical(int index) =>
         $"{Root}/nibbit/strike_u_{index}.png";
 
+    /// <summary>id=36 挥舞：<c>spr_ruby_axe_handled</c>，带柄小白斧，约 32×30。强化档同一张。</summary>
+    internal const string RubyRaiderHandledAxe = Root + "/ruby-raider/spr_ruby_axe_handled.png";
+
+    /// <summary>
+    /// id=37 大力挥舞：Undertale <c>spr_whiteax2</c> image_index 0。
+    /// 斧眼在左、刃朝右，约 190×80，无柄。d≥1 不换图。
+    /// </summary>
+    internal const string RubyRaiderWhiteAx2Frame0 = Root + "/ruby-raider/spr_whiteax2_0.png";
+
+    /// <summary>id=37：<c>spr_whiteax2</c> image_index 1，斧眼在右、刃朝左。</summary>
+    internal const string RubyRaiderWhiteAx2Frame1 = Root + "/ruby-raider/spr_whiteax2_1.png";
+
     /// <summary>原版贾克斯果 Cast 投射物 blob。</summary>
     internal const string JaxBlob = "res://images/vfx/monsters/snapping_jaxfruit/snapping_jaxfruit_blob.png";
 
