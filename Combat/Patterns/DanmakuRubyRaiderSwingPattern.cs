@@ -6,11 +6,11 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=36</c> 挥舞。小柄白斧 <c>spr_ruby_axe_handled</c> 从劫掠者斧侧掷进框，
-/// 按 <c>obj_axebullet</c> 向左初速、向右重力划开口朝右的弧，飞过可玩区右缘后消失。
-/// 显示在原像素上放大 4 倍，判定跟着放大。三次挥舞保留；相邻斧按第一章 type 85 重叠出手，
-/// 不再等上一把飞完。d≥1 仍是四次，间隔比 type 85 的大约 27 帧再密一档。
-/// 规格 tip <c>efd5c85b5cc15f1b25b37b79efb709c6f49cda91</c>。
+/// <c>id=36</c> 挥舞。带柄小白斧 <c>spr_ruby_axe_handled</c> 从斧手挥出的一侧掷进框，
+/// 按第一章 <c>obj_axebullet</c>（控制器 type 85）向左初速、向右重力划开口朝右的 U，
+/// 飞过可玩区右缘后消失。原像素放大 4 倍，判定跟着放大。
+/// d=0 三次，相邻斧隔大约 27 帧，上一把还在飞就掷下一把。
+/// d≥1 四次，间隔收到 16 帧，比 27 帧更密，仍然叠场。
 /// </summary>
 internal static class DanmakuRubyRaiderSwingPattern
 {
@@ -34,8 +34,8 @@ internal static class DanmakuRubyRaiderSwingPattern
     /// <summary>第一章 type 85 相邻斧大约隔 27 帧。30 帧逻辑一秒，所以是 0.9 秒。</summary>
     private const float Type85IntervalSeconds = 27f / DanmakuRubyRaiderBullets.SwingLogicFps;
 
-    /// <summary>d≥1 比大约 27 帧再密一档，收到 22 帧。</summary>
-    private const float StrengthenedIntervalSeconds = 22f / DanmakuRubyRaiderBullets.SwingLogicFps;
+    /// <summary>d≥1 比 type 85 的大约 27 帧再密，收到 16 帧。次数仍是四次，不靠多加水来凑时长。</summary>
+    private const float StrengthenedIntervalSeconds = 16f / DanmakuRubyRaiderBullets.SwingLogicFps;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, swings: 3, intervalSeconds: Type85IntervalSeconds);

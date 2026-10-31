@@ -6,8 +6,9 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=39</c> 殴打。框分三列，<c>spr_ruby_fist</c> 从外侧击穿。
-/// 选列权重与小啃兽相同。d=0 和 d≥1 都打四次；d=0 只从下方往上，d≥1 每次可从下或上。不可消弹。
+/// <c>id=39</c> 殴打。框分三列，选列权重与小啃兽相同。
+/// <c>spr_ruby_fist</c> 从框外打穿，击打把框往该向推，打中灵魂就僵直飞偏。不可消弹。
+/// d=0 和 d≥1 都是三次。d=0 只从下方往上，d≥1 每次可从下或上。
 /// </summary>
 internal static class DanmakuRubyRaiderBeatPattern
 {
@@ -15,8 +16,8 @@ internal static class DanmakuRubyRaiderBeatPattern
 
     private const int BandCount = 3;
 
-    /// <summary>实测续锁：两档都是四次。</summary>
-    private const int StrikeCount = 4;
+    /// <summary>原文两档都是三次。</summary>
+    private const int StrikeCount = 3;
 
     private const float SoulBandWeightMultiplier = 2.5f;
 
@@ -56,7 +57,7 @@ internal static class DanmakuRubyRaiderBeatPattern
                             1.4f))
                         return;
 
-                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, 0.36f))
+                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, 0.2f))
                         return;
                 }
             }

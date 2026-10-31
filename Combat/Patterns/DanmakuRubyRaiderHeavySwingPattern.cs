@@ -7,7 +7,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=37</c> 大力挥舞。<c>spr_whiteax2</c> 两帧无柄大斧从框外相向进入，
-/// 抬起时继续向对侧前进，再落下。d≥1 只加强落斧震动。
+/// 抬起时继续向对侧前进，再落下。d≥1 斧身持续抖，落斧时屏幕震动和顿帧都拉到最大；路径与 d=0 相同。
 /// </summary>
 internal static class DanmakuRubyRaiderHeavySwingPattern
 {

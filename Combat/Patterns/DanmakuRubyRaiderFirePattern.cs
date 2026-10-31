@@ -6,8 +6,8 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=41</c> 射击！红圈瞄准 1.5 秒后出箭，箭插在框上。
-/// 可消可擦，碰撞不消失，回合结束后仍留着。d=0 三轮，d≥1 四轮。瞄准和留箭没改。
+/// <c>id=41</c> 射击！红圈瞄准镜跟灵魂 1.5 秒，急变向会甩偏甚至抖，越瞄越红，然后出箭。
+/// 箭插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
 /// </summary>
 internal static class DanmakuRubyRaiderFirePattern
 {
@@ -16,10 +16,10 @@ internal static class DanmakuRubyRaiderFirePattern
     private const float AimSeconds = 1.5f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, rounds: 3);
+        RunAsync(enemy, damagePerBullet, rounds: 2);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, rounds: 4);
+        RunAsync(enemy, damagePerBullet, rounds: 3);
 
     private static Task RunAsync(MonsterModel enemy, int damagePerBullet, int rounds) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>

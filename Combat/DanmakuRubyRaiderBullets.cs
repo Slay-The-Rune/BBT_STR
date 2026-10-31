@@ -7,9 +7,10 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 红宝石劫掠者弹：挥舞用 <c>spr_ruby_axe_handled</c>（<c>obj_axebullet</c> 初速、向右重力和三帧一转），
-/// 显示按原像素放大 4 倍。大力挥舞用 <c>spr_whiteax2</c> 两帧。
-/// 拳头用 <c>spr_ruby_fist</c>，同样放大到能看清拳形。弩箭仍是色块占位，命中不消失，可消可擦，并跨回合留在框上。
+/// 红宝石劫掠者弹。挥舞用 <c>spr_ruby_axe_handled</c>：<c>obj_axebullet</c> 的向左初速、向右重力和每 3 帧 45°。
+/// 贴图按原像素放大 4 倍画出（Susie Create 是 2 倍，那一档在这框里比心还小）。判定跟放大走。
+/// 大力挥舞用 <c>spr_whiteax2</c> 两帧。拳头用 <c>spr_ruby_fist</c>（底已是透明，黑边是拳的描边），同样放大。
+/// 弩箭命中不消失，可消可擦，插在框上并跨回合留下。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
 {
@@ -27,10 +28,10 @@ internal static class DanmakuRubyRaiderBullets
     internal const float SwingLogicFps = 30f;
 
     /// <summary>
-    /// 实测续锁的显示倍率。现装机是原像素 1 倍；先到 2 倍，再至少放大约一倍，
-    /// 也就是相对原像素 4 倍（建议落在 3～4 倍）。判定用同一倍率，不另缩一圈。
+    /// 原像素 4 倍，落在 3～4 倍里，用来换掉 Susie Create 的 2 倍观感。
+    /// 必须配 <see cref="TextureRect.StretchModeEnum.Scale"/>，否则贴图仍按 32×30 画在控件左上角。
     /// </summary>
-    internal const float PlaytestDisplayScale = 4f;
+    internal const float SpriteScale = 4f;
 
     internal const float BoltSpeed = 1100f;
 
@@ -73,6 +74,11 @@ internal static class DanmakuRubyRaiderBullets
         node.PivotOffset = pivot;
         node.Rotation = data.RotationRadians;
         node.Size = data.VisualSize;
+        if (node.GetNodeOrNull<TextureRect>("Sprite") is { } sprite)
+        {
+            sprite.StretchMode = TextureRect.StretchModeEnum.Scale;
+            sprite.Size = data.VisualSize;
+        }
     }
 
     internal static Control CreateVisual(DanmakuBullet data)
@@ -108,7 +114,7 @@ internal static class DanmakuRubyRaiderBullets
                 Texture = GD.Load<Texture2D>(data.TexturePath),
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Keep,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
                 Size = data.VisualSize,
                 CustomMinimumSize = data.VisualSize,
             });
@@ -128,11 +134,12 @@ internal static class DanmakuRubyRaiderBullets
     /// </summary>
     internal static DanmakuBullet CreateSwingAxe(Vector2 center, float spatialScale, float destroyX, int damage)
     {
-        var visual = new Vector2(32f, 30f) * PlaytestDisplayScale;
+        var visual = new Vector2(32f, 30f) * SpriteScale;
+        // 不透明区域约 31×23，判定贴着斧刃，不把四周空像素算进去，也不缩成看不见的一小块。
         var bullet = Create(
             SwingAxeTypeId,
             visual,
-            new Vector2(22f, 20f) * PlaytestDisplayScale,
+            new Vector2(31f, 23f) * SpriteScale,
             damage,
             graze: 2f,
             indestructible: false,
@@ -190,8 +197,8 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateFist(Rect2 box, float columnCenterX, bool fromAbove, int damage)
     {
-        // 贴图 30×22，指节朝左。放大后长边约 120，拳形能看清；判定跟贴图一样大。
-        var visual = new Vector2(30f, 22f) * PlaytestDisplayScale;
+        // 贴图 30×22，指节朝左。放大后长边 120，比 40px 的心大出一截；判定跟贴图一样大。
+        var visual = new Vector2(30f, 22f) * SpriteScale;
         var bullet = Create(
             FistTypeId,
             visual,
@@ -204,9 +211,9 @@ internal static class DanmakuRubyRaiderBullets
         runtime.Box = box;
         runtime.FromAbove = fromAbove;
         runtime.Direction = fromAbove ? Vector2.Down : Vector2.Up;
-        // 指节沿贴图长边。整只拳先停在框外，再在大约 0.42 秒里穿过去。
+        // 指节沿贴图长边。拳从框外打穿，大约 0.28 秒过框，不是慢慢抬上来。
         var lead = visual.X * 0.5f + 8f;
-        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.42f;
+        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.28f;
         var y = fromAbove ? box.Position.Y - lead : box.Position.Y + box.Size.Y + lead;
         SetPose(bullet, new Vector2(columnCenterX, y), FistRotation(runtime.Direction));
         return bullet;
@@ -220,8 +227,8 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
     {
-        var visual = new Vector2(34f, 12f);
-        var bullet = Create(BoltTypeId, visual, new Vector2(28f, 8f), damage, graze: 3f, indestructible: false);
+        var visual = new Vector2(58f, 16f);
+        var bullet = Create(BoltTypeId, visual, new Vector2(50f, 12f), damage, graze: 3f, indestructible: false);
         var runtime = bullet.RubyRaiderRuntime!;
         runtime.StickPoint = stickPoint;
         runtime.BoltSpeed = BoltSpeed;
@@ -248,7 +255,7 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateDash(Vector2 center, float rotation, int damage)
     {
-        var bullet = Create(DashTypeId, new Vector2(64f, 22f), new Vector2(64f, 22f), damage, graze: 2f, indestructible: true);
+        var bullet = Create(DashTypeId, new Vector2(140f, 56f), new Vector2(140f, 56f), damage, graze: 2f, indestructible: true);
         SetPose(bullet, center, rotation);
         return bullet;
     }
@@ -327,6 +334,14 @@ internal static class DanmakuRubyRaiderBullets
             : Mathf.Clamp(runtime.PhaseTime / runtime.PhaseDuration, 0f, 1f);
         var shaped = runtime.Phase == 2 ? u * u : Mathf.SmoothStep(0f, 1f, u);
         var pos = runtime.PhaseFrom.Lerp(runtime.PhaseTo, shaped);
+        if (runtime.StrongShake)
+        {
+            runtime.ShakeTime += delta;
+            var amp = runtime.Phase >= 2 ? 16f : 6f;
+            pos += new Vector2(
+                Mathf.Sin(runtime.ShakeTime * 96f) * amp,
+                Mathf.Cos(runtime.ShakeTime * 138f) * amp * 0.72f);
+        }
         var rotFrom = runtime.Phase == 2 ? runtime.RotLift : runtime.RotEnter;
         var rotTo = runtime.Phase switch
         {
@@ -382,7 +397,7 @@ internal static class DanmakuRubyRaiderBullets
                 runtime.Shifted = true;
                 DanmakuArenaShift.ApplyVerticalShift(
                     DanmakuArenaHost.Arena,
-                    runtime.FromAbove ? 46f : -46f);
+                    runtime.FromAbove ? 78f : -78f);
             }
         }
 
@@ -410,14 +425,15 @@ internal static class DanmakuRubyRaiderBullets
 
     private static void ShakeSlam(bool strong)
     {
-        if (strong)
+        if (!strong)
         {
-            NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal, 90f);
-            NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
+            NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short, 90f);
             return;
         }
 
-        NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short, 90f);
+        NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal, 90f);
+        NGame.Instance?.DoHitStop(ShakeStrength.Strong, ShakeDuration.Short);
+        NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Short, 90f);
     }
 
     private static DanmakuBullet Create(
@@ -450,7 +466,7 @@ internal static class DanmakuRubyRaiderBullets
     {
         var size = root.Size;
         if (size.X < 1f || size.Y < 1f)
-            size = new Vector2(30f, 22f) * PlaytestDisplayScale;
+            size = new Vector2(30f, 22f) * SpriteScale;
 
         Rect(root, new Vector2(size.X * 0.08f, size.Y * 0.22f), new Vector2(size.X * 0.78f, size.Y * 0.62f), Skin);
         Rect(root, new Vector2(size.X * 0.62f, size.Y * 0.12f), new Vector2(size.X * 0.28f, size.Y * 0.76f), SkinShade);
@@ -461,10 +477,14 @@ internal static class DanmakuRubyRaiderBullets
 
     private static void AddBoltArt(Control root)
     {
-        Rect(root, new Vector2(8f, 4f), new Vector2(18f, 4f), Shaft);
-        Rect(root, new Vector2(24f, 2f), new Vector2(8f, 8f), Steel);
-        Rect(root, new Vector2(2f, 2f), new Vector2(8f, 3f), Fletch);
-        Rect(root, new Vector2(2f, 7f), new Vector2(8f, 3f), Fletch);
+        var size = root.Size;
+        if (size.X < 1f || size.Y < 1f)
+            size = new Vector2(58f, 16f);
+
+        Rect(root, new Vector2(size.X * 0.22f, size.Y * 0.34f), new Vector2(size.X * 0.48f, size.Y * 0.32f), Shaft);
+        Rect(root, new Vector2(size.X * 0.68f, size.Y * 0.16f), new Vector2(size.X * 0.26f, size.Y * 0.68f), Steel);
+        Rect(root, new Vector2(size.X * 0.02f, size.Y * 0.12f), new Vector2(size.X * 0.22f, size.Y * 0.28f), Fletch);
+        Rect(root, new Vector2(size.X * 0.02f, size.Y * 0.58f), new Vector2(size.X * 0.22f, size.Y * 0.28f), Fletch);
     }
 
     private static void Rect(Control parent, Vector2 position, Vector2 size, Color color) =>
@@ -522,6 +542,9 @@ internal sealed class DanmakuRubyRaiderRuntime
     internal bool StrongShake;
 
     internal bool Shakes;
+
+    /// <summary>d≥1 大力挥舞时斧身自己抖，和屏幕震动叠在一起。</summary>
+    internal float ShakeTime;
 
     internal Vector2 Direction;
 
