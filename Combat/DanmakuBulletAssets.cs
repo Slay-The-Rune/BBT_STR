@@ -60,6 +60,12 @@ internal static class DanmakuBulletAssets
     internal const string RubyRaiderFist = Root + "/ruby-raider/spr_ruby_fist.png";
 
     /// <summary>
+    /// id=41 弩箭。复用绿魂矛 <c>spear_arrow.png</c>（弹幕库里的 Undertale 式箭，尖在左侧，25×24）。
+    /// 路径 <c>res://BBT_STR/images/danmaku/soul/green/spear_arrow.png</c>。
+    /// </summary>
+    internal const string RubyRaiderBolt = "res://BBT_STR/images/danmaku/soul/green/spear_arrow.png";
+
+    /// <summary>
     /// id=37 大力挥舞：Undertale <c>spr_whiteax2</c> image_index 0。
     /// 斧眼在左、刃朝右，约 190×80，无柄。d≥1 不换图。
     /// </summary>

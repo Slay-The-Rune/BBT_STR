@@ -7,7 +7,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=41</c> 射击！外圈、内圈和四道刻度跟灵魂 1.5 秒，急变向会甩偏甚至抖，红得越来越深，然后出箭。
-/// 箭有杆、头、尾羽，尖插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
+/// 箭复用绿魂矛 <c>spear_arrow</c>，尖插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
 /// </summary>
 internal static class DanmakuRubyRaiderFirePattern
 {
