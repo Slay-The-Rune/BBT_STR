@@ -502,10 +502,13 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 var spine = FindSpineSprite(copy, 0);
                 if (spine != null)
                 {
-                    spine.Visible = true;
                     spine.ProcessMode = Node.ProcessModeEnum.Always;
-                    if (spine is CanvasItem spineItem && spineItem.ShowBehindParent)
-                        spineItem.ShowBehindParent = false;
+                    if (spine is CanvasItem spineItem)
+                    {
+                        spineItem.Visible = true;
+                        if (spineItem.ShowBehindParent)
+                            spineItem.ShowBehindParent = false;
+                    }
 
                     ForceSkeleton(spine, skeleton);
                     CopySkin(live, spine);
