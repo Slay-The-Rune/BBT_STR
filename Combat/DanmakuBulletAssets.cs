@@ -53,8 +53,11 @@ internal static class DanmakuBulletAssets
     internal static string NibbitStrikeVertical(int index) =>
         $"{Root}/nibbit/strike_u_{index}.png";
 
-    /// <summary>id=36 挥舞：<c>spr_ruby_axe_handled</c>，带柄小白斧，约 32×30。强化档同一张。</summary>
+    /// <summary>id=36 挥舞：<c>spr_ruby_axe_handled</c>，带柄小白斧，约 32×30。强化档同一张，不换回折线 U 的旧图。</summary>
     internal const string RubyRaiderHandledAxe = Root + "/ruby-raider/spr_ruby_axe_handled.png";
+
+    /// <summary>id=39 殴打：<c>spr_ruby_fist</c>，白灰拳，约 30×22。两档同一张。</summary>
+    internal const string RubyRaiderFist = Root + "/ruby-raider/spr_ruby_fist.png";
 
     /// <summary>
     /// id=37 大力挥舞：Undertale <c>spr_whiteax2</c> image_index 0。

@@ -8,8 +8,8 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 红宝石劫掠者弹：挥舞用 <c>spr_ruby_axe_handled</c>（<c>obj_axebullet</c> 初速、向右重力和三帧一转），
-/// 大力挥舞用 <c>spr_whiteax2</c> 两帧。
-/// 拳头和弩箭仍是色块占位。弩箭命中不消失，可消可擦，并跨回合留在框上。
+/// 显示按原像素放大 4 倍。大力挥舞用 <c>spr_whiteax2</c> 两帧。
+/// 拳头用 <c>spr_ruby_fist</c>，同样放大到能看清拳形。弩箭仍是色块占位，命中不消失，可消可擦，并跨回合留在框上。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
 {
@@ -25,6 +25,12 @@ internal static class DanmakuRubyRaiderBullets
 
     /// <summary>Deltarune 房间速度。位移按帧值乘这个数，再乘框高比例，得到像素/秒。</summary>
     internal const float SwingLogicFps = 30f;
+
+    /// <summary>
+    /// 实测续锁的显示倍率。现装机是原像素 1 倍；先到 2 倍，再至少放大约一倍，
+    /// 也就是相对原像素 4 倍（建议落在 3～4 倍）。判定用同一倍率，不另缩一圈。
+    /// </summary>
+    internal const float PlaytestDisplayScale = 4f;
 
     internal const float BoltSpeed = 1100f;
 
@@ -122,11 +128,11 @@ internal static class DanmakuRubyRaiderBullets
     /// </summary>
     internal static DanmakuBullet CreateSwingAxe(Vector2 center, float spatialScale, float destroyX, int damage)
     {
-        var visual = new Vector2(32f, 30f);
+        var visual = new Vector2(32f, 30f) * PlaytestDisplayScale;
         var bullet = Create(
             SwingAxeTypeId,
             visual,
-            new Vector2(22f, 20f),
+            new Vector2(22f, 20f) * PlaytestDisplayScale,
             damage,
             graze: 2f,
             indestructible: false,
@@ -184,17 +190,33 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateFist(Rect2 box, float columnCenterX, bool fromAbove, int damage)
     {
-        var visual = new Vector2(34f, 40f);
-        var bullet = Create(FistTypeId, visual, new Vector2(26f, 22f), damage, graze: 2f, indestructible: true);
+        // 贴图 30×22，指节朝左。放大后长边约 120，拳形能看清；判定跟贴图一样大。
+        var visual = new Vector2(30f, 22f) * PlaytestDisplayScale;
+        var bullet = Create(
+            FistTypeId,
+            visual,
+            visual,
+            damage,
+            graze: 2f,
+            indestructible: true,
+            DanmakuBulletAssets.RubyRaiderFist);
         var runtime = bullet.RubyRaiderRuntime!;
         runtime.Box = box;
         runtime.FromAbove = fromAbove;
         runtime.Direction = fromAbove ? Vector2.Down : Vector2.Up;
-        runtime.FistSpeed = (box.Size.Y + 96f) / 0.42f;
-        var y = fromAbove ? box.Position.Y - 46f : box.Position.Y + box.Size.Y + 46f;
-        SetPose(bullet, new Vector2(columnCenterX, y), runtime.Direction.Angle() + Mathf.Pi * 0.5f);
+        // 指节沿贴图长边。整只拳先停在框外，再在大约 0.42 秒里穿过去。
+        var lead = visual.X * 0.5f + 8f;
+        runtime.FistSpeed = (box.Size.Y + lead + 10f) / 0.42f;
+        var y = fromAbove ? box.Position.Y - lead : box.Position.Y + box.Size.Y + lead;
+        SetPose(bullet, new Vector2(columnCenterX, y), FistRotation(runtime.Direction));
         return bullet;
     }
+
+    /// <summary>
+    /// 贴图指节朝左（-X）。Godot 正角度顺时针，和 <see cref="Vector2.Angle"/> 一致，
+    /// 所以再加 π，指节才顺着击打方向。
+    /// </summary>
+    private static float FistRotation(Vector2 direction) => direction.Angle() + Mathf.Pi;
 
     internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
     {
@@ -344,7 +366,7 @@ internal static class DanmakuRubyRaiderBullets
     {
         var previous = runtime.Center;
         var next = previous + runtime.Direction * runtime.FistSpeed * delta;
-        SetPose(bullet, next, runtime.Direction.Angle() + Mathf.Pi * 0.5f);
+        SetPose(bullet, next, FistRotation(runtime.Direction));
 
         var box = runtime.Box;
         var top = box.Position.Y;
@@ -423,14 +445,18 @@ internal static class DanmakuRubyRaiderBullets
             },
         };
 
+    /// <summary>贴图还没装上时，按子弹尺寸画一只朝右的拳，避免缩回左上角的小色块。</summary>
     private static void AddFistArt(Control root)
     {
-        Rect(root, new Vector2(8f, 16f), new Vector2(18f, 18f), SkinShade);
-        Rect(root, new Vector2(6f, 4f), new Vector2(22f, 16f), Skin);
-        Rect(root, new Vector2(6f, 4f), new Vector2(5f, 8f), SkinShade);
-        Rect(root, new Vector2(12f, 3f), new Vector2(5f, 8f), SkinShade);
-        Rect(root, new Vector2(18f, 4f), new Vector2(5f, 8f), SkinShade);
-        Rect(root, new Vector2(23f, 6f), new Vector2(5f, 7f), SkinShade);
+        var size = root.Size;
+        if (size.X < 1f || size.Y < 1f)
+            size = new Vector2(30f, 22f) * PlaytestDisplayScale;
+
+        Rect(root, new Vector2(size.X * 0.08f, size.Y * 0.22f), new Vector2(size.X * 0.78f, size.Y * 0.62f), Skin);
+        Rect(root, new Vector2(size.X * 0.62f, size.Y * 0.12f), new Vector2(size.X * 0.28f, size.Y * 0.76f), SkinShade);
+        Rect(root, new Vector2(size.X * 0.12f, size.Y * 0.08f), new Vector2(size.X * 0.12f, size.Y * 0.28f), SkinShade);
+        Rect(root, new Vector2(size.X * 0.28f, size.Y * 0.02f), new Vector2(size.X * 0.12f, size.Y * 0.26f), SkinShade);
+        Rect(root, new Vector2(size.X * 0.44f, size.Y * 0.06f), new Vector2(size.X * 0.12f, size.Y * 0.24f), SkinShade);
     }
 
     private static void AddBoltArt(Control root)
