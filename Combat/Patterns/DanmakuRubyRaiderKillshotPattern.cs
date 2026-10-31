@@ -12,20 +12,17 @@ namespace BBT_STR.Combat.Patterns;
 /// <c>id=38</c> 致命射击。预警线连着灵魂和刺客 CenterPos，出现之后还跟着灵魂走。
 /// 到点线停住，刺客立刻沿这条直线突进，留下全身姿态残影，不是刀光。去回各一次。
 /// d=0：约 0.6 秒出线，线出现后再动约 0.4 秒。d≥1：约 0.4 秒出线，再动约 0.6 秒。
-/// 线一停就沿锁定的直线突进，不再追魂。刺穿后只站定片刻，回刺用同款预警，不把停顿拉成空档。刺回框右侧后回原位。
+/// 线一停就沿锁定的直线突进。刺穿后在对面站定约一秒，残影是三具分开的全身，再出同款回刺预警。
 /// </summary>
 internal static class DanmakuRubyRaiderKillshotPattern
 {
     internal const int PatternId = 38;
 
-    /// <summary>刺穿到另一侧后站定片刻。残影还在，不是空等。</summary>
-    private const float PierceHoldSeconds = 0.42f;
+    /// <summary>刺穿后在对面站定。比赶完的 0.42 秒长，也不是为凑时长拉到两秒多。</summary>
+    private const float PierceHoldSeconds = 1.05f;
 
-    /// <summary>突进速度。框宽大约三百多像素，这一档大约一闪就到对面。</summary>
-    private const float DashSpeed = 2800f;
-
-    /// <summary>沿路径隔这么远留一具身体，能数出姿态，不会糊成一条光。</summary>
-    private const float BodyGhostSpacing = 72f;
+    /// <summary>突进速度。框宽大约三百多像素，仍是一闪到对面。</summary>
+    private const float DashSpeed = 2600f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, openDelay: 0.6f, firstTrack: 0.4f);
@@ -49,7 +46,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                     return;
 
                 await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet, firstTrack, forceRight: true);
-                await actor.SlideHome(0.32f, enemy, field);
+                await actor.SlideHome(0.55f, enemy, field);
             }
             finally
             {
@@ -112,10 +109,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
             return false;
 
         var distance = from.DistanceTo(end);
-        var duration = Mathf.Clamp(distance / DashSpeed, 0.1f, 0.16f);
+        var duration = Mathf.Clamp(distance / DashSpeed, 0.11f, 0.17f);
         var traveled = 0f;
-        var sinceGhost = 0f;
-        var previous = from;
+        var midGhost = false;
         actor.SpawnGhost(arena.Interior, from, direction);
         while (traveled < duration)
         {
@@ -129,11 +125,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
             var point = from.Lerp(end, t);
             actor.Place(point);
             DanmakuRubyRaiderBullets.SetPose(bullet, point, direction.Angle());
-            sinceGhost += previous.DistanceTo(point);
-            previous = point;
-            if (sinceGhost >= BodyGhostSpacing)
+            if (!midGhost && t >= 0.46f)
             {
-                sinceGhost -= BodyGhostSpacing;
+                midGhost = true;
                 actor.SpawnGhost(arena.Interior, point, direction);
             }
 
@@ -218,9 +212,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
             {
                 Name = "RubyKillshotWarning",
                 ZIndex = 3,
-                Width = 3.5f,
-                DefaultColor = new Color(1f, 0.12f, 0.12f, 0.95f),
+                Width = 2.4f,
+                DefaultColor = new Color(1f, 0.16f, 0.14f, 0.95f),
                 Antialiased = true,
+                BeginCapMode = Line2D.LineCapMode.Round,
+                EndCapMode = Line2D.LineCapMode.Round,
             };
             parent.AddChildSafely(line);
             return new WarningLine(line);
@@ -389,7 +385,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
             {
                 copy.Name = "RubyAssassinAfterimage";
                 copy.ZIndex = _visuals.ZIndex - 1;
-                copy.Modulate = new Color(1f, 0.94f, 0.96f, 0.86f);
+                copy.Modulate = new Color(1f, 0.96f, 0.97f, 0.92f);
                 ClearUniqueNames(copy, 0);
                 parent.AddChildSafely(copy);
                 copy.GlobalTransform = transform;
@@ -426,25 +422,24 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 Name = "RubyAssassinBodyGhost",
                 Position = fieldPoint,
                 Rotation = direction.Angle(),
-                Scale = new Vector2(1.15f, 1.15f),
+                Scale = new Vector2(1.35f, 1.35f),
                 ZIndex = 2,
                 Modulate = new Color(1f, 0.96f, 0.97f, 0.92f),
             };
 
-            var cloak = new Color(0.16f, 0.02f, 0.05f);
-            var body = new Color(0.46f, 0.08f, 0.12f);
-            var limb = new Color(0.30f, 0.05f, 0.08f);
-            var hood = new Color(0.58f, 0.12f, 0.16f);
-            var face = new Color(0.72f, 0.58f, 0.52f);
-            Poly(root, cloak, [new Vector2(-78f, -4f), new Vector2(-22f, -36f), new Vector2(8f, -18f), new Vector2(4f, 34f), new Vector2(-64f, 28f)]);
-            Poly(root, body, [new Vector2(-8f, -22f), new Vector2(36f, -26f), new Vector2(42f, 16f), new Vector2(-4f, 20f)]);
-            Poly(root, limb, [new Vector2(-36f, 8f), new Vector2(-8f, 10f), new Vector2(-14f, 28f), new Vector2(-48f, 22f)]);
-            Poly(root, limb, [new Vector2(6f, 10f), new Vector2(28f, 8f), new Vector2(62f, 30f), new Vector2(46f, 38f), new Vector2(4f, 24f)]);
-            Poly(root, limb, [new Vector2(-16f, -8f), new Vector2(6f, -16f), new Vector2(14f, 2f), new Vector2(-10f, 8f)]);
-            Poly(root, limb, [new Vector2(8f, -12f), new Vector2(30f, -20f), new Vector2(86f, -2f), new Vector2(78f, 10f), new Vector2(22f, 4f)]);
-            Poly(root, hood, [new Vector2(22f, -18f), new Vector2(40f, -58f), new Vector2(72f, -40f), new Vector2(64f, -10f), new Vector2(34f, -6f)]);
-            Poly(root, face, [new Vector2(36f, -40f), new Vector2(54f, -48f), new Vector2(62f, -30f), new Vector2(48f, -20f), new Vector2(34f, -24f)]);
-            Poly(root, body, [new Vector2(40f, -34f), new Vector2(56f, -42f), new Vector2(52f, -22f), new Vector2(36f, -18f)]);
+            var cloak = new Color(0.10f, 0.02f, 0.04f);
+            var body = new Color(0.40f, 0.07f, 0.11f);
+            var limb = new Color(0.26f, 0.05f, 0.08f);
+            var hood = new Color(0.55f, 0.10f, 0.15f);
+            var face = new Color(0.74f, 0.58f, 0.50f);
+            Poly(root, cloak, [new Vector2(-72f, 2f), new Vector2(-8f, -34f), new Vector2(6f, -8f), new Vector2(-4f, 30f), new Vector2(-58f, 26f)]);
+            Poly(root, limb, [new Vector2(-6f, 6f), new Vector2(8f, 2f), new Vector2(-18f, 40f), new Vector2(-34f, 34f)]);
+            Poly(root, limb, [new Vector2(8f, 4f), new Vector2(22f, 0f), new Vector2(52f, 28f), new Vector2(36f, 36f)]);
+            Poly(root, body, [new Vector2(-4f, -30f), new Vector2(30f, -34f), new Vector2(34f, 12f), new Vector2(0f, 16f)]);
+            Poly(root, limb, [new Vector2(2f, -16f), new Vector2(16f, -22f), new Vector2(-8f, 6f), new Vector2(-16f, -2f)]);
+            Poly(root, limb, [new Vector2(12f, -18f), new Vector2(24f, -24f), new Vector2(68f, -8f), new Vector2(62f, 4f), new Vector2(20f, -6f)]);
+            Poly(root, hood, [new Vector2(16f, -22f), new Vector2(28f, -62f), new Vector2(58f, -48f), new Vector2(52f, -16f), new Vector2(26f, -12f)]);
+            Poly(root, face, [new Vector2(30f, -46f), new Vector2(46f, -52f), new Vector2(50f, -34f), new Vector2(34f, -28f)]);
             parent.AddChildSafely(root);
             _ghosts.Add(new Ghost(root));
         }
@@ -647,8 +642,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (!GodotObject.IsInstanceValid(_node))
                     return true;
 
-                const float hold = 0.2f;
-                const float fade = 0.52f;
+                const float hold = 0.55f;
+                const float fade = 0.9f;
                 if (_elapsed < hold)
                     return false;
 

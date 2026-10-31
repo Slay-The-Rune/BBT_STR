@@ -54,10 +54,10 @@ internal static class DanmakuRubyRaiderBeatPattern
                             enemy,
                             field,
                             () => field.AnyUnconsumed(bullet => ReferenceEquals(bullet, fist)),
-                            1.4f))
+                            1.8f))
                         return;
 
-                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, 0.2f))
+                    if (!await DanmakuRubyRaiderSession.Wait(enemy, field, 0.5f))
                         return;
                 }
             }
