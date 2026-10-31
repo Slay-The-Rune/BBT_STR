@@ -9,7 +9,7 @@ using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat.Patterns;
 
-// id=62 难度 1 在这个文件，对齐 tip b132155（2026-10-31 续锁）。另一半类注释写的是难度 0 的咆哮，这里不动那一套，也不做难度 2 及以上。
+// id=62 难度 1。难度 0 的中带滚屏在另一半类里，这里不碰。难度 2 及以上没有 runner。
 internal static partial class DanmakuCeremonialBeastCryPattern
 {
     internal static async Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet)
@@ -53,73 +53,83 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         return state?.Players.FirstOrDefault(p => p.NetId == netId)?.Creature;
     }
 
+    /// <summary>
+    /// 六只假身用 id=61 d≥3 的 <see cref="DanmakuCeremonialBeastRig.SpawnPhantom"/>。
+    /// 开场是同一套咆哮变白、缩到一半、从叠位滑出。滑完真身回到原大，不留常驻白雾，也不参加冲撞。
+    /// 假身休息态跟现仓 d≥3 一样：0.5 倍、雾着色器关掉、半透明 alpha，判定走骨骼网格。
+    /// 整回合从六只里随机抽，正好冲 6 次，可以重复抽到同一只。短闪结束的那一帧就开冲，没有预告串，也不响铃。
+    /// 假身右缘离开框左缘的那一帧，真身从头后掷出两颗 id=61 d≥4 的即时追踪四角星。
+    /// 上一只回到自己站位之前，不开始下一次短闪。
+    /// </summary>
     private sealed class CloneChargeRun
     {
         internal const int CloneCount = 6;
 
-        /// <summary>整回合冲撞次数。和假身数量相同，但是另一条锁：每次从六只里随机抽，可以重复抽到同一只。</summary>
         private const int ChargeCount = 6;
 
-        /// <summary>每一次冲撞结束都掷这么多颗。锁死为两颗，不再按「某几次才出、两到三颗」挑。</summary>
         private const int StarsPerCharge = 2;
 
         /// <summary>
-        /// 当次冲撞前的短闪，单位是逻辑帧（30 帧为 1 秒）。闪满就立刻撞，中间不再插扬身或一串预告。
-        /// 实战可调。初值 6 帧，大约 0.2 秒。
+        /// 和 <c>DanmakuCeremonialBeastPlowPattern</c> 的 <c>PhantomRestAlpha</c> 相同。
+        /// d≥3 假身休息时靠这个半透明，不再叠雾着色器。
         /// </summary>
-        private const int FlashFrames = 6;
+        private const float CloneRestAlpha = 0.48f;
 
-        /// <summary>
-        /// 两颗星掷出之后，至少再过这么多逻辑帧，才允许下一次短闪。
-        /// 上一只还在回程时，若抽到的是别的已经站好的假身，下一次不必干等它跑完。
-        /// 实战可调。初值 14 帧，大约 0.47 秒，六次偏紧，但还能看清短闪、冲撞和头后两颗星。
-        /// </summary>
-        private const int AfterStarsReadFrames = 14;
-
-        /// <summary>
-        /// 冲出框后再回到自己原站位的速度，相对去程冲撞速度的倍率。
-        /// 实战可调。大于 1 是为了回程不要把六次间隔拖松。
-        /// </summary>
-        private const float ReturnSpeedScale = 1.45f;
-
-        /// <summary>
-        /// 开场变白、缩半、分裂的帧数，跟 id=61 难度 3（难度 4 及以上同一套）的出场一致。
-        /// 这是分身生成，不是冲撞间隔，不要拿去当短闪。
-        /// </summary>
-        private const int IntroWhiteFrames = 8;
-
-        private const int IntroShrinkFrames = 22;
-
-        private const int IntroSplitFrames = 28;
-
-        /// <summary>跟 id=61 难度 3 的半身比例相同。判定网格乘节点缩放，半身就是半个接触范围。</summary>
         private const float CloneScale = 0.5f;
 
-        /// <summary>
-        /// 假身常驻白雾。0.22 大约是预告峰值 0.8 的四分之一，黑底上还能看见。
-        /// 真身冲撞阶段保持 0，开场那一下变白会自己褪掉。
-        /// </summary>
-        private const float CloneRestFog = 0.22f;
+        /// <summary>开场变白帧数，与 id=61 d≥3 的 IntroWhiteFrames 相同。</summary>
+        private const int IntroWhiteFrames = 8;
 
-        /// <summary>跟 id=61 冲撞相同：每逻辑帧 20 DR 像素。</summary>
+        /// <summary>开场缩半帧数，与 id=61 d≥3 的 IntroShrinkFrames 相同。</summary>
+        private const int IntroShrinkFrames = 22;
+
+        /// <summary>从叠位滑到站位的帧数，与 id=61 d≥3 的 IntroSplitFrames 相同。</summary>
+        private const int IntroSplitFrames = 28;
+
+        /// <summary>
+        /// 当次冲撞前的短闪，单位是逻辑帧（30 帧为 1 秒）。闪满的那一帧立刻开冲。
+        /// 实战可调。初值 8 帧，大约 0.27 秒，和 id=61 单次闪白一样长，但后面不再等扬身。
+        /// </summary>
+        private const int FlashFrames = 8;
+
+        /// <summary>
+        /// 六只站定之后、第一次短闪之前的空档。实战可调。初值 6 帧。
+        /// </summary>
+        private const int AfterIntroReadFrames = 6;
+
+        /// <summary>
+        /// 两颗星掷出之后，至少再过这么多逻辑帧才允许下一次短闪。
+        /// 回程更长时，还要等那只假身回到自己的站位。实战可调。初值 8 帧，大约 0.27 秒。
+        /// </summary>
+        private const int AfterStarsReadFrames = 8;
+
+        /// <summary>
+        /// 冲出框后回到自己站位的速度，相对去程冲撞速度的倍率。
+        /// 实战可调。初值 2：回程大约是去程时间的一半，六次之间偏紧，假身仍看得到回来。
+        /// </summary>
+        private const float ReturnSpeedScale = 2f;
+
+        /// <summary>跟 id=61 冲撞相同：每逻辑帧 20 DR 像素。短闪结束就用这个速度，不再另做加速。</summary>
         private const float ChargeSpeedPx = 20f * PixelScale * DanmakuOrangeSoulGameplay.LogicFps;
 
-        private const float ChargeAccelSec = 0.12f;
+        /// <summary>站位右缘离内底右缘。假身整只留在框内右侧，短闪在画面里。</summary>
+        private const float RightInsetPx = 16f;
 
-        private const float ChargeMinRamp = 0.5f;
-
-        private const float EntryPadPx = 20f;
+        private const float LaneMarginPx = 12f;
 
         private const float ExitPadPx = 12f;
 
-        /// <summary>六只在框右缘再逐个往右错开，方便数清。实战可调，不是 id=61 右下角那一只的位置。</summary>
-        private const float RestStaggerPx = 18f;
+        /// <summary>
+        /// 头骨再沿后脑方向推出的距离，与 id=61 d≥4 身后星的 <c>EmergeBehindDeerDr</c> 相同。
+        /// </summary>
+        private const float BehindHeadPadPx =
+            DanmakuCeremonialBeastDeathStarBullet.EmergeBehindDeerDr * PixelScale;
 
-        /// <summary>从头骨再往脖子反方向多推出的屏幕像素，星从后脑勺出来。</summary>
-        private const float BehindHeadPadPx = 36f;
-
-        /// <summary>两颗星中心的间隔。只把一对星分开，不排成身后那面墙。实战可调。</summary>
-        private const float HeadStarGapPx = 32f;
+        /// <summary>
+        /// 两颗星中心的间隔，大约不到一颗星的显示边长，只把一对分开。
+        /// 实战可调。不排成心形墙。
+        /// </summary>
+        private const float StarPairGapPx = 36f;
 
         private const float StarHoldSec = 3.2f;
 
@@ -163,8 +173,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         private int _chargesStarted;
 
-        private int _unresolvedCharges;
-
         private int _starsSpawned;
 
         private int _starSerial;
@@ -182,8 +190,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private bool _abort;
 
         private bool _loggedHead;
-
-        private Clone? _pending;
 
         internal Task? HitTask { get; private set; }
 
@@ -210,7 +216,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 throw new InvalidOperationException("仪式兽 id=62 难度 1 要一次摆出六只假身，并且整回合正好冲撞六次。");
 
             if (StarsPerCharge != 2)
-                throw new InvalidOperationException("仪式兽 id=62 难度 1 每次冲撞结束后，真身都要从后脑勺掷出两颗追踪星。");
+                throw new InvalidOperationException("仪式兽 id=62 难度 1 每次冲撞出框时，真身都要从后脑勺掷出两颗追踪星。");
         }
 
         internal async Task ExecuteAsync()
@@ -223,7 +229,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             field.ConfigureBounds(_arena.BulletCoordinateBounds);
             field.BeginSimulation(_enemy, _soul);
             _sim = true;
-            Log($"难度 1 锁定：六只假身，冲撞 {ChargeCount} 次，每次结束后 {StarsPerCharge} 颗星。短闪 {FlashFrames} 帧，两颗星出现后再隔至少 {AfterStarsReadFrames} 帧。回程速度是去程的 {ReturnSpeedScale:0.00} 倍，两颗星中心相距 {HeadStarGapPx:0} 像素。");
+            Log($"难度 1：六只假身，冲撞 {ChargeCount} 次，每次出框 {StarsPerCharge} 颗星。短闪 {FlashFrames} 帧，星后至少 {AfterStarsReadFrames} 帧，回程 {ReturnSpeedScale:0.00} 倍，星距 {StarPairGapPx:0} 像素。");
 
             if (!await WaitUntilReadyAsync())
             {
@@ -265,6 +271,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             foreach (var clone in _clones)
             {
                 clone.Rig.SetTelegraphFlash(0f);
+                clone.Rig.SetFogAlpha(0f);
                 clone.Rig.Restore();
             }
 
@@ -320,9 +327,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// 跟 id=61 难度 3 一样：先咆哮变白并缩到一半，再一次分出假身，从叠位滑到各自站位。
-        /// 站位仍是框外右侧六条车道，不把六只都塞进右下角那一个偏移。
-        /// 滑开的同时真身缩回原大，白雾褪尽。真身不留下常驻白雾，之后也不参加冲撞。
+        /// 跟 id=61 d≥3 一样：先咆哮变白并缩到一半，再一次把假身从叠位滑出去。
+        /// 滑的同时真身缩回原大，白雾褪尽。真身不留下常驻白雾，之后也不参加冲撞。
         /// </summary>
         private void TickIntro(Rect2 box, float dt)
         {
@@ -359,13 +365,13 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                     if (++_spawnTries < 8)
                         return;
 
-                    Log($"跳过：分身只出来 {_clones.Count} 只，需要 {CloneCount}");
+                    Log($"跳过：六只假身没有到齐");
                     _abort = true;
                     return;
                 }
 
                 _spawned = true;
-                Log($"分身={_clones.Count} 比例={CloneScale:0.00} 常驻雾={CloneRestFog:0.00}");
+                Log($"分身={_clones.Count} 比例={CloneScale:0.00} 休息透明度={CloneRestAlpha:0.00}");
             }
             else
             {
@@ -387,8 +393,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
                 rig.SustainAboveBox();
                 rig.SetVisualScale(CloneScale);
-                rig.SetGhostAlpha(1f);
-                rig.SetFogAlpha(Mathf.Lerp(1f, CloneRestFog, splitU));
+                rig.SetFogAlpha(0f);
+                rig.SetGhostAlpha(Mathf.Lerp(1f, CloneRestAlpha, splitU));
                 rig.SetTelegraphFlash(fade);
                 rig.Place(clone.Seat.X * splitU, clone.Seat.Y * splitU);
                 rig.UpdateShape();
@@ -406,17 +412,20 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 rig.ShiftHome(clone.Seat);
                 rig.Place(0f, 0f);
                 rig.SetVisualScale(CloneScale);
-                rig.SetGhostAlpha(1f);
-                rig.SetFogAlpha(CloneRestFog);
+                rig.SetGhostAlpha(CloneRestAlpha);
+                rig.SetFogAlpha(0f);
                 rig.SetTelegraphFlash(0f);
+                rig.UpdateShape();
                 clone.X = 0f;
             }
 
             _real.SetVisualScale(1f);
             _real.SetFogAlpha(0f);
             _real.SetTelegraphFlash(0f);
+            _real.SetGhostAlpha(1f);
             _real.PlayStand();
             _introDone = true;
+            _nextFlashNotBefore = AfterIntroReadFrames;
             Log($"开场结束 t={_runTime:0.00}");
         }
 
@@ -434,9 +443,9 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
                 rig.SetVisualScale(CloneScale);
                 rig.AttachPhantomLook();
+                rig.SetFogAlpha(0f);
                 rig.SetGhostAlpha(1f);
                 rig.SetTelegraphFlash(1f);
-                rig.SetFogAlpha(1f);
                 rig.Lift(BeastDrawZ);
                 rig.SustainAboveBox();
                 rig.Place(0f, 0f);
@@ -449,9 +458,12 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                     return false;
                 }
 
-                var laneY = Mathf.Lerp(box.Position.Y, box.End.Y, (i + 0.5f) / CloneCount);
+                var laneY = Mathf.Lerp(
+                    box.Position.Y + LaneMarginPx,
+                    box.End.Y - LaneMarginPx,
+                    (i + 0.5f) / CloneCount);
                 var seat = new Vector2(
-                    box.End.X + EntryPadPx + i * RestStaggerPx - bounds.Position.X,
+                    box.End.X - RightInsetPx - bounds.End.X,
                     laneY - bounds.GetCenter().Y);
                 spawned.Add(new Clone(i, rig, seat));
             }
@@ -480,7 +492,20 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         {
             var rig = clone.Rig;
             if (!rig.IsValid)
+            {
+                if (clone.Move != Move.Wait)
+                {
+                    clone.Move = Move.Wait;
+                    clone.X = 0f;
+                    if (!clone.StarsSent)
+                    {
+                        clone.StarsSent = true;
+                        ArmNextFlashGap();
+                    }
+                }
+
                 return;
+            }
 
             if (clone.Move == Move.Wait)
             {
@@ -495,9 +520,10 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                     return;
 
                 clone.Move = Move.Out;
-                clone.ChargeTime = 0f;
+                clone.FromX = clone.X;
                 rig.SetTelegraphFlash(0f);
-                rig.SetFogAlpha(CloneRestFog);
+                rig.SetFogAlpha(0f);
+                rig.SetGhostAlpha(CloneRestAlpha);
                 rig.PlayCharge();
                 SfxCmd.Play(ChargeSfx);
                 Log($"冲撞 {clone.Index} 第{_picks.Count}次 t={_runTime:0.00}");
@@ -505,9 +531,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             if (clone.Move == Move.Out)
             {
-                clone.ChargeTime += dt;
-                var ramp = Mathf.Clamp(clone.ChargeTime / ChargeAccelSec, ChargeMinRamp, 1f);
-                clone.X -= (ChargeSpeedPx * ramp + DashPushPxPerSec()) * dt;
+                clone.FromX = clone.X;
+                clone.X -= (ChargeSpeedPx + DashPushPxPerSec()) * dt;
                 HoldClone(clone, 0f);
                 rig.UpdateShape();
                 TryHit(clone, heart);
@@ -521,11 +546,14 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 return;
             }
 
-            var back = ChargeSpeedPx * ReturnSpeedScale * dt;
-            clone.X = Mathf.Min(0f, clone.X + back);
+            clone.FromX = clone.X;
+            clone.X = Mathf.Min(0f, clone.X + ChargeSpeedPx * ReturnSpeedScale * dt);
             HoldClone(clone, 0f);
             rig.UpdateShape();
             TryHit(clone, heart);
+            if (!clone.StarsSent)
+                TrySpawnStars(clone);
+
             if (clone.X < -0.5f)
                 return;
 
@@ -534,47 +562,37 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             HoldClone(clone, 0f);
             if (!clone.StarsSent)
             {
-                TrySpawnStars(clone);
-                if (!clone.StarsSent)
-                {
-                    clone.StarsSent = true;
-                    _unresolvedCharges = Math.Max(0, _unresolvedCharges - 1);
-                    ArmNextFlashGap();
-                    Log($"冲撞 {clone.Index} 结束后没有掷出星");
-                }
+                clone.StarsSent = true;
+                ArmNextFlashGap();
+                Log($"冲撞 {clone.Index} 出框后没有掷出星");
             }
         }
 
         private void ConsiderNextFlash()
         {
-            if (_chargesStarted >= ChargeCount || _unresolvedCharges > 0)
+            if (_clones.Count != CloneCount || _chargesStarted >= ChargeCount)
                 return;
 
             if (_logicFrames + 0.001f < _nextFlashNotBefore)
                 return;
 
-            if (_pending == null)
+            foreach (var clone in _clones)
             {
-                var index = _rng.RandiRange(0, _clones.Count - 1);
-                _pending = _clones[index];
-                Log($"抽中假身 {_pending.Index}");
+                if (clone.Move != Move.Wait)
+                    return;
             }
 
-            if (_pending.Move != Move.Wait)
-                return;
-
-            var clone = _pending!;
-            _pending = null;
+            var index = _rng.RandiRange(0, _clones.Count - 1);
+            var picked = _clones[index];
             _chargesStarted++;
-            _unresolvedCharges++;
-            _picks.Add(clone.Index);
-            clone.Move = Move.Flash;
-            clone.FlashStart = _logicFrames;
-            clone.Struck = false;
-            clone.StarsSent = false;
-            clone.ChargeTime = 0f;
-            HoldClone(clone, 1f);
-            Log($"短闪 {clone.Index} 第{_chargesStarted}次");
+            _picks.Add(picked.Index);
+            picked.Move = Move.Flash;
+            picked.FlashStart = _logicFrames;
+            picked.Struck = false;
+            picked.StarsSent = false;
+            picked.FromX = picked.X;
+            HoldClone(picked, 1f);
+            Log($"短闪 {picked.Index} 第{_chargesStarted}次");
         }
 
         private void HoldClone(Clone clone, float flash)
@@ -583,19 +601,28 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             if (!rig.IsValid)
                 return;
 
+            var weight = Mathf.Clamp(flash, 0f, 1f);
             rig.SustainAboveBox();
             rig.SetVisualScale(CloneScale);
-            rig.SetGhostAlpha(1f);
-            rig.SetFogAlpha(CloneRestFog);
-            rig.SetTelegraphFlash(flash);
+            rig.SetFogAlpha(0f);
+            rig.SetGhostAlpha(Mathf.Lerp(CloneRestAlpha, 1f, weight));
+            rig.SetTelegraphFlash(weight);
             rig.Place(clone.X, 0f);
         }
 
         private void TryHit(Clone clone, Rect2 heart)
         {
-            if (clone.Struck
-                || DanmakuInvulnerability.IsInvulnerable(_player)
-                || !clone.Rig.Overlaps(heart))
+            if (clone.Struck || DanmakuInvulnerability.IsInvulnerable(_player))
+                return;
+
+            var step = clone.FromX - clone.X;
+            var swept = heart;
+            if (step > 0.01f)
+                swept = new Rect2(heart.Position, heart.Size + new Vector2(step, 0f));
+            else if (step < -0.01f)
+                swept = new Rect2(heart.Position + new Vector2(step, 0f), heart.Size + new Vector2(-step, 0f));
+
+            if (!clone.Rig.Overlaps(swept))
                 return;
 
             clone.Struck = true;
@@ -613,8 +640,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             var globals = new[]
             {
-                behind - side * (HeadStarGapPx * 0.5f),
-                behind + side * (HeadStarGapPx * 0.5f),
+                behind - side * (StarPairGapPx * 0.5f),
+                behind + side * (StarPairGapPx * 0.5f),
             };
             var locals = new Vector2[StarsPerCharge];
             for (var s = 0; s < StarsPerCharge; s++)
@@ -627,7 +654,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             var spawned = 0;
             for (var s = 0; s < StarsPerCharge; s++)
             {
-                // 单颗星的贴图、青色加法色、边长和 75% 判定都在死亡星弹体上，这里不排十二颗的墙。
                 var bullet = DanmakuCeremonialBeastDeathStarBullet.CreateImmediateSeek(
                     locals[s],
                     _starSerial++,
@@ -637,14 +663,11 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                     spawned++;
             }
 
-            clone.StarsSent = true;
-            _unresolvedCharges = Math.Max(0, _unresolvedCharges - 1);
-            ArmNextFlashGap();
             if (spawned <= 0)
-            {
-                Log($"冲撞 {clone.Index} 结束后星没有生成");
                 return;
-            }
+
+            clone.StarsSent = true;
+            ArmNextFlashGap();
 
             _starsSpawned += spawned;
             _lastStarAt = _runTime;
@@ -656,11 +679,11 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             if (spawned != StarsPerCharge)
             {
-                Log($"冲撞 {clone.Index} 结束后星不够：{spawned}/{StarsPerCharge}");
+                Log($"冲撞 {clone.Index} 出框时星不够：{spawned}/{StarsPerCharge}");
                 return;
             }
 
-            Log($"冲撞 {clone.Index} 结束后掷出 {spawned} 颗星");
+            Log($"冲撞 {clone.Index} 出框，掷出 {spawned} 颗星");
         }
 
         private void ArmNextFlashGap()
@@ -685,6 +708,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
                 behind = head + back * BehindHeadPadPx;
                 side = new Vector2(-back.Y, back.X);
+                if (side.LengthSquared() > 0.01f)
+                    side = side.Normalized();
                 how = "bone";
                 return side.LengthSquared() > 0.01f;
             }
@@ -694,10 +719,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             if (bounds.Size.X < 8f || bounds.Size.Y < 8f)
                 return false;
 
-            // 鹿朝左冲，头在包围盒左侧。后脑勺往身体里面退，不退到臀部。
-            behind = new Vector2(
-                bounds.Position.X + bounds.Size.X * 0.16f + BehindHeadPadPx,
-                bounds.Position.Y + bounds.Size.Y * 0.30f);
+            behind = new Vector2(bounds.End.X + BehindHeadPadPx, bounds.GetCenter().Y);
             how = "bounds";
             return true;
         }
@@ -715,7 +737,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         private bool FightFinished()
         {
-            if (!_introDone || _chargesStarted < ChargeCount || _unresolvedCharges > 0)
+            if (!_introDone || _chargesStarted < ChargeCount)
                 return false;
 
             foreach (var clone in _clones)
@@ -796,7 +818,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             internal float X { get; set; }
 
-            internal float ChargeTime { get; set; }
+            internal float FromX { get; set; }
 
             internal float FlashStart { get; set; }
 
