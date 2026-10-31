@@ -10,7 +10,7 @@ namespace BBT_STR.Combat;
 /// 红宝石劫掠者弹。挥舞用 <c>spr_ruby_axe_handled</c>：<c>obj_axebullet</c> 的向左初速、向右重力和每 3 帧 45°。
 /// 贴图按原像素放大 4 倍画出（Susie Create 是 2 倍，那一档在这框里比心还小）。判定跟放大走。
 /// 大力挥舞用 <c>spr_whiteax2</c> 两帧。拳头用 <c>spr_ruby_fist</c>（底已是透明，黑边是拳的描边），同样放大。
-/// 弩箭用绿魂矛同一张 <c>spear_arrow</c>，命中不消失，可消可擦，插在框上并跨回合留下。
+/// 弩箭用提亮后的原版 <c>arrow</c>（<c>ruby_raider_bolt.png</c>），命中不消失，可消可擦，插在框上并跨回合留下。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
 {
@@ -35,16 +35,23 @@ internal static class DanmakuRubyRaiderBullets
 
     internal const float BoltSpeed = 780f;
 
-    /// <summary><c>spear_arrow</c> 原像素。和斧、拳一样按 <see cref="SpriteScale"/> 放大。</summary>
-    private const float BoltNativeWidth = 25f;
+    /// <summary>
+    /// 图集附件 48×38。按 2.5 倍最近邻画出（120×95，斜向箭身大约 150px），比 40px 的心长，插在框上能看清尖。
+    /// 斧和拳仍用 <see cref="SpriteScale"/>。
+    /// </summary>
+    private const float BoltSpriteScale = 2.5f;
 
-    private const float BoltNativeHeight = 24f;
+    private const float BoltNativeWidth = 48f;
 
-    /// <summary>尖在贴图左缘。插框时让尖落到瞄准点，箭身留在来路上。</summary>
-    private const float BoltTipLead = BoltNativeWidth * SpriteScale * 0.5f;
+    private const float BoltNativeHeight = 38f;
 
-    /// <summary>与 <see cref="DanmakuGreenSpearBullet"/> 相同：贴图尖朝左，旋转再减 π。</summary>
-    private const float BoltTipPointsLeft = Mathf.Pi;
+    /// <summary>
+    /// 尖像素在左下 (0,37)，箭尾在右上 (47,1)。相对贴图中心 (24,19) 的本地偏移，未缩放。
+    /// </summary>
+    private static readonly Vector2 BoltTipLocal = new(-24f, 18f);
+
+    /// <summary>插框时让尖落到瞄准点，箭身留在来路上。</summary>
+    private static float BoltTipLead => BoltTipLocal.Length() * BoltSpriteScale;
 
     private static readonly Color Skin = new("f0c2a0");
 
@@ -241,8 +248,9 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
     {
-        var visual = new Vector2(BoltNativeWidth, BoltNativeHeight) * SpriteScale;
-        var hitbox = new Vector2(21f, 12f) * SpriteScale;
+        var visual = new Vector2(BoltNativeWidth, BoltNativeHeight) * BoltSpriteScale;
+        // 箭身斜跨整张图，尖在角上。判定跟贴图，飞和插上都能碰到尖。
+        var hitbox = visual;
         var bullet = Create(
             BoltTypeId,
             visual,
@@ -258,8 +266,12 @@ internal static class DanmakuRubyRaiderBullets
         return bullet;
     }
 
+    /// <summary>
+    /// 贴图尖的本地角是 <see cref="BoltTipLocal"/> 的 <c>Angle</c>（左下，不是正左）。
+    /// 减去这个角之后，尖才沿着飞行方向。Godot 正角度顺时针，和 <see cref="Vector2.Angle"/> 一致。
+    /// </summary>
     private static float BoltRotation(Vector2 direction) =>
-        (direction.LengthSquared() > 1f ? direction.Angle() : 0f) - BoltTipPointsLeft;
+        (direction.LengthSquared() > 1f ? direction.Angle() : 0f) - BoltTipLocal.Angle();
 
     internal static DanmakuBullet CreateStuckBolt(
         Vector2 center,
@@ -286,7 +298,7 @@ internal static class DanmakuRubyRaiderBullets
     }
 
     /// <summary>
-    /// 插上和下一场嵌回都用发射时的 <c>spear_arrow</c>。空路径不能再靠手绘箭身，否则复原箭隐形。
+    /// 插上和下一场嵌回都用发射时的 <c>ruby_raider_bolt</c>。空路径不能再靠手绘箭身，否则复原箭隐形。
     /// </summary>
     internal static string BoltTexture(string? texturePath) =>
         string.IsNullOrEmpty(texturePath) ? DanmakuBulletAssets.RubyRaiderBolt : texturePath;
@@ -660,7 +672,7 @@ internal static class DanmakuRubyRaiderBolts
 
         internal MonsterModel? Source;
 
-        /// <summary>与发射时相同，指向 <c>spear_arrow.png</c>。</summary>
+        /// <summary>与发射时相同，指向 <c>ruby_raider_bolt.png</c>。</summary>
         internal string TexturePath = "";
     }
 
