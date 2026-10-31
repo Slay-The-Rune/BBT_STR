@@ -144,7 +144,8 @@ internal static class DanmakuSlitheringStranglerBullets
         var min = new Vector2(Mathf.Min(runtime.Pivot.X, tip.X), Mathf.Min(runtime.Pivot.Y, tip.Y));
         var max = new Vector2(Mathf.Max(runtime.Pivot.X, tip.X), Mathf.Max(runtime.Pivot.Y, tip.Y));
         bullet.Position = min;
-        bullet.HitboxSize = Vector2.Max(max - min, new Vector2(8f, 8f));
+        var extent = max - min;
+        bullet.HitboxSize = new Vector2(Mathf.Max(extent.X, 8f), Mathf.Max(extent.Y, 8f));
         bullet.VisualSize = bullet.HitboxSize;
         return false;
     }
