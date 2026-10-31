@@ -42,6 +42,12 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     internal const float OobFadeMarginPx = 220f;
     internal const float FadeOutSeconds = 10f / 30f;
 
+    /// <summary>
+    /// id=62 d=1 stars arm at the head, which can sit outside the orange interior.
+    /// The feint fade would remove them before seek carries them in.
+    /// </summary>
+    internal const float ImmediateSeekFadeSeconds = 4f;
+
     internal static readonly Color CyanTint = new(0.45f, 0.908f, 1f);
     internal static readonly Color GlowTint = new(0.45f, 0.908f, 1f, 0.48f);
     internal static readonly Color WhiteFlash = new(1f, 1f, 1f, 1f);
@@ -175,6 +181,51 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
                 EmergeDurationSec = EmergeDurationSec,
                 LaunchAtSec = LaunchDelaySec(index),
                 Center = emergeFrom,
+                BaseSpinRadians = BaseSpinRadians(index),
+                SpinRateRadPerSec = SpinRateRadPerSec(index),
+                SpinRadians = BaseSpinRadians(index),
+            },
+        };
+    }
+
+    /// <summary>
+    /// Same four-point star and Newton seek as <see cref="Create"/>, without the heart formation.
+    /// Zero emerge and launch delays so the first tick arms at <paramref name="originLocal"/> and tracks the soul.
+    /// <see cref="TickMotion"/> is unchanged. id=61 feint still uses <see cref="Create"/>.
+    /// </summary>
+    internal static DanmakuBullet CreateImmediateSeek(
+        Vector2 originLocal,
+        int index,
+        float pixelScale,
+        int damage)
+    {
+        var visual = VisualSizePx(pixelScale);
+        var hit = visual * HitboxScale;
+        return new DanmakuBullet
+        {
+            TypeId = TypeId,
+            Position = originLocal - visual * 0.5f,
+            Velocity = Vector2.Zero,
+            VisualSize = visual,
+            HitboxSize = hit,
+            TexturePath = TexturePath,
+            GrazePoints = GrazePoints,
+            Indestructible = false,
+            Damage = 0,
+            OutOfBoundsFadeSeconds = ImmediateSeekFadeSeconds,
+            DeathStarRuntime = new DanmakuCeremonialBeastDeathStarRuntime
+            {
+                Index = index,
+                PixelScale = pixelScale,
+                ArmedDamage = Math.Max(1, damage),
+                EmergeFrom = originLocal,
+                SlotCenter = originLocal,
+                HoldFadeUntilInside = true,
+                EmergeDelaySec = 0f,
+                EmergeDurationSec = 0f,
+                LaunchAtSec = 0f,
+                Center = originLocal,
+                AppearAlpha = 1f,
                 BaseSpinRadians = BaseSpinRadians(index),
                 SpinRateRadPerSec = SpinRateRadPerSec(index),
                 SpinRadians = BaseSpinRadians(index),
@@ -460,7 +511,12 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
 
         var expanded = playableBounds.Grow(OobFadeMarginPx);
         if (expanded.HasPoint(rt.Center))
+        {
+            // id=62 d=1 only. Feint stars leave this false, so a partial fade stays put.
+            if (rt.HoldFadeUntilInside)
+                bullet.FadeOutElapsed = null;
             return false;
+        }
 
         if (bullet.OutOfBoundsFadeSeconds is not float fadeSeconds || fadeSeconds <= 0f)
             return true;
@@ -956,6 +1012,12 @@ internal sealed class DanmakuCeremonialBeastDeathStarRuntime
     internal float LaunchAtSec { get; init; }
     internal float Elapsed { get; set; }
     internal bool Armed { get; set; }
+
+    /// <summary>
+    /// When set, leaving the expanded box starts the fade, and coming back inside clears it.
+    /// id=61 feint leaves this false.
+    /// </summary>
+    internal bool HoldFadeUntilInside { get; init; }
     internal float AppearAlpha { get; set; }
     internal float VisualScale { get; set; } = 1f;
     internal float BaseSpinRadians { get; init; }

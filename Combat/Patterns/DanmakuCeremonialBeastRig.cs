@@ -2492,6 +2492,30 @@ internal sealed partial class DanmakuCeremonialBeastRig
         return state?.GetCurrentAnimationName();
     }
 
+    /// <summary>
+    /// 骨骼世界坐标换成屏幕坐标。Spine 世界矩阵是身体本地、Y 朝下，和 <see cref="UpdateShape"/> 同一套。
+    /// 只用于真身。假身的骨架不在 <c>_skeleton</c> 上。
+    /// </summary>
+    internal bool TryBoneGlobal(string name, out Vector2 global)
+    {
+        global = default;
+        if (!IsValid || _phantom)
+            return false;
+
+        var bone = FindBone(name);
+        if (bone == null || !GodotObject.IsInstanceValid(bone))
+            return false;
+
+        if (!bone.HasMethod("get_world_x") || !bone.HasMethod("get_world_y"))
+            return false;
+
+        var local = new Vector2(
+            bone.Call("get_world_x").AsSingle(),
+            bone.Call("get_world_y").AsSingle());
+        global = _body.GetGlobalTransform() * local;
+        return true;
+    }
+
     private GodotObject? FindBone(string name)
     {
         var bone = _skeleton?.FindBone(name);

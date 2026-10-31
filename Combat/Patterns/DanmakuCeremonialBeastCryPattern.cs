@@ -12,6 +12,8 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
+/// <c>d=1</c> 不走下面的中带滚屏，见 <c>DanmakuCeremonialBeastCryPattern.Clones.cs</c>。
+/// <c>d≥2</c> 没有单独的 runner。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
 /// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组公转，④ 向上传送，⑤ 向下传送。鹿在最右。
@@ -41,7 +43,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 战斗框保持平放。擦弹环跟着尖头，0 和 π 不交换判定轴。
 /// 回卷后越过开场 ① 的 X 结束。结算只上耳鸣，不再打第二下 8。
 /// </summary>
-internal static class DanmakuCeremonialBeastCryPattern
+internal static partial class DanmakuCeremonialBeastCryPattern
 {
     internal const int PatternId = 62;
 
