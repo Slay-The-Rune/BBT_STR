@@ -14,8 +14,9 @@ using MegaCrit.Sts2.Core.ValueProps;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 红宝石劫掠者弹幕化。规格 tip <c>735d8ecb2b202a8214b88f86510e902fc569ce7b</c>。
-/// id=36 的弹道改按 tip <c>e16143379290ccf05fe80b98464bf46453d7c8c5</c>（<c>obj_axebullet</c> 物理）。
+/// 红宝石劫掠者弹幕化。36／38／39／41 的实测续锁对照 tip
+/// <c>efd5c85b5cc15f1b25b37b79efb709c6f49cda91</c>。
+/// id=36 的弹道仍是 <c>obj_axebullet</c>（向左初速、向右重力、每 3 帧 45°）。
 /// 默认红魂。不实现黄魂 / Big Shot。42 追踪、43 放狗仍待设计，不注册、不进弹场。
 /// 原版 <c>RubyRaidersNormal</c> 已从五种里抽三只且不重复，这里不改遭遇生成。怒吼结算后全局 d+1。
 /// </summary>

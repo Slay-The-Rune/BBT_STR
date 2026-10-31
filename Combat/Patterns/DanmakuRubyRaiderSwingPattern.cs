@@ -8,8 +8,9 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=36</c> 挥舞。小柄白斧 <c>spr_ruby_axe_handled</c> 从劫掠者斧侧掷进框，
 /// 按 <c>obj_axebullet</c> 向左初速、向右重力划开口朝右的弧，飞过可玩区右缘后消失。
-/// d=0 三挥，d≥1 四挥且间隔更短，精灵相同。
-/// 规格 tip <c>e16143379290ccf05fe80b98464bf46453d7c8c5</c>。
+/// 显示在原像素上放大 4 倍，判定跟着放大。三次挥舞保留；相邻斧按第一章 type 85 重叠出手，
+/// 不再等上一把飞完。d≥1 仍是四次，间隔比 type 85 的大约 27 帧再密一档。
+/// 规格 tip <c>efd5c85b5cc15f1b25b37b79efb709c6f49cda91</c>。
 /// </summary>
 internal static class DanmakuRubyRaiderSwingPattern
 {
@@ -26,16 +27,23 @@ internal static class DanmakuRubyRaiderSwingPattern
 
     /// <summary>
     /// 最左初速回到抛出点约 4.7 秒（比例尺在速度和加速度里约掉），再飞过右缘。上限只防卡死。
+    /// 重叠出手后，这是整组斧都离开的上限，不是两把之间的间隔。
     /// </summary>
     private const float FlightCapSeconds = 6.5f;
 
+    /// <summary>第一章 type 85 相邻斧大约隔 27 帧。30 帧逻辑一秒，所以是 0.9 秒。</summary>
+    private const float Type85IntervalSeconds = 27f / DanmakuRubyRaiderBullets.SwingLogicFps;
+
+    /// <summary>d≥1 比大约 27 帧再密一档，收到 22 帧。</summary>
+    private const float StrengthenedIntervalSeconds = 22f / DanmakuRubyRaiderBullets.SwingLogicFps;
+
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, swings: 3, gapSeconds: 0.42f);
+        RunAsync(enemy, damagePerBullet, swings: 3, intervalSeconds: Type85IntervalSeconds);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, swings: 4, gapSeconds: 0.16f);
+        RunAsync(enemy, damagePerBullet, swings: 4, intervalSeconds: StrengthenedIntervalSeconds);
 
-    private static Task RunAsync(MonsterModel enemy, int damagePerBullet, int swings, float gapSeconds) =>
+    private static Task RunAsync(MonsterModel enemy, int damagePerBullet, int swings, float intervalSeconds) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
             _ = arena;
@@ -45,6 +53,7 @@ internal static class DanmakuRubyRaiderSwingPattern
             var origin = DanmakuRubyRaiderAnchors.TryCenterField(enemy);
             var scale = bounds.Size.Y / DrBoxPx;
             var (spawn, destroyX) = SpawnAndDestroy(bounds, origin, scale);
+            var thrown = new List<DanmakuBullet>(swings);
             for (var i = 0; i < swings; i++)
             {
                 if (!DanmakuRubyRaiderSession.Alive(enemy, field))
@@ -56,16 +65,16 @@ internal static class DanmakuRubyRaiderSwingPattern
                 if (field.Spawn(axe, enemy) == null)
                     return;
 
-                if (!await DanmakuRubyRaiderSession.WaitWhile(
-                        enemy,
-                        field,
-                        () => field.AnyUnconsumed(bullet => ReferenceEquals(bullet, axe)),
-                        FlightCapSeconds))
-                    return;
-
-                if (i + 1 < swings && !await DanmakuRubyRaiderSession.Wait(enemy, field, gapSeconds))
+                thrown.Add(axe);
+                if (i + 1 < swings && !await DanmakuRubyRaiderSession.Wait(enemy, field, intervalSeconds))
                     return;
             }
+
+            await DanmakuRubyRaiderSession.WaitWhile(
+                enemy,
+                field,
+                () => field.AnyUnconsumed(bullet => thrown.Exists(axe => ReferenceEquals(bullet, axe))),
+                FlightCapSeconds);
         });
 
     /// <summary>
