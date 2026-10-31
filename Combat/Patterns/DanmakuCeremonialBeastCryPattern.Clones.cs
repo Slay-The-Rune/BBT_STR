@@ -63,7 +63,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         /// </summary>
         private const int ChargeStartGapFrames = 4;
 
-        /// <summary>One fade from white to the resting ghost, then that clone moves. Not a multi-flash beat.</summary>
+        /// <summary>One white flash on that fake, then it moves. Not a second warning and not a multi-flash beat.</summary>
         private const int FlashFrames = 8;
 
         /// <summary>Stars spawn this many logic frames after the selected charge has started.</summary>
@@ -76,17 +76,17 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private static readonly int[] StarsAfterCharge = [0, 2, 0, 3, 0, 2];
 
         /// <summary>
-        /// Air left between neighboring clone bounds, on top of the drawn 40px heart.
-        /// The scale is whatever makes that gap. Full size seals the six lanes. Playtest knob.
+        /// id=61 d=3 <c>PhantomScale</c>. The mesh hurtbox is that rig's skeleton times the node transform,
+        /// so 0.5 shrinks the contact shape with the body. Not a second hit volume.
         /// </summary>
-        private const float LaneGapSlackPx = 10f;
+        private const float CloneScale = 0.5f;
 
-        private const float CloneScaleMin = 0.05f;
-
-        private const float CloneScaleMax = 1f;
-
-        /// <summary>Same rest alpha as the id=61 phantom, so the six read as clones.</summary>
-        private const float CloneGhostAlpha = 0.48f;
+        /// <summary>
+        /// Permanent white fog on each fake (<c>fogalf</c> via <see cref="DanmakuCeremonialBeastRig.SetFogAlpha"/>).
+        /// 0.22 is the id=61 d=3 rest constant: about a quarter of the 0.8 telegraph peak, still readable on the black box.
+        /// The true body stays at 0. This file does not retune id=61.
+        /// </summary>
+        private const float CloneRestFog = 0.22f;
 
         /// <summary>id=61 charge speed: 20 DR px per logic frame.</summary>
         private const float ChargeSpeedPx = 20f * PixelScale * DanmakuOrangeSoulGameplay.LogicFps;
@@ -217,7 +217,11 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 if (!TryBox(out box))
                     break;
 
-                // True body stays on its combat anchor. It never takes the charge anim.
+                // True body stays full size on its combat anchor. No permanent fog, and it never takes the charge anim.
+                _real.SetVisualScale(1f);
+                _real.SetFogAlpha(0f);
+                _real.SetGhostAlpha(1f);
+                _real.SetTelegraphFlash(0f);
                 _real.Place(0f, 0f);
                 _real.SustainAboveBox();
 
@@ -277,6 +281,10 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             _soul.ScriptedMotion = false;
             _arena.Node.Rotation = 0f;
             _real.PlayStand();
+            _real.SetVisualScale(1f);
+            _real.SetFogAlpha(0f);
+            _real.SetGhostAlpha(1f);
+            _real.SetTelegraphFlash(0f);
             _real.Place(0f, 0f);
             _real.Lift(BeastDrawZ);
             _real.SustainAboveBox();
@@ -308,26 +316,24 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _clones.Add(new Clone(i, rig));
             }
 
-            _clones[0].Rig.UpdateShape();
-            var height = _clones[0].Rig.Bounds.Size.Y;
-            if (height < 8f)
-                return false;
-
-            var lane = box.Size.Y / CloneCount;
-            var heart = DanmakuOrangeSoulAssets.HeartSourceSize * PixelScale;
-            var targetHeight = Mathf.Max(18f, lane - heart - LaneGapSlackPx);
-            var scale = Mathf.Clamp(targetHeight / height, CloneScaleMin, CloneScaleMax);
             for (var i = 0; i < _clones.Count; i++)
             {
                 var rig = _clones[i].Rig;
-                rig.SetVisualScale(scale);
-                rig.SetGhostAlpha(CloneGhostAlpha);
+                // Same clone rig as id=61 d=3: duplicated skeleton, half scale, white fog shader. Not a tinted sprite copy.
+                rig.SetVisualScale(CloneScale);
+                rig.AttachPhantomLook();
+                rig.SetGhostAlpha(1f);
                 rig.SetTelegraphFlash(0f);
+                rig.SetFogAlpha(CloneRestFog);
                 rig.Lift(BeastDrawZ);
                 rig.SustainAboveBox();
                 rig.Place(0f, 0f);
                 rig.UpdateShape();
                 var bounds = rig.Bounds;
+                if (bounds.Size.X < 8f || bounds.Size.Y < 8f)
+                    return false;
+
+                // Six lanes just outside the right edge. Same first-pass seats as the previous d=1 layout.
                 var laneY = Mathf.Lerp(box.Position.Y, box.End.Y, (i + 0.5f) / CloneCount);
                 var shift = new Vector2(
                     box.End.X + EntryPadPx + i * RestStaggerPx - bounds.Position.X,
@@ -336,7 +342,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 rig.Place(0f, 0f);
             }
 
-            Log($"clones={_clones.Count} scale={scale:0.00} height={height:0.0} target={targetHeight:0.0} lane={lane:0.0} gapFrames={ChargeStartGapFrames}");
+            Log($"clones={_clones.Count} scale={CloneScale:0.00} fog={CloneRestFog:0.00} gapFrames={ChargeStartGapFrames}");
             return _clones.Count == CloneCount;
         }
 
@@ -354,20 +360,21 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             }
 
             rig.SustainAboveBox();
+            // Opaque body. The white mark is fogalf, not a transparent ghost.
+            rig.SetGhostAlpha(1f);
+            rig.SetFogAlpha(CloneRestFog);
             if (!clone.Charging)
             {
                 var into = _logicFrames - clone.Index * ChargeStartGapFrames;
                 var weight = into >= 0f && into < FlashFrames ? 1f - into / FlashFrames : 0f;
                 rig.SetTelegraphFlash(weight);
-                // One pulse: the ghost brightens with the white modulate, then sits back at rest alpha.
-                rig.SetGhostAlpha(Mathf.Lerp(CloneGhostAlpha, 1f, weight));
                 rig.Place(0f, 0f);
                 if (_logicFrames + 0.001f < start)
                     return;
 
                 clone.Charging = true;
                 rig.SetTelegraphFlash(0f);
-                rig.SetGhostAlpha(CloneGhostAlpha);
+                rig.SetFogAlpha(CloneRestFog);
                 rig.PlayCharge();
                 SfxCmd.Play(ChargeSfx);
                 Log($"charge {clone.Index} t={_runTime:0.00}");
@@ -394,6 +401,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             {
                 clone.Exited = true;
                 rig.SetTelegraphFlash(0f);
+                rig.SetFogAlpha(0f);
                 rig.SetGhostAlpha(0f);
             }
         }
