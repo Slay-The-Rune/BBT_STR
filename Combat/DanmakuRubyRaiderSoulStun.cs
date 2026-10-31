@@ -27,7 +27,7 @@ internal static class DanmakuRubyRaiderSoulStun
             return;
 
         var soulCenter = soul.GetHitbox().GetCenter();
-        var side = Mathf.Sign(soulCenter.X - fistCenter.X);
+        float side = Mathf.Sign(soulCenter.X - fistCenter.X);
         if (Mathf.IsZeroApprox(side))
             side = GD.Randf() < 0.5f ? -1f : 1f;
 
