@@ -259,6 +259,7 @@ internal static class DanmakuGreenSoulGameplay
             DanmakuSlimeTackleBullet.TypeId => false,
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.CanGreenBlock(bullet),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => false,
+            DanmakuSlitheringStranglerBullets.TailTypeId => false,
             _ => true,
         };
 

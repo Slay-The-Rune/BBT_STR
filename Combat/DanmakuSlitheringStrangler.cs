@@ -1,0 +1,180 @@
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 蛇行扼杀者 44／45／46 共用的结算。
+/// 规格 tip <c>3769a39b741a317559859b104e7100a2eeb189e7</c>。
+/// 本环境读不到私有文档仓库，这里只放摘要里写死的数字。
+/// </summary>
+internal static class DanmakuSlitheringStrangler
+{
+    /// <summary>缠身。接触加的紧缠。</summary>
+    internal const int ContactConstrict = 2;
+
+    /// <summary>缠身弹幕结束后，照旧挂上的紧缠。</summary>
+    internal const decimal MoveConstrict = 3m;
+
+    /// <summary>重击原版格挡。反射读不到招式自己的数时用这个。</summary>
+    internal const int ThwackBlockFallback = 5;
+
+    internal static bool HasLivingPartner(MonsterModel self)
+    {
+        var state = self.CombatState ?? CombatManager.Instance?.DebugOnlyGetState();
+        if (state == null)
+            return false;
+
+        foreach (var enemy in state.Enemies)
+        {
+            if (!enemy.IsAlive)
+                continue;
+
+            if (ReferenceEquals(enemy.Monster, self))
+                continue;
+
+            return true;
+        }
+
+        return false;
+    }
+
+    internal static Creature? NearestLivingPartner(MonsterModel self, Vector2? selfField)
+    {
+        var state = self.CombatState ?? CombatManager.Instance?.DebugOnlyGetState();
+        if (state == null)
+            return null;
+
+        Creature? nearest = null;
+        var nearestScore = float.MaxValue;
+        foreach (var enemy in state.Enemies)
+        {
+            if (!enemy.IsAlive || ReferenceEquals(enemy.Monster, self) || enemy.Monster == null)
+                continue;
+
+            var score = float.MaxValue;
+            if (selfField is { } from)
+            {
+                var there = DanmakuRubyRaiderAnchors.TryCenterField(enemy.Monster);
+                if (there is { } point)
+                    score = from.DistanceSquaredTo(point);
+            }
+
+            if (nearest != null && score >= nearestScore)
+                continue;
+
+            nearest = enemy;
+            nearestScore = score;
+        }
+
+        return nearest;
+    }
+
+    /// <summary>弹幕结束后照旧结算紧缠 3。人不在了就不挂。</summary>
+    internal static async Task ApplyMoveConstrictAsync(MonsterModel enemy)
+    {
+        if (enemy.Creature.IsDead)
+            return;
+
+        var players = enemy.CombatState?.Players
+            ?? CombatManager.Instance?.DebugOnlyGetState()?.Players;
+        if (players == null)
+            return;
+
+        var choice = new ThrowingPlayerChoiceContext();
+        foreach (var player in players)
+        {
+            if (player.Creature is not { IsDead: false } target)
+                continue;
+
+            await PowerCmd.Apply<ConstrictPower>(
+                choice,
+                target,
+                MoveConstrict,
+                enemy.Creature,
+                null);
+        }
+    }
+
+    internal static void TryApplyContact(DanmakuBullet? bullet, Creature creature, bool alreadyConsumed)
+    {
+        if (alreadyConsumed || bullet == null || creature.IsDead)
+            return;
+
+        if (bullet.GraspingVinesRuntime is not { ConstrictOnHit: > 0 } runtime)
+            return;
+
+        var source = bullet.DamageSource?.Creature;
+        if (source == null)
+            return;
+
+        TaskHelper.RunSafely(PowerCmd.Apply<ConstrictPower>(
+            new ThrowingPlayerChoiceContext(),
+            creature,
+            runtime.ConstrictOnHit,
+            source,
+            null));
+    }
+
+    internal static DanmakuVineSide SideFromPoint(Vector2 point, Rect2 bounds)
+    {
+        var left = bounds.Position.X - point.X;
+        var right = point.X - bounds.End.X;
+        var top = bounds.Position.Y - point.Y;
+        var bottom = point.Y - bounds.End.Y;
+        if (left > 0f || right > 0f || top > 0f || bottom > 0f)
+        {
+            if (left >= right && left >= top && left >= bottom)
+                return DanmakuVineSide.Left;
+
+            if (right >= top && right >= bottom)
+                return DanmakuVineSide.Right;
+
+            return top >= bottom ? DanmakuVineSide.Top : DanmakuVineSide.Bottom;
+        }
+
+        var delta = point - bounds.GetCenter();
+        if (Mathf.Abs(delta.X) >= Mathf.Abs(delta.Y))
+            return delta.X < 0f ? DanmakuVineSide.Left : DanmakuVineSide.Right;
+
+        return delta.Y < 0f ? DanmakuVineSide.Top : DanmakuVineSide.Bottom;
+    }
+
+    internal static DanmakuVineSide Opposite(DanmakuVineSide side) =>
+        side switch
+        {
+            DanmakuVineSide.Left => DanmakuVineSide.Right,
+            DanmakuVineSide.Right => DanmakuVineSide.Left,
+            DanmakuVineSide.Top => DanmakuVineSide.Bottom,
+            _ => DanmakuVineSide.Top,
+        };
+
+    internal static Vector2 AimAtSoul(Rect2 bounds)
+    {
+        var soul = DanmakuArenaHost.Arena?.LocalSoul;
+        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+            return bounds.GetCenter();
+
+        var at = soul.GetTrailSampleCenter();
+        var margin = DanmakuVineShamblerGraspingVinesConstants.AimMarginPx;
+        return new Vector2(
+            Mathf.Clamp(at.X, bounds.Position.X + margin, bounds.End.X - margin),
+            Mathf.Clamp(at.Y, bounds.Position.Y + margin, bounds.End.Y - margin));
+    }
+
+    internal static void PlayAttack(MonsterModel enemy, string anim)
+    {
+        if (enemy.Creature.IsDead)
+            return;
+
+        var entry = enemy.Id.Entry.ToLowerInvariant();
+        SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_attack");
+        _ = CreatureCmd.TriggerAnim(enemy.Creature, anim, 0.2f);
+    }
+}

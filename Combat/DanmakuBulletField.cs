@@ -552,6 +552,18 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
+            {
+                if (DanmakuSlitheringStranglerBullets.Tick(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.TypeId == DanmakuVantomInkDotBullet.TypeId)
             {
                 DanmakuVantomInkDotBullet.TickMotion(data, deltaF);
@@ -665,6 +677,11 @@ internal sealed class DanmakuBulletField
                 if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
                     continue;
             }
+            else if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
+            {
+                if (!DanmakuSlitheringStranglerBullets.TouchesSoul(data, soulHitbox))
+                    continue;
+            }
             else if (data.TypeId == DanmakuInkletBallBullet.TypeId && DanmakuInkletRain.UsesPreciseHit(data))
             {
                 if (!DanmakuInkletRain.Touches(data, soulHitbox))
@@ -767,6 +784,7 @@ internal sealed class DanmakuBulletField
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
+                DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, maskHitbox),
                 DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
             };

@@ -34,6 +34,7 @@ internal static class DanmakuMonsterKinds
             Flyconid => true,
             Mawler => true,
             VineShambler => true,
+            SlitheringStrangler => true,
             Vantom => true,
             Byrdonis => true,
             Inklet => true,
