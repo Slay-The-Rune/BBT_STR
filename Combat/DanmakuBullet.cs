@@ -127,6 +127,9 @@ internal sealed class DanmakuBullet
     /// <summary>仪式兽 id=62：中带五站（①② 三星直线、③ 三组公转、④⑤ 上下传送）。边框星不是子弹。</summary>
     internal DanmakuCeremonialBeastCryStarRuntime? CryStarRuntime { get; init; }
 
+    /// <summary>红宝石劫掠者斧、拳、弩箭、突进判定。</summary>
+    internal DanmakuRubyRaiderRuntime? RubyRaiderRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
@@ -142,6 +145,11 @@ internal sealed class DanmakuBullet
             DanmakuFlyconidSporeBullet.TypeId => DanmakuFlyconidSporeBullet.GetHitbox(this),
             DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.GetHitbox(this),
             DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.GetHitbox(this),
+            DanmakuRubyRaiderBullets.SwingAxeTypeId
+                or DanmakuRubyRaiderBullets.HeavyAxeTypeId
+                or DanmakuRubyRaiderBullets.FistTypeId
+                or DanmakuRubyRaiderBullets.BoltTypeId
+                or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.GetHitbox(this),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.GetHitbox(this),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.GetHitbox(this),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.GetHitbox(this),

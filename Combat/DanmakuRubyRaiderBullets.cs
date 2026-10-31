@@ -1,0 +1,578 @@
+using Godot;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+
+namespace BBT_STR.Combat;
+
+/// <summary>
+/// 红宝石劫掠者弹：挥舞用 <c>spr_ruby_axe_handled</c>，大力挥舞用 <c>spr_whiteax2</c> 两帧。
+/// 拳头和弩箭仍是色块占位。弩箭命中不消失，可消可擦，并跨回合留在框上。
+/// </summary>
+internal static class DanmakuRubyRaiderBullets
+{
+    internal const string SwingAxeTypeId = "ruby_raider_swing_axe";
+
+    internal const string HeavyAxeTypeId = "ruby_raider_heavy_axe";
+
+    internal const string FistTypeId = "ruby_raider_fist";
+
+    internal const string BoltTypeId = "ruby_raider_bolt";
+
+    internal const string DashTypeId = "ruby_raider_dash";
+
+    internal const float SwingSpeed = 680f;
+
+    internal const float BoltSpeed = 1100f;
+
+    private static readonly Color Steel = new("d7dde6");
+
+    private static readonly Color Skin = new("f0c2a0");
+
+    private static readonly Color SkinShade = new("c4846a");
+
+    private static readonly Color Shaft = new("6b4428");
+
+    private static readonly Color Fletch = new("c42838");
+
+    internal static bool IsRuby(string typeId) =>
+        typeId is SwingAxeTypeId or HeavyAxeTypeId or FistTypeId or BoltTypeId or DashTypeId;
+
+    internal static bool PersistsOnSoulHit(DanmakuBullet bullet) => bullet.TypeId == BoltTypeId;
+
+    internal static void OnSoulHit(DanmakuBullet bullet, ulong playerNetId)
+    {
+        if (bullet.TypeId != FistTypeId || bullet.RubyRaiderRuntime is not { } runtime)
+            return;
+
+        DanmakuRubyRaiderSoulStun.Apply(playerNetId, runtime.Direction, runtime.Center);
+    }
+
+    internal static Rect2 GetHitbox(DanmakuBullet bullet)
+    {
+        var center = bullet.RubyRaiderRuntime?.Center ?? bullet.Position + bullet.VisualSize * 0.5f;
+        return DanmakuRotatedHitbox.GetEnclosingAabb(center, bullet.HitboxSize, bullet.RotationRadians);
+    }
+
+    internal static void SyncVisual(Control node, DanmakuBullet data)
+    {
+        if (!GodotObject.IsInstanceValid(node))
+            return;
+
+        var pivot = data.RubyRaiderRuntime?.Pivot ?? data.VisualSize * 0.5f;
+        node.Position = data.Position;
+        node.PivotOffset = pivot;
+        node.Rotation = data.RotationRadians;
+        node.Size = data.VisualSize;
+    }
+
+    internal static Control CreateVisual(DanmakuBullet data)
+    {
+        if (data.TypeId == DashTypeId)
+        {
+            return new Control
+            {
+                Name = "RubyDashHitbox",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Visible = false,
+            };
+        }
+
+        var node = new Control
+        {
+            Name = $"Bullet_{data.TypeId}",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = data.VisualSize,
+            CustomMinimumSize = data.VisualSize,
+            PivotOffset = data.RubyRaiderRuntime?.Pivot ?? data.VisualSize * 0.5f,
+            Position = data.Position,
+            Rotation = data.RotationRadians,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+
+        if (!string.IsNullOrEmpty(data.TexturePath) && ResourceLoader.Exists(data.TexturePath))
+        {
+            node.AddChildSafely(new TextureRect
+            {
+                Name = "Sprite",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = GD.Load<Texture2D>(data.TexturePath),
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Keep,
+                Size = data.VisualSize,
+                CustomMinimumSize = data.VisualSize,
+            });
+        }
+        else if (data.TypeId == FistTypeId)
+            AddFistArt(node);
+        else if (data.TypeId == BoltTypeId)
+            AddBoltArt(node);
+
+        return node;
+    }
+
+    internal static DanmakuBullet CreateSwingAxe(Vector2[] path, int damage)
+    {
+        var visual = new Vector2(32f, 30f);
+        var bullet = Create(
+            SwingAxeTypeId,
+            visual,
+            new Vector2(22f, 20f),
+            damage,
+            graze: 2f,
+            indestructible: false,
+            DanmakuBulletAssets.RubyRaiderHandledAxe);
+        var runtime = bullet.RubyRaiderRuntime!;
+        runtime.Path = path;
+        runtime.Speed = SwingSpeed;
+        runtime.RemoveAtPathEnd = true;
+        PoseAtPath(bullet, 0f);
+        return bullet;
+    }
+
+    /// <param name="fromLeft">左边斧用 <c>spr_whiteax2</c> 第 0 帧（刃朝右），右边用第 1 帧。</param>
+    internal static DanmakuBullet CreateHeavyAxe(
+        Vector2 start,
+        Vector2 enter,
+        Vector2 lift,
+        Vector2 slam,
+        int damage,
+        bool fromLeft,
+        bool strongShake,
+        bool shakes)
+    {
+        var visual = new Vector2(190f, 80f);
+        var bullet = Create(
+            HeavyAxeTypeId,
+            visual,
+            new Vector2(112f, 64f),
+            damage,
+            graze: 2f,
+            indestructible: false,
+            fromLeft
+                ? DanmakuBulletAssets.RubyRaiderWhiteAx2Frame0
+                : DanmakuBulletAssets.RubyRaiderWhiteAx2Frame1);
+        var runtime = bullet.RubyRaiderRuntime!;
+        runtime.Pivot = fromLeft ? new Vector2(76.5f, 39.5f) : new Vector2(112.5f, 39.5f);
+        runtime.Heavy = true;
+        runtime.PhaseFrom = start;
+        runtime.PhaseTo = enter;
+        runtime.PhaseDuration = 0.42f;
+        runtime.LiftTo = lift;
+        runtime.SlamTo = slam;
+        runtime.StrongShake = strongShake;
+        runtime.Shakes = shakes;
+        // 贴图刃口朝下。进场转到朝内，抬起转到朝上，落下再转到朝下。
+        runtime.RotEnter = fromLeft ? -Mathf.Pi * 0.5f : Mathf.Pi * 0.5f;
+        runtime.RotLift = fromLeft ? -Mathf.Pi : Mathf.Pi;
+        runtime.RotSlam = fromLeft ? -Mathf.Tau : Mathf.Tau;
+        SetPose(bullet, start, runtime.RotEnter);
+        return bullet;
+    }
+
+    internal static DanmakuBullet CreateFist(Rect2 box, float columnCenterX, bool fromAbove, int damage)
+    {
+        var visual = new Vector2(34f, 40f);
+        var bullet = Create(FistTypeId, visual, new Vector2(26f, 22f), damage, graze: 2f, indestructible: true);
+        var runtime = bullet.RubyRaiderRuntime!;
+        runtime.Box = box;
+        runtime.FromAbove = fromAbove;
+        runtime.Direction = fromAbove ? Vector2.Down : Vector2.Up;
+        runtime.FistSpeed = (box.Size.Y + 96f) / 0.42f;
+        var y = fromAbove ? box.Position.Y - 46f : box.Position.Y + box.Size.Y + 46f;
+        SetPose(bullet, new Vector2(columnCenterX, y), runtime.Direction.Angle() + Mathf.Pi * 0.5f);
+        return bullet;
+    }
+
+    internal static DanmakuBullet CreateBolt(Vector2 from, Vector2 stickPoint, int damage)
+    {
+        var visual = new Vector2(34f, 12f);
+        var bullet = Create(BoltTypeId, visual, new Vector2(28f, 8f), damage, graze: 3f, indestructible: false);
+        var runtime = bullet.RubyRaiderRuntime!;
+        runtime.StickPoint = stickPoint;
+        runtime.BoltSpeed = BoltSpeed;
+        var delta = stickPoint - from;
+        SetPose(bullet, from, delta.LengthSquared() > 1f ? delta.Angle() : 0f);
+        return bullet;
+    }
+
+    internal static DanmakuBullet CreateStuckBolt(
+        Vector2 center,
+        float rotation,
+        Vector2 visualSize,
+        Vector2 hitboxSize,
+        int damage,
+        float graze,
+        MonsterModel? source)
+    {
+        var bullet = Create(BoltTypeId, visualSize, hitboxSize, damage, graze, indestructible: false);
+        bullet.DamageSource = source;
+        bullet.RubyRaiderRuntime!.Stuck = true;
+        SetPose(bullet, center, rotation);
+        return bullet;
+    }
+
+    internal static DanmakuBullet CreateDash(Vector2 center, float rotation, int damage)
+    {
+        var bullet = Create(DashTypeId, new Vector2(64f, 22f), new Vector2(64f, 22f), damage, graze: 2f, indestructible: true);
+        SetPose(bullet, center, rotation);
+        return bullet;
+    }
+
+    /// <summary>返回 true 表示该弹本帧应离开弹场。</summary>
+    internal static bool Tick(DanmakuBullet bullet, float delta)
+    {
+        var runtime = bullet.RubyRaiderRuntime;
+        if (runtime == null)
+            return true;
+
+        if (bullet.TypeId is SwingAxeTypeId)
+            return TickPath(bullet, runtime, delta);
+
+        if (bullet.TypeId == HeavyAxeTypeId)
+            return TickHeavy(bullet, runtime, delta);
+
+        if (bullet.TypeId == FistTypeId)
+            return TickFist(bullet, runtime, delta);
+
+        if (bullet.TypeId == BoltTypeId)
+            return TickBolt(bullet, runtime, delta);
+
+        return bullet.Consumed;
+    }
+
+    internal static void SetPose(DanmakuBullet bullet, Vector2 center, float rotation)
+    {
+        var pivot = bullet.RubyRaiderRuntime?.Pivot ?? Vector2.Zero;
+        if (pivot == Vector2.Zero)
+            pivot = bullet.VisualSize * 0.5f;
+
+        bullet.Position = center - pivot;
+        bullet.RotationRadians = rotation;
+        if (bullet.RubyRaiderRuntime is { } runtime)
+        {
+            runtime.Center = center;
+            runtime.Rotation = rotation;
+        }
+    }
+
+    private static bool TickPath(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
+    {
+        if (runtime.Path.Length < 2)
+            return true;
+
+        runtime.Distance += runtime.Speed * delta;
+        var length = DanmakuPolylinePath.GetLength(runtime.Path);
+        if (runtime.RemoveAtPathEnd && runtime.Distance >= length)
+            return true;
+
+        var distance = Mathf.Min(runtime.Distance, length);
+        var pos = DanmakuPolylinePath.Sample(runtime.Path, distance);
+        var tangent = DanmakuPolylinePath.SampleTangent(runtime.Path, distance);
+        // 小柄斧刃口朝上，转到行进方向。
+        SetPose(bullet, pos, tangent.Angle() + Mathf.Pi * 0.5f);
+        return false;
+    }
+
+    private static bool TickHeavy(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
+    {
+        if (runtime.Phase >= 3)
+            return true;
+
+        runtime.PhaseTime += delta;
+        var u = runtime.PhaseDuration <= 0f
+            ? 1f
+            : Mathf.Clamp(runtime.PhaseTime / runtime.PhaseDuration, 0f, 1f);
+        var shaped = runtime.Phase == 2 ? u * u : Mathf.SmoothStep(0f, 1f, u);
+        var pos = runtime.PhaseFrom.Lerp(runtime.PhaseTo, shaped);
+        var rotFrom = runtime.Phase == 2 ? runtime.RotLift : runtime.RotEnter;
+        var rotTo = runtime.Phase switch
+        {
+            0 => runtime.RotEnter,
+            1 => runtime.RotLift,
+            _ => runtime.RotSlam,
+        };
+        SetPose(bullet, pos, Mathf.Lerp(rotFrom, rotTo, shaped));
+
+        if (u < 1f)
+            return false;
+
+        runtime.Phase++;
+        runtime.PhaseTime = 0f;
+        runtime.PhaseFrom = runtime.PhaseTo;
+        if (runtime.Phase == 1)
+        {
+            runtime.PhaseTo = runtime.LiftTo;
+            runtime.PhaseDuration = 0.36f;
+        }
+        else if (runtime.Phase == 2)
+        {
+            runtime.PhaseTo = runtime.SlamTo;
+            runtime.PhaseDuration = 0.13f;
+            if (runtime.Shakes)
+                ShakeSlam(runtime.StrongShake);
+        }
+        else
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TickFist(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
+    {
+        var previous = runtime.Center;
+        var next = previous + runtime.Direction * runtime.FistSpeed * delta;
+        SetPose(bullet, next, runtime.Direction.Angle() + Mathf.Pi * 0.5f);
+
+        var box = runtime.Box;
+        var top = box.Position.Y;
+        var bottom = box.Position.Y + box.Size.Y;
+        if (!runtime.Shifted)
+        {
+            var near = runtime.FromAbove ? top : bottom;
+            var crossed = runtime.FromAbove
+                ? previous.Y < near && next.Y >= near
+                : previous.Y > near && next.Y <= near;
+            if (crossed)
+            {
+                runtime.Shifted = true;
+                DanmakuArenaShift.ApplyVerticalShift(
+                    DanmakuArenaHost.Arena,
+                    runtime.FromAbove ? 46f : -46f);
+            }
+        }
+
+        return runtime.FromAbove ? next.Y > bottom + 10f : next.Y < top - 10f;
+    }
+
+    private static bool TickBolt(DanmakuBullet bullet, DanmakuRubyRaiderRuntime runtime, float delta)
+    {
+        if (runtime.Stuck)
+            return false;
+
+        var toTarget = runtime.StickPoint - runtime.Center;
+        var distance = toTarget.Length();
+        var step = runtime.BoltSpeed * delta;
+        if (distance <= 6f || step >= distance)
+        {
+            runtime.Stuck = true;
+            SetPose(bullet, runtime.StickPoint, bullet.RotationRadians);
+            return false;
+        }
+
+        SetPose(bullet, runtime.Center + toTarget / distance * step, toTarget.Angle());
+        return false;
+    }
+
+    private static void PoseAtPath(DanmakuBullet bullet, float distance)
+    {
+        var runtime = bullet.RubyRaiderRuntime!;
+        var pos = DanmakuPolylinePath.Sample(runtime.Path, distance);
+        var tangent = DanmakuPolylinePath.SampleTangent(runtime.Path, distance);
+        SetPose(bullet, pos, tangent.Angle() + Mathf.Pi * 0.5f);
+    }
+
+    private static void ShakeSlam(bool strong)
+    {
+        if (strong)
+        {
+            NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal, 90f);
+            NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
+            return;
+        }
+
+        NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short, 90f);
+    }
+
+    private static DanmakuBullet Create(
+        string typeId,
+        Vector2 visualSize,
+        Vector2 hitboxSize,
+        int damage,
+        float graze,
+        bool indestructible,
+        string texturePath = "") =>
+        new()
+        {
+            TypeId = typeId,
+            Position = Vector2.Zero,
+            Velocity = Vector2.Zero,
+            VisualSize = visualSize,
+            HitboxSize = hitboxSize,
+            TexturePath = texturePath,
+            GrazePoints = graze,
+            Indestructible = indestructible,
+            Damage = damage,
+            RubyRaiderRuntime = new DanmakuRubyRaiderRuntime
+            {
+                Pivot = visualSize * 0.5f,
+            },
+        };
+
+    private static void AddFistArt(Control root)
+    {
+        Rect(root, new Vector2(8f, 16f), new Vector2(18f, 18f), SkinShade);
+        Rect(root, new Vector2(6f, 4f), new Vector2(22f, 16f), Skin);
+        Rect(root, new Vector2(6f, 4f), new Vector2(5f, 8f), SkinShade);
+        Rect(root, new Vector2(12f, 3f), new Vector2(5f, 8f), SkinShade);
+        Rect(root, new Vector2(18f, 4f), new Vector2(5f, 8f), SkinShade);
+        Rect(root, new Vector2(23f, 6f), new Vector2(5f, 7f), SkinShade);
+    }
+
+    private static void AddBoltArt(Control root)
+    {
+        Rect(root, new Vector2(8f, 4f), new Vector2(18f, 4f), Shaft);
+        Rect(root, new Vector2(24f, 2f), new Vector2(8f, 8f), Steel);
+        Rect(root, new Vector2(2f, 2f), new Vector2(8f, 3f), Fletch);
+        Rect(root, new Vector2(2f, 7f), new Vector2(8f, 3f), Fletch);
+    }
+
+    private static void Rect(Control parent, Vector2 position, Vector2 size, Color color) =>
+        parent.AddChildSafely(new ColorRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = position,
+            Size = size,
+            Color = color,
+        });
+}
+
+internal sealed class DanmakuRubyRaiderRuntime
+{
+    internal Vector2 Center;
+
+    internal Vector2 Pivot;
+
+    internal float Rotation;
+
+    internal float RotEnter;
+
+    internal float RotLift;
+
+    internal float RotSlam;
+
+    internal Vector2[] Path = [];
+
+    internal float Distance;
+
+    internal float Speed;
+
+    internal bool RemoveAtPathEnd;
+
+    internal bool Heavy;
+
+    internal int Phase;
+
+    internal float PhaseTime;
+
+    internal Vector2 PhaseFrom;
+
+    internal Vector2 PhaseTo;
+
+    internal float PhaseDuration;
+
+    internal Vector2 LiftTo;
+
+    internal Vector2 SlamTo;
+
+    internal bool StrongShake;
+
+    internal bool Shakes;
+
+    internal Vector2 Direction;
+
+    internal float FistSpeed;
+
+    internal bool FromAbove;
+
+    internal bool Shifted;
+
+    internal Rect2 Box;
+
+    internal Vector2 StickPoint;
+
+    internal bool Stuck;
+
+    internal float BoltSpeed;
+}
+
+/// <summary>插在战斗框上的弩箭。弹场清掉后仍记住，下一场弹幕再嵌回去。</summary>
+internal static class DanmakuRubyRaiderBolts
+{
+    private sealed class StuckBolt
+    {
+        internal Vector2 Center;
+
+        internal float Rotation;
+
+        internal Vector2 VisualSize;
+
+        internal Vector2 HitboxSize;
+
+        internal int Damage;
+
+        internal float Graze;
+
+        internal MonsterModel? Source;
+    }
+
+    private static readonly List<StuckBolt> Records = [];
+
+    internal static void Register() =>
+        MegaCrit.Sts2.Core.Combat.CombatManager.Instance!.CombatEnded += _ => Records.Clear();
+
+    internal static void Restore(DanmakuBulletField field)
+    {
+        if (Records.Count == 0)
+            return;
+
+        foreach (var record in Records)
+        {
+            var bullet = DanmakuRubyRaiderBullets.CreateStuckBolt(
+                record.Center,
+                record.Rotation,
+                record.VisualSize,
+                record.HitboxSize,
+                record.Damage,
+                record.Graze,
+                record.Source);
+            field.Spawn(bullet, record.Source);
+        }
+    }
+
+    /// <summary>这场弹幕结束时以场上还在的弩箭为准。取消掉的不再留下。</summary>
+    internal static void Capture(DanmakuBulletField field)
+    {
+        var next = new List<StuckBolt>();
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.TypeId != DanmakuRubyRaiderBullets.BoltTypeId)
+                return;
+
+            var runtime = bullet.RubyRaiderRuntime;
+            if (runtime == null)
+                return;
+
+            if (!runtime.Stuck && !field.PlayableBounds.HasPoint(runtime.Center))
+                return;
+
+            next.Add(new StuckBolt
+            {
+                Center = runtime.Center,
+                Rotation = bullet.RotationRadians,
+                VisualSize = bullet.VisualSize,
+                HitboxSize = bullet.HitboxSize,
+                Damage = bullet.Damage,
+                Graze = bullet.GrazePoints,
+                Source = bullet.DamageSource,
+            });
+        });
+
+        Records.Clear();
+        Records.AddRange(next);
+    }
+}

@@ -182,11 +182,14 @@ internal static class DanmakuBulletResolveAction
 
         var alreadyConsumed = bullet?.Consumed ?? false;
         var indestructible = bullet?.Indestructible ?? false;
+        var persistOnHit = bullet != null && DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet);
 
-        bullet?.HitPlayerNetIds.Add(hitterNetId);
+        if (bullet != null && bullet.HitPlayerNetIds.Add(hitterNetId) && !alreadyConsumed)
+            DanmakuRubyRaiderBullets.OnSoulHit(bullet, hitterNetId);
+
         field?.MarkResolvedHit(spawnIndex, hitterNetId);
 
-        if (bullet != null && !indestructible && !alreadyConsumed)
+        if (bullet != null && !indestructible && !persistOnHit && !alreadyConsumed)
             bullet.Consumed = true;
 
         try
@@ -304,9 +307,11 @@ internal static class DanmakuBulletResolveAction
         Creature target,
         MonsterModel attacker)
     {
-        bullet.HitPlayerNetIds.Add(playerNetId);
+        var firstRubyHit = bullet.HitPlayerNetIds.Add(playerNetId);
+        if (firstRubyHit)
+            DanmakuRubyRaiderBullets.OnSoulHit(bullet, playerNetId);
 
-        if (!bullet.Indestructible)
+        if (!bullet.Indestructible && !DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet))
             bullet.Consumed = true;
 
         if (bullet.TypeId == DanmakuMaggotBullet.TypeId)

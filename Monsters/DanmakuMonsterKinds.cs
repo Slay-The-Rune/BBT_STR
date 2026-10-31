@@ -38,6 +38,12 @@ internal static class DanmakuMonsterKinds
             Byrdonis => true,
             Inklet => true,
             CeremonialBeast => true,
+            AxeRubyRaider => true,
+            AssassinRubyRaider => true,
+            BruteRubyRaider => true,
+            CrossbowRubyRaider => true,
+            // 追踪 / 放狗仍待设计，招式保持原版；种类仍算弹幕战，避免同场其他人结算完后掉出门闩。
+            TrackerRubyRaider => true,
             _ when IsInklet(monster) => true,
             _ => false,
         };
