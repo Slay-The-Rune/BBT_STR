@@ -13,7 +13,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 固定后再空一拍，刺客才沿这条已经不动的线突进，去回各一次。跟踪时不攻击。
 /// 线用 <see cref="DanmakuTrajectoryWarning"/> 的通用红线和 <c>alert.wav</c>。
 /// 突进残影照骑士：复制当前姿态，<c>image_alpha = 0.6</c>，每帧减 <c>0.02</c>，沿突进滑 2px/帧。
-/// 刺客本体抬到战斗框之上，残影跟在同一层、画在身体后面。
+/// 刺客本体和残影都钉到战斗框之上，残影画在身体后面。
 /// </summary>
 internal static class DanmakuRubyRaiderKillshotPattern
 {
@@ -42,10 +42,10 @@ internal static class DanmakuRubyRaiderKillshotPattern
     private const float DashMaxSeconds = 0.72f;
 
     /// <summary>
-    /// <c>obj_knight_enemy</c> 和 <c>obj_roaringknight_quickslash_attack</c> 的 Draw_0：
-    /// <c>aetimer % 4 == 0</c> 才建残影。突进全程都盖，不是只在半程盖一次。
+    /// 骑士 Draw_0 是 <c>aetimer % 4 == 0</c>。突进只有大约 0.6 秒，按 4 帧一份沿路径只剩四五张，看起来像没有。
+    /// 改成每 2 帧一份，alpha / 淡出 / 滑移仍是骑士那套，拖影才连得上。
     /// </summary>
-    private const float GhostSpacingSeconds = 4f / 30f;
+    private const float GhostSpacingSeconds = 2f / 30f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, openDelay: DanmakuRubyRaiderPace.KillshotOpenSeconds);
@@ -293,8 +293,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
         private readonly Vector2 _centerOffsetGlobal;
         private readonly List<Ghost> _ghosts = [];
         private readonly Callable _preDraw;
-        private int _homeZ;
+        private readonly Dictionary<ulong, LayerHome> _layerHomes = new();
+        private readonly List<ClipHome> _clipHomes = [];
+        private int _liftZ;
         private bool _lifted;
+        private bool _clipsOpened;
         private bool _preDrawOn;
 
         private AssassinActor(
@@ -404,17 +407,17 @@ internal static class DanmakuRubyRaiderKillshotPattern
         }
 
         /// <summary>
-        /// 框挂在房间末尾、同级 Z 为 0，后画的会盖住立绘。和蛇行伙伴压框一样，把整只抬一层。
-        /// 槽位网格的 <c>ShowBehindParent</c> 会把像素送回框下，绘制前清掉。
+        /// 蛇行伙伴把 <c>NCreature.ZIndex</c> 加 1 就能压框，是因为立绘像素跟这个节点走。
+        /// 刺客的像素在 Spine 槽位网格上。<c>sort_slot_nodes</c> 每帧把 <c>ShowBehindParent</c> 打开，
+        /// 网格还经常停在绝对 z=0，不继承父节点那一层，于是和房间末尾的战斗框打平，不透明内底后画盖住。
+        /// 这里先让网格回到相对层级，继承角色节点那 +1。继承后仍不高于框的边和内底，才钉成绝对层级。
         /// 不用 <c>TopLevel</c>：那会把网格留在原来的画布上，残影是空的。
         /// </summary>
         internal void LiftAboveBox()
         {
-            if (_lifted || _creature is not CanvasItem canvas || !GodotObject.IsInstanceValid(canvas))
+            if (_lifted || _creature == null || !GodotObject.IsInstanceValid(_creature))
                 return;
 
-            _homeZ = canvas.ZIndex;
-            canvas.ZIndex = _homeZ + 1;
             _lifted = true;
             HoldAboveBox();
             ArmPreDraw();
@@ -423,10 +426,32 @@ internal static class DanmakuRubyRaiderKillshotPattern
         internal void RestoreLayer()
         {
             DisarmPreDraw();
-            if (_lifted && _creature is CanvasItem canvas && GodotObject.IsInstanceValid(canvas))
-                canvas.ZIndex = _homeZ;
-
             _lifted = false;
+            foreach (var (id, home) in _layerHomes)
+            {
+                var obj = GodotObject.InstanceFromId(id);
+                if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
+                    continue;
+
+                item.ZIndex = home.Z;
+                item.ZAsRelative = home.Relative;
+                item.ShowBehindParent = home.Behind;
+            }
+
+            _layerHomes.Clear();
+            foreach (var home in _clipHomes)
+            {
+                var obj = GodotObject.InstanceFromId(home.Id);
+                if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
+                    continue;
+
+                item.ClipChildren = home.Children;
+                if (home.IsControl && item is Control control)
+                    control.ClipContents = home.Contents;
+            }
+
+            _clipHomes.Clear();
+            _clipsOpened = false;
         }
 
         /// <summary>
@@ -434,7 +459,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
         /// <c>obj_knight_enemy</c> Draw_0 和 <c>obj_roaringknight_quickslash_attack</c> Draw_0：
         /// 复制当前精灵和帧，<c>image_alpha = 0.6</c>，<c>fadeSpeed = 0.02</c>，<c>hspeed = 2</c>。
         /// 滑移沿着突进方向。淡出是每帧减 alpha，没有先停住再淡。
-        /// 骨架从真身那份资源强制重挂（先清空再写回），和 <see cref="DanmakuCeremonialBeastRig"/> 的分身同一条路。
+        /// 复制体已经有自己的骨架就不要清空：先写成 nil 再写回同一份资源时，setter 直接返回，网格被拆掉后补不回来。
+        /// 只有还空着、或和真身握着同一份骨架时，才重挂。重挂走 <c>on_skeleton_data_changed</c>，资源先留着。
         /// </summary>
         internal void LeaveAfterimage(Vector2 direction)
         {
@@ -481,23 +507,23 @@ internal static class DanmakuRubyRaiderKillshotPattern
             try
             {
                 copy.Name = "RubyAssassinAfterimage";
-                var tint = _visuals.Modulate;
-                copy.Modulate = new Color(tint.R, tint.G, tint.B, KnightGhostAlpha);
-                copy.ZIndex = _visuals.ZIndex;
-                copy.ZAsRelative = _visuals.ZAsRelative;
-                if (copy.ShowBehindParent)
-                    copy.ShowBehindParent = false;
+                ClearUniqueNames(copy, 0);
                 if (copy.TopLevel)
                     copy.TopLevel = false;
+                if (copy.ShowBehindParent)
+                    copy.ShowBehindParent = false;
+                copy.Visible = true;
+                if (copy.ClipChildren != CanvasItem.ClipChildrenMode.Disabled)
+                    copy.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
 
-                ClearUniqueNames(copy, 0);
-                StripScripts(copy, 0);
                 parent.AddChildSafely(copy);
                 var bodyIndex = _visuals.GetIndex();
                 if (bodyIndex >= 0)
                     parent.MoveChild(copy, Math.Min(bodyIndex, parent.GetChildCount() - 1));
 
                 copy.GlobalTransform = transform;
+                var tint = _visuals.Modulate;
+                copy.Modulate = new Color(tint.R, tint.G, tint.B, KnightGhostAlpha);
                 QuietDrivers(copy, 0);
                 var spine = FindSpineSprite(copy, 0);
                 if (spine != null)
@@ -510,14 +536,23 @@ internal static class DanmakuRubyRaiderKillshotPattern
                             spineItem.ShowBehindParent = false;
                     }
 
-                    ForceSkeleton(spine, skeleton);
-                    CopySkin(live, spine);
-                    FreezePose(spine, pose);
+                    // 进树并且可见之后再重挂。update_skeleton 在不在树上时直接返回，网格顶点是空的。
+                    var liveId = SkeletonId(live);
+                    if (!OwnsSkeleton(spine, liveId))
+                        ReseatCopySkeleton(spine, liveId, skeleton);
+                    if (OwnsSkeleton(spine, liveId))
+                    {
+                        CopySkin(live, spine);
+                        FreezePose(spine, pose);
+                    }
                 }
 
+                StripScripts(copy, 0);
                 copy.Visible = true;
-                ClearBehind(copy, 0);
-                return new Ghost(copy, drift, spine, skeleton, pose);
+                HoldAboveBox();
+                PinAboveBox(copy);
+                PinTree(copy, 0);
+                return new Ghost(this, copy, drift, spine, skeleton, pose, SkeletonId(live));
             }
             catch (Exception)
             {
@@ -625,36 +660,108 @@ internal static class DanmakuRubyRaiderKillshotPattern
         }
 
         /// <summary>
-        /// 复制体上的 <c>skeleton_data_res</c> 经常还指着同一份资源，setter 直接返回，网格是空的。
-        /// 先清空再写回真身那份，强制重建。资源从活着的 Spine 读，不从复制体读。
+        /// 复制体和真身不是同一份骨架才算能冻姿态。握着同一份时去改 time scale 会把真身一起停住。
+        /// <paramref name="liveId"/> 为 0 时只要复制体自己有骨架就算。
         /// </summary>
-        private static void ForceSkeleton(Node sprite, Variant res)
+        private static bool OwnsSkeleton(Node sprite, ulong liveId)
         {
-            if (res.VariantType != Variant.Type.Object || res.AsGodotObject() == null)
+            var copyId = SkeletonId(sprite);
+            if (copyId == 0)
+                return false;
+
+            return liveId == 0 || copyId != liveId;
+        }
+
+        private static ulong SkeletonId(GodotObject? spine)
+        {
+            try
+            {
+                if (spine == null || !GodotObject.IsInstanceValid(spine) || !spine.HasMethod("get_skeleton"))
+                    return 0;
+
+                var skel = spine.Call("get_skeleton");
+                if (skel.VariantType != Variant.Type.Object)
+                    return 0;
+
+                var obj = skel.AsGodotObject();
+                return obj == null || !GodotObject.IsInstanceValid(obj) ? 0 : obj.GetInstanceId();
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+
+        /// <summary>
+        /// 复制进树后网格仍空，或和真身共用骨架时才重挂。
+        /// 先留着资源调 <c>on_skeleton_data_changed</c>（setter 发现资源没变会直接返回，这个回调不会）。
+        /// 仍没有自己的骨架时，才把资源写成 nil 再写回。nil 写在前面会把实例化时已经建好的网格拆掉。
+        /// </summary>
+        private static void ReseatCopySkeleton(Node sprite, ulong liveId, Variant res)
+        {
+            try
+            {
+                if (res.VariantType == Variant.Type.Object && res.AsGodotObject() != null)
+                    sprite.Set("skeleton_data_res", res);
+            }
+            catch (Exception)
+            {
+                // 资源写不进去就靠下面的回调，用节点上已经有的那份。
+            }
+
+            try
+            {
+                if (sprite.HasMethod("on_skeleton_data_changed"))
+                    sprite.Call("on_skeleton_data_changed");
+            }
+            catch (Exception)
+            {
+                // 回调没有绑出来时再走 nil 写回。
+            }
+
+            if (OwnsSkeleton(sprite, liveId))
                 return;
 
             try
             {
-                if (sprite.HasMethod("set_skeleton_data_res"))
-                    sprite.Call("set_skeleton_data_res", default(Variant));
-                else
-                    sprite.Set("skeleton_data_res", default(Variant));
+                sprite.Set("skeleton_data_res", default(Variant));
             }
             catch (Exception)
             {
-                // 清空失败也继续写回真身那份资源。
+                // 清不掉也继续写回。
             }
 
             try
             {
-                if (sprite.HasMethod("set_skeleton_data_res"))
-                    sprite.Call("set_skeleton_data_res", res);
-                else
+                if (res.VariantType == Variant.Type.Object && res.AsGodotObject() != null)
                     sprite.Set("skeleton_data_res", res);
             }
             catch (Exception)
             {
                 // 写不回去就留着进树时自己建的骨架。
+            }
+
+            try
+            {
+                if (sprite.HasMethod("on_skeleton_data_changed"))
+                    sprite.Call("on_skeleton_data_changed");
+            }
+            catch (Exception)
+            {
+                // 重建失败时残影这一帧没有身体，下一帧再试。
+            }
+
+            if (!OwnsSkeleton(sprite, liveId))
+                return;
+
+            try
+            {
+                if (sprite.HasMethod("update_skeleton"))
+                    sprite.Call("update_skeleton", 0f);
+            }
+            catch (Exception)
+            {
+                // 顶点没填上时下一帧内部 process 还会再画一次。
             }
         }
 
@@ -713,22 +820,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
         }
 
-        private static bool HasSkeleton(Node spine)
-        {
-            try
-            {
-                if (!spine.HasMethod("get_skeleton"))
-                    return false;
-
-                var skel = spine.Call("get_skeleton");
-                return skel.VariantType == Variant.Type.Object && skel.AsGodotObject() != null;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
         private GodotObject? LiveSpine()
         {
             try
@@ -772,32 +863,251 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         private void HoldAboveBox()
         {
-            if (_lifted && _creature is CanvasItem canvas && GodotObject.IsInstanceValid(canvas) && canvas.ZIndex != _homeZ + 1)
-                canvas.ZIndex = _homeZ + 1;
-
-            if (_visuals != null && GodotObject.IsInstanceValid(_visuals))
-                ClearBehind(_visuals, 0);
-
-            if (LiveSpine() is Node spine && GodotObject.IsInstanceValid(spine))
-                ClearBehind(spine, 0);
-
-            foreach (var ghost in _ghosts)
-                ghost.ClearBehind();
-        }
-
-        private static void ClearBehind(Node node, int depth)
-        {
-            if (depth > 8 || !GodotObject.IsInstanceValid(node))
+            if (!_lifted)
                 return;
 
-            if (node is CanvasItem canvas && canvas.ShowBehindParent)
+            _liftZ = BoxTopZ() + 1;
+            if (_creature != null && GodotObject.IsInstanceValid(_creature))
+            {
+                OpenAncestorClips(_creature);
+                if (_creature is CanvasItem canvas)
+                    LiftPartnerStyle(canvas);
+            }
+
+            // 只钉立绘和槽位网格。意图、血条仍跟角色节点走，不被绝对层级甩到顶栏上。
+            if (_visuals != null && GodotObject.IsInstanceValid(_visuals))
+                PinTree(_visuals, 0);
+
+            if (LiveSpine() is Node spine && GodotObject.IsInstanceValid(spine))
+                PinTree(spine, 0);
+
+            foreach (var ghost in _ghosts)
+                ghost.Pin();
+        }
+
+        /// <summary>和蛇行伙伴一样，角色节点相对层级 +1。像素不继承这一层时，下面再把网格钉成绝对层级。</summary>
+        private void LiftPartnerStyle(CanvasItem canvas)
+        {
+            Remember(canvas);
+            var home = _layerHomes[canvas.GetInstanceId()];
+            var z = home.Z + 1;
+            if (canvas.ZAsRelative != home.Relative)
+                canvas.ZAsRelative = home.Relative;
+            if (canvas.ShowBehindParent)
                 canvas.ShowBehindParent = false;
+            if (canvas.ZIndex != z)
+                canvas.ZIndex = z;
+        }
+
+        /// <summary>
+        /// 框和边、内底的有效 z。相对 z 沿 CanvasItem 父链相加，到第一个绝对 z 停。
+        /// 魂、预警线、子弹不参与，那些是框里的玩法层，不是把立绘盖住的那一层。
+        /// </summary>
+        private static int BoxTopZ()
+        {
+            var arena = DanmakuArenaHost.Arena;
+            if (arena == null || !GodotObject.IsInstanceValid(arena.Node))
+                return 0;
+
+            var top = EffectiveZ(arena.Node);
+            foreach (var child in arena.Node.GetChildren())
+            {
+                if (!GodotObject.IsInstanceValid(child) || child is not CanvasItem canvas)
+                    continue;
+
+                if (IsPlayfieldOverlay(child))
+                    continue;
+
+                top = Math.Max(top, EffectiveZ(canvas));
+                foreach (var grand in child.GetChildren())
+                {
+                    if (!GodotObject.IsInstanceValid(grand) || grand is not CanvasItem item || IsPlayfieldOverlay(grand))
+                        continue;
+
+                    top = Math.Max(top, EffectiveZ(item));
+                    foreach (var great in grand.GetChildren())
+                    {
+                        if (great is CanvasItem deep && GodotObject.IsInstanceValid(deep) && !IsPlayfieldOverlay(great))
+                            top = Math.Max(top, EffectiveZ(deep));
+                    }
+                }
+            }
+
+            return top;
+        }
+
+        /// <summary>魂、预警线和子弹叠在框内，不拿它们的 z 当框高，避免为了压框把立绘抬到顶栏上。</summary>
+        private static bool IsPlayfieldOverlay(Node node)
+        {
+            var name = node.Name.ToString();
+            return name == "BulletField"
+                || name == "TrajectoryWarning"
+                || name.StartsWith("Soul_", StringComparison.Ordinal);
+        }
+
+        private static int EffectiveZ(CanvasItem item)
+        {
+            var z = item.ZIndex;
+            if (!item.ZAsRelative)
+                return z;
+
+            var guard = 0;
+            Node? parent = item.GetParent();
+            while (parent != null && guard++ < 16)
+            {
+                if (parent is CanvasItem canvas)
+                {
+                    z += canvas.ZIndex;
+                    if (!canvas.ZAsRelative)
+                        break;
+                }
+
+                parent = parent.GetParent();
+            }
+
+            return z;
+        }
+
+        private void OpenAncestorClips(Node start)
+        {
+            if (_clipsOpened)
+                return;
+
+            _clipsOpened = true;
+            var guard = 0;
+            for (Node? node = start; node != null && guard++ < 12; node = node.GetParent())
+            {
+                if (node is not CanvasItem item || !GodotObject.IsInstanceValid(item))
+                    continue;
+
+                var contents = node is Control control && control.ClipContents;
+                var children = item.ClipChildren;
+                if (!contents && children == CanvasItem.ClipChildrenMode.Disabled)
+                    continue;
+
+                if (contents && node is Control clipped)
+                    clipped.ClipContents = false;
+                if (children != CanvasItem.ClipChildrenMode.Disabled)
+                    item.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
+
+                _clipHomes.Add(new ClipHome
+                {
+                    Id = item.GetInstanceId(),
+                    Contents = contents,
+                    IsControl = node is Control,
+                    Children = children,
+                });
+            }
+        }
+
+        private void PinTree(Node node, int depth)
+        {
+            if (depth > 12 || !GodotObject.IsInstanceValid(node))
+                return;
+
+            if (node is CanvasItem canvas)
+            {
+                var slot = IsSlotDraw(node) || node == _visuals;
+                var buried = EffectiveZ(canvas) <= _liftZ - 1;
+                if (slot || buried)
+                    PinAboveBox(canvas);
+                else if (canvas.ShowBehindParent)
+                    RememberAndClearBehind(canvas);
+            }
 
             foreach (var child in node.GetChildren())
             {
                 if (GodotObject.IsInstanceValid(child))
-                    ClearBehind(child, depth + 1);
+                    PinTree(child, depth + 1);
             }
+        }
+
+        /// <summary>
+        /// 先改回相对层级，让网格继承角色节点那一层（蛇行伙伴能压框的那条路）。
+        /// 继承之后仍然不高于框，才改成绝对层级。绝对 z 会连顶栏一起盖住，所以只在相对层级不够时用。
+        /// </summary>
+        private void PinAboveBox(CanvasItem item)
+        {
+            if (!GodotObject.IsInstanceValid(item))
+                return;
+
+            Remember(item);
+            if (item.ShowBehindParent)
+                item.ShowBehindParent = false;
+
+            if (!item.ZAsRelative)
+            {
+                item.ZAsRelative = true;
+                if (item.ZIndex < -8 || item.ZIndex > 8)
+                    item.ZIndex = 0;
+            }
+
+            if (EffectiveZ(item) > _liftZ - 1)
+                return;
+
+            item.ZAsRelative = false;
+            if (item.ZIndex != _liftZ)
+                item.ZIndex = _liftZ;
+        }
+
+        private void RememberAndClearBehind(CanvasItem item)
+        {
+            if (!item.ShowBehindParent)
+                return;
+
+            Remember(item);
+            item.ShowBehindParent = false;
+        }
+
+        private void Remember(CanvasItem item)
+        {
+            var id = item.GetInstanceId();
+            if (_layerHomes.ContainsKey(id))
+                return;
+
+            _layerHomes[id] = new LayerHome
+            {
+                Z = item.ZIndex,
+                Relative = item.ZAsRelative,
+                Behind = item.ShowBehindParent,
+            };
+        }
+
+        private static bool IsSlotDraw(Node node)
+        {
+            try
+            {
+                var cls = node.GetClass();
+                return cls is "SpineSprite" or "SpineMesh2D" or "MeshInstance2D" or "SpineSlotNode"
+                    || node.IsClass("SpineSprite")
+                    || node.IsClass("SpineMesh2D")
+                    || node.IsClass("MeshInstance2D")
+                    || node.IsClass("SpineSlotNode");
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private readonly struct LayerHome
+        {
+            internal int Z { get; init; }
+
+            internal bool Relative { get; init; }
+
+            internal bool Behind { get; init; }
+        }
+
+        private readonly struct ClipHome
+        {
+            internal ulong Id { get; init; }
+
+            internal bool Contents { get; init; }
+
+            internal bool IsControl { get; init; }
+
+            internal CanvasItem.ClipChildrenMode Children { get; init; }
         }
 
         private void ArmPreDraw()
@@ -910,6 +1220,17 @@ internal static class DanmakuRubyRaiderKillshotPattern
             if (depth > 8 || !GodotObject.IsInstanceValid(node))
                 return;
 
+            if (IsSlotDraw(node))
+            {
+                foreach (var child in node.GetChildren())
+                {
+                    if (GodotObject.IsInstanceValid(child))
+                        StripScripts(child, depth + 1);
+                }
+
+                return;
+            }
+
             try
             {
                 if (node.GetScript().VariantType != Variant.Type.Nil)
@@ -929,21 +1250,32 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         private sealed class Ghost
         {
+            private readonly AssassinActor _owner;
             private readonly Node2D _node;
             private readonly Node? _spine;
             private readonly Variant _skeleton;
             private readonly SpinePose _pose;
             private readonly Vector2 _drift;
+            private readonly ulong _liveSkeletonId;
             private float _alpha;
             private int _rebuilds;
 
-            internal Ghost(Node2D node, Vector2 drift, Node? spine, Variant skeleton, SpinePose pose)
+            internal Ghost(
+                AssassinActor owner,
+                Node2D node,
+                Vector2 drift,
+                Node? spine,
+                Variant skeleton,
+                SpinePose pose,
+                ulong liveSkeletonId)
             {
+                _owner = owner;
                 _node = node;
                 _drift = drift;
                 _spine = spine;
                 _skeleton = skeleton;
                 _pose = pose;
+                _liveSkeletonId = liveSkeletonId;
                 _alpha = node.Modulate.A;
             }
 
@@ -952,17 +1284,22 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (!GodotObject.IsInstanceValid(_node))
                     return true;
 
-                if (_rebuilds < 4
+                if (_rebuilds < 8
                     && _spine != null
                     && GodotObject.IsInstanceValid(_spine)
-                    && !HasSkeleton(_spine))
+                    && !OwnsSkeleton(_spine, _liveSkeletonId))
                 {
                     _rebuilds++;
-                    ForceSkeleton(_spine, _skeleton);
-                    FreezePose(_spine, _pose);
+                    ReseatCopySkeleton(_spine, _liveSkeletonId, _skeleton);
+                    if (OwnsSkeleton(_spine, _liveSkeletonId))
+                    {
+                        FreezePose(_spine, _pose);
+                        if (_spine is CanvasItem spineItem)
+                            spineItem.Visible = true;
+                    }
                 }
 
-                ClearBehind();
+                Pin();
                 _alpha -= KnightFadePerSecond * delta;
                 _node.GlobalPosition += _drift * KnightDriftPerSecond * delta;
                 var held = _node.Modulate;
@@ -977,10 +1314,14 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return true;
             }
 
-            internal void ClearBehind()
+            internal void Pin()
             {
-                if (GodotObject.IsInstanceValid(_node))
-                    AssassinActor.ClearBehind(_node, 0);
+                if (!GodotObject.IsInstanceValid(_node))
+                    return;
+
+                if (_node is CanvasItem canvas)
+                    _owner.PinAboveBox(canvas);
+                _owner.PinTree(_node, 0);
             }
 
             internal void Free()
