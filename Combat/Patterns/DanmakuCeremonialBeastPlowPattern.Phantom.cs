@@ -328,8 +328,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_cryClones
                 && (CryPhantomCount != 6
                     || CryChargeCount != 6
-                    || CryStarsPerExit != 2
-                    || CrySeatFracs.Length != CryPhantomCount))
+                    || CryStarsPerExit != 2))
             {
                 throw new InvalidOperationException(
                     "Ceremonial beast id=62 difficulty 1 needs six half-scale phantoms, six charges, and two stars on each clean exit.");
@@ -834,10 +833,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
 
             _phaseTime += dt;
-            var u = EaseInOutCubic(_phaseTime / HomeReturnSec);
+            // id=62 d=1 zips home so the next flash can start. d=3/d≥4 keep ReturnSec.
+            var homeSec = _cryClones ? ChainFrameSec(CryReturnFrames) : HomeReturnSec;
+            var u = EaseInOutCubic(_phaseTime / homeSec);
             _x = Mathf.Lerp(_returnFromX, 0f, u);
             _y = Mathf.Lerp(_returnFromY, 0f, u);
-            if (_phaseTime < HomeReturnSec)
+            if (_phaseTime < homeSec)
                 return;
 
             _x = 0f;

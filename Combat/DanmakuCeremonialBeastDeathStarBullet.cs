@@ -226,6 +226,7 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
                 LaunchAtSec = 0f,
                 Center = originLocal,
                 AppearAlpha = 1f,
+                VisualScale = 1f,
                 BaseSpinRadians = BaseSpinRadians(index),
                 SpinRateRadPerSec = SpinRateRadPerSec(index),
                 SpinRadians = BaseSpinRadians(index),
@@ -452,7 +453,18 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
         node.CustomMinimumSize = data.VisualSize;
         node.Visible = alpha > 0.01f;
         node.Modulate = new Color(1f, 1f, 1f, alpha);
-        node.Scale = new Vector2(rt.VisualScale, rt.VisualScale);
+        // Immediate-seek stars (id=62 d=1) spawn on the deer, which is drawn at absolute
+        // z 3012. A field-relative z of 0 hides them under the body. Feint stars leave this off.
+        var drawScale = rt.VisualScale;
+        if (rt.HoldFadeUntilInside)
+        {
+            if (drawScale < 0.05f)
+                drawScale = 1f;
+            node.ZAsRelative = false;
+            node.ZIndex = 3018;
+        }
+
+        node.Scale = new Vector2(drawScale, drawScale);
         node.Rotation = data.RotationRadians;
         node.PivotOffset = data.VisualSize * 0.5f;
 
