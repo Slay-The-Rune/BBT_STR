@@ -63,7 +63,10 @@ internal static class DanmakuRubyRaiderPace
 
     internal const float BeatWindupSeconds = 0.42f;
 
-    internal const float BeatStrikeSeconds = 0.33f;
+    /// <summary>
+    /// 拳穿过框的时间。加长会变慢，尾差 <see cref="BeatTailSeconds"/> 自动缩短，回合模型仍是 <see cref="PatternSeconds"/>。
+    /// </summary>
+    internal const float BeatStrikeSeconds = 0.55f;
 
     internal const float BeatGapSeconds = 0.56f;
 
