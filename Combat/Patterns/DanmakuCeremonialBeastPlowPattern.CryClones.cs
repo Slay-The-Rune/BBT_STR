@@ -10,10 +10,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 {
     /// <summary>
     /// id=62 difficulty 1. Same roar, whiten, half-scale slide, rest alpha, fog, and bone
-    /// hitboxes as id=61 difficulty 3+. Spawns five extra phantoms (six total) on that
-    /// seat math, then six short flashes. The real deer grows back to full size and does
-    /// not charge. A dash into a body uses the difficulty 3+ parry. A clean exit past the
-    /// box throws two immediate-seek death stars from behind the real head.
+    /// hitboxes as id=61 difficulty 3+. The real body stays at that half scale. Five extra
+    /// phantoms (six total) sit on a regular hex around it. Six short flashes, then charges.
+    /// A dash into a body uses the difficulty 3+ parry. A clean exit past the box throws two
+    /// immediate-seek death stars from behind the real body, same anchor as difficulty 4+.
     /// </summary>
     internal static Task RunCryCloneFieldAsync(MonsterModel enemy, int starDamage) =>
         RunPhantomAsync(enemy, feintFinale: false, starDamage: starDamage, cryClones: true);
@@ -29,8 +29,14 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// <summary>One flash, same length as a difficulty 3+ telegraph pulse. Then the charge starts.</summary>
         private const int CryFlashFrames = 8;
 
-        /// <summary>Short read after the intro and between charges. Tighter than the difficulty 3+ prelude.</summary>
-        private const int CryReadFrames = 6;
+        /// <summary>No idle beat between charges. The next flash starts the frame the body is home.</summary>
+        private const int CryReadFrames = 0;
+
+        /// <summary>
+        /// Home ease for this fight only. Difficulty 3+ still uses <c>ReturnSec</c> (16 frames).
+        /// Four frames keeps the return visible and the next flash immediate.
+        /// </summary>
+        private const int CryReturnFrames = 4;
 
         /// <summary>Same exit pad the locked id=62 rule used: right edge past the box's left edge.</summary>
         private const float CryExitPadPx = 12f;
@@ -42,22 +48,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         /// <summary>Matches <see cref="DanmakuCeremonialBeastRig"/> seat margin.</summary>
         private const float CrySeatMarginPx = 16f;
-
-        /// <summary>
-        /// Six seats built from id=61's pair. (0.70, 0.42) and (0.70, -0.42) are the
-        /// difficulty 3+ lower-right and upper-right fractions. The other four step that same
-        /// 0.42 in Y or that same 0.70 into a second lane. Fractions are of the full-size body,
-        /// because the real deer returns to scale 1 while the copies stay at half scale.
-        /// </summary>
-        private static readonly Vector2[] CrySeatFracs =
-        [
-            new(0.70f, 0.42f),
-            new(0.70f, -0.42f),
-            new(0.70f, 1.26f),
-            new(0.70f, -1.26f),
-            new(1.40f, 0.42f),
-            new(1.40f, -0.42f),
-        ];
 
         private readonly List<DanmakuCeremonialBeastRig> _cry = [];
 
@@ -177,8 +167,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         }
 
         /// <summary>
-        /// Visual offsets from the full-size deer, using id=61's fraction pair extended to six.
-        /// Pulled back into the orange interior the same way a single pair is seated.
+        /// Regular hexagon centered on the half-size real body. Radius is the sum of the
+        /// two longer-side half-extents, so each copy sits just outside the real deer.
+        /// Not scaled up to the full-size body, and not pulled into the box (that collapses the hex).
         /// </summary>
         private bool PrepareCrySeats()
         {
@@ -189,31 +180,24 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             AlignRealKeepingPhantoms();
             _real.Place(0f, 0f);
             _real.UpdateShape();
-            var half = _real.Bounds.Size;
-            if (half.X < 8f || half.Y < 8f)
+            var body = _real.Bounds.Size;
+            if (body.X < 8f || body.Y < 8f)
                 return false;
 
-            var node = _real.BodyGlobal;
-            var centerHalf = _real.Bounds.GetCenter();
-            var centerFull = node + (centerHalf - node) / PhantomScale;
-            var fullSize = half / PhantomScale;
             var phantomSize = _cry[0].Bounds.Size;
-            var haveBox = TryCryBox(out var box);
+            var radius = 0.5f * Mathf.Max(body.X, body.Y) + 0.5f * Mathf.Max(phantomSize.X, phantomSize.Y);
             _crySep.Clear();
             _cryOtc.Clear();
             for (var i = 0; i < _cry.Count; i++)
             {
-                var frac = CrySeatFracs[i];
-                var delta = new Vector2(fullSize.X * frac.X, fullSize.Y * frac.Y);
-                if (haveBox)
-                    delta = ClampVisualDelta(delta, centerFull, phantomSize, box);
-
+                var angle = -Mathf.Pi * 0.5f + i * (Mathf.Tau / CryPhantomCount);
+                var delta = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
                 _crySep.Add(delta);
                 var phantom = _cry[i];
                 phantom.Place(0f, 0f);
                 phantom.UpdateShape();
                 _cryOtc.Add(phantom.Bounds.GetCenter() - phantom.BodyGlobal);
-                Log($"cry seat {i} delta=({delta.X:0.0},{delta.Y:0.0}) frac=({frac.X:0.00},{frac.Y:0.00})");
+                Log($"cry hex {i} delta=({delta.X:0.0},{delta.Y:0.0}) r={radius:0.0}");
             }
 
             return _crySep.Count == CryPhantomCount && _cryOtc.Count == CryPhantomCount;
@@ -221,7 +205,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void ApplyCrySplit(float splitU)
         {
-            _real.SetVisualScale(Mathf.Lerp(PhantomScale, 1f, splitU));
+            _real.SetVisualScale(PhantomScale);
             _real.SetGhostAlpha(1f);
             var fade = 1f - splitU;
             _real.SetFogAlpha(fade);
@@ -269,8 +253,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 phantom.UpdateShape();
             }
 
-            ClampCryHomesToBox();
-            _real.SetVisualScale(1f);
+            _real.SetVisualScale(PhantomScale);
             _real.SetFogAlpha(0f);
             _real.SetTelegraphFlash(0f);
             _real.SetGhostAlpha(1f);
@@ -475,23 +458,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (locals.Length != CryStarsPerExit || !_real.IsValid)
                 return false;
 
+            // Same interior-local rear point difficulty 4+ uses for one star. Bone world
+            // positions were landing off the bullet field, so the pair never showed up.
             _real.UpdateShape();
-            if (_real.TryBoneGlobal("head", out var head))
-            {
-                var back = Vector2.Right;
-                if (_real.TryBoneGlobal("face", out var face) && head.DistanceSquaredTo(face) > 16f)
-                    back = (head - face).Normalized();
-                else if (_real.TryBoneGlobal("neck", out var neck) && head.DistanceSquaredTo(neck) > 16f)
-                    back = (neck - head).Normalized();
-
-                var behind = head + back * (DanmakuCeremonialBeastDeathStarBullet.EmergeBehindDeerDr * PixelScale);
-                var side = new Vector2(-back.Y, back.X);
-                side = side.LengthSquared() > 0.01f ? side.Normalized() : Vector2.Down;
-                var gap = side * (CryStarPairGapPx * 0.5f);
-                return ToInteriorLocal(behind - gap, out locals[0])
-                    && ToInteriorLocal(behind + gap, out locals[1]);
-            }
-
             if (!TryBehindLocal(_real, out var behindLocal))
                 return false;
 
@@ -542,7 +511,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             if (_real.IsValid)
             {
-                _real.SetVisualScale(1f);
+                _real.SetVisualScale(PhantomScale);
                 _real.SetFogAlpha(0f);
                 _real.SetGhostAlpha(1f);
                 _real.SetTelegraphFlash(0f);
@@ -674,37 +643,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
         }
 
-        private void ClampCryHomesToBox()
-        {
-            if (!TryCryBox(out var box))
-                return;
-
-            foreach (var phantom in _cry)
-            {
-                if (!phantom.IsValid)
-                    continue;
-
-                phantom.Place(0f, 0f);
-                phantom.UpdateShape();
-                var pb = phantom.Bounds;
-                var fix = Vector2.Zero;
-                if (pb.End.X > box.End.X)
-                    fix.X -= pb.End.X - box.End.X;
-                if (pb.Position.X < box.Position.X)
-                    fix.X += box.Position.X - pb.Position.X;
-                if (pb.End.Y > box.End.Y)
-                    fix.Y -= pb.End.Y - box.End.Y;
-                if (pb.Position.Y < box.Position.Y)
-                    fix.Y += box.Position.Y - pb.Position.Y;
-                if (fix.LengthSquared() < 0.25f)
-                    continue;
-
-                phantom.ShiftHome(fix);
-                phantom.Place(0f, 0f);
-                phantom.UpdateShape();
-            }
-        }
-
         private bool TryCryBox(out Rect2 box, bool margin = true)
         {
             box = default;
@@ -725,17 +663,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             box = new Rect2(
                 raw.Position + new Vector2(CrySeatMarginPx, CrySeatMarginPx),
                 raw.Size - new Vector2(CrySeatMarginPx * 2f, CrySeatMarginPx * 2f));
-            return true;
-        }
-
-        private bool ToInteriorLocal(Vector2 global, out Vector2 local)
-        {
-            local = global;
-            var interior = _arena.Interior;
-            if (!GodotObject.IsInstanceValid(interior))
-                return false;
-
-            local = interior.GetGlobalTransform().AffineInverse() * global;
             return true;
         }
 
@@ -761,24 +688,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
 
             return -1;
-        }
-
-        private static Vector2 ClampVisualDelta(Vector2 delta, Vector2 realCenter, Vector2 phantomSize, Rect2 box)
-        {
-            var center = realCenter + delta;
-            var half = phantomSize * 0.5f;
-            var pos = center - half;
-            var end = center + half;
-            var fix = Vector2.Zero;
-            if (end.X > box.End.X)
-                fix.X -= end.X - box.End.X;
-            if (pos.X < box.Position.X)
-                fix.X += box.Position.X - pos.X;
-            if (end.Y > box.End.Y)
-                fix.Y -= end.Y - box.End.Y;
-            if (pos.Y < box.Position.Y)
-                fix.Y += box.Position.Y - pos.Y;
-            return delta + fix;
         }
 
         private static float Smooth01(float u)
