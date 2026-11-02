@@ -12,7 +12,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
-/// <c>d=1</c> 不走下面的中带滚屏，见 <c>DanmakuCeremonialBeastCryPattern.Clones.cs</c>。
+/// <c>d=1</c> 不走下面的中带滚屏。它走 id=61 的分身 runner，多放五只假身，见 <c>DanmakuCeremonialBeastPlowPattern.RunCryCloneFieldAsync</c>。
 /// <c>d≥2</c> 没有单独的 runner。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
 /// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。

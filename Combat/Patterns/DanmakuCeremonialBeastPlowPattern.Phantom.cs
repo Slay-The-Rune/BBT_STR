@@ -110,7 +110,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     internal static Task RunDifficulty4Async(MonsterModel enemy, int damagePerBullet) =>
         RunPhantomAsync(enemy, feintFinale: true, starDamage: damagePerBullet);
 
-    private static async Task RunPhantomAsync(MonsterModel enemy, bool feintFinale, int starDamage)
+    private static async Task RunPhantomAsync(
+        MonsterModel enemy,
+        bool feintFinale,
+        int starDamage,
+        bool cryClones = false)
     {
         var arena = DanmakuArenaHost.Arena;
         var soul = arena?.LocalSoul;
@@ -131,7 +135,17 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
             // 假身在 Intro 咆哮缩半后再分裂出来，这里先传 null。
-            var run = new PhantomRun(arena, soul, enemy, player, rig, null, ChainFailDamage, feintFinale, starDamage);
+            var run = new PhantomRun(
+                arena,
+                soul,
+                enemy,
+                player,
+                rig,
+                null,
+                ChainFailDamage,
+                feintFinale,
+                starDamage,
+                cryClones);
             await run.RunAsync();
         }
         finally
@@ -146,7 +160,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// 这 15 帧的最后 <see cref="ChargeWindupFrames"/> 帧是缩短后的扬身（Spine 加速），后面几下也一样。
     /// 接触间隔沿用 <c>d=2</c> 的算法，节拍是 10,10,15,10。撞到任何一只都算。
     /// </summary>
-    private sealed class PhantomRun
+    private sealed partial class PhantomRun
     {
         private enum Phase
         {
@@ -298,7 +312,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             DanmakuCeremonialBeastRig? phantom,
             int failDamage,
             bool feintFinale,
-            int starDamage)
+            int starDamage,
+            bool cryClones = false)
         {
             _arena = arena;
             _soul = soul;
@@ -309,6 +324,17 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _failDamage = failDamage;
             _feintFinale = feintFinale;
             _starDamage = starDamage;
+            _cryClones = cryClones;
+            if (_cryClones
+                && (CryPhantomCount != 6
+                    || CryChargeCount != 6
+                    || CryStarsPerExit != 2
+                    || CrySeatFracs.Length != CryPhantomCount))
+            {
+                throw new InvalidOperationException(
+                    "Ceremonial beast id=62 difficulty 1 needs six half-scale phantoms, six charges, and two stars on each clean exit.");
+            }
+
             _sequence = feintFinale ? FeintSequence : PhantomSequence;
             _betweenFrames = feintFinale ? FeintBetweenFrames : PhantomBetweenFrames;
             _motion = real;
@@ -393,7 +419,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             try
             {
                 EnsureOrangeFrame();
-                _real.Lift(BeastZ);
+                _real.Lift(_cryClones ? DanmakuCeremonialBeastCryPattern.BeastDrawZ : BeastZ);
                 // 开场全身：咆哮变白缩半后再分裂假身，不提前半身。
                 _real.SetVisualScale(1f);
                 _real.SetFogAlpha(0f);
@@ -477,6 +503,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// </summary>
         private void TickIntro()
         {
+            if (_cryClones)
+            {
+                TickCryIntro();
+                return;
+            }
+
             if (!_cryStarted)
             {
                 _cryStarted = true;
@@ -650,6 +682,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void TickTelegraph()
         {
+            if (_cryClones)
+            {
+                TickCryTelegraph();
+                return;
+            }
+
             TrySeat(force: false);
             PlayDueFlashBells();
             ApplyFog(_time);
@@ -684,6 +722,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void TickCharge(float dt, Rect2 heart)
         {
+            if (_cryClones)
+            {
+                TickCryCharge(dt, heart);
+                return;
+            }
+
             _prevX = _x;
             _x -= (ChargeSpeedPx + DashPushPxPerSec()) * dt;
             TrackY(dt, heart);
@@ -745,7 +789,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _x = _repelTo;
-            BeginReturnHome(thenWindup: _chargeIndex < PhantomChargeCount && _contactScheduled);
+            BeginReturnHome(thenWindup: !_cryClones && _chargeIndex < PhantomChargeCount && _contactScheduled);
         }
 
         private void TickRecover(float dt, Rect2 heart)
@@ -775,6 +819,20 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void TickReturn(float dt)
         {
+            if (_cryClones)
+                TickCryReturnStars();
+
+            if (_cryHold)
+            {
+                if (CryHoldDone())
+                {
+                    _phase = Phase.Done;
+                    Log($"cry done t={_time:0.00} charges={_cryCharges}");
+                }
+
+                return;
+            }
+
             _phaseTime += dt;
             var u = EaseInOutCubic(_phaseTime / HomeReturnSec);
             _x = Mathf.Lerp(_returnFromX, 0f, u);
@@ -784,6 +842,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             _x = 0f;
             _y = 0f;
+            if (_cryClones)
+            {
+                FinishCryCharge();
+                return;
+            }
+
             if (!_returnThenWindup)
             {
                 _phase = Phase.Done;
@@ -1035,6 +1099,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             {
                 _x = 0f;
                 _y = 0f;
+                if (_cryClones)
+                {
+                    FinishCryCharge();
+                    return;
+                }
+
                 _returnThenWindup = false;
                 if (thenWindup)
                 {
@@ -1586,6 +1656,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private System.Collections.Generic.IEnumerable<DanmakuCeremonialBeastRig?> AllBodies()
         {
             yield return _real;
+            if (_cryClones)
+            {
+                foreach (var phantom in _cry)
+                    yield return phantom;
+                yield break;
+            }
+
             yield return _phantom;
             yield return _phantomB;
         }
@@ -1594,6 +1671,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         {
             if (!_motion.IsValid)
                 return;
+
+            if (_cryClones && _phase != Phase.Intro)
+                MaintainCryLooks();
 
             var jitter = _phase == Phase.Hitstop ? _jitter : Vector2.Zero;
             _motion.Place(_x, _y, jitter);
@@ -1697,7 +1777,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             && _soul.ParticipatesInDanmaku
             && _real.IsValid
             && (_phantom == null || _phantom.IsValid)
-            && (_phantomB == null || _phantomB.IsValid);
+            && (_phantomB == null || _phantomB.IsValid)
+            && (!_cryClones || CryRosterAlive());
 
         private void Cleanup()
         {
@@ -1715,6 +1796,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             var field = _arena.BulletField;
             if (IsFieldActive(field))
                 field.RemoveByTypeId(DanmakuCeremonialBeastDeathStarBullet.TypeId);
+            // Cry copies are SpawnPhantom nodes, not Rig._companion. Free them before the real body.
+            ReleaseCryPhantoms();
             // B is not tracked as Rig._companion; free it before real Restore frees companion A.
             var b = _phantomB;
             _phantomB = null;
