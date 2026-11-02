@@ -9,7 +9,7 @@ namespace BBT_STR.Combat;
 /// <summary>
 /// 红宝石劫掠者弹。挥舞用 <c>spr_ruby_axe_handled</c>：<c>obj_axebullet</c> 的向左初速、向右重力和每 3 帧 45°。
 /// 贴图按原像素放大 4 倍画出（Susie Create 是 2 倍，那一档在这框里比心还小）。判定跟放大走。
-/// 大力挥舞用 <c>spr_whiteax2</c> 两帧。拳头用 <c>spr_ruby_fist</c>（底已是透明，黑边是拳的描边），同样放大。
+/// 大力挥舞用 <c>spr_whiteax2</c> 两帧。拳头用 <c>spr_ruby_fist</c>（底已是透明，黑边是拳的描边），比斧再大一档，穿过框更慢。
 /// 弩箭用提亮后的原版 <c>arrow</c>（<c>ruby_raider_bolt.png</c>），命中不消失，可消可擦，插在框上并跨回合留下。
 /// </summary>
 internal static class DanmakuRubyRaiderBullets
@@ -37,7 +37,7 @@ internal static class DanmakuRubyRaiderBullets
 
     /// <summary>
     /// 图集附件 48×38。按 2.5 倍最近邻画出（120×95，斜向箭身大约 150px），比 40px 的心长，插在框上能看清尖。
-    /// 斧和拳仍用 <see cref="SpriteScale"/>。
+    /// 斧仍用 <see cref="SpriteScale"/>，拳用 <see cref="FistSpriteScale"/>。
     /// </summary>
     private const float BoltSpriteScale = 2.5f;
 
@@ -52,6 +52,11 @@ internal static class DanmakuRubyRaiderBullets
 
     /// <summary>插框时让尖落到瞄准点，箭身留在来路上。</summary>
     private static float BoltTipLead => BoltTipLocal.Length() * BoltSpriteScale;
+
+    /// <summary>
+    /// 拳比斧的 4 倍再大一档。30×22 乘 4.75 大约 142×104，判定跟贴图一起长。
+    /// </summary>
+    private const float FistSpriteScale = 4.75f;
 
     private static readonly Color Skin = new("f0c2a0");
 
@@ -210,8 +215,8 @@ internal static class DanmakuRubyRaiderBullets
 
     internal static DanmakuBullet CreateFist(Rect2 box, float columnCenterX, bool fromAbove, int damage)
     {
-        // 贴图 30×22，指节朝左。放大后长边 120，比 40px 的心大出一截；判定跟贴图一样大。
-        var visual = new Vector2(30f, 22f) * SpriteScale;
+        // 贴图 30×22，指节朝左。按 <see cref="FistSpriteScale"/> 放大，判定跟贴图一样大。
+        var visual = new Vector2(30f, 22f) * FistSpriteScale;
         var bullet = Create(
             FistTypeId,
             visual,
@@ -546,7 +551,7 @@ internal static class DanmakuRubyRaiderBullets
     {
         var size = root.Size;
         if (size.X < 1f || size.Y < 1f)
-            size = new Vector2(30f, 22f) * SpriteScale;
+            size = new Vector2(30f, 22f) * FistSpriteScale;
 
         var x = size.X;
         var y = size.Y;

@@ -13,8 +13,8 @@ namespace BBT_STR.Combat.Patterns;
 /// 固定后再空一拍，刺客才沿这条已经不动的线突进，去回各一次。跟踪时不攻击。
 /// 线用 <see cref="DanmakuTrajectoryWarning"/> 的通用红线和 <c>alert.wav</c>。
 /// 突进残影照骑士：冻住当前姿态，沿突进微滑，不到 1 秒淡尽并销毁。
-/// 槽位网格不吃复制根的 Modulate，所以每份残影包进 <c>CanvasGroup</c>，淡的是合成结果，
-/// 网格再挂一层只乘透明度的着色器。刺客立绘大，残影压暗偏红，并落在身体后面一截。
+/// 槽位网格不吃复制根的 Modulate，淡出写在每张网格自己的 self_modulate 上，不换材质、不套合成层。
+/// 刺客立绘大，残影压暗偏红，并落在身体后面一截。
 /// 刺客本体和残影都钉到战斗框之上，残影画在身体后面。招式结束还原层级。
 /// </summary>
 internal static class DanmakuRubyRaiderKillshotPattern
@@ -34,8 +34,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
     private const float SlideHomeSeconds = DanmakuRubyRaiderPace.KillshotSlideSeconds;
 
     /// <summary>
-    /// 突进速度。代表路程 450px 时大约 <see cref="DanmakuRubyRaiderPace.KillshotDashModelSeconds"/> 秒。
-    /// 上下限避免短距离收成一帧，也避免从很远的出生点拖太久。
+    /// 突进时长。代表路程 450px 时大约 <see cref="DanmakuRubyRaiderPace.KillshotDashModelSeconds"/> 秒。
+    /// 上下限避免短距离收成一帧，也避免从很远的出生点拖太久。路程在这段时间里按 <see cref="DashSnap"/> 分配，不是匀速。
     /// </summary>
     private const float DashSpeed = 714f;
 
@@ -161,7 +161,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
             var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
             traveled += dt;
-            var t = Mathf.Clamp(traveled / duration, 0f, 1f);
+            var t = DashSnap(traveled / duration);
             var point = from.Lerp(fore, t);
             actor.Place(point);
             DanmakuRubyRaiderBullets.SetPose(bullet, point, direction.Angle());
@@ -201,6 +201,28 @@ internal static class DanmakuRubyRaiderKillshotPattern
         }
 
         return DanmakuRubyRaiderSession.Alive(enemy, field);
+    }
+
+    /// <summary>
+    /// 匀速 Lerp 像被拖过去。这里前段猛冲，大约走到 88% 时间时略冲过终点，再在末段收回，像撞上停住。
+    /// 总时长不变，只改路程分配。
+    /// </summary>
+    private static float DashSnap(float u)
+    {
+        var t = Mathf.Clamp(u, 0f, 1f);
+        var launch = 1f - Mathf.Pow(1f - t, 2.4f);
+        if (t < 0.88f)
+            return launch * 1.04f;
+
+        var settle = (t - 0.88f) / 0.12f;
+        return Mathf.Lerp(launch * 1.04f, 1f, settle);
+    }
+
+    /// <summary>回位同样先猛后收，不再用 SmoothStep 把中间磨平。</summary>
+    private static float ReturnSnap(float u)
+    {
+        var t = Mathf.Clamp(u, 0f, 1f);
+        return 1f - Mathf.Pow(1f - t, 2.2f);
     }
 
     private static Vector2 AimDirection(Vector2 from, Vector2 to)
@@ -395,7 +417,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
                 elapsed += dt;
                 TickGhosts(dt);
-                var t = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / seconds, 0f, 1f));
+                var t = ReturnSnap(elapsed / seconds);
                 _visuals.Position = from.Lerp(_home, t);
             }
 
@@ -515,10 +537,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return null;
             }
 
-            CanvasGroup? group = null;
             try
             {
-                copy.Name = "RubyAssassinAfterimageBody";
+                copy.Name = "RubyAssassinAfterimage";
                 ClearUniqueNames(copy, 0);
                 if (copy.TopLevel)
                     copy.TopLevel = false;
@@ -527,47 +548,26 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 copy.Visible = true;
                 if (copy.ClipChildren != CanvasItem.ClipChildrenMode.Disabled)
                     copy.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
-                // 身体颜色留在槽位贴图上。复制根保持白，避免和合成层再乘一次。
-                copy.Modulate = Colors.White;
-                copy.SelfModulate = Colors.White;
 
-                // 进树和重挂骨架都会新建槽位网格。先记下场上已有的，后面只认这一份多出来的。
                 var scene = NCombatRoom.Instance?.SceneContainer;
                 var meshesBefore = new HashSet<ulong>();
                 TryCollectSlotIds(scene, meshesBefore);
 
-                group = new CanvasGroup
-                {
-                    Name = "RubyAssassinAfterimage",
-                    FitMargin = 512f,
-                    ClearMargin = 512f,
-                    Modulate = GhostTint(GhostStartAlpha),
-                    SelfModulate = Colors.White,
-                };
-                try
-                {
-                    group.SetMeta(GhostMeta, (long)group.GetInstanceId());
-                }
-                catch (Exception)
-                {
-                    // 标记写不上时仍靠名字 RubyAssassinAfterimage 扫掉。
-                }
-
-                parent.AddChildSafely(group);
+                parent.AddChildSafely(copy);
                 var bodyIndex = _visuals.GetIndex();
                 if (bodyIndex >= 0)
-                    parent.MoveChild(group, Math.Min(bodyIndex, parent.GetChildCount() - 1));
+                    parent.MoveChild(copy, Math.Min(bodyIndex, parent.GetChildCount() - 1));
 
-                // 合成层占住立绘的世界变换，复制体本地归零，子节点仍是原来的局部姿态。
-                group.GlobalTransform = transform;
-                group.AddChildSafely(copy);
-                copy.Position = Vector2.Zero;
-                copy.Rotation = 0f;
-                copy.Scale = Vector2.One;
-
+                // 保持和真身同一套世界变换。不要再套 CanvasGroup，也不要把缩放归到另一层，否则网格会整份画没。
+                copy.GlobalTransform = transform;
+                var bodyTint = _visuals.Modulate;
+                copy.Modulate = new Color(bodyTint.R, bodyTint.G, bodyTint.B, 1f);
+                copy.SelfModulate = Colors.White;
                 QuietDrivers(copy, 0);
                 var spine = FindSpineSprite(copy, 0);
-                if (spine != null && !IsLivePortrait(spine))
+                if (spine != null && IsLivePortrait(spine))
+                    spine = null;
+                if (spine != null)
                 {
                     spine.ProcessMode = Node.ProcessModeEnum.Always;
                     if (spine is CanvasItem spineItem)
@@ -587,18 +587,14 @@ internal static class DanmakuRubyRaiderKillshotPattern
                         FreezePose(spine, pose);
                     }
                 }
-                else
-                {
-                    spine = null;
-                }
 
                 StripScripts(copy, 0);
                 copy.Visible = true;
-                ClearTopLevel(group, 0);
-                // 退到突进反方向，残影像被抛在身后的尾迹，而不是贴在本体上的第二个人。
-                group.GlobalPosition -= drift * GhostWakePixels;
+                ClearTopLevel(copy, 0);
+                copy.GlobalPosition -= drift * GhostWakePixels;
                 HoldAboveBox();
-                PinAboveBox(group);
+                PinAboveBox(copy);
+                PinTree(copy, 0);
 
                 var bornMeshes = new List<ulong>();
                 try
@@ -619,16 +615,14 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 }
                 catch (Exception)
                 {
-                    // 对不上新网格也没关系，合成层下面的节点仍会在涂色时记下来。
+                    // 对不上新网格也没关系，复制体下面的节点仍会在涂色时记下来。
                 }
 
-                return new Ghost(this, group, copy, drift, spine, skeleton, pose, SkeletonId(live), bornMeshes);
+                return new Ghost(this, copy, drift, spine, skeleton, pose, SkeletonId(live), bornMeshes);
             }
             catch (Exception)
             {
-                if (group != null && GodotObject.IsInstanceValid(group))
-                    group.QueueFree();
-                else if (GodotObject.IsInstanceValid(copy))
+                if (GodotObject.IsInstanceValid(copy))
                     copy.QueueFree();
                 return null;
             }
@@ -638,15 +632,14 @@ internal static class DanmakuRubyRaiderKillshotPattern
         /// 从出现到销毁。短于刺穿停顿（0.70 秒）和回位（1.02 秒），去程在对面站定的那一拍里淡完。
         /// 硬卡在 1 秒以内，场上不留半透明身体。
         /// </summary>
-        private const float GhostLifeSeconds = 0.62f;
+        /// <summary>从出现到看不见。落在 0.5～0.8 秒里，短于刺穿停顿和回位。</summary>
+        private const float GhostLifeSeconds = 0.68f;
 
-        /// <summary>
-        /// 墙上时钟停住时的硬顶。30 帧在 60 帧环境下约半秒，在 30 帧环境下正好 1 秒，不会一直挂着。
-        /// </summary>
-        private const int GhostMaxFrames = 30;
+        /// <summary>时钟停住时的硬顶。48 帧在 60 帧下约 0.8 秒，不会一直挂着。</summary>
+        private const int GhostMaxFrames = 48;
 
-        /// <summary>最新一张的透明度。压暗之后要够实，轮廓才立得住，后面再迅速收掉。</summary>
-        private const float GhostStartAlpha = 0.92f;
+        /// <summary>最新一张的透明度。要能一眼看出是残影，又不能暗到没了。</summary>
+        private const float GhostStartAlpha = 0.78f;
 
         /// <summary>
         /// 沿突进滑。骑士是 2 像素/帧，精灵只有几十像素；刺客立绘大得多，2 像素看不出在动，像钉死的贴纸。
@@ -663,11 +656,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
         /// <summary>
         /// 压暗并偏深红，乘在身体颜色上。网格形状还在，只是不再是一张半透明的原色拷贝。
         /// </summary>
-        private const float GhostTintR = 0.84f;
+        private const float GhostTintR = 0.9f;
 
-        private const float GhostTintG = 0.46f;
+        private const float GhostTintG = 0.62f;
 
-        private const float GhostTintB = 0.52f;
+        private const float GhostTintB = 0.66f;
 
         /// <summary>脱落的槽位网格靠这个标记找回。真身不会写。</summary>
         private const string GhostMeta = "_bbt_killshot_ghost";
@@ -682,7 +675,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return 0f;
 
             var remain = 1f - Mathf.Clamp(age / GhostLifeSeconds, 0f, 1f);
-            return GhostStartAlpha * Mathf.Pow(remain, 1.7f);
+            return GhostStartAlpha * Mathf.Pow(remain, 1.45f);
         }
 
         private static Color GhostTint(float alpha) => new(GhostTintR, GhostTintG, GhostTintB, alpha);
@@ -1438,45 +1431,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
         }
 
-        private static bool IsMeshDraw(Node node)
-        {
-            try
-            {
-                var cls = node.GetClass();
-                return cls is "SpineMesh2D" or "MeshInstance2D"
-                    || node.IsClass("SpineMesh2D")
-                    || node.IsClass("MeshInstance2D");
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// 网格着色器只乘透明度。合成层负责压暗。两条路分开，避免颜色乘两次变成一块黑。
-        /// </summary>
-        private static Shader? _ghostShader;
-
-        private static Shader GhostShader()
-        {
-            if (_ghostShader != null && GodotObject.IsInstanceValid(_ghostShader))
-                return _ghostShader;
-
-            var shader = new Shader
-            {
-                Code =
-                    "shader_type canvas_item;\n" +
-                    "render_mode unshaded, blend_mix;\n" +
-                    "uniform vec4 ghost_tint : source_color = vec4(1.0);\n" +
-                    "void fragment() {\n" +
-                    "    COLOR = texture(TEXTURE, UV) * ghost_tint;\n" +
-                    "}\n",
-            };
-            _ghostShader = shader;
-            return shader;
-        }
-
         private void Doom(Node? node)
         {
             if (node == null || !GodotObject.IsInstanceValid(node) || IsLivePortrait(node))
@@ -1685,7 +1639,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
         private sealed class Ghost
         {
             private readonly AssassinActor _owner;
-            private readonly CanvasGroup _group;
             private readonly Node2D _node;
             private readonly Node? _spine;
             private readonly Variant _skeleton;
@@ -1696,7 +1649,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             private readonly ulong _liveSkeletonId;
             private readonly ulong _bornMsec;
             private readonly List<ulong> _tracked = [];
-            private ShaderMaterial? _shade;
             private float _fallbackAge;
             private ulong _lastFrame;
             private int _frames;
@@ -1705,7 +1657,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
             internal Ghost(
                 AssassinActor owner,
-                CanvasGroup group,
                 Node2D node,
                 Vector2 drift,
                 Node? spine,
@@ -1715,21 +1666,19 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 List<ulong> bornMeshes)
             {
                 _owner = owner;
-                _group = group;
                 _node = node;
                 _drift = drift;
                 _spine = spine;
                 _skeleton = skeleton;
                 _pose = pose;
                 _liveSkeletonId = liveSkeletonId;
-                _origin = group.GlobalPosition;
-                _baseScale = group.Scale;
+                _origin = node.GlobalPosition;
+                _baseScale = node.Scale;
                 _bornMsec = Time.GetTicksMsec();
                 _lastFrame = Engine.GetProcessFrames();
                 for (var i = 0; i < bornMeshes.Count; i++)
                     Remember(bornMeshes[i]);
 
-                // 进画面的第一帧就是尾迹，不要先闪一帧实心原色。
                 Paint(GhostFadeAlpha(0f));
             }
 
@@ -1738,7 +1687,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (_dead)
                     return true;
 
-                if (!GodotObject.IsInstanceValid(_group))
+                if (!GodotObject.IsInstanceValid(_node))
                 {
                     Free();
                     return true;
@@ -1762,12 +1711,12 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
             internal void Pin()
             {
-                if (!GodotObject.IsInstanceValid(_group))
+                if (!GodotObject.IsInstanceValid(_node))
                     return;
 
-                // 只抬合成层。子网格若改成绝对 z，会画出 CanvasGroup，合成层的淡出就罩不住。
-                _owner.PinAboveBox(_group);
-                KeepInGroup(_group, 0);
+                if (_node is CanvasItem canvas)
+                    _owner.PinAboveBox(canvas);
+                _owner.PinTree(_node, 0);
             }
 
             internal void Free()
@@ -1776,9 +1725,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
                     return;
 
                 _dead = true;
-                _owner.Doom(_group);
                 _owner.Doom(_node);
-                if (_spine != null)
+                if (_spine != null && !_owner.IsLivePortrait(_spine))
                     _owner.Doom(_spine);
 
                 for (var i = 0; i < _tracked.Count; i++)
@@ -1786,7 +1734,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                     var obj = GodotObject.InstanceFromId(_tracked[i]);
                     if (obj is not Node node || !GodotObject.IsInstanceValid(node))
                         continue;
-                    if (node == _group || _owner.IsLivePortrait(node))
+                    if (node == _node || _owner.IsLivePortrait(node))
                         continue;
 
                     _owner.Doom(node);
@@ -1794,8 +1742,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
 
             /// <summary>
-            /// 墙上的毫秒和累计的帧间隔取较老的那个。同一帧里异步 Tick 与画前回调各跑一次，
-            /// 也不会把同一段时间加两次。另外数进程帧，时钟不动时最多三十帧也拆掉。
+            /// 墙上毫秒和帧间隔取较老的。同一帧里异步 Tick 和画前回调不会把时间加两次。
+            /// 时钟不动时按进程帧封顶。
             /// </summary>
             private float Advance(float delta)
             {
@@ -1840,9 +1788,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 {
                     var t = Mathf.Clamp(age / GhostLifeSeconds, 0f, 1f);
                     var grow = Mathf.Lerp(GhostScaleStart, 1f, t);
-                    _group.Scale = _baseScale * grow;
-                    _group.GlobalPosition = _origin + _drift * (GhostDriftPerSecond * age);
-                    _group.Visible = true;
+                    _node.Scale = _baseScale * grow;
+                    _node.GlobalPosition = _origin + _drift * (GhostDriftPerSecond * age);
+                    _node.Visible = true;
                 }
                 catch (Exception)
                 {
@@ -1850,168 +1798,66 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 }
             }
 
+            /// <summary>
+            /// 不换材质、不套合成层。PR#67 那两步把网格整份画没了。
+            /// 透明度只写每张画布的 self_modulate：C# 的 is CanvasItem 对扩展网格经常是假的，所以走方法调用和 RID。
+            /// 不同时改 modulate，避免和 self_modulate 乘成看不见。
+            /// </summary>
             private void Paint(float alpha)
             {
-                RememberTree(_group, 0);
-                PullIntoGroup();
-                KeepInGroup(_group, 0);
-                ShadeTree(_group, new Color(1f, 1f, 1f, alpha), 0);
-
-                if (!GodotObject.IsInstanceValid(_group))
-                    return;
-
-                // 合成层乘压暗和透明度。网格着色器再乘一遍 alpha：
-                // 槽位网格忽略父级 modulate 时仍会淡，两条都生效时尾迹收得更快，不会留实心。
                 var tint = GhostTint(alpha);
-                _group.Modulate = tint;
-                _group.SelfModulate = Colors.White;
-                try
-                {
-                    var rid = _group.GetCanvasItem();
-                    if (rid.IsValid)
-                        RenderingServer.CanvasItemSetModulate(rid, tint);
-                }
-                catch (Exception)
-                {
-                    // 合成层属性已经写过，RID 失败不影响这一条。
-                }
-            }
-
-            private void ShadeTree(Node node, Color alphaTint, int depth)
-            {
-                if (depth > 14 || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
-                    return;
-
-                if (node != _group && IsMeshDraw(node))
-                {
-                    try
-                    {
-                        var mat = ShadeMaterial();
-                        mat.SetShaderParameter("ghost_tint", alphaTint);
-                        if (node.HasMethod("set_material"))
-                            node.Call("set_material", mat);
-                        else
-                            node.Set("material", mat);
-
-                        // 网格自己的颜色保持白，压暗只来自合成层，避免红通道乘两次。
-                        if (node.HasMethod("set_self_modulate"))
-                            node.Call("set_self_modulate", Colors.White);
-                        if (node.HasMethod("set_modulate"))
-                            node.Call("set_modulate", Colors.White);
-                    }
-                    catch (Exception)
-                    {
-                        // 这张网格挂不上着色器时，仍在合成层里面被一起淡掉。
-                    }
-                }
-
-                var children = node.GetChildren();
-                for (var i = 0; i < children.Count; i++)
-                {
-                    if (GodotObject.IsInstanceValid(children[i]))
-                        ShadeTree(children[i], alphaTint, depth + 1);
-                }
-            }
-
-            private ShaderMaterial ShadeMaterial()
-            {
-                if (_shade != null && GodotObject.IsInstanceValid(_shade))
-                    return _shade;
-
-                _shade = new ShaderMaterial { Shader = GhostShader() };
-                return _shade;
-            }
-
-            private void KeepInGroup(Node node, int depth)
-            {
-                if (depth > 14 || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
-                    return;
-
-                if (node != _group)
-                {
-                    try
-                    {
-                        if (node is CanvasItem canvas)
-                        {
-                            if (canvas.ShowBehindParent)
-                                canvas.ShowBehindParent = false;
-                            if (canvas.TopLevel)
-                                canvas.TopLevel = false;
-                            if (!canvas.ZAsRelative)
-                            {
-                                canvas.ZAsRelative = true;
-                                canvas.ZIndex = 0;
-                            }
-                        }
-                        else if (node is Node2D flat && flat.TopLevel)
-                        {
-                            flat.TopLevel = false;
-                        }
-                    }
-                    catch (Exception)
-                    {
-                        // 层级收不回来时，着色器仍直接改这张网格的像素。
-                    }
-                }
-
-                var children = node.GetChildren();
-                for (var i = 0; i < children.Count; i++)
-                {
-                    if (GodotObject.IsInstanceValid(children[i]))
-                        KeepInGroup(children[i], depth + 1);
-                }
-            }
-
-            private void PullIntoGroup()
-            {
-                var home = _spine != null && GodotObject.IsInstanceValid(_spine) && !_owner.IsLivePortrait(_spine)
-                    ? _spine
-                    : _node;
-                if (!GodotObject.IsInstanceValid(home))
-                    return;
-
+                PaintTree(_node, tint, 0);
                 for (var i = 0; i < _tracked.Count; i++)
                 {
                     var obj = GodotObject.InstanceFromId(_tracked[i]);
-                    if (obj is not Node node || !GodotObject.IsInstanceValid(node))
-                        continue;
-                    if (node == _group || node == _node || node == _spine || _owner.IsLivePortrait(node))
-                        continue;
-                    if (IsUnder(_group, node) || !IsMeshDraw(node))
+                    if (obj is not Node node || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
                         continue;
 
-                    try
-                    {
-                        var parent = node.GetParent();
-                        if (parent == null)
-                            continue;
-
-                        var hasXf = node is Node2D && node.IsInsideTree();
-                        var xf = hasXf ? ((Node2D)node).GlobalTransform : default;
-                        parent.RemoveChild(node);
-                        home.AddChild(node);
-                        if (hasXf && node is Node2D placed && placed.IsInsideTree())
-                            placed.GlobalTransform = xf;
-                        node.Name = "RubyAssassinAfterimageMesh";
-                    }
-                    catch (Exception)
-                    {
-                        // 拉不回来就在释放时按标记拆掉。
-                    }
+                    ApplySelfTint(node, tint);
                 }
             }
 
-            private void RememberTree(Node node, int depth)
+            private void PaintTree(Node node, Color tint, int depth)
             {
                 if (depth > 14 || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
                     return;
 
                 Remember(node.GetInstanceId());
+                ApplySelfTint(node, tint);
                 var children = node.GetChildren();
                 for (var i = 0; i < children.Count; i++)
                 {
                     if (GodotObject.IsInstanceValid(children[i]))
-                        RememberTree(children[i], depth + 1);
+                        PaintTree(children[i], tint, depth + 1);
+                }
+            }
+
+            private static void ApplySelfTint(Node node, Color tint)
+            {
+                try
+                {
+                    if (node.HasMethod("set_self_modulate"))
+                        node.Call("set_self_modulate", tint);
+                    else
+                        node.Set("self_modulate", tint);
+                }
+                catch (Exception)
+                {
+                    // 这个节点没有自乘色就试画布 RID。
+                }
+
+                try
+                {
+                    if (!node.HasMethod("get_canvas_item"))
+                        return;
+
+                    var rid = node.Call("get_canvas_item").AsRid();
+                    if (rid.IsValid)
+                        RenderingServer.CanvasItemSetSelfModulate(rid, tint);
+                }
+                catch (Exception)
+                {
+                    // RID 写不进去时，上面的属性调用仍然算数。
                 }
             }
 
@@ -2037,19 +1883,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 }
                 catch (Exception)
                 {
-                    // 标记写不上就靠它仍挂在合成层下面，释放时一起走。
+                    // 标记写不上就靠它仍挂在复制体下面，释放时一起走。
                 }
-            }
-
-            private static bool IsUnder(Node ancestor, Node node)
-            {
-                for (var guard = 0; node != null && guard < 18; guard++, node = node.GetParent())
-                {
-                    if (node == ancestor)
-                        return true;
-                }
-
-                return false;
             }
         }
     }
