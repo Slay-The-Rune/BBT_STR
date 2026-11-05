@@ -32,19 +32,20 @@ internal static class DanmakuOrangeSoulScroll
     private static Control? _pinnedHost;
 
     /// <summary>
-    /// 旧路径会把整条滚屏藏掉。假拼刀不能再用它：长条战斗框要保持可见。
-    /// 留着是为了收招时清掉误开的压制。
+    /// 灰速度杆（整条滚屏）是否被藏掉。跟特写无关：不移动魂，也不改战斗框。
+    /// 旧路径会把杆藏掉；假拼刀要留着长条框，收招时把这里清回 false。
     /// </summary>
-    private static bool _closeupSuppressed;
+    private static bool _grayRodSuppressed;
 
     internal static void SetPinnedHost(Control? host)
     {
         _pinnedHost = host != null && GodotObject.IsInstanceValid(host) ? host : null;
     }
 
-    internal static void SetCloseupSuppressed(bool suppressed)
+    /// <summary>压制或放开灰速度杆。不是特写开关。</summary>
+    internal static void SetGrayRodSuppressed(bool suppressed)
     {
-        _closeupSuppressed = suppressed;
+        _grayRodSuppressed = suppressed;
         if (suppressed && _root != null && GodotObject.IsInstanceValid(_root))
             _root.Visible = false;
     }
@@ -78,12 +79,12 @@ internal static class DanmakuOrangeSoulScroll
             _root.Modulate = new Color(1f, 1f, 1f, Mathf.Clamp(Alpha, 0f, 1f));
         LayoutLines(cameraDr, interior.Size);
         if (_root != null && GodotObject.IsInstanceValid(_root))
-            _root.Visible = !_closeupSuppressed;
+            _root.Visible = !_grayRodSuppressed;
     }
 
     internal static void Clear()
     {
-        _closeupSuppressed = false;
+        _grayRodSuppressed = false;
         _pinnedHost = null;
         DestroyNodes();
         Restart();

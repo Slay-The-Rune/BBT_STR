@@ -292,9 +292,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     /// </summary>
     private const int StripAboveDimZ = DimZ + 1;
 
-    /// <summary>特写不再画框。这个层级留着，避免以后把框加回来时盖过鹿或被暗幕盖住。</summary>
-    private const int CloseupZ = 3006;
-
     /// <summary>Z 提示在鹿和特写上面，魂上读得到。</summary>
     private const int PromptZ = 3024;
 
@@ -427,8 +424,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private DanmakuWorldSlowMotion? _slow;
 
         private DanmakuZHoldPrompt? _prompt;
-
-        private DanmakuCrySoulCloseup? _closeup;
 
         private Node2D? _border;
 
@@ -613,8 +608,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _prompt = null;
             }
 
-            _closeup?.Free();
-            _closeup = null;
             if (_border != null && GodotObject.IsInstanceValid(_border))
                 _border.QueueFree();
             _border = null;
@@ -1227,8 +1220,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _slow = DanmakuWorldSlowMotion.Capture(room, _arena.Node, _dim.Node, beastNode);
                 // 魂挂到框外，不另造包住魂的宽框。长条滚屏框留着，内底纯黑保持不透明。不走 LiftArena 那条还包着魂的旧路。
                 HideWideArena();
-                // 不画绿框，开场尺寸只用于 Z 提示的高度。
-                _closeup = DanmakuCrySoulCloseup.Create(room, CloseupZ);
             }
 
             ApplyWorldScale(1f);
@@ -1273,11 +1264,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             var shown = DimAlpha * Mathf.SmoothStep(0f, 1f, Mathf.Clamp(_spotWeight, 0f, 1f));
             _dim?.Tick(shown);
-            if (_closeup != null && GodotObject.IsInstanceValid(_soul.Node))
-            {
-                var center = _soul.Node.GetGlobalTransform() * (DanmakuSoul.HitboxSize * 0.5f);
-                _closeup.Tick(center, _spotWeight);
-            }
 
             TickWaveNudges(dt);
 
@@ -1632,7 +1618,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 return;
 
             var center = _soul.Node.GetGlobalTransform() * (DanmakuSoul.HitboxSize * 0.5f);
-            var y = center.Y - DanmakuCrySoulCloseup.FrameHalf - PromptGapPx - DanmakuZHoldPrompt.KeyHalfHeight;
+            // 不画特写框。高度锚是开场小框外沿的一半，只认 Plow 的 OpeningOuterSize。
+            var y = center.Y - DanmakuCeremonialBeastPlowPattern.OpeningFrameHalf - PromptGapPx - DanmakuZHoldPrompt.KeyHalfHeight;
             var viewport = _soul.Node.GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
             var margin = DanmakuZHoldPrompt.KeyHalfHeight + 4f;
             var x = center.X;
@@ -1708,7 +1695,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             if (GodotObject.IsInstanceValid(interior))
                 DanmakuOrangeSoulScroll.SetPinnedHost(interior);
 
-            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+            DanmakuOrangeSoulScroll.SetGrayRodSuppressed(false);
 
             if (GodotObject.IsInstanceValid(_arena.Node))
             {
@@ -1775,7 +1762,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             if (!SoulStillOnCloseupHost())
                 DanmakuOrangeSoulScroll.SetPinnedHost(null);
 
-            DanmakuOrangeSoulScroll.SetCloseupSuppressed(false);
+            DanmakuOrangeSoulScroll.SetGrayRodSuppressed(false);
         }
 
         /// <summary>

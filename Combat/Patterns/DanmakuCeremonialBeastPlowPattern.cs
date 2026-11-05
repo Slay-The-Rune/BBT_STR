@@ -50,6 +50,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// <summary>开局小框：和建筑师黄魂 CG 的框同一算法，心宽 + 两条边框（40 + 12×2 = 64）。</summary>
     internal static readonly Vector2 OpeningOuterSize = Vector2.One * (RedHeartPx + DanmakuArena.FrameBorderWidth * 2f);
 
+    /// <summary>
+    /// 开局小框外沿的一半。id=62 长按 Z 只用它做高度锚，不另画框，也不另存一份边长。
+    /// </summary>
+    internal static readonly float OpeningFrameHalf = OpeningOuterSize.X * 0.5f;
+
     /// <summary>小框左缘离玩家立绘右缘。</summary>
     private const float PlayerGapPx = 36f;
 
@@ -271,7 +276,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             ? playerNode.Visuals.Bounds.GetGlobalRect().End.X
             : viewport.X * 0.3f;
 
-        var centerGlobal = new Vector2(playerRight + PlayerGapPx + OpeningOuterSize.X * 0.5f, viewport.Y * 0.5f);
+        var centerGlobal = new Vector2(playerRight + PlayerGapPx + OpeningFrameHalf, viewport.Y * 0.5f);
         var centerRoom = room.GetGlobalTransform().AffineInverse() * centerGlobal;
         offset = DanmakuArena.ComputeLayoutOffsetForCenter(viewport, OpeningOuterSize, centerRoom);
         return true;

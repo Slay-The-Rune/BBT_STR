@@ -8,14 +8,16 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// 临时探针，查仪式兽拼刀失败时鹿为什么看不见。不改位移、节奏或抬层。
 /// 游戏控制台和 BBT_STR 日志里搜 <c>[BeastFailDiag]</c>。
-/// 关掉：把 <see cref="BeastFailDiagEnabled"/> 改成 false。
+/// 默认关闭：<see cref="BeastFailDiagEnabled"/> 是 false。正式包和日常 Debug 安装都不要跑这条约 2000 行的探针。
+/// 只有单独排障时才改成 true，查完改回。每帧 <c>get_animation_state</c> / <c>get_slots</c> 会重新包装骨架并把放慢倍率冲掉，计时会被带偏。
 /// <c>frame_pre_draw</c> 和清根位移回调里的读数只在失败收步（<c>plow_end</c>）期间挂上，
-/// 冲撞和橙魂 CG 不走。每帧 <c>get_animation_state</c> / <c>get_slots</c> 会重新包装骨架并把放慢倍率冲掉。
+/// 冲撞和橙魂 CG 不走。关掉时这些入口直接返回，不接绘制回调，也不读骨架。
 /// 删掉本文件后，主文件里没有实现的 partial 声明会连同调用一起被编译器去掉。
 /// </summary>
 internal sealed partial class DanmakuCeremonialBeastRig
 {
-    private const bool BeastFailDiagEnabled = true;
+    /// <summary>日常安装保持 false。true 才会接上绘制前探针并读骨架。</summary>
+    private const bool BeastFailDiagEnabled = false;
 
     private const int BeastFailDiagLineCap = 2500;
 
@@ -85,7 +87,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         _failDiagGuide = true;
         FailDiagWrite(
-            "GUIDE temporary probe. Toggle: BeastFailDiagEnabled in DanmakuCeremonialBeastRig.FailDiag.cs. " +
+            "GUIDE temporary probe. Default is off (release and daily Debug packs must leave BeastFailDiagEnabled false). Toggle: BeastFailDiagEnabled in DanmakuCeremonialBeastRig.FailDiag.cs. " +
             "frame_pre_draw connects only while EndPlow fail-guard is on (PlayEndCharge). " +
             "Charge, hurt, and the d=0 orange CG do not get per-frame spine reads, and their snaps skip anim/slots (anim=- slots=skip) so they do not wrap the animation state. " +
             "SNAP=state (predraw is just before the frame draws; other where= values are the call itself). " +
