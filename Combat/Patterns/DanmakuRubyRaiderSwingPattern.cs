@@ -10,7 +10,7 @@ namespace BBT_STR.Combat.Patterns;
 /// 按第一章 <c>obj_axebullet</c>（控制器 type 85）向左初速、向右重力划开口朝右的 U，
 /// 飞过可玩区右缘后消失。原像素放大 4 倍，判定跟着放大。
 /// d=0 三次，相邻斧隔 44 帧。d≥1 四次，间隔 1 秒。
-/// 弧线形状仍是向左初速、向右重力，整段按 1.5 倍时间缩放变短。
+/// 弧线形状仍是向左初速、向右重力，整段按 <see cref="DanmakuRubyRaiderPace.SwingTimeScale"/> 倍时间缩放。
 /// </summary>
 internal static class DanmakuRubyRaiderSwingPattern
 {
@@ -72,7 +72,7 @@ internal static class DanmakuRubyRaiderSwingPattern
                 if (!DanmakuRubyRaiderSession.Alive(enemy, field))
                     return;
 
-                TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
+                _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
                 DanmakuCombatSounds.PlayWideSlashLow();
                 var axe = DanmakuRubyRaiderBullets.CreateSwingAxe(spawn, scale, destroyX, damagePerBullet, origin);
                 if (field.Spawn(axe, enemy) == null)

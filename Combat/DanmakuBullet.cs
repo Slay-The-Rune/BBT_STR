@@ -130,6 +130,12 @@ internal sealed class DanmakuBullet
     /// <summary>红宝石劫掠者斧、拳、弩箭、突进判定。</summary>
     internal DanmakuRubyRaiderRuntime? RubyRaiderRuntime { get; init; }
 
+    /// <summary>追踪手准星。无伤害，爆炸重叠时给脆弱。</summary>
+    internal DanmakuRubyRaiderAimRuntime? AimRuntime { get; init; }
+
+    /// <summary>放狗的红爪：跟随无伤，锁死后斩击。</summary>
+    internal DanmakuRubyRaiderHoundRuntime? HoundRuntime { get; init; }
+
     /// <summary>蛇行扼杀者甩动尾巴。</summary>
     internal DanmakuSlitheringStranglerRuntime? SlitheringStranglerRuntime { get; init; }
 
@@ -155,6 +161,7 @@ internal sealed class DanmakuBullet
                 or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.GetHitbox(this),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.GetHitbox(this),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.GetHitbox(this),
+            DanmakuRubyRaiderHoundBullet.TypeId => DanmakuRubyRaiderHoundBullet.GetHitbox(this),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.GetHitbox(this),
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.GetHitbox(this),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.GetHitbox(this),

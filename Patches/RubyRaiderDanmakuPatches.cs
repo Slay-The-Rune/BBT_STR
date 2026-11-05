@@ -5,7 +5,9 @@ using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
@@ -16,9 +18,9 @@ using MegaCrit.Sts2.Core.ValueProps;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 红宝石劫掠者弹幕化：36 挥舞（大力挥舞也用 36）、38 致命射击、39 殴打、40 装填、41 射击。id=37 已删除。
+/// 红宝石劫掠者弹幕化：36 挥舞（大力挥舞也用 36）、38 致命射击、39 殴打、40 装填、41 射击、42 追踪、43 放狗。id=37 已删除。
 /// id=36 的弹道是 <c>obj_axebullet</c>（向左初速、向右重力、每 3 帧 45°）。
-/// 默认红魂。不实现黄魂 / Big Shot。42 追踪、43 放狗仍待设计，不注册、不进弹场。
+/// 默认红魂。不实现黄魂 / Big Shot。
 /// 原版 <c>RubyRaidersNormal</c> 从五种里抽三只且不重复，抽法不改，只限制斧手不站第一格（见 <see cref="RubyRaidersFormationPatch"/>）。怒吼结算后全局 d+1。
 /// </summary>
 internal static class RubyRaiderDanmakuMoves
@@ -37,6 +39,10 @@ internal static class RubyRaiderDanmakuMoves
 
     internal const int FireDamage = 14;
 
+    /// <summary>放狗每记斩击。无进阶 4，致命敌人 5。</summary>
+    internal static int HoundsDamage =>
+        AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 5, 4);
+
     internal static void Apply(Harmony harmony)
     {
         Prefix(harmony, typeof(AxeRubyRaider), ["SwingMove"], nameof(SwingPrefix));
@@ -46,6 +52,8 @@ internal static class RubyRaiderDanmakuMoves
         Postfix(harmony, typeof(BruteRubyRaider), ["ClapMove", "RoarMove", "BellowMove", "HowlMove"], nameof(ClapPostfix));
         Prefix(harmony, typeof(CrossbowRubyRaider), ["ReloadMove"], nameof(ReloadPrefix));
         Prefix(harmony, typeof(CrossbowRubyRaider), ["FireMove", "ShootMove", "FireBoltMove"], nameof(FirePrefix));
+        Prefix(harmony, typeof(TrackerRubyRaider), ["TrackMove"], nameof(TrackPrefix));
+        Prefix(harmony, typeof(TrackerRubyRaider), ["HoundsMove"], nameof(HoundsPrefix));
     }
 
     private static bool SwingPrefix(AxeRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
@@ -116,6 +124,31 @@ internal static class RubyRaiderDanmakuMoves
             return true;
 
         __result = RunFire(__instance);
+        return false;
+    }
+
+    private static bool TrackPrefix(TrackerRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(__instance, DanmakuRubyRaiderTrackPattern.PatternId, 0));
+        return false;
+    }
+
+    private static bool HoundsPrefix(TrackerRubyRaider __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    {
+        _ = targets;
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+
+        __result = DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(
+                __instance,
+                DanmakuRubyRaiderHoundPattern.PatternId,
+                RubyRaiderDanmakuMoves.HoundsDamage));
         return false;
     }
 
@@ -296,6 +329,14 @@ internal static class CrossbowRubyRaiderIntentPatch
         RubyRaiderIntentRewrite.ApplyFire(__result);
 }
 
+[HarmonyPatch(typeof(TrackerRubyRaider), "GenerateMoveStateMachine")]
+internal static class TrackerRubyRaiderIntentPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref MonsterMoveStateMachine __result) =>
+        RubyRaiderIntentRewrite.ApplyTracker(__result);
+}
+
 internal static class RubyRaiderIntentRewrite
 {
     private static readonly MethodInfo SetIntentsMethod =
@@ -352,6 +393,36 @@ internal static class RubyRaiderIntentRewrite
             if (tokens.Any(token => id.Contains(token)))
                 Set(move, new SingleAttackIntent(damage));
         }
+    }
+
+    internal static void ApplyTracker(MonsterMoveStateMachine machine)
+    {
+        MoveState? track = null;
+        MoveState? hounds = null;
+        foreach (var (key, state) in machine.States)
+        {
+            if (state is not MoveState move)
+                continue;
+
+            var id = key.ToUpperInvariant();
+            if (id.Contains("TRACK"))
+            {
+                track = move;
+                continue;
+            }
+
+            if (!id.Contains("HOUND"))
+                continue;
+
+            hounds = move;
+            Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.HoundsDamage));
+        }
+
+        if (track == null || hounds == null)
+            return;
+
+        track.FollowUpState = hounds;
+        hounds.FollowUpState = track;
     }
 
     internal static void ApplyFire(MonsterMoveStateMachine machine)

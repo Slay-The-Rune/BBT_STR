@@ -42,6 +42,8 @@ internal static class DanmakuBulletVisual
                 or DanmakuRubyRaiderBullets.FistTypeId
                 or DanmakuRubyRaiderBullets.BoltTypeId
                 or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.CreateVisual(data),
+            DanmakuRubyRaiderAimBullet.TypeId => DanmakuRubyRaiderAimBullet.CreateVisual(data),
+            DanmakuRubyRaiderHoundBullet.TypeId => DanmakuRubyRaiderHoundBullet.CreateVisual(data),
             _ => CreateLegacy(data),
         };
 
@@ -50,6 +52,18 @@ internal static class DanmakuBulletVisual
         if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
         {
             DanmakuRubyRaiderBullets.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuRubyRaiderAimBullet.TypeId)
+        {
+            DanmakuRubyRaiderAimBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuRubyRaiderHoundBullet.TypeId)
+        {
+            DanmakuRubyRaiderHoundBullet.SyncVisual(node, data);
             return;
         }
 

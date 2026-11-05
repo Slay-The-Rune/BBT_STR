@@ -44,7 +44,7 @@ internal static class DanmakuRubyRaiderBeatPattern
                     var column = PickColumn(current, bounds, arena.LocalSoul);
                     var fromAbove = allowFromAbove && Rng.Next(2) == 0;
                     current = column;
-                    TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
+                    _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
                     var centerX = bounds.Position.X + bounds.Size.X / BandCount * (column + 0.5f);
                     var fist = DanmakuRubyRaiderBullets.CreateFist(
                         bounds,

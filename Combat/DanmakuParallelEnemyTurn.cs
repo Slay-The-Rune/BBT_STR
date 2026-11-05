@@ -46,6 +46,22 @@ internal static class DanmakuParallelEnemyTurn
         if (actionDuringEnemyTurn != null)
             await actionDuringEnemyTurn();
 
+        DanmakuEnemyTurns.Clear();
+        try
+        {
+            await RunEnemiesAsync(combatManager, state, turnState);
+        }
+        finally
+        {
+            DanmakuEnemyTurns.Clear();
+        }
+    }
+
+    private static async Task RunEnemiesAsync(
+        CombatManager combatManager,
+        ICombatState state,
+        object? turnState)
+    {
         var enemies = state.Enemies.ToList();
         var parallel = enemies
             .Where(enemy => state.ContainsCreature(enemy)
@@ -65,7 +81,7 @@ internal static class DanmakuParallelEnemyTurn
                     await node.PerformIntent();
             }
 
-            await Task.WhenAll(parallel.Select(static enemy => enemy.TakeTurn()));
+            await Task.WhenAll(parallel.Select(static enemy => RunTrackedTurnAsync(enemy)));
 
             if (!combatManager.IsInProgress)
                 return;
@@ -106,7 +122,7 @@ internal static class DanmakuParallelEnemyTurn
         if (node != null)
             await node.PerformIntent();
 
-        await enemy.TakeTurn();
+        await RunTrackedTurnAsync(enemy);
 
         if (!combatManager.IsInProgress)
             return false;
@@ -114,6 +130,19 @@ internal static class DanmakuParallelEnemyTurn
         await combatManager.WaitForUnpause();
         await combatManager.CheckWinCondition();
         return combatManager.IsInProgress;
+    }
+
+    private static async Task RunTrackedTurnAsync(Creature enemy)
+    {
+        DanmakuEnemyTurns.Enter(enemy);
+        try
+        {
+            await enemy.TakeTurn();
+        }
+        finally
+        {
+            DanmakuEnemyTurns.Leave(enemy);
+        }
     }
 
     private static Task InvokeEndEnemyTurnAsync(CombatManager combatManager, object? turnState)

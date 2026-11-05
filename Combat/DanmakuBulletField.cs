@@ -593,6 +593,27 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuRubyRaiderAimBullet.TypeId)
+            {
+                DanmakuRubyRaiderAimBullet.Tick(data, deltaF, _soul);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuRubyRaiderHoundBullet.TypeId)
+            {
+                Vector2? soulCenter = null;
+                if (_soul != null && GodotObject.IsInstanceValid(_soul.Node))
+                    soulCenter = SoulRectInField().GetCenter();
+
+                if (DanmakuRubyRaiderHoundBullet.Tick(data, deltaF, soulCenter))
+                    RemoveAt(i, bulletNode);
+                else
+                    DanmakuBulletVisual.SyncFromData(bulletNode, data);
+
+                continue;
+            }
+
             if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
             {
                 if (DanmakuRubyRaiderBullets.Tick(data, deltaF))

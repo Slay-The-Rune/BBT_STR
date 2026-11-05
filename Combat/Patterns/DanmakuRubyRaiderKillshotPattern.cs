@@ -152,7 +152,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         if (from.DistanceTo(fore) < 48f)
             fore = EndPastBox(bounds, from, direction);
 
-        TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.08f));
+        _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.08f));
         var bullet = DanmakuRubyRaiderBullets.CreateDash(from, direction.Angle(), damage);
         if (field.Spawn(bullet, enemy) == null)
             return false;

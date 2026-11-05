@@ -669,7 +669,8 @@ internal static class DanmakuOrangeSoulGameplay
         var frame = (int)_imageIndex;
         var heartTex = DanmakuOrangeSoulAssets.HeartWhite(frame) ?? DanmakuOrangeSoulAssets.HeartWhite(0);
         Show(_heart, heartTex, top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, heartTex != null);
-        Show(_outline, DanmakuOrangeSoulAssets.Outline(0), top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, true);
+        if (_outline != null)
+            Show(_outline, DanmakuOrangeSoulAssets.Outline(0), top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, true);
         PresentSlot(top);
         PresentPulse(top);
         PresentOrbs(top);

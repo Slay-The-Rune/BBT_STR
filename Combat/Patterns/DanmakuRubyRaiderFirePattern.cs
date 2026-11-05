@@ -75,7 +75,7 @@ internal static class DanmakuRubyRaiderFirePattern
                 var point = aim?.Point ?? stuckAt;
                 var from = DanmakuRubyRaiderAnchors.TryCenterField(enemy)
                     ?? new Vector2(bounds.End.X + 48f, point.Y);
-                TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.1f));
+                _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.1f));
                 SfxCmd.Play(AttackSfx);
                 var bolt = DanmakuRubyRaiderBullets.CreateBolt(
                     from,

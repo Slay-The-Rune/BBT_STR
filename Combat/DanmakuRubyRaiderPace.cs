@@ -22,7 +22,8 @@ internal static class DanmakuRubyRaiderPace
     /// <summary>有弹场的招，扣掉开合框之后要落在这一段里。</summary>
     internal const float PatternSeconds = TurnSeconds - ArenaChromeSeconds;
 
-    internal const float SwingTimeScale = 1.5f;
+    /// <summary>弧线时间缩放。1.2 是原先 1.5 再放慢 20%，路径不变，飞得更慢。</summary>
+    internal const float SwingTimeScale = 1.2f;
 
     internal const float SwingPreSeconds = 0.12f;
 

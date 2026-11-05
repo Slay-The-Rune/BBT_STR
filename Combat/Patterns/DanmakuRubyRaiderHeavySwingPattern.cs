@@ -23,7 +23,7 @@ internal static class DanmakuRubyRaiderHeavySwingPattern
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
             _ = arena;
-            TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.15f));
+            _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.15f));
             var left = Spawn(field, enemy, bounds, fromLeft: true, damagePerBullet, strongShake, shakes: true);
             var right = Spawn(field, enemy, bounds, fromLeft: false, damagePerBullet, strongShake, shakes: false);
             if (left == null || right == null)
