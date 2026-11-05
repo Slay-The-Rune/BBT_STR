@@ -7,11 +7,15 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=41</c> 射击！外圈、内圈和四道刻度跟灵魂 1.5 秒，急变向会甩偏甚至抖，红得越来越深，然后出箭。
-/// 箭用提亮后的弩手原版 <c>arrow</c>（<c>ruby_raider_bolt.png</c>），尖插在框上，可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
+/// 箭用弩手原版 <c>arrow</c>（<c>ruby_raider_bolt.png</c>），穿过瞄准点钉进对面的框，尖从框外露出一点，穿孔处裂开。
+/// 可消可擦，不因插上而消失，跨回合仍留。d=0 两轮，d≥1 三轮。
 /// </summary>
 internal static class DanmakuRubyRaiderFirePattern
 {
     internal const int PatternId = 41;
+
+    /// <summary>原版射击走 <c>MonsterModel.AttackSfx</c>，弩手没有覆写，按 id 拼出来就是这条。</summary>
+    private const string AttackSfx = "event:/sfx/enemy/enemy_attacks/crossbow_ruby_raider/crossbow_ruby_raider_attack";
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(
@@ -69,14 +73,17 @@ internal static class DanmakuRubyRaiderFirePattern
                     return;
 
                 var point = aim?.Point ?? stuckAt;
-                var stick = new Vector2(
-                    Mathf.Clamp(point.X, bounds.Position.X + 12f, bounds.Position.X + bounds.Size.X - 12f),
-                    Mathf.Clamp(point.Y, bounds.Position.Y + 12f, bounds.Position.Y + bounds.Size.Y - 12f));
                 var from = DanmakuRubyRaiderAnchors.TryCenterField(enemy)
-                    ?? new Vector2(bounds.Position.X + bounds.Size.X + 48f, stick.Y);
+                    ?? new Vector2(bounds.End.X + 48f, point.Y);
                 TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.1f));
-                DanmakuCombatSounds.PlayChargeShotFire();
-                var bolt = DanmakuRubyRaiderBullets.CreateBolt(from, stick, damagePerBullet);
+                SfxCmd.Play(AttackSfx);
+                var bolt = DanmakuRubyRaiderBullets.CreateBolt(
+                    from,
+                    point,
+                    bounds,
+                    arena.CurrentFrameThickness,
+                    arena.CurrentFrameColor,
+                    damagePerBullet);
                 if (field.Spawn(bolt, enemy) == null)
                     return;
 
@@ -85,7 +92,7 @@ internal static class DanmakuRubyRaiderFirePattern
                         field,
                         () => field.AnyUnconsumed(bullet =>
                             ReferenceEquals(bullet, bolt) && bullet.RubyRaiderRuntime is { Stuck: false }),
-                        0.85f))
+                        1.4f))
                     return;
 
                 if (round + 1 < rounds && !await DanmakuRubyRaiderSession.Wait(enemy, field, gapSeconds))

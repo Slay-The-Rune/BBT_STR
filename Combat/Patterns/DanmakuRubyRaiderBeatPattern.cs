@@ -45,9 +45,14 @@ internal static class DanmakuRubyRaiderBeatPattern
                     var fromAbove = allowFromAbove && Rng.Next(2) == 0;
                     current = column;
                     TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
-                    DanmakuCombatSounds.PlayColonImpact();
                     var centerX = bounds.Position.X + bounds.Size.X / BandCount * (column + 0.5f);
-                    var fist = DanmakuRubyRaiderBullets.CreateFist(bounds, centerX, fromAbove, damagePerBullet);
+                    var fist = DanmakuRubyRaiderBullets.CreateFist(
+                        bounds,
+                        centerX,
+                        fromAbove,
+                        arena.CurrentFrameThickness,
+                        arena.CurrentFrameColor,
+                        damagePerBullet);
                     if (field.Spawn(fist, enemy) == null)
                         return;
 

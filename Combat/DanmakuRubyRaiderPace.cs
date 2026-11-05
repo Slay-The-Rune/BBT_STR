@@ -70,7 +70,10 @@ internal static class DanmakuRubyRaiderPace
 
     internal const float BeatGapSeconds = 0.56f;
 
-    internal const float BeatTailSeconds = PatternSeconds - 3f * (BeatWindupSeconds + BeatStrikeSeconds + BeatGapSeconds);
+    /// <summary>拳打穿后停在终点淡完的那一截，算在每一拳的时长里。</summary>
+    internal const float BeatFadeOverrunSeconds = 0.08f;
+
+    internal const float BeatTailSeconds = PatternSeconds - 3f * (BeatWindupSeconds + BeatStrikeSeconds + BeatFadeOverrunSeconds + BeatGapSeconds);
 
     internal const float FireAimSeconds = 1.5f;
 

@@ -61,7 +61,7 @@ internal static class DanmakuBulletAssets
 
     /// <summary>
     /// id=41 弩箭。STS2 <c>crossbow_ruby_raider</c> 图集附件 <c>arrow</c>
-    /// （<c>bounds:226,101,48,38</c>，y 从页顶算）提亮后的 48×38。尖在左下，不再用绿魂矛。
+    /// （<c>bounds:226,101,48,38</c>，y 从页顶算）的当前画法。尖在左下，不再用绿魂矛。
     /// </summary>
     internal const string RubyRaiderBolt = Root + "/ruby-raider/ruby_raider_bolt.png";
 

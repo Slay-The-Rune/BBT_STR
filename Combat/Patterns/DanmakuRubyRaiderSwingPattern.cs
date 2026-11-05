@@ -25,6 +25,9 @@ internal static class DanmakuRubyRaiderSwingPattern
     /// </summary>
     private const float DestroyPastEdgeDr = 60f;
 
+    /// <summary>出生时判定外缘离可玩区右缘的空隙。</summary>
+    private const float SpawnClearancePx = 6f;
+
     /// <summary>
     /// 时间缩放之后，最慢一把大约 3 秒飞过右缘。上限只防卡死。
     /// 重叠出手后，这是整组斧都离开的上限，不是两把之间的间隔。
@@ -62,7 +65,7 @@ internal static class DanmakuRubyRaiderSwingPattern
 
             var origin = DanmakuRubyRaiderAnchors.TryCenterField(enemy);
             var scale = bounds.Size.Y / DrBoxPx;
-            var (spawn, destroyX) = SpawnAndDestroy(bounds, origin, scale);
+            var (spawn, destroyX) = SpawnAndDestroy(bounds, scale);
             var thrown = new List<DanmakuBullet>(swings);
             for (var i = 0; i < swings; i++)
             {
@@ -71,7 +74,7 @@ internal static class DanmakuRubyRaiderSwingPattern
 
                 TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
                 DanmakuCombatSounds.PlayWideSlashLow();
-                var axe = DanmakuRubyRaiderBullets.CreateSwingAxe(spawn, scale, destroyX, damagePerBullet);
+                var axe = DanmakuRubyRaiderBullets.CreateSwingAxe(spawn, scale, destroyX, damagePerBullet, origin);
                 if (field.Spawn(axe, enemy) == null)
                     return;
 
@@ -92,20 +95,15 @@ internal static class DanmakuRubyRaiderSwingPattern
         });
 
     /// <summary>
-    /// 原作出生在 <c>view_x + 540</c>、<c>battlesolid.y</c>。这里改到斧手朝框的一侧（可玩区右缘），
-    /// 竖直仍用框心，初速自己带上下散布。出生点必须在销毁线左边，否则第一帧就会被删掉。
+    /// 原作出生在 <c>view_x + 540</c>、<c>battlesolid.y</c>。这里是弧线的起点：可玩区右缘外、框心高度，
+    /// 旋转判定整个在框外，灵魂贴着右缘也不会一出生就被打中。斧子先从斧手身上甩到这里，再接原弧线。
+    /// 销毁线保证在起点右边，否则第一帧就会被删掉。
     /// </summary>
-    private static (Vector2 Spawn, float DestroyX) SpawnAndDestroy(Rect2 bounds, Vector2? origin, float scale)
+    private static (Vector2 Spawn, float DestroyX) SpawnAndDestroy(Rect2 bounds, float scale)
     {
         var right = bounds.Position.X + bounds.Size.X;
-        var destroyX = right + DestroyPastEdgeDr * Mathf.Max(scale, 0.01f);
-        var spawnX = right + 8f;
-        if (origin is { } from && from.X > bounds.GetCenter().X)
-            spawnX = Mathf.Clamp(from.X, right, destroyX - 16f);
-
-        if (spawnX > destroyX - 8f)
-            spawnX = destroyX - 16f;
-
+        var spawnX = right + DanmakuRubyRaiderBullets.SwingAxeReach + SpawnClearancePx;
+        var destroyX = Mathf.Max(right + DestroyPastEdgeDr * Mathf.Max(scale, 0.01f), spawnX + 24f);
         return (new Vector2(spawnX, bounds.GetCenter().Y), destroyX);
     }
 }

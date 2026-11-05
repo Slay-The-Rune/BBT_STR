@@ -115,8 +115,6 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuCeremonialBeastCryPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderSwingPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty0Async));
         Register(DanmakuRubyRaiderSwingPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty1Async));
-        Register(DanmakuRubyRaiderHeavySwingPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderHeavySwingPattern.RunDifficulty0Async));
-        Register(DanmakuRubyRaiderHeavySwingPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderHeavySwingPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderKillshotPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderKillshotPattern.RunDifficulty0Async));
         Register(DanmakuRubyRaiderKillshotPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderKillshotPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderBeatPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderBeatPattern.RunDifficulty0Async));

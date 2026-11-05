@@ -37,17 +37,23 @@ internal static class DanmakuRubyRaiderKillshotPattern
     /// 突进时长。代表路程 450px 时大约 <see cref="DanmakuRubyRaiderPace.KillshotDashModelSeconds"/> 秒。
     /// 上下限避免短距离收成一帧，也避免从很远的出生点拖太久。路程在这段时间里按 <see cref="DashSnap"/> 分配，不是匀速。
     /// </summary>
-    private const float DashSpeed = 714f;
+    private const float DashSpeed = 880f;
 
     private const float DashMinSeconds = 0.55f;
 
-    private const float DashMaxSeconds = 0.72f;
+    private const float DashMaxSeconds = 0.84f;
+
+    /// <summary>穿出战斗框后再冲这么远。贴边 12px 看不出刺穿。</summary>
+    private const float DashPastBox = 188f;
+
+    /// <summary>第二次刺击至少冲过原站位这么远，滑回来才有一段可见的距离。</summary>
+    private const float SlideRunway = 210f;
 
     /// <summary>
-    /// 骑士 Draw_0 是 <c>aetimer % 4 == 0</c>。突进只有大约 0.6 秒，按 4 帧一份沿路径只剩四五张，看起来像没有。
-    /// 每 2 帧一份，拖影才连得上。淡出、压暗和微滑写在残影自己的寿命里，不靠把间隔再拉开。
+    /// 骑士 Draw_0 是 <c>aetimer % 4 == 0</c>。突进大约 0.6～0.8 秒，按 4 帧一份沿路径只剩四五张，看起来像没有。
+    /// 每张残影都要实例化一整份刺客立绘，2 帧一份同时挂着十来份会掉帧；3 帧一份仍连得上，同屏约七份。
     /// </summary>
-    private const float GhostSpacingSeconds = 2f / 30f;
+    private const float GhostSpacingSeconds = 3f / 30f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, openDelay: DanmakuRubyRaiderPace.KillshotOpenSeconds);
@@ -60,6 +66,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         {
             var actor = AssassinActor.TryBind(enemy);
             actor.LiftAboveBox();
+            actor.RememberHome(bounds);
             try
             {
                 if (!await DanmakuRubyRaiderSession.Wait(enemy, field, openDelay))
@@ -71,7 +78,9 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (!await WaitAndFade(enemy, field, actor, PierceHoldSeconds))
                     return;
 
-                await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet);
+                if (await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet))
+                    actor.CarryPastHome(bounds);
+
                 await actor.SlideHome(SlideHomeSeconds, enemy, field);
             }
             finally
@@ -178,6 +187,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
         bullet.Consumed = true;
         actor.Place(fore);
         actor.LeaveAfterimage(direction);
+        actor.NoteDash(direction);
+        actor.TurnAround(fore);
         return true;
     }
 
@@ -241,7 +252,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
         var box = Expand(bounds, 24f);
         if (!TryClipSegment(box, origin, dir, out var hitBack, out var hitFore))
         {
-            var reach = box.Size.Length() + 48f;
+            var reach = box.Size.Length() + DashPastBox;
             back = origin - dir * 48f;
             fore = origin + dir * reach;
             return;
@@ -249,7 +260,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         var behind = origin - dir * 36f;
         back = (behind - origin).Dot(dir) < (hitBack - origin).Dot(dir) ? behind : hitBack;
-        fore = hitFore + dir * 12f;
+        fore = hitFore + dir * DashPastBox;
     }
 
     private static Rect2 Expand(Rect2 bounds, float margin) =>
@@ -301,10 +312,10 @@ internal static class DanmakuRubyRaiderKillshotPattern
             if (bounds.HasPoint(point))
                 seenInside = true;
             else if (seenInside)
-                return point + direction * 40f;
+                return point + direction * DashPastBox;
         }
 
-        return from + direction * (bounds.Size.Length() + 80f);
+        return from + direction * (bounds.Size.Length() + DashPastBox);
     }
 
     private sealed class AssassinActor
@@ -314,7 +325,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
         private readonly Node2D? _visuals;
         private readonly Node2D? _marker;
         private readonly Vector2 _home;
-        private readonly Vector2 _centerOffsetGlobal;
+        private readonly Vector2 _homeScale;
+        private readonly Vector2 _centerLocal;
+        private Vector2 _homeField;
+        private Vector2 _lastDash;
+        private bool _homeFieldReady;
         private readonly List<Ghost> _ghosts = [];
         private readonly List<ulong> _doomed = [];
         private readonly Callable _preDraw;
@@ -331,14 +346,16 @@ internal static class DanmakuRubyRaiderKillshotPattern
             Node2D? visuals,
             Node2D? marker,
             Vector2 home,
-            Vector2 centerOffsetGlobal)
+            Vector2 homeScale,
+            Vector2 centerLocal)
         {
             _creature = creature;
             _rig = rig;
             _visuals = visuals;
             _marker = marker;
             _home = home;
-            _centerOffsetGlobal = centerOffsetGlobal;
+            _homeScale = homeScale;
+            _centerLocal = centerLocal;
             _preDraw = Callable.From(OnPreDraw);
         }
 
@@ -355,23 +372,24 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
 
             var home = visuals != null && GodotObject.IsInstanceValid(visuals) ? visuals.Position : Vector2.Zero;
-            var offset = Vector2.Zero;
+            var homeScale = visuals != null && GodotObject.IsInstanceValid(visuals) ? visuals.Scale : Vector2.One;
+            var centerLocal = Vector2.Zero;
             if (visuals != null && GodotObject.IsInstanceValid(visuals))
             {
                 var centerGlobal = marker != null && GodotObject.IsInstanceValid(marker)
                     ? marker.GlobalPosition
                     : visuals.GlobalPosition;
-                offset = centerGlobal - visuals.GlobalPosition;
+                centerLocal = visuals.ToLocal(centerGlobal);
             }
 
-            return new AssassinActor(creature, rig, visuals, marker, home, offset);
+            return new AssassinActor(creature, rig, visuals, marker, home, homeScale, centerLocal);
         }
 
         internal Vector2 CenterField(Rect2 bounds)
         {
             if (_visuals != null && GodotObject.IsInstanceValid(_visuals))
             {
-                var global = _visuals.GlobalPosition + _centerOffsetGlobal;
+                var global = _visuals.ToGlobal(_centerLocal);
                 var field = DanmakuCoordBridge.TryGlobalToBulletField(global);
                 if (field is { } point)
                     return point;
@@ -398,8 +416,43 @@ internal static class DanmakuRubyRaiderKillshotPattern
             if (centerGlobal is not { } global)
                 return;
 
-            var visualGlobal = global - _centerOffsetGlobal;
+            var origin = _visuals.ToGlobal(Vector2.Zero);
+            var centerNow = _visuals.ToGlobal(_centerLocal);
+            var visualGlobal = global - (centerNow - origin);
             _visuals.Position = _creature.GetGlobalTransformWithCanvas().AffineInverse() * visualGlobal;
+        }
+
+        internal void RememberHome(Rect2 bounds)
+        {
+            _homeField = CenterField(bounds);
+            _homeFieldReady = true;
+        }
+
+        internal void NoteDash(Vector2 direction)
+        {
+            _lastDash = direction.LengthSquared() < 1e-6f ? Vector2.Left : direction.Normalized();
+        }
+
+        /// <summary>刺击停住后水平翻面，再把身体中心按回落点，避免绕轴镜像时跳开。</summary>
+        internal void TurnAround(Vector2 fieldPoint)
+        {
+            if (_visuals == null || !GodotObject.IsInstanceValid(_visuals))
+                return;
+
+            var scale = _visuals.Scale;
+            _visuals.Scale = new Vector2(-scale.X, scale.Y);
+            Place(fieldPoint);
+        }
+
+        /// <summary>落点还没冲过原站位时，沿这次刺击再送出去，滑回才有距离。</summary>
+        internal void CarryPastHome(Rect2 bounds)
+        {
+            if (!_homeFieldReady || _lastDash.LengthSquared() < 1e-6f)
+                return;
+
+            var along = (CenterField(bounds) - _homeField).Dot(_lastDash);
+            if (along < SlideRunway)
+                Place(_homeField + _lastDash * SlideRunway);
         }
 
         internal async Task SlideHome(float seconds, MonsterModel enemy, DanmakuBulletField field)
@@ -427,8 +480,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         internal void SnapHome()
         {
-            if (_visuals != null && GodotObject.IsInstanceValid(_visuals))
-                _visuals.Position = _home;
+            if (_visuals == null || !GodotObject.IsInstanceValid(_visuals))
+                return;
+
+            _visuals.Scale = _homeScale;
+            _visuals.Position = _home;
         }
 
         /// <summary>
@@ -537,6 +593,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return null;
             }
 
+            var copyId = copy.GetInstanceId();
             try
             {
                 copy.Name = "RubyAssassinAfterimage";
@@ -548,10 +605,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 copy.Visible = true;
                 if (copy.ClipChildren != CanvasItem.ClipChildrenMode.Disabled)
                     copy.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
-
-                var scene = NCombatRoom.Instance?.SceneContainer;
-                var meshesBefore = new HashSet<ulong>();
-                TryCollectSlotIds(scene, meshesBefore);
 
                 parent.AddChildSafely(copy);
                 var bodyIndex = _visuals.GetIndex();
@@ -594,36 +647,16 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 copy.GlobalPosition -= drift * GhostWakePixels;
                 HoldAboveBox();
                 PinAboveBox(copy);
-                PinTree(copy, 0);
-
-                var bornMeshes = new List<ulong>();
-                try
-                {
-                    var meshesAfter = new HashSet<ulong>();
-                    TryCollectSlotIds(scene, meshesAfter);
-                    foreach (var id in meshesAfter)
-                    {
-                        if (meshesBefore.Contains(id))
-                            continue;
-
-                        var obj = GodotObject.InstanceFromId(id);
-                        if (obj is not Node meshNode || IsLivePortrait(meshNode))
-                            continue;
-
-                        bornMeshes.Add(id);
-                    }
-                }
-                catch (Exception)
-                {
-                    // 对不上新网格也没关系，复制体下面的节点仍会在涂色时记下来。
-                }
-
-                return new Ghost(this, copy, drift, spine, skeleton, pose, SkeletonId(live), bornMeshes);
+                // 槽位网格是 SpineSprite 自己的子节点，跟着复制体走，不再整棵扫战斗场景去对新网格。
+                var ghost = new Ghost(this, copy, drift, spine, skeleton, pose, SkeletonId(live));
+                return ghost;
             }
             catch (Exception)
             {
-                if (GodotObject.IsInstanceValid(copy))
-                    copy.QueueFree();
+                // 包装一旦注销，IsInstanceValid(copy) 就是假的，原生节点却还在树上。
+                var native = GodotObject.InstanceFromId(copyId);
+                if (native is Node leaked && GodotObject.IsInstanceValid(leaked) && !leaked.IsQueuedForDeletion())
+                    leaked.QueueFree();
                 return null;
             }
         }
@@ -1354,6 +1387,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
             {
                 // 扫残留失败也不能挡住招式结束时的层级还原。
             }
+
         }
 
         /// <summary>真身立绘及其子节点。残影绝不能写标记、改透明度或释放到这里。</summary>
@@ -1543,37 +1577,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             }
         }
 
-        private static void TryCollectSlotIds(Node? node, HashSet<ulong> into)
-        {
-            if (node == null || !GodotObject.IsInstanceValid(node))
-                return;
-
-            try
-            {
-                CollectSlotIds(node, into, 0);
-            }
-            catch (Exception)
-            {
-                // 场景树扫不完就只跟踪复制根下面的网格。
-            }
-        }
-
-        private static void CollectSlotIds(Node node, HashSet<ulong> into, int depth)
-        {
-            if (depth > 14 || !GodotObject.IsInstanceValid(node))
-                return;
-
-            if (IsSlotDraw(node))
-                into.Add(node.GetInstanceId());
-
-            var children = node.GetChildren();
-            for (var i = 0; i < children.Count; i++)
-            {
-                if (GodotObject.IsInstanceValid(children[i]))
-                    CollectSlotIds(children[i], into, depth + 1);
-            }
-        }
-
         /// <summary>顶层节点不继承父级的位移和 modulate，残影会空在原来的画布上。</summary>
         private static void ClearTopLevel(Node node, int depth)
         {
@@ -1619,14 +1622,18 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return;
             }
 
-            try
+            // 根是 NCreatureVisuals。清掉它的 C# 脚本会注销正在用的包装，随后访问直接抛 ObjectDisposedException，QueueFree 被跳过，立绘留在场上。
+            if (depth > 0)
             {
-                if (node.GetScript().VariantType != Variant.Type.Nil)
-                    node.SetScript(new Variant());
-            }
-            catch (Exception)
-            {
-                // 清不掉脚本就靠下面停掉动画播放器。
+                try
+                {
+                    if (node.GetScript().VariantType != Variant.Type.Nil)
+                        node.SetScript(new Variant());
+                }
+                catch (Exception)
+                {
+                    // 清不掉脚本就靠下面停掉动画播放器。
+                }
             }
 
             foreach (var child in node.GetChildren())
@@ -1649,11 +1656,20 @@ internal static class DanmakuRubyRaiderKillshotPattern
             private readonly ulong _liveSkeletonId;
             private readonly ulong _bornMsec;
             private readonly List<ulong> _tracked = [];
+            private readonly HashSet<ulong> _trackedSet = [];
+
+            /// <summary>复制体里每张画布的 RID。树建好后不再变，每帧淡出只写这些，不再整棵走树。</summary>
+            private readonly List<Rid> _canvases = [];
+
             private float _fallbackAge;
             private ulong _lastFrame;
             private int _frames;
             private int _rebuilds;
             private bool _dead;
+            private bool _canvasesDirty = true;
+            private bool _settled;
+            private int _pinnedZ = int.MinValue;
+            private float _paintedAlpha = -1f;
 
             internal Ghost(
                 AssassinActor owner,
@@ -1662,8 +1678,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 Node? spine,
                 Variant skeleton,
                 SpinePose pose,
-                ulong liveSkeletonId,
-                List<ulong> bornMeshes)
+                ulong liveSkeletonId)
             {
                 _owner = owner;
                 _node = node;
@@ -1676,9 +1691,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 _baseScale = node.Scale;
                 _bornMsec = Time.GetTicksMsec();
                 _lastFrame = Engine.GetProcessFrames();
-                for (var i = 0; i < bornMeshes.Count; i++)
-                    Remember(bornMeshes[i]);
-
+                Pin();
                 Paint(GhostFadeAlpha(0f));
             }
 
@@ -1700,8 +1713,11 @@ internal static class DanmakuRubyRaiderKillshotPattern
                     return true;
                 }
 
-                if (delta > 0f)
+                if (delta > 0f && !_settled)
+                {
                     TryKeepMesh();
+                    TrySettle();
+                }
 
                 Place(age);
                 Pin();
@@ -1709,14 +1725,30 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 return false;
             }
 
+            /// <summary>层级只在框高变了或网格重建后重钉。每帧整棵钉一遍是掉帧的大头之一。</summary>
             internal void Pin()
             {
-                if (!GodotObject.IsInstanceValid(_node))
+                if (!GodotObject.IsInstanceValid(_node) || _pinnedZ == _owner._liftZ)
                     return;
 
-                if (_node is CanvasItem canvas)
-                    _owner.PinAboveBox(canvas);
+                _pinnedZ = _owner._liftZ;
+                _owner.PinAboveBox(_node);
                 _owner.PinTree(_node, 0);
+            }
+
+            /// <summary>
+            /// 姿势已冻住、骨架是自己的、画过几帧之后，停掉复制体的 Spine 处理。
+            /// 网格的绘制命令留在画布上，冻住的身体照样显示，不再每帧重算骨骼和顶点。
+            /// </summary>
+            private void TrySettle()
+            {
+                if (_frames < 3 || _spine == null || !GodotObject.IsInstanceValid(_spine) || _owner.IsLivePortrait(_spine))
+                    return;
+                if (!OwnsSkeleton(_spine, _liveSkeletonId))
+                    return;
+
+                _settled = true;
+                _spine.ProcessMode = Node.ProcessModeEnum.Disabled;
             }
 
             internal void Free()
@@ -1780,6 +1812,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (_spine is CanvasItem spineItem)
                     spineItem.Visible = true;
                 ClearTopLevel(_spine, 0);
+                _canvasesDirty = true;
+                _pinnedZ = int.MinValue;
             }
 
             private void Place(float age)
@@ -1806,24 +1840,34 @@ internal static class DanmakuRubyRaiderKillshotPattern
             private void Paint(float alpha)
             {
                 var tint = GhostTint(alpha);
-                PaintTree(_node, tint, 0);
-                for (var i = 0; i < _tracked.Count; i++)
+                if (_canvasesDirty)
                 {
-                    var obj = GodotObject.InstanceFromId(_tracked[i]);
-                    if (obj is not Node node || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
-                        continue;
-
-                    ApplySelfTint(node, tint);
+                    _canvasesDirty = false;
+                    _canvases.Clear();
+                    PaintTree(_node, tint, 0);
+                    _paintedAlpha = alpha;
+                    return;
                 }
+
+                // 同一帧里异步 Tick 和画前回调都会走到这里，透明度没变就不再写。
+                if (Mathf.IsEqualApprox(alpha, _paintedAlpha))
+                    return;
+
+                _paintedAlpha = alpha;
+                for (var i = 0; i < _canvases.Count; i++)
+                    RenderingServer.CanvasItemSetSelfModulate(_canvases[i], tint);
             }
 
+            /// <summary>建表那一次走整棵树：记下节点供释放，属性和 RID 都写一遍，并缓存 RID。</summary>
             private void PaintTree(Node node, Color tint, int depth)
             {
                 if (depth > 14 || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
                     return;
 
                 Remember(node.GetInstanceId());
-                ApplySelfTint(node, tint);
+                var rid = ApplySelfTint(node, tint);
+                if (rid.IsValid)
+                    _canvases.Add(rid);
                 var children = node.GetChildren();
                 for (var i = 0; i < children.Count; i++)
                 {
@@ -1832,7 +1876,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 }
             }
 
-            private static void ApplySelfTint(Node node, Color tint)
+            private static Rid ApplySelfTint(Node node, Color tint)
             {
                 try
                 {
@@ -1849,34 +1893,31 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 try
                 {
                     if (!node.HasMethod("get_canvas_item"))
-                        return;
+                        return default;
 
                     var rid = node.Call("get_canvas_item").AsRid();
                     if (rid.IsValid)
                         RenderingServer.CanvasItemSetSelfModulate(rid, tint);
+                    return rid;
                 }
                 catch (Exception)
                 {
                     // RID 写不进去时，上面的属性调用仍然算数。
+                    return default;
                 }
             }
 
             private void Remember(ulong id)
             {
-                if (id == 0)
+                if (id == 0 || _trackedSet.Contains(id))
                     return;
-
-                for (var i = 0; i < _tracked.Count; i++)
-                {
-                    if (_tracked[i] == id)
-                        return;
-                }
 
                 var obj = GodotObject.InstanceFromId(id);
                 if (obj is not Node node || !GodotObject.IsInstanceValid(node) || _owner.IsLivePortrait(node))
                     return;
 
                 _tracked.Add(id);
+                _trackedSet.Add(id);
                 try
                 {
                     node.SetMeta(GhostMeta, (long)id);

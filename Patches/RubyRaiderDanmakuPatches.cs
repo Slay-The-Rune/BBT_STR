@@ -6,6 +6,8 @@ using BBT_STR.Combat.Patterns;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
@@ -14,10 +16,10 @@ using MegaCrit.Sts2.Core.ValueProps;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 红宝石劫掠者弹幕化，对照佳轩原文：36 挥舞、37 大力挥舞、38 致命射击、39 殴打、40 装填、41 射击。
+/// 红宝石劫掠者弹幕化：36 挥舞（大力挥舞也用 36）、38 致命射击、39 殴打、40 装填、41 射击。id=37 已删除。
 /// id=36 的弹道是 <c>obj_axebullet</c>（向左初速、向右重力、每 3 帧 45°）。
 /// 默认红魂。不实现黄魂 / Big Shot。42 追踪、43 放狗仍待设计，不注册、不进弹场。
-/// 原版 <c>RubyRaidersNormal</c> 已从五种里抽三只且不重复，这里不改遭遇生成。怒吼结算后全局 d+1。
+/// 原版 <c>RubyRaidersNormal</c> 从五种里抽三只且不重复，抽法不改，只限制斧手不站第一格（见 <see cref="RubyRaidersFormationPatch"/>）。怒吼结算后全局 d+1。
 /// </summary>
 internal static class RubyRaiderDanmakuMoves
 {
@@ -62,8 +64,7 @@ internal static class RubyRaiderDanmakuMoves
         if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
 
-        __result = DanmakuPhase.RunAsync(() =>
-            DanmakuPatternResolver.RunForMoveAsync(__instance, DanmakuRubyRaiderHeavySwingPattern.PatternId, HeavySwingDamage));
+        __result = RunHeavySwing(__instance);
         return false;
     }
 
@@ -127,6 +128,11 @@ internal static class RubyRaiderDanmakuMoves
 
         await CreatureCmd.GainBlock(raider.Creature, SwingBlock, ValueProp.Move, null);
     }
+
+    /// <summary>大力挥舞仍是 12 点攻势，不给格挡。弹幕沿用挥舞（id=36），不走已删除的 id=37。</summary>
+    private static Task RunHeavySwing(AxeRubyRaider raider) =>
+        DanmakuPhase.RunAsync(() =>
+            DanmakuPatternResolver.RunForMoveAsync(raider, DanmakuRubyRaiderSwingPattern.PatternId, HeavySwingDamage));
 
     /// <summary>装填不进弹场。调试覆盖别的 id 时才开框；格挡在弹场（或空场）之后结算。</summary>
     private static async Task RunReload(CrossbowRubyRaider raider)
@@ -239,6 +245,25 @@ internal static class RubyRaiderDanmakuMoves
     }
 }
 
+/// <summary>
+/// 无槽位遭遇按列表顺序从左往右排，第 0 位离玩家最近。斧手站那里时斧子出生点贴着框，没法躲。
+/// 抽到斧手排第一就和第二格对调，斧手最近只到第二格。顺序是确定的，联机各端一致。
+/// </summary>
+[HarmonyPatch(typeof(RubyRaidersNormal), "GenerateMonsters")]
+internal static class RubyRaidersFormationPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(ref IReadOnlyList<(MonsterModel, string?)> __result)
+    {
+        if (__result.Count < 2 || __result[0].Item1 is not AxeRubyRaider)
+            return;
+
+        var reordered = new List<(MonsterModel, string?)>(__result);
+        (reordered[0], reordered[1]) = (reordered[1], reordered[0]);
+        __result = reordered;
+    }
+}
+
 [HarmonyPatch(typeof(AxeRubyRaider), "GenerateMoveStateMachine")]
 internal static class AxeRubyRaiderIntentPatch
 {
@@ -279,6 +304,9 @@ internal static class RubyRaiderIntentRewrite
 
     internal static void ApplyAxe(MonsterMoveStateMachine machine)
     {
+        MoveState? swing1 = null;
+        MoveState? swing2 = null;
+        MoveState? heavy = null;
         foreach (var (key, state) in machine.States)
         {
             if (state is not MoveState move)
@@ -286,10 +314,28 @@ internal static class RubyRaiderIntentRewrite
 
             var id = key.ToUpperInvariant();
             if (id.Contains("BIG") || id.Contains("HEAVY"))
+            {
                 Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.HeavySwingDamage));
-            else if (id.Contains("SWING"))
-                Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.SwingDamage), new DefendIntent());
+                heavy = move;
+                continue;
+            }
+
+            if (!id.Contains("SWING"))
+                continue;
+
+            Set(move, new SingleAttackIntent(RubyRaiderDanmakuMoves.SwingDamage), new DefendIntent());
+            if (id.Contains('2'))
+                swing2 = move;
+            else
+                swing1 = move;
         }
+
+        if (swing1 == null || swing2 == null || heavy == null)
+            return;
+
+        swing1.FollowUpState = swing2;
+        swing2.FollowUpState = heavy;
+        heavy.FollowUpState = swing1;
     }
 
     internal static void ApplyAttack(MonsterMoveStateMachine machine, string token, int damage) =>

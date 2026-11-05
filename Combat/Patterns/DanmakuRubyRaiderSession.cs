@@ -6,6 +6,9 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>红宝石劫掠者弹场：开仿真、按未缩放帧等待、结束时收场。</summary>
 internal static class DanmakuRubyRaiderSession
 {
+    /// <summary>每段劫掠者弹幕开场给灵魂的无敌，防止出生在框边的弹一开场就打中。</summary>
+    internal const float TurnStartInvulnSeconds = 0.4f;
+
     internal static async Task Run(MonsterModel enemy, Func<DanmakuArena, DanmakuBulletField, Rect2, Task> body)
     {
         var arena = DanmakuArenaHost.Arena;
@@ -16,6 +19,7 @@ internal static class DanmakuRubyRaiderSession
         var bounds = arena.BulletCoordinateBounds;
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
+        DanmakuInvulnerability.GrantSouls(arena.Souls, TurnStartInvulnSeconds);
         try
         {
             await body(arena, field, bounds);

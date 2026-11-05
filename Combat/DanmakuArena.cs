@@ -404,6 +404,27 @@ internal sealed partial class DanmakuArena
     /// <summary>绿框边宽（半框切开时与默认框一致）。</summary>
     internal static float FrameBorderWidth => BorderWidth;
 
+    /// <summary>当前框边厚度（含补间覆盖和橙框）。</summary>
+    internal float CurrentFrameThickness => FrameThickness;
+
+    /// <summary>当前框边颜色，取框节点下第一块色块；没有就按默认绿框。</summary>
+    internal Color CurrentFrameColor
+    {
+        get
+        {
+            if (Node.GetNodeOrNull<Control>("Border") is { } border)
+            {
+                foreach (var child in border.GetChildren())
+                {
+                    if (child is ColorRect rect && rect.Visible)
+                        return rect.Color;
+                }
+            }
+
+            return GreenBorder;
+        }
+    }
+
     internal static float OrangeFrameBorderWidth => OrangeBorderThickness;
 
     internal static Color FrameGreen => GreenBorder;

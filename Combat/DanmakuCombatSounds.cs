@@ -50,6 +50,9 @@ internal static class DanmakuCombatSounds
 
     private const string ChargeShotFireFileName = "snd_chargeshot_fire.wav";
 
+    /// <summary>弩箭钉进战斗框。文件名里的逗号是素材原名，路径按普通文件名传。</summary>
+    private const string BoltStickFileName = "Hit,Metal,Arrow,Chainmail_5.mp3";
+
     private const string SlashFireworkFileName = "slash_firework.wav";
 
     private const string SmashBurstFileName = "burst.wav";
@@ -143,6 +146,8 @@ internal static class DanmakuCombatSounds
 
     private static string ChargeShotFirePath => Path.Combine(ModAudiosDir, "sounds", ChargeShotFireFileName);
 
+    private static string BoltStickPath => Path.Combine(ModAudiosDir, "sounds", BoltStickFileName);
+
     private static string SlashFireworkPath => Path.Combine(ModAudiosDir, "sounds", SlashFireworkFileName);
 
     private static string SmashBurstPath => Path.Combine(ModAudiosDir, "sounds", SmashBurstFileName);
@@ -176,6 +181,7 @@ internal static class DanmakuCombatSounds
         TryPreload(WideSlashLowPath, "wideslash_low");
         TryPreload(KnightBoxBreakPath, "knight_boxbreak");
         TryPreload(ChargeShotFirePath, "chargeshot_fire");
+        TryPreload(BoltStickPath, "bolt_stick");
         TryPreload(SlashFireworkPath, "slash_firework");
         TryPreload(SmashBurstPath, "smash_burst");
         TryPreload(SmashRumblePath, "smash_rumble");
@@ -252,6 +258,9 @@ internal static class DanmakuCombatSounds
 
     /// <summary>DR <c>snd_chargeshot_fire</c>：齿弹喷出。</summary>
     internal static void PlayChargeShotFire() => PlaySound(ChargeShotFirePath);
+
+    /// <summary>弩箭钉进战斗框。</summary>
+    internal static void PlayBoltStick() => PlaySound(BoltStickPath);
 
     internal static void PlaySlashFirework() => PlaySound(SlashFireworkPath);
 

@@ -82,12 +82,19 @@ internal sealed class DanmakuBulletField
         }
     }
 
-    internal void CollectDebugHitboxes(Action<Rect2> add)
+    internal void CollectDebugHitboxes(Action<Rect2> add, Action<Vector2, Vector2, float>? addOriented = null)
     {
         foreach (var (data, _) in _entries)
         {
             if (data.Consumed)
                 continue;
+
+            if (addOriented != null
+                && DanmakuRubyRaiderBullets.TryGetOrientedHitbox(data, out var center, out var size, out var rotation))
+            {
+                addOriented(center, size, rotation);
+                continue;
+            }
 
             data.CollectDebugHitboxes(add);
         }

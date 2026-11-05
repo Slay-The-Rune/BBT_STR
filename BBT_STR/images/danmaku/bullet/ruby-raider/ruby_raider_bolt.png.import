@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bruboltarrow1"
-path="res://.godot/imported/ruby_raider_bolt.png-b7c8d9e0f1029384a5b6c7d8e9f0a1b2.ctex"
+path="res://.godot/imported/ruby_raider_bolt.png-e8ac562e703b16ee7bf878d4e4fdfd7a.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://BBT_STR/images/danmaku/bullet/ruby-raider/ruby_raider_bolt.png"
-dest_files=["res://.godot/imported/ruby_raider_bolt.png-b7c8d9e0f1029384a5b6c7d8e9f0a1b2.ctex"]
+dest_files=["res://.godot/imported/ruby_raider_bolt.png-e8ac562e703b16ee7bf878d4e4fdfd7a.ctex"]
 
 [params]
 

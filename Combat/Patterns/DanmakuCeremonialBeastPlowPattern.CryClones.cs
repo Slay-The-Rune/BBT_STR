@@ -12,8 +12,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// id=62 difficulty 1. Same roar, whiten, half-scale slide, rest alpha, fog, and bone
     /// hitboxes as id=61 difficulty 3+. The real body stays at that half scale. Five extra
     /// phantoms (six total) sit on a regular hex around it. Six short flashes, then charges.
-    /// A dash into a body uses the difficulty 3+ parry. A clean exit past the box throws two
-    /// immediate-seek death stars from behind the real body, same anchor as difficulty 4+.
+    /// A dash into a body uses the difficulty 3+ parry. Every charge, parried or a clean exit
+    /// past the box, throws two immediate-seek death stars from behind the real body, same
+    /// anchor as difficulty 4+. A parry sends them once the hitstop and repel are over.
     /// </summary>
     internal static Task RunCryCloneFieldAsync(MonsterModel enemy, int starDamage) =>
         RunPhantomAsync(enemy, feintFinale: false, starDamage: starDamage, cryClones: true);
@@ -341,10 +342,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             BeginReturnHome(thenWindup: false);
         }
 
-        /// <summary>
-        /// A clean exit keeps trying the two rear stars until they exist.
-        /// A parry leaves the want-stars flag clear, so this does nothing.
-        /// </summary>
+        /// <summary>Keeps trying the two rear stars until they exist, after a clean exit or a parry.</summary>
         private void TickCryReturnStars()
         {
             if (_cryWantStars && !_cryStarsSent)
@@ -366,6 +364,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             {
                 _x += FirstContactBackoff(heart, step);
                 PlaceAll();
+                _cryWantStars = true;
                 BeginParry(ContactPoint(heart), DanmakuOrangeSoulGameplay.DashPushDr);
                 return true;
             }
@@ -381,6 +380,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             aborted.PlayStand();
             PlaceAll();
             Log($"cry clash idle phantom={CryIndex(idle)} aborted={CryIndex(aborted)}");
+            _cryWantStars = true;
             BeginParry(ContactPoint(heart), DanmakuOrangeSoulGameplay.DashPushDr);
             return true;
         }
