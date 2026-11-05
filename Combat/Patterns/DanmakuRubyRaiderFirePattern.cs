@@ -63,6 +63,9 @@ internal static class DanmakuRubyRaiderFirePattern
                         stuckAt = soul;
                         aim?.Tick(soul, dt, Mathf.Clamp(elapsed / DanmakuRubyRaiderPace.FireAimSeconds, 0f, 1f));
                     }
+
+                    if (DanmakuRubyRaiderSession.Alive(enemy, field))
+                        aim?.Release();
                 }
                 finally
                 {
