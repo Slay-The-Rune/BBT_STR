@@ -55,7 +55,7 @@ internal static class SkulkingColonyZoomMoveDanmakuPatch
         var invocations = counter.Value;
         counter.Value = invocations + 1;
 
-        // 招式 A（首次 Zoom）→ id=3；招式 B（第二次 Zoom）暂走原版，待 id=4。
+        // 招式 A（首次 Zoom）→ id=3 空占位（立刻结束；没有 ColonShatter）。招式 B（第二次 Zoom）暂走原版，待 id=4。
         if (invocations % 2 != 0)
             return true;
 

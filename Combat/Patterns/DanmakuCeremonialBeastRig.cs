@@ -152,7 +152,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private bool _suppressLiftQueue;
 
     #region BeastFailDiag
-    // 临时探针的声明。实现在 DanmakuCeremonialBeastRig.FailDiag.cs。
+    // 临时探针的声明。实现在 DanmakuCeremonialBeastRig.FailDiag.cs，默认关闭（BeastFailDiagEnabled = false）。
     // 删掉那个文件后，这些没有实现的 partial 方法会连同下面的调用一起被编译器去掉；声明留着即可。
     partial void BeastFailDiag(string where);
 
