@@ -19,14 +19,17 @@ namespace BBT_STR.Patches;
 
 /// <summary>
 /// 原版仪式兽弹幕化。伤害：横冲直撞 12、踩踏 9、碾碎 11，进入 DeadlyEnemies 各 +2。
-/// 横冲直撞走 id=61，结束后照原版 +2 力量。野兽咆哮走 id=62。63–64 没登记时走原版招式。
-/// 强化计数只算横冲直撞和碾碎这两个带强化意图的招式。
+/// 横冲直撞走 id=61，结束后照原版 +2 力量。野兽咆哮是指定式 (62, 0)。63–64 没登记时走原版招式。
+/// 强化计数只给横冲直撞选档。咆哮不读这个计数，也不把强化意图映射成 62 的难度。
 /// </summary>
 internal static class CeremonialBeastDanmakuMoves
 {
     internal const int PlowPatternId = DanmakuCeremonialBeastPlowPattern.PatternId;
 
     internal const int BeastCryPatternId = DanmakuCeremonialBeastCryPattern.PatternId;
+
+    /// <summary>正常遭遇写死的咆哮档。<c>dm</c> 可以换档，强化计数不能换。</summary>
+    private const int AssignedCryDifficulty = 0;
 
     /// <summary>星星接触伤害，和意图上的 SingleAttackIntent(8) 是同一个字面量。结算不再打第二下。</summary>
     internal const int BeastCryStarDamage = DanmakuCeremonialBeastCryPattern.StarContactDamage;
@@ -81,7 +84,8 @@ internal static class CeremonialBeastDanmakuMoves
         DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(beast, patternId, damage));
 
     /// <summary>
-    /// 野兽咆哮：橙魂 62 d=0。中带六站接触打 8；边框星是装饰，咆哮和特写不扣血。
+    /// 野兽咆哮：正常遭遇指定橙魂 (62, 0)。<c>dm</c> 覆盖优先且不钳制。
+    /// 中带六站接触打 8；边框星是装饰，咆哮和特写不扣血。
     /// 结算只上 1 层耳鸣，不再打第二下 8。
     /// </summary>
     internal static async Task RunCry(CeremonialBeast beast, IReadOnlyList<Creature> targets)
@@ -94,8 +98,7 @@ internal static class CeremonialBeastDanmakuMoves
         DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
         try
         {
-            await DanmakuPhase.RunAsync(() =>
-                DanmakuPatternResolver.RunForMoveAsync(beast, BeastCryPatternId, BeastCryStarDamage));
+            await DanmakuPhase.RunAsync(() => RunAssignedCry(beast));
         }
         finally
         {
@@ -112,6 +115,23 @@ internal static class CeremonialBeastDanmakuMoves
             1m,
             beast.Creature,
             null);
+    }
+
+    /// <summary>
+    /// 指定式咆哮。必须在 <see cref="DanmakuPhase"/> 进入之后调用，那时 <c>dm</c> 已从 pending 移交。
+    /// 有覆盖就原样执行，不经过 <see cref="DanmakuPatternResolver.ComputeEffectiveDifficulty"/>。
+    /// 没有覆盖就固定 <see cref="AssignedCryDifficulty"/>，不读 <see cref="DanmakuStrengthenCounter"/>。
+    /// </summary>
+    private static Task RunAssignedCry(CeremonialBeast beast)
+    {
+        if (DanmakuDebugOverride.TryTakeConsumed(out var overrideId, out var overrideDifficulty))
+        {
+            var runner = DanmakuPatternResolver.ResolveRunner(overrideId, overrideDifficulty);
+            return runner(beast, BeastCryStarDamage);
+        }
+
+        var assigned = DanmakuPatternResolver.ResolveRunner(BeastCryPatternId, AssignedCryDifficulty);
+        return assigned(beast, BeastCryStarDamage);
     }
 
     private static void PrepareOpening(CeremonialBeast beast)
