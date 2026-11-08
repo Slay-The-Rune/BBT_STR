@@ -4,22 +4,22 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=45</c> <c>d=0</c> 重击。红蛇皮双藤贴着灵魂高度水平射出，没有仰俯。
-/// 预警到发射约 0.5 秒。一共四发，每发单独预警，上一发离场后再发下一发。
-/// 规格 tip <c>3769a39b741a317559859b104e7100a2eeb189e7</c> 只写了一侧水平藤；
-/// 实测单发色块被判敷衍，这里改成四发可读的双藤。
+/// <c>id=45</c> <c>d=0</c> 重击。同时从左框边和右框边各钉一根活塞藤：
+/// 先压成弹簧发抖预警 0.5 秒，然后一下弹出去，再带回弹收回边里（见 <see cref="DanmakuSlitheringStranglerPiston"/>）。
+/// 一根锁在灵魂当前高度，另一根错开一条缝，两条横带之间站得下。高度在这一组出现那一刻锁定，不跟灵魂。
+/// 这样一组左右一对，一共 5 组、10 根。上一组收回后再出下一组。
 /// </summary>
 internal static class DanmakuSlitheringStranglerThwackPattern
 {
     internal const int PatternId = 45;
 
-    /// <summary>预警出现到弹体射出的间隔。</summary>
-    internal const float WarningToShotSeconds = 0.5f;
+    internal const int GroupCount = 5;
 
-    internal const int ShotCount = 4;
+    /// <summary>两根的高度至少差这么多，中间留一条能站住的缝。</summary>
+    private const float LaneGapPx = 110f;
 
-    /// <summary>上一发离开框之后，再空一拍才出下一发的预警。</summary>
-    private const float BetweenShotsSeconds = 0.38f;
+    /// <summary>上一组缩回边里之后，再空这么久才钉下一组。</summary>
+    private const float BetweenGroupsSeconds = 0.28f;
 
     internal static async Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet)
     {
@@ -34,21 +34,26 @@ internal static class DanmakuSlitheringStranglerThwackPattern
         try
         {
             DanmakuSlitheringStrangler.PlayAttack(enemy, "Attack");
-            var anchor = DanmakuRubyRaiderAnchors.TryCenterField(enemy);
-            var fromRight = anchor is { } at && at.X > bounds.GetCenter().X;
             var damage = Math.Max(0, damagePerBullet);
-            for (var shot = 0; shot < ShotCount; shot++)
+            var margin = DanmakuSlitheringStranglerPiston.HitHalfHeight + 6f;
+            for (var group = 0; group < GroupCount; group++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
 
-                var right = shot % 2 == 0 ? fromRight : !fromRight;
-                if (!await FireOneAsync(field, bounds, enemy, damage, right))
+                var soulY = LockedSoulY(bounds, margin);
+                var otherY = OtherLaneY(bounds, soulY, margin);
+                var leftOnSoul = Random.Shared.Next(2) == 0;
+                var left = DanmakuSlitheringStranglerPiston.Create(bounds, fromLeft: true, leftOnSoul ? soulY : otherY, damage);
+                var right = DanmakuSlitheringStranglerPiston.Create(bounds, fromLeft: false, leftOnSoul ? otherY : soulY, damage);
+                DanmakuCombatSounds.PlayAlert();
+                if (field.Spawn(left, enemy) == null || field.Spawn(right, enemy) == null)
                     return;
 
-                if (shot + 1 < ShotCount)
-                    await WaitSecondsAsync(field, BetweenShotsSeconds);
+                await WaitUntilGoneAsync(field, left, right, DanmakuSlitheringStranglerPiston.TotalSeconds + 0.5f);
+                if (group + 1 < GroupCount)
+                    await WaitSecondsAsync(field, BetweenGroupsSeconds);
             }
         }
         finally
@@ -58,47 +63,30 @@ internal static class DanmakuSlitheringStranglerThwackPattern
         }
     }
 
-    private static async Task<bool> FireOneAsync(
-        DanmakuBulletField field,
-        Rect2 bounds,
-        MonsterModel enemy,
-        int damage,
-        bool fromRight)
+    /// <summary>另一根尽量放在灵魂高度下方一条缝；底下不够就改到上面。</summary>
+    private static float OtherLaneY(Rect2 bounds, float soulY, float margin)
     {
-        var size = DanmakuSlitheringStranglerBullets.ThwackSize;
-        var y = LockedSoulY(bounds, size.Y * 0.5f);
-        await DanmakuTrajectoryWarning.PlayInArenaAsync(
-            DanmakuTrajectoryWarning.HorizontalLine(y, bounds, WarningToShotSeconds));
+        var min = bounds.Position.Y + margin;
+        var max = bounds.End.Y - margin;
+        var below = soulY + LaneGapPx;
+        if (below <= max)
+            return below;
 
-        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return false;
+        var above = soulY - LaneGapPx;
+        if (above >= min)
+            return above;
 
-        var topLeft = new Vector2(
-            fromRight ? bounds.End.X + 6f : bounds.Position.X - size.X - 6f,
-            y - size.Y * 0.5f);
-        var speed = Math.Max(1f, bounds.Size.X) / DanmakuSlitheringStranglerBullets.ThwackCrossSeconds;
-        var velocity = new Vector2(fromRight ? -speed : speed, 0f);
-        DanmakuCombatSounds.PlayWideSlashLow(0.7f);
-        var shot = DanmakuSlitheringStranglerBullets.CreateThwack(topLeft, velocity, damage);
-        if (field.Spawn(shot, enemy) == null)
-            return false;
-
-        var clear = DanmakuSlitheringStranglerBullets.ThwackCrossSeconds
-            * (1f + size.X / Math.Max(1f, bounds.Size.X))
-            + 0.22f;
-        await WaitUntilGoneAsync(field, shot, clear);
-        return IsFieldActive(field);
+        return soulY > bounds.GetCenter().Y ? min : max;
     }
 
-    private static float LockedSoulY(Rect2 bounds, float halfHeight)
+    private static float LockedSoulY(Rect2 bounds, float margin)
     {
-        var soul = DanmakuArenaHost.Arena?.LocalSoul;
+        var soul = DanmakuSlitheringStrangler.PickChaseSoul();
         var y = soul != null && GodotObject.IsInstanceValid(soul.Node)
             ? soul.GetTrailSampleCenter().Y
             : bounds.GetCenter().Y;
-        var min = bounds.Position.Y + halfHeight;
-        var max = bounds.End.Y - halfHeight;
+        var min = bounds.Position.Y + margin;
+        var max = bounds.End.Y - margin;
         if (max < min)
             return bounds.GetCenter().Y;
 
@@ -118,7 +106,11 @@ internal static class DanmakuSlitheringStranglerThwackPattern
         }
     }
 
-    private static async Task WaitUntilGoneAsync(DanmakuBulletField field, DanmakuBullet shot, float timeout)
+    private static async Task WaitUntilGoneAsync(
+        DanmakuBulletField field,
+        DanmakuBullet left,
+        DanmakuBullet right,
+        float timeout)
     {
         var elapsed = 0f;
         while (elapsed < timeout)
@@ -127,7 +119,7 @@ internal static class DanmakuSlitheringStranglerThwackPattern
             if (!IsFieldActive(field))
                 return;
 
-            if (!field.AnyUnconsumed(bullet => ReferenceEquals(bullet, shot)))
+            if (!field.AnyUnconsumed(bullet => ReferenceEquals(bullet, left) || ReferenceEquals(bullet, right)))
                 return;
 
             elapsed += await DanmakuFrameWait.NextDeltaAsync();

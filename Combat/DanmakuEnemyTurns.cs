@@ -16,6 +16,8 @@ internal static class DanmakuEnemyTurns
 
     internal static void Leave(Creature creature) => Active.Remove(creature);
 
+    internal static bool InProgress(Creature creature) => Active.Contains(creature);
+
     internal static bool OthersInProgress(Creature self)
     {
         foreach (var creature in Active)

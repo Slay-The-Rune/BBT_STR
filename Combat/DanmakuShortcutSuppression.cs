@@ -41,7 +41,8 @@ internal static class DanmakuShortcutSuppression
         if (CombatManager.Instance?.IsInProgress != true)
             return false;
 
-        return _depth > 0 || Time.GetTicksMsec() < _holdUntilMsec;
+        // 招式交回去以后框里还可能留着弹，框没收完之前方向键仍归灵魂。
+        return _depth > 0 || Time.GetTicksMsec() < _holdUntilMsec || !DanmakuPhase.IsSettled;
     }
 
     internal static bool IsSoulMovementKey(Key key) =>

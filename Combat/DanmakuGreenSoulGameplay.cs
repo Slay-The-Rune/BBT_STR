@@ -257,9 +257,11 @@ internal static class DanmakuGreenSoulGameplay
             DanmakuRubyRaiderBullets.FistTypeId => false,
             DanmakuRubyRaiderBullets.DashTypeId => false,
             DanmakuSlimeTackleBullet.TypeId => false,
+            DanmakuSlimeTwigBullet.TypeId => false,
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.CanGreenBlock(bullet),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => false,
             DanmakuSlitheringStranglerBullets.TailTypeId => false,
+            DanmakuSlitheringStranglerPiston.TypeId => false,
             _ => true,
         };
 

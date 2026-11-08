@@ -278,6 +278,45 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         runtime.ChaseTarget = chaseTarget;
     }
 
+    /// <summary>
+    /// 改这一根的节奏：预瞄多久、什么时候锁定、伸多快、停多久、最远伸到哪。
+    /// 锁定以后预瞄线定住不动，玩家看着线躲；伸出时不再追。
+    /// </summary>
+    internal static void ConfigureTiming(
+        DanmakuBullet bullet,
+        float telegraphSeconds,
+        float chaseLockAfterSeconds,
+        float growSeconds,
+        float holdSeconds,
+        float maxReachPx,
+        bool lead)
+    {
+        if (bullet.GraspingVinesRuntime is not { } runtime)
+            return;
+
+        runtime.TelegraphSeconds = telegraphSeconds;
+        runtime.ChaseLockAfterSeconds = chaseLockAfterSeconds;
+        runtime.GrowSeconds = growSeconds;
+        runtime.HoldSeconds = holdSeconds;
+        runtime.MaxReachPx = maxReachPx;
+        runtime.ChaseLead = lead;
+        runtime.Aim = LimitReach(runtime, runtime.Aim);
+        BuildControls(runtime.Anchor, runtime.Aim, runtime.Inward, runtime.Bulge, out var controlA, out var controlB);
+        runtime.ControlA = controlA;
+        runtime.ControlB = controlB;
+        FillBase(runtime);
+    }
+
+    private static Vector2 LimitReach(DanmakuVineShamblerGraspingVinesRuntime runtime, Vector2 aim)
+    {
+        var max = runtime.MaxReachPx;
+        if (max <= 0f)
+            return aim;
+
+        var span = aim - runtime.Anchor;
+        return span.LengthSquared() > max * max ? runtime.Anchor + span.Normalized() * max : aim;
+    }
+
     internal static bool CanGraze(DanmakuBullet bullet) => IsHot(bullet);
 
     internal static bool IsHot(DanmakuBullet bullet) =>
@@ -305,16 +344,16 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         switch (runtime.Phase)
         {
             case DanmakuGraspingVinePhase.Telegraph
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds:
+                when runtime.PhaseElapsed >= runtime.TelegraphSeconds:
                 Enter(runtime, DanmakuGraspingVinePhase.Grow);
                 DanmakuCombatSounds.PlayScratch();
                 break;
             case DanmakuGraspingVinePhase.Grow
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.GrowSeconds:
+                when runtime.PhaseElapsed >= runtime.GrowSeconds:
                 Enter(runtime, DanmakuGraspingVinePhase.Hold);
                 break;
             case DanmakuGraspingVinePhase.Hold
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.HoldSeconds:
+                when runtime.PhaseElapsed >= runtime.HoldSeconds:
                 RebuildDrawn(runtime);
                 SpawnDebris(runtime);
                 DanmakuCombatSounds.PlayColonFragmentDrop();
@@ -370,9 +409,9 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         ApplyLine(visual.Shadow, runtime.Drawn, runtime.DrawnCount, showBody);
         if (runtime.Braid)
         {
-            visual.Body.Width = runtime.SnakeSkin ? 10.5f : 6.5f;
-            visual.Mate.Width = runtime.SnakeSkin ? 9.5f : 6.5f;
-            visual.Glow.Width = runtime.SnakeSkin ? 24f : 14f;
+            visual.Body.Width = runtime.SnakeSkin ? 8f : 6.5f;
+            visual.Mate.Width = runtime.SnakeSkin ? 7.5f : 6.5f;
+            visual.Glow.Width = runtime.SnakeSkin ? 16f : 14f;
             ApplyBraidStrand(visual.Body, runtime, 1f, showBody);
             ApplyBraidStrand(visual.Mate, runtime, -1f, showBody);
             visual.Highlight.Visible = false;
@@ -614,7 +653,7 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         runtime.Phase switch
         {
             DanmakuGraspingVinePhase.Grow => EaseOutCubic(
-                runtime.PhaseElapsed / DanmakuVineShamblerGraspingVinesConstants.GrowSeconds),
+                runtime.PhaseElapsed / runtime.GrowSeconds),
             DanmakuGraspingVinePhase.Hold => 1f,
             DanmakuGraspingVinePhase.Snap => 1f - EaseInCubic(
                 runtime.PhaseElapsed / DanmakuVineShamblerGraspingVinesConstants.SnapSeconds),
@@ -671,6 +710,12 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             || runtime.Phase is not (DanmakuGraspingVinePhase.Telegraph or DanmakuGraspingVinePhase.Grow))
             return;
 
+        var sinceTelegraph = runtime.Phase == DanmakuGraspingVinePhase.Telegraph
+            ? runtime.PhaseElapsed
+            : runtime.TelegraphSeconds + runtime.PhaseElapsed;
+        if (sinceTelegraph >= runtime.ChaseLockAfterSeconds)
+            return;
+
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
             return;
@@ -682,7 +727,8 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             return;
 
         var bounds = arena.BulletCoordinateBounds;
-        var aim = EnsureReach(bounds, runtime.Anchor, runtime.Inward, LeadAim(bounds, soul));
+        var target = runtime.ChaseLead ? LeadAim(bounds, soul) : ClampToPlayfield(soul.GetTrailSampleCenter(), bounds);
+        var aim = LimitReach(runtime, EnsureReach(bounds, runtime.Anchor, runtime.Inward, target));
         runtime.Aim = aim;
         BuildControls(runtime.Anchor, aim, runtime.Inward, runtime.Bulge, out var controlA, out var controlB);
         runtime.ControlA = controlA;
@@ -988,7 +1034,7 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             return;
 
         var turns = runtime.SnakeSkin ? 2.6f : 2.2f;
-        var amplitude = runtime.SnakeSkin ? 9f : 7.5f;
+        var amplitude = runtime.SnakeSkin ? 6.5f : 7.5f;
         var spin = runtime.SnakeSkin ? 3.1f : 5.2f;
         var copy = new Vector2[count];
         var last = count - 1;
@@ -1429,6 +1475,21 @@ internal sealed class DanmakuVineShamblerGraspingVinesRuntime
 
     /// <summary>这根藤追的那一个灵魂。空了就追本地灵魂。</summary>
     internal DanmakuSoul? ChaseTarget { get; set; }
+
+    internal float TelegraphSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds;
+
+    internal float GrowSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.GrowSeconds;
+
+    internal float HoldSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.HoldSeconds;
+
+    /// <summary>预瞄开始后过了这么久就锁住，不再追。默认一直追到伸满。</summary>
+    internal float ChaseLockAfterSeconds { get; set; } = float.MaxValue;
+
+    /// <summary>追的时候按灵魂跑的方向预判一截。关掉就瞄灵魂此刻的位置。</summary>
+    internal bool ChaseLead { get; set; } = true;
+
+    /// <summary>藤尖离根最远这么远。0 表示不限。</summary>
+    internal float MaxReachPx { get; set; }
 
     internal float WobblePhase { get; init; }
 

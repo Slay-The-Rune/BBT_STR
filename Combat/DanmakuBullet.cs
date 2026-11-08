@@ -115,6 +115,9 @@ internal sealed class DanmakuBullet
     /// <summary>叶史莱姆黏液团 / 痕迹专用运行时。</summary>
     internal DanmakuSlimeGoopRuntime? SlimeGoopRuntime { get; init; }
 
+    /// <summary>枝中史莱姆戳刺枝条判定。</summary>
+    internal DanmakuSlimeTwigRuntime? SlimeTwigRuntime { get; init; }
+
     /// <summary>藤蔓蹒跚者紧绕藤蔓专用运行时。</summary>
     internal DanmakuVineShamblerGraspingVinesRuntime? GraspingVinesRuntime { get; init; }
 
@@ -139,12 +142,16 @@ internal sealed class DanmakuBullet
     /// <summary>蛇行扼杀者甩动尾巴。</summary>
     internal DanmakuSlitheringStranglerRuntime? SlitheringStranglerRuntime { get; init; }
 
+    /// <summary>蛇行扼杀者重击的活塞藤。</summary>
+    internal DanmakuStranglerPistonRuntime? StranglerPistonRuntime { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.GetHitbox(this),
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.GetHitbox(this),
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.GetHitbox(this),
+            DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.GetHitbox(this),
             DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.GetHitbox(this),
             DanmakuAcidGoopBullet.TypeId => DanmakuAcidGoopBullet.GetHitbox(this),
             DanmakuEffigyZSleepBullet.TypeId => DanmakuEffigyZSleepBullet.GetHitbox(this),

@@ -22,6 +22,9 @@ internal static class DanmakuSnakeSkin
 
     internal static readonly Color Shadow = new(0.07f, 0.01f, 0.02f, 0.9f);
 
+    /// <summary>甩动蛇尾的描边。原来用 <see cref="Shadow"/> 的近黑粗边，尾巴整条看着是黑的。</summary>
+    internal static readonly Color TailOutline = new(0.42f, 0.05f, 0.06f, 0.55f);
+
     internal static readonly Color Telegraph = new(1f, 0.38f, 0.28f, 1f);
 
     internal static readonly Color Flash = new(1f, 0.86f, 0.74f, 1f);
@@ -39,6 +42,8 @@ internal static class DanmakuSnakeSkin
 
     private static Texture2D? _scales;
 
+    private static Texture2D? _brightScales;
+
     internal static Texture2D Scales
     {
         get
@@ -46,8 +51,24 @@ internal static class DanmakuSnakeSkin
             if (_scales != null && GodotObject.IsInstanceValid(_scales))
                 return _scales;
 
-            _scales = ImageTexture.CreateFromImage(BuildScaleImage());
+            _scales = ImageTexture.CreateFromImage(BuildScaleImage(bright: false));
             return _scales;
+        }
+    }
+
+    /// <summary>
+    /// 同一排鳞，整体提亮。原鳞大多是 0.3～0.5 的灰，乘上红色以后接近黑红；
+    /// 粗的蛇尾和活塞藤用这张，读起来是红的。
+    /// </summary>
+    internal static Texture2D BrightScales
+    {
+        get
+        {
+            if (_brightScales != null && GodotObject.IsInstanceValid(_brightScales))
+                return _brightScales;
+
+            _brightScales = ImageTexture.CreateFromImage(BuildScaleImage(bright: true));
+            return _brightScales;
         }
     }
 
@@ -55,7 +76,7 @@ internal static class DanmakuSnakeSkin
     /// 沿长度平铺的一排叠鳞。右缘盖住左鳞，中间一条浅腹，缝是暗边。
     /// 宽度是周期的整数倍，首尾相接。
     /// </summary>
-    private static Image BuildScaleImage()
+    private static Image BuildScaleImage(bool bright)
     {
         const int width = 56;
         const int height = 28;
@@ -107,6 +128,9 @@ internal static class DanmakuSnakeSkin
                         gray = Mathf.Clamp(gray, 0.12f, 0.98f);
                     }
                 }
+
+                if (bright)
+                    gray = 0.5f + 0.5f * gray;
 
                 image.SetPixel(x, y, new Color(gray, gray, gray, 1f));
             }

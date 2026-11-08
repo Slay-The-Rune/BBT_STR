@@ -23,6 +23,21 @@ internal sealed partial class DanmakuArena
     /// <summary>默认框体边长（像素）。</summary>
     internal const float ArenaSize = 360f;
 
+    /// <summary><c>SlimesWeak</c> / <c>SlimesNormal</c>：外框在加宽 33% 后再加宽 20%，加高 15%。</summary>
+    internal const float SlimeEncounterWidthScale = 1.33f * 1.2f;
+
+    internal const float SlimeEncounterHeightScale = 1.15f;
+
+    internal static Vector2 SlimeEncounterOuterSize =>
+        new(ArenaSize * SlimeEncounterWidthScale, ArenaSize * SlimeEncounterHeightScale);
+
+    /// <summary>
+    /// 加高后会被当成大框，自动下移从 <see cref="VerticalOffsetPx"/> 降到 <see cref="LargeArenaVerticalOffsetPx"/>。
+    /// 补回这个差值，框仍坐在原来的高度，只是上下各长出一半。
+    /// </summary>
+    internal static Vector2 SlimeEncounterLayoutOffset =>
+        new(0f, VerticalOffsetPx - LargeArenaVerticalOffsetPx);
+
     /// <summary>底部预留给手牌 / 能量球区域的高度。</summary>
     internal const float HandReservedBottomPx = 300f;
 
@@ -118,6 +133,23 @@ internal sealed partial class DanmakuArena
     /// 坐标可小于 0 或大于 Size，表示战斗框（可玩区）外；渲染不裁剪。
     /// </summary>
     internal Rect2 BulletCoordinateBounds => new(Vector2.Zero, _interior.Size);
+
+    /// <summary>
+    /// 按当前外框算出的可玩区。不读 <see cref="Interior"/> 的控件尺寸，避免场景里打包的 360 方框偏移没被改掉时还拿旧宽度贴墙。
+    /// </summary>
+    internal Rect2 PlayableBounds
+    {
+        get
+        {
+            var thickness = FrameThickness;
+            var insetX = _orangeFrame ? 0f : thickness;
+            return new Rect2(
+                Vector2.Zero,
+                new Vector2(
+                    Mathf.Max(1f, _outerWidth - insetX * 2f),
+                    Mathf.Max(1f, _outerHeight - thickness * 2f)));
+        }
+    }
 
     internal static DanmakuArena Create()
     {
@@ -585,8 +617,16 @@ internal sealed partial class DanmakuArena
 
         var thickness = FrameThickness;
         var insetX = _orangeFrame ? 0f : thickness;
-        _interior.Position = new Vector2(insetX, thickness);
-        _interior.Size = new Vector2(_outerWidth - insetX * 2f, _outerHeight - thickness * 2f);
+        var interiorSize = new Vector2(_outerWidth - insetX * 2f, _outerHeight - thickness * 2f);
+        // 锚点钉死在左上，再用偏移写出尺寸。只设 Size 时，场景里打包的 offset 有时会在下一帧把可玩区弹回 360 方框。
+        _interior.AnchorLeft = 0f;
+        _interior.AnchorTop = 0f;
+        _interior.AnchorRight = 0f;
+        _interior.AnchorBottom = 0f;
+        _interior.OffsetLeft = insetX;
+        _interior.OffsetTop = thickness;
+        _interior.OffsetRight = insetX + interiorSize.X;
+        _interior.OffsetBottom = thickness + interiorSize.Y;
         if (_orangeFrame)
         {
             if (Node.GetNodeOrNull<Control>("Border") is { } chrome)

@@ -126,6 +126,38 @@ internal static class DanmakuSlimeTackleBullet
         return TryLocalRectToField(visuals, GetBodyLocalRect(visuals), out fieldRect);
     }
 
+    /// <summary>
+    /// 整只立绘在场地里的包围盒（<c>Bounds</c> 控件）。身体判定只有它的一部分，拿判定贴墙会让画出的身子伸进框里。
+    /// </summary>
+    internal static bool TryGetVisualFieldRect(NCreatureVisuals? visuals, out Rect2 fieldRect)
+    {
+        fieldRect = default;
+        if (visuals == null || !GodotObject.IsInstanceValid(visuals) || !visuals.IsInsideTree())
+            return false;
+
+        var bounds = visuals.Bounds;
+        if (bounds == null || !GodotObject.IsInstanceValid(bounds))
+            return false;
+
+        var size = bounds.Size;
+        Rect2 local;
+        if (size.X >= 8f && size.Y >= 8f)
+        {
+            local = new Rect2(bounds.Position, size);
+        }
+        else
+        {
+            var width = bounds.OffsetRight - bounds.OffsetLeft;
+            var height = bounds.OffsetBottom - bounds.OffsetTop;
+            if (width < 8f || height < 8f)
+                return false;
+
+            local = new Rect2(bounds.OffsetLeft, bounds.OffsetTop, width, height);
+        }
+
+        return TryLocalRectToField(visuals, local, out fieldRect);
+    }
+
     internal static bool TryGetFeetFieldPoint(NCreatureVisuals? visuals, out Vector2 feetField)
     {
         feetField = default;

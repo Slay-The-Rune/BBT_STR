@@ -30,6 +30,8 @@ internal static class DanmakuCombatSounds
 
     private const string PhrogLandImpactFileName = "impact.wav";
 
+    private const string SlimeSplatFileName = "snd_splash.wav";
+
     private const string ColonFallFileName = "fall.wav";
 
     private const string ColonFragmentDropFileName = "stardrop.wav";
@@ -349,6 +351,10 @@ internal static class DanmakuCombatSounds
         PlaySound(ColonImpactPath, volumeMultiplier: volumeMultiplier);
 
     internal static void PlayPhrogLandImpact() => PlaySound(PhrogLandImpactPath);
+
+    /// <summary>黏液弹落地 / 分裂。小弹调高音调、压低音量。</summary>
+    internal static void PlaySlimeSplat(float volume, float pitch) =>
+        PlaySound(Path.Combine(ModAudiosDir, "sounds", SlimeSplatFileName), pitch, volume);
 
     /// <summary><c>colon_0</c> 垂直坠落期间播放；落底时 <see cref="StopColonFall"/>。</summary>
     internal static void PlayColonFall()

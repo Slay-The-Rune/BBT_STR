@@ -1,3 +1,4 @@
+using System.Threading;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -19,11 +20,66 @@ internal static class DanmakuSlitheringStrangler
     /// <summary>缠身。接触加的紧缠。</summary>
     internal const int ContactConstrict = 2;
 
-    /// <summary>缠身弹幕结束后，照旧挂上的紧缠。</summary>
+    /// <summary>原版招式结束时挂的紧缠。弹幕版不再送这 3 层，只留碰到藤的那 2 层。</summary>
     internal const decimal MoveConstrict = 3m;
 
     /// <summary>重击原版格挡。反射读不到招式自己的数时用这个。</summary>
     internal const int ThwackBlockFallback = 5;
+
+    private static int _attacks;
+
+    /// <summary>缠身、重击、甩动的弹幕还在播。中史莱姆据此把射击一轮接一轮打到这次攻击结束。</summary>
+    internal static bool IsAttacking => Volatile.Read(ref _attacks) > 0;
+
+    internal static AttackScope BeginAttack() => new(true);
+
+    internal readonly struct AttackScope : IDisposable
+    {
+        private readonly bool _active;
+
+        internal AttackScope(bool active)
+        {
+            _active = active;
+            if (active)
+                Interlocked.Increment(ref _attacks);
+        }
+
+        public void Dispose()
+        {
+            if (_active)
+                Interlocked.Decrement(ref _attacks);
+        }
+    }
+
+    /// <summary>
+    /// 这一轮里有一只扼杀者正要（或正在）甩动，而且要吊的就是 <paramref name="partner"/>。
+    /// 伙伴自己的招式比扼杀者拽它早一点开始，要在开头就知道，不能等真被拽起来。
+    /// </summary>
+    internal static bool WillHangThisTurn(Creature partner)
+    {
+        var state = partner.CombatState ?? CombatManager.Instance?.DebugOnlyGetState();
+        if (state == null)
+            return false;
+
+        foreach (var enemy in state.Enemies)
+        {
+            if (!enemy.IsAlive || enemy.Monster is not MegaCrit.Sts2.Core.Models.Monsters.SlitheringStrangler strangler)
+                continue;
+
+            if (!DanmakuEnemyTurns.InProgress(enemy))
+                continue;
+
+            var move = strangler.NextMove?.Id;
+            if (move is not ("LASH" or "LASH_RAND"))
+                continue;
+
+            var target = NearestLivingPartner(strangler, DanmakuRubyRaiderAnchors.TryCenterField(strangler));
+            if (ReferenceEquals(target, partner))
+                return true;
+        }
+
+        return false;
+    }
 
     internal static bool HasLivingPartner(MonsterModel self)
     {

@@ -428,22 +428,17 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuSlimeTwigBullet.TypeId)
+                continue;
+
             if (data.TypeId == DanmakuSlimeGoopBullet.TypeId)
             {
-                DanmakuSlimeGoopBullet.TickMotion(data, deltaF);
+                DanmakuSlimeGoopBullet.TickMotion(data, deltaF, fieldBounds);
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
                 if (DanmakuSlimeGoopBullet.ShouldSplit(data, fieldBounds))
                 {
                     DanmakuSlimeGoopBullet.SpawnSplitPieces(this, data, fieldBounds);
-                    data.Consumed = true;
-                    RemoveAt(i, bulletNode);
-                    continue;
-                }
-
-                if (DanmakuSlimeGoopBullet.ShouldFarSplit(data, fieldBounds))
-                {
-                    DanmakuSlimeGoopBullet.SpawnFarSplitPair(this, data, fieldBounds);
                     data.Consumed = true;
                     RemoveAt(i, bulletNode);
                     continue;
@@ -492,7 +487,12 @@ internal sealed class DanmakuBulletField
 
             if (data.TypeId == DanmakuJaxEnergyBallBullet.TypeId)
             {
-                DanmakuJaxEnergyBallBullet.TickMotion(data, deltaF);
+                if (DanmakuJaxEnergyBallBullet.TickMotion(data, deltaF, fieldBounds))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }
@@ -562,6 +562,18 @@ internal sealed class DanmakuBulletField
             if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
             {
                 if (DanmakuSlitheringStranglerBullets.Tick(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuSlitheringStranglerPiston.TypeId)
+            {
+                if (DanmakuSlitheringStranglerPiston.Tick(data, deltaF))
                 {
                     RemoveAt(i, bulletNode);
                     continue;
@@ -705,6 +717,11 @@ internal sealed class DanmakuBulletField
                 if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
                     continue;
             }
+            else if (data.TypeId == DanmakuSlimeTwigBullet.TypeId)
+            {
+                if (!DanmakuSlimeTwigBullet.TouchesSoul(data, soulHitbox))
+                    continue;
+            }
             else if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
             {
                 if (!DanmakuSlitheringStranglerBullets.TouchesSoul(data, soulHitbox))
@@ -812,6 +829,7 @@ internal sealed class DanmakuBulletField
                 DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
                 DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
+                DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesGraze(data, maskHitbox),
                 DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, maskHitbox),
                 DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),

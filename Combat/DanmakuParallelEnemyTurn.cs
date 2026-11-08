@@ -107,6 +107,7 @@ internal static class DanmakuParallelEnemyTurn
         }
 
         RunManager.Instance?.ChecksumTracker.GenerateChecksum("After enemy turn end", null);
+        await DanmakuPhase.WaitUntilClearAsync();
         await InvokeEndEnemyTurnAsync(combatManager, turnState);
     }
 

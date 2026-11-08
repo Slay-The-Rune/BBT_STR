@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -30,25 +32,26 @@ internal static class DanmakuJaxEnergyOrbPattern
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
 
+        var spawned = new List<DanmakuBullet>(2);
         try
         {
-            field.Spawn(
+            Track(spawned, field.Spawn(
                 DanmakuJaxEnergyBallBullet.Create(
                     bounds,
                     DanmakuJaxEnergyBallBullet.StartLeftRadians,
                     clockwise: true,
                     damagePerBullet),
-                enemy);
+                enemy));
 
             if (dual)
             {
-                field.Spawn(
+                Track(spawned, field.Spawn(
                     DanmakuJaxEnergyBallBullet.Create(
                         bounds,
                         DanmakuJaxEnergyBallBullet.StartRightRadians,
                         clockwise: false,
                         damagePerBullet),
-                    enemy);
+                    enemy));
             }
 
             var elapsed = 0f;
@@ -59,6 +62,13 @@ internal static class DanmakuJaxEnergyOrbPattern
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
 
+                if (OwnerIsHanging(enemy))
+                {
+                    foreach (var bullet in spawned)
+                        bullet.Consumed = true;
+                    return;
+                }
+
                 elapsed += await DanmakuFrameWait.NextDeltaAsync();
             }
         }
@@ -67,6 +77,19 @@ internal static class DanmakuJaxEnergyOrbPattern
             if (IsFieldActive(field))
                 field.EndSimulation();
         }
+    }
+
+    private static void Track(List<DanmakuBullet> spawned, DanmakuBullet? bullet)
+    {
+        if (bullet != null)
+            spawned.Add(bullet);
+    }
+
+    /// <summary>被甩动吊起来之后，公转那几颗让位给尾钩上的直线光球。</summary>
+    private static bool OwnerIsHanging(MonsterModel enemy)
+    {
+        var visuals = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.Visuals;
+        return DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals);
     }
 
     private static bool IsFieldActive(DanmakuBulletField field)

@@ -4,176 +4,234 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 蛇行扼杀者的重击双藤和甩动蛇尾。颜色走 <see cref="DanmakuSnakeSkin"/>，不借用绿色藤。
+/// 蛇行扼杀者甩动的蛇尾：根钉在战斗框上边框中点，像大摆锤一样往下垂着来回甩。
+/// 颜色走 <see cref="DanmakuSnakeSkin"/>。重击的活塞藤见 <see cref="DanmakuSlitheringStranglerPiston"/>。
+/// <para>
+/// 摆角按真单摆算（θ = 0 是正下方）：θ'' = −(g/L)·sinθ − c·θ' + 加力。
+/// 加力只在摆的方向上推，把摆的能量往这一趟的目标幅度上拉，所以每一趟幅度不一样，但始终是自然的单摆轨迹。
+/// </para>
 /// </summary>
 internal static class DanmakuSlitheringStranglerBullets
 {
-    internal const string ThwackTypeId = "strangler_thwack";
-
     internal const string TailTypeId = "strangler_tail";
 
-    /// <summary>前缘穿过框宽的时间。身子更长，整段离场还要再加上身长。</summary>
-    internal const float ThwackCrossSeconds = 0.48f;
+    /// <summary>尾巴从上边框垂下来的时间。伙伴在这一段里掉到尾钩上。</summary>
+    internal const float LowerSeconds = 0.8f;
 
-    /// <summary>横着的一截红双藤。太短会看成色块。</summary>
-    internal static readonly Vector2 ThwackSize = new(188f, 30f);
+    /// <summary>甩的总时间。最后一段收力，摆幅自然变小。</summary>
+    internal const float SwingSeconds = 5.4f;
 
-    internal const float TailSweepDegrees = 90f;
+    /// <summary>甩完收回上边框的时间。</summary>
+    internal const float RaiseSeconds = 0.5f;
 
-    /// <summary>先把尾巴亮在起始边上，人能看清要扫的那一角。</summary>
-    internal const float TailWindupSeconds = 0.55f;
+    /// <summary>摆长占框内高的比例。下方留一条带子给灵魂躲。</summary>
+    private const float LengthOfBoxHeight = 0.5f;
 
-    /// <summary>90° 用慢起慢收扫完，不弹一下就没。</summary>
-    internal const float TailSweepSeconds = 1.05f;
+    /// <summary>
+    /// 重力。摆长约 168px 时小幅周期约 3 秒（一来一回），像游乐园的大摆锤那样沉。
+    /// </summary>
+    private const float Gravity = 740f;
 
-    /// <summary>扫到终点停一下，勾着的伙伴还在尾尖上。</summary>
-    internal const float TailRecoverSeconds = 0.4f;
+    private const float Damping = 0.12f;
 
-    /// <summary>判定半宽。画出来的根部更粗，边缘留给擦弹。</summary>
-    internal const float TailHalfWidth = 12f;
+    /// <summary>加力的强度（rad/s²，按能量差的比例）。太大会一趟就冲到目标，看着像被拽。</summary>
+    private const float PumpStrength = 5.5f;
 
-    private const int ThwackSamples = 18;
+    /// <summary>每一趟随机一个目标幅度。最大幅度时尾尖最快约 450px/s。</summary>
+    private const float MinAmplitudeDeg = 50f;
 
-    private static Curve? _thwackTaper;
+    private const float MaxAmplitudeDeg = 78f;
+
+    /// <summary>最后这么久收力，幅度降到这个角度附近。</summary>
+    private const float CalmSeconds = 1.1f;
+
+    private const float CalmAmplitudeDeg = 18f;
+
+    /// <summary>刚垂好时给的第一推（rad/s），往随机一边。</summary>
+    private const float KickRadPerSec = 1.3f;
+
+    /// <summary>尾尖比根慢半拍，甩起来尾巴是弯的。</summary>
+    private const float TipFollowRate = 6f;
+
+    /// <summary>判定半宽。只有靠尾钩那一截伤人，上面那段是绳。</summary>
+    internal const float TailHalfWidth = 8f;
+
+    /// <summary>从这里往下（按长度比例）才伤人。</summary>
+    private const float HotFromT = 0.62f;
+
+    internal const int SpineCount = 24;
 
     private static Curve? _tailTaper;
 
-    internal static DanmakuBullet CreateThwack(Vector2 topLeft, Vector2 velocity, int damage) =>
-        new()
+    internal static float TotalSeconds => LowerSeconds + SwingSeconds + RaiseSeconds;
+
+    /// <summary>上边框中点，尾巴从这里垂下来。</summary>
+    internal static Vector2 PivotFor(Rect2 bounds) =>
+        new(bounds.GetCenter().X, bounds.Position.Y - DanmakuArena.FrameBorderWidth * 0.5f);
+
+    internal static DanmakuBullet CreateTail(Rect2 bounds, int damage)
+    {
+        var pivot = PivotFor(bounds);
+        var length = bounds.Size.Y * LengthOfBoxHeight;
+        var runtime = new DanmakuSlitheringStranglerRuntime
         {
-            TypeId = ThwackTypeId,
-            Position = topLeft,
-            Velocity = velocity,
-            VisualSize = ThwackSize,
-            HitboxSize = ThwackSize,
-            TexturePath = string.Empty,
-            GrazePoints = 2f,
-            Indestructible = false,
-            Damage = damage,
+            Pivot = pivot,
+            Length = length,
+            KickSign = Random.Shared.Next(2) == 0 ? -1f : 1f,
+            TargetAmplitude = Mathf.DegToRad(Mathf.Lerp(MinAmplitudeDeg, MaxAmplitudeDeg, (float)Random.Shared.NextDouble())),
         };
-
-    internal static Control CreateThwackVisual(DanmakuBullet data)
-    {
-        var node = new Control
-        {
-            Name = $"Bullet_{ThwackTypeId}",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            CustomMinimumSize = data.VisualSize,
-            Size = data.VisualSize,
-            Position = data.Position,
-        };
-        node.AddChildSafely(MakeThwackLine("Glow", 22f, DanmakuSnakeSkin.Glow, textured: false, z: 1));
-        node.AddChildSafely(MakeThwackLine("StrandA", 12f, DanmakuSnakeSkin.Body, textured: true, z: 2));
-        node.AddChildSafely(MakeThwackLine("StrandB", 11f, DanmakuSnakeSkin.Mate, textured: true, z: 3));
-        SyncThwack(node, data);
-        return node;
-    }
-
-    internal static void SyncThwack(Control node, DanmakuBullet data)
-    {
-        node.Position = data.Position;
-        node.Size = data.VisualSize;
-        var phase = Time.GetTicksMsec() / 1000f * 4.6f;
-        var travelRight = data.Velocity.X >= 0f;
-        if (node.GetNodeOrNull<Line2D>("Glow") is { } glow)
-            FillThwackStrand(glow, data.VisualSize, phase, 0f, 0f, travelRight);
-        if (node.GetNodeOrNull<Line2D>("StrandA") is { } strandA)
-            FillThwackStrand(strandA, data.VisualSize, phase, 1f, 6.4f, travelRight);
-        if (node.GetNodeOrNull<Line2D>("StrandB") is { } strandB)
-            FillThwackStrand(strandB, data.VisualSize, phase, -1f, 6.4f, travelRight);
-    }
-
-    internal static DanmakuBullet CreateTail(
-        Vector2 pivot,
-        float startDegrees,
-        float sweepDegrees,
-        float length,
-        int damage)
-    {
         return new DanmakuBullet
         {
             TypeId = TailTypeId,
             Position = pivot,
             Velocity = Vector2.Zero,
-            VisualSize = new Vector2(length, TailHalfWidth * 2f),
-            HitboxSize = new Vector2(length, TailHalfWidth * 2f),
+            VisualSize = new Vector2(TailHalfWidth * 2f, length),
+            HitboxSize = new Vector2(TailHalfWidth * 2f, length),
             TexturePath = string.Empty,
             GrazePoints = 3f,
             Indestructible = true,
             Damage = damage,
-            SlitheringStranglerRuntime = new DanmakuSlitheringStranglerRuntime
-            {
-                Pivot = pivot,
-                StartDegrees = startDegrees,
-                SweepDegrees = sweepDegrees,
-                Length = length,
-                Angle = startDegrees,
-                TipAngle = startDegrees,
-            },
+            SlitheringStranglerRuntime = runtime,
         };
     }
 
     internal static bool CanDamage(DanmakuBullet bullet) =>
         bullet.SlitheringStranglerRuntime is { Hot: true } && bullet.Damage > 0;
 
+    internal static bool IsSwinging(DanmakuBullet bullet) =>
+        bullet.SlitheringStranglerRuntime is { } r && r.Elapsed >= LowerSeconds && r.Elapsed < LowerSeconds + SwingSeconds;
+
+    internal static bool IsRaising(DanmakuBullet bullet) =>
+        bullet.SlitheringStranglerRuntime is { } r && r.Elapsed >= LowerSeconds + SwingSeconds;
+
+    /// <summary>挂在尾钩上的那只伙伴的判定，由 pattern 每帧填。空就是没有伙伴。</summary>
+    internal static void SetRider(DanmakuBullet bullet, Rect2? rider)
+    {
+        if (bullet.SlitheringStranglerRuntime is { } r)
+            r.Rider = rider;
+    }
+
+    /// <summary>返回 true 表示整段结束，可以移除。</summary>
     internal static bool Tick(DanmakuBullet bullet, float delta)
     {
-        var runtime = bullet.SlitheringStranglerRuntime;
-        if (runtime == null)
+        var r = bullet.SlitheringStranglerRuntime;
+        if (r == null)
             return true;
 
-        runtime.Elapsed += delta;
-        var windup = TailWindupSeconds;
-        var sweep = TailSweepSeconds;
-        var total = windup + sweep + TailRecoverSeconds;
-        if (runtime.Elapsed < windup)
+        r.Elapsed += delta;
+        var t = r.Elapsed;
+        if (t < LowerSeconds)
         {
-            var u = Mathf.Clamp(runtime.Elapsed / windup, 0f, 1f);
-            var cock = Mathf.Sin(u * Mathf.Pi) * 7f;
-            runtime.Angle = runtime.StartDegrees - SweepSign(runtime) * cock;
-            runtime.Hot = false;
+            var u = Mathf.Clamp(t / LowerSeconds, 0f, 1f);
+            r.Reach = 1f - Mathf.Pow(1f - u, 3f);
+            r.Theta = Mathf.Sin(t * 5f) * 0.04f;
+            r.Omega = 0f;
+            r.Hot = false;
         }
-        else if (runtime.Elapsed < windup + sweep)
+        else if (t < LowerSeconds + SwingSeconds)
         {
-            if (!runtime.Hot)
+            if (!r.Kicked)
+            {
+                r.Kicked = true;
+                r.Omega = r.KickSign * KickRadPerSec;
                 DanmakuCombatSounds.PlayWideSlashLow(0.58f);
+            }
 
-            var along = Heavy((runtime.Elapsed - windup) / sweep);
-            runtime.Angle = runtime.StartDegrees + runtime.SweepDegrees * along;
-            runtime.Hot = true;
+            r.Reach = 1f;
+            var calm = t > LowerSeconds + SwingSeconds - CalmSeconds;
+            StepPendulum(r, delta, calm);
+            r.Hot = true;
         }
-        else if (runtime.Elapsed < total)
+        else if (t < TotalSeconds)
         {
-            runtime.Angle = runtime.StartDegrees + runtime.SweepDegrees;
-            runtime.Hot = false;
+            var u = Mathf.Clamp((t - LowerSeconds - SwingSeconds) / RaiseSeconds, 0f, 1f);
+            r.Reach = 1f - u * u;
+            StepPendulum(r, delta, calm: true);
+            r.Hot = false;
         }
         else
         {
-            runtime.Visual?.Dispose();
+            r.Visual?.Dispose();
             return true;
         }
 
-        var follow = 1f - Mathf.Exp(-7.2f * delta);
-        runtime.TipAngle = Mathf.Lerp(runtime.TipAngle, runtime.Angle, follow);
-        BuildSpine(runtime);
-        FitBounds(bullet, runtime);
+        var follow = 1f - Mathf.Exp(-TipFollowRate * delta);
+        r.TipTheta = Mathf.Lerp(r.TipTheta, r.Theta, follow);
+        BuildSpine(r);
+        FitBounds(bullet, r);
         return false;
+    }
+
+    private static void StepPendulum(DanmakuSlitheringStranglerRuntime r, float delta, bool calm)
+    {
+        var length = Mathf.Max(1f, r.Length);
+        var target = calm ? Mathf.DegToRad(CalmAmplitudeDeg) : r.TargetAmplitude;
+        var energy = 0.5f * r.Omega * r.Omega * length + Gravity * (1f - Mathf.Cos(r.Theta));
+        var targetEnergy = Gravity * (1f - Mathf.Cos(target));
+        var dir = Mathf.Abs(r.Omega) > 0.02f ? Mathf.Sign(r.Omega) : 0f;
+        var pump = PumpStrength * Mathf.Clamp((targetEnergy - energy) / Mathf.Max(1f, targetEnergy), -1f, 1f) * dir;
+        if (calm && pump > 0f)
+            pump = 0f;
+
+        // 小步积分，摆到最快那段也不会穿模或炸开。
+        const int steps = 4;
+        var h = delta / steps;
+        for (var i = 0; i < steps; i++)
+        {
+            var alpha = -(Gravity / length) * Mathf.Sin(r.Theta) - Damping * r.Omega + pump;
+            r.Omega += alpha * h;
+            r.Theta += r.Omega * h;
+        }
+
+        var sign = Mathf.Sign(r.Omega);
+        if (sign != 0f && sign != r.LastOmegaSign)
+        {
+            if (r.LastOmegaSign != 0f)
+            {
+                r.TargetAmplitude = Mathf.DegToRad(
+                    Mathf.Lerp(MinAmplitudeDeg, MaxAmplitudeDeg, (float)Random.Shared.NextDouble()));
+            }
+
+            r.LastOmegaSign = sign;
+        }
     }
 
     internal static bool TouchesSoul(DanmakuBullet bullet, Rect2 soulHitbox)
     {
-        if (bullet.SlitheringStranglerRuntime is not { Hot: true } runtime)
+        if (bullet.SlitheringStranglerRuntime is not { Hot: true } r)
             return false;
 
-        return SpineHits(runtime, soulHitbox, TailHalfWidth);
+        if (r.Rider is { } rider && rider.Intersects(soulHitbox, includeBorders: true))
+            return true;
+
+        return SpineHits(r, soulHitbox, TailHalfWidth, HotFromT);
     }
 
     internal static bool TouchesGraze(DanmakuBullet bullet, Rect2 mask)
     {
-        if (bullet.SlitheringStranglerRuntime is not { } runtime)
+        if (bullet.SlitheringStranglerRuntime is not { Hot: true } r)
             return false;
 
-        return SpineHits(runtime, mask, TailHalfWidth + 7f);
+        if (r.Rider is { } rider && rider.Grow(7f).Intersects(mask, includeBorders: true))
+            return true;
+
+        return SpineHits(r, mask, TailHalfWidth + 7f, HotFromT);
+    }
+
+    /// <summary>勾伙伴的那一点：尾钩末端。</summary>
+    internal static bool TryGetTip(DanmakuBullet bullet, out Vector2 tip)
+    {
+        if (bullet.SlitheringStranglerRuntime is not { } r)
+        {
+            tip = default;
+            return false;
+        }
+
+        if (r.SpineCount < 2)
+            BuildSpine(r);
+
+        tip = r.Spine[r.SpineCount - 1];
+        return true;
     }
 
     internal static Control CreateTailVisual(DanmakuBullet data)
@@ -184,10 +242,10 @@ internal static class DanmakuSlitheringStranglerBullets
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         var visual = new TailVisual(node);
-        if (data.SlitheringStranglerRuntime is { } runtime)
+        if (data.SlitheringStranglerRuntime is { } r)
         {
-            runtime.Visual = visual;
-            BuildSpine(runtime);
+            r.Visual = visual;
+            BuildSpine(r);
         }
 
         SyncTail(data);
@@ -196,119 +254,66 @@ internal static class DanmakuSlitheringStranglerBullets
 
     internal static void SyncTail(DanmakuBullet data)
     {
-        if (data.SlitheringStranglerRuntime is not { } runtime || runtime.Visual == null)
+        if (data.SlitheringStranglerRuntime is not { Visual: { } visual } r)
             return;
 
-        if (runtime.SpineCount < 2)
-            BuildSpine(runtime);
+        if (r.SpineCount < 2)
+            BuildSpine(r);
 
-        var visual = runtime.Visual;
-        var count = runtime.SpineCount;
-        CopyPoints(visual.Shadow, runtime.Spine, count, new Vector2(3f, 4f));
-        CopyPoints(visual.Body, runtime.Spine, count, Vector2.Zero);
-        FillBelly(visual.Belly, runtime);
-        visual.RootNub.Position = runtime.Pivot;
-        FillArc(runtime, visual.Arc);
+        var count = r.SpineCount;
+        CopyPoints(visual.Shadow, r.Spine, count, new Vector2(1.5f, 2f));
+        CopyPoints(visual.Body, r.Spine, count, Vector2.Zero);
+        FillBelly(visual.Belly, r);
+        visual.RootNub.Position = r.Pivot;
 
-        var fade = TailFade(runtime);
+        var fade = TailFade(r);
         var tint = new Color(1f, 1f, 1f, fade);
         visual.Shadow.Modulate = tint;
         visual.Body.Modulate = tint;
         visual.Belly.Modulate = tint;
         visual.RootNub.Modulate = tint;
-        var arcAlpha = ArcAlpha(runtime) * fade;
-        visual.Arc.Visible = arcAlpha > 0.03f;
-        visual.Arc.Modulate = new Color(1f, 1f, 1f, arcAlpha);
     }
 
-    /// <summary>离锚点最近的框角，扫框内侧的 90°。顺逆由这一角的两条边决定。</summary>
-    internal static void PlanCornerSweep(
-        Rect2 bounds,
-        Vector2? anchor,
-        out Vector2 pivot,
-        out float startDegrees,
-        out float sweepDegrees,
-        out float length)
+    /// <summary>
+    /// 从根往尾钩排点。角度沿长度从根的摆角过渡到慢半拍的尾尖摆角；最后一截往里卷成钩。
+    /// 摆角 θ = 0 朝正下方，画面方向是 (sinθ, cosθ)。
+    /// </summary>
+    private static void BuildSpine(DanmakuSlitheringStranglerRuntime r)
     {
-        var outside = 8f;
-        var corners = new (Vector2 Pos, float Start, float Sweep)[]
-        {
-            (new Vector2(bounds.Position.X - outside, bounds.Position.Y - outside), 0f, TailSweepDegrees),
-            (new Vector2(bounds.End.X + outside, bounds.Position.Y - outside), 180f, -TailSweepDegrees),
-            (new Vector2(bounds.Position.X - outside, bounds.End.Y + outside), 0f, -TailSweepDegrees),
-            (new Vector2(bounds.End.X + outside, bounds.End.Y + outside), 180f, TailSweepDegrees),
-        };
-
-        var home = anchor ?? new Vector2(bounds.GetCenter().X, bounds.Position.Y - 40f);
-        var best = 0;
-        var bestScore = float.MaxValue;
-        for (var i = 0; i < corners.Length; i++)
-        {
-            var score = home.DistanceSquaredTo(corners[i].Pos);
-            if (score >= bestScore)
-                continue;
-
-            bestScore = score;
-            best = i;
-        }
-
-        pivot = corners[best].Pos;
-        startDegrees = corners[best].Start;
-        sweepDegrees = corners[best].Sweep;
-        length = Mathf.Min(bounds.Size.X, bounds.Size.Y) * 0.92f;
-    }
-
-    /// <summary>勾伙伴的那一点：尾尖的钩，不是直线端点。</summary>
-    internal static bool TryGetTip(DanmakuBullet bullet, out Vector2 tip)
-    {
-        if (bullet.SlitheringStranglerRuntime is not { } runtime)
-        {
-            tip = default;
-            return false;
-        }
-
-        if (runtime.SpineCount < 2)
-            BuildSpine(runtime);
-
-        tip = runtime.Spine[runtime.SpineCount - 1];
-        return true;
-    }
-
-    private static void BuildSpine(DanmakuSlitheringStranglerRuntime runtime)
-    {
-        var count = runtime.Spine.Length;
+        var count = r.Spine.Length;
         var last = count - 1;
-        var hookSign = SweepSign(runtime);
-        const float hookStart = 0.8f;
-        for (var i = 0; i < count; i++)
+        var length = r.Length * Mathf.Max(0.02f, r.Reach);
+        const float hookStart = 0.84f;
+        var hookSign = r.KickSign;
+        var point = r.Pivot;
+        r.Spine[0] = point;
+        var step = length / last;
+        for (var i = 1; i < count; i++)
         {
             var t = i / (float)last;
-            var ang = Mathf.Lerp(runtime.Angle, runtime.TipAngle, t * t);
-            var along = t;
-            var hook = 0f;
+            var theta = Mathf.Lerp(r.Theta, r.TipTheta, t * t);
             if (t > hookStart)
             {
                 var u = (t - hookStart) / (1f - hookStart);
-                along = hookStart + (1f - hookStart) * (1f - 0.55f * u * u);
-                hook = hookSign * 78f * u * u;
+                theta += hookSign * Mathf.DegToRad(150f) * u * u;
             }
 
-            var dir = Vector2.Right.Rotated(Mathf.DegToRad(ang + hook));
-            runtime.Spine[i] = runtime.Pivot + dir * (runtime.Length * along);
+            point += new Vector2(Mathf.Sin(theta), Mathf.Cos(theta)) * step;
+            r.Spine[i] = point;
         }
 
-        runtime.SpineCount = count;
+        r.SpineCount = count;
     }
 
-    private static void FitBounds(DanmakuBullet bullet, DanmakuSlitheringStranglerRuntime runtime)
+    private static void FitBounds(DanmakuBullet bullet, DanmakuSlitheringStranglerRuntime r)
     {
-        var min = runtime.Spine[0];
-        var max = runtime.Spine[0];
-        for (var i = 1; i < runtime.SpineCount; i++)
+        var min = r.Spine[0];
+        var max = r.Spine[0];
+        for (var i = 1; i < r.SpineCount; i++)
         {
-            var point = runtime.Spine[i];
-            min = new Vector2(Mathf.Min(min.X, point.X), Mathf.Min(min.Y, point.Y));
-            max = new Vector2(Mathf.Max(max.X, point.X), Mathf.Max(max.Y, point.Y));
+            var p = r.Spine[i];
+            min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
+            max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
         }
 
         bullet.Position = min;
@@ -317,85 +322,43 @@ internal static class DanmakuSlitheringStranglerBullets
         bullet.VisualSize = bullet.HitboxSize;
     }
 
-    private static bool SpineHits(DanmakuSlitheringStranglerRuntime runtime, Rect2 rect, float padding)
+    private static bool SpineHits(DanmakuSlitheringStranglerRuntime r, Rect2 rect, float padding, float fromT)
     {
-        if (runtime.SpineCount < 2)
-            BuildSpine(runtime);
+        if (r.SpineCount < 2)
+            BuildSpine(r);
 
-        for (var i = 0; i < runtime.SpineCount - 1; i++)
+        var first = Mathf.Clamp(Mathf.FloorToInt(fromT * (r.SpineCount - 1)), 0, r.SpineCount - 2);
+        for (var i = first; i < r.SpineCount - 1; i++)
         {
-            if (SegmentHits(runtime.Spine[i], runtime.Spine[i + 1], rect, padding))
+            if (SegmentHits(r.Spine[i], r.Spine[i + 1], rect, padding))
                 return true;
         }
 
         return false;
     }
 
-    private static void FillThwackStrand(
-        Line2D line,
-        Vector2 size,
-        float phase,
-        float sign,
-        float amplitude,
-        bool travelRight)
+    private static void FillBelly(Line2D line, DanmakuSlitheringStranglerRuntime r)
     {
-        var points = new Vector2[ThwackSamples];
-        var last = ThwackSamples - 1;
-        var mid = size.Y * 0.5f;
-        var x0 = travelRight ? 1f : Mathf.Max(2f, size.X - 1f);
-        var x1 = travelRight ? Mathf.Max(2f, size.X - 1f) : 1f;
-        const float turns = 2.35f;
-        for (var i = 0; i < ThwackSamples; i++)
-        {
-            var t = i / (float)last;
-            var wave = amplitude <= 0f
-                ? 0f
-                : Mathf.Sin(t * turns * Mathf.Tau + phase) * amplitude * sign;
-            points[i] = new Vector2(Mathf.Lerp(x0, x1, t), mid + wave);
-        }
-
-        line.Points = points;
-    }
-
-    private static void FillBelly(Line2D line, DanmakuSlitheringStranglerRuntime runtime)
-    {
-        var count = runtime.SpineCount;
+        var count = r.SpineCount;
         if (count < 2)
         {
             line.Visible = false;
             return;
         }
 
-        var sign = -SweepSign(runtime);
         var points = new Vector2[count];
         var last = count - 1;
         for (var i = 0; i < count; i++)
         {
-            var prev = runtime.Spine[Math.Max(0, i - 1)];
-            var next = runtime.Spine[Math.Min(last, i + 1)];
+            var prev = r.Spine[Math.Max(0, i - 1)];
+            var next = r.Spine[Math.Min(last, i + 1)];
             var tangent = next - prev;
             var length = tangent.Length();
-            var normal = length > 0.001f ? new Vector2(-tangent.Y, tangent.X) / length : Vector2.Down;
-            points[i] = runtime.Spine[i] + normal * (3.6f * sign);
+            var normal = length > 0.001f ? new Vector2(-tangent.Y, tangent.X) / length : Vector2.Right;
+            points[i] = r.Spine[i] + normal * (2.2f * -r.KickSign);
         }
 
         line.Visible = true;
-        line.Points = points;
-    }
-
-    private static void FillArc(DanmakuSlitheringStranglerRuntime runtime, Line2D line)
-    {
-        const int samples = 18;
-        var points = new Vector2[samples];
-        var last = samples - 1;
-        var radius = runtime.Length * 0.64f;
-        for (var i = 0; i < samples; i++)
-        {
-            var t = i / (float)last;
-            var ang = runtime.StartDegrees + runtime.SweepDegrees * t;
-            points[i] = runtime.Pivot + Vector2.Right.Rotated(Mathf.DegToRad(ang)) * radius;
-        }
-
         line.Points = points;
     }
 
@@ -415,42 +378,10 @@ internal static class DanmakuSlitheringStranglerBullets
         line.Points = copy;
     }
 
-    private static float TailFade(DanmakuSlitheringStranglerRuntime runtime)
+    private static float TailFade(DanmakuSlitheringStranglerRuntime r)
     {
-        var total = TailWindupSeconds + TailSweepSeconds + TailRecoverSeconds;
-        var left = total - runtime.Elapsed;
-        if (left >= 0.12f)
-            return 1f;
-
-        return Mathf.Clamp(left / 0.12f, 0f, 1f);
-    }
-
-    private static float ArcAlpha(DanmakuSlitheringStranglerRuntime runtime)
-    {
-        if (runtime.Elapsed < TailWindupSeconds)
-            return 0.82f;
-
-        var into = runtime.Elapsed - TailWindupSeconds;
-        var fade = TailSweepSeconds * 0.42f;
-        if (into >= fade)
-            return 0f;
-
-        return 0.82f * (1f - into / fade);
-    }
-
-    private static float SweepSign(DanmakuSlitheringStranglerRuntime runtime)
-    {
-        var sign = Mathf.Sign(runtime.SweepDegrees);
-        return sign == 0f ? 1f : sign;
-    }
-
-    /// <summary>慢起、中段才加快、扫到边再停。直着匀速扫没有重量。</summary>
-    private static float Heavy(float t)
-    {
-        t = Mathf.Clamp(t, 0f, 1f);
-        return t < 0.5f
-            ? 4f * t * t * t
-            : 1f - Mathf.Pow(-2f * t + 2f, 3f) * 0.5f;
+        var left = TotalSeconds - r.Elapsed;
+        return left >= 0.12f ? 1f : Mathf.Clamp(left / 0.12f, 0f, 1f);
     }
 
     private static bool SegmentHits(Vector2 a, Vector2 b, Rect2 rect, float padding)
@@ -468,26 +399,7 @@ internal static class DanmakuSlitheringStranglerBullets
         return false;
     }
 
-    private static Line2D MakeThwackLine(string name, float width, Color color, bool textured, int z)
-    {
-        var line = new Line2D
-        {
-            Name = name,
-            Width = width,
-            DefaultColor = color,
-            JointMode = Line2D.LineJointMode.Round,
-            BeginCapMode = Line2D.LineCapMode.Round,
-            EndCapMode = Line2D.LineCapMode.Round,
-            Antialiased = true,
-            WidthCurve = ThwackTaper(),
-            ZIndex = z,
-        };
-        if (textured)
-            PaintScales(line);
-        return line;
-    }
-
-    private static Line2D MakeTailLine(string name, float width, Color color, bool textured, int z, bool tapered)
+    private static Line2D MakeTailLine(string name, float width, Color color, bool textured, int z)
     {
         var line = new Line2D
         {
@@ -499,46 +411,30 @@ internal static class DanmakuSlitheringStranglerBullets
             EndCapMode = Line2D.LineCapMode.Round,
             Antialiased = true,
             ZIndex = z,
+            WidthCurve = TailTaper(),
         };
-        if (tapered)
-            line.WidthCurve = TailTaper();
         if (textured)
-            PaintScales(line);
+        {
+            line.Texture = DanmakuSnakeSkin.BrightScales;
+            line.TextureMode = Line2D.LineTextureMode.Tile;
+            line.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+            line.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
+        }
+
         return line;
     }
 
-    private static void PaintScales(Line2D line)
-    {
-        line.Texture = DanmakuSnakeSkin.Scales;
-        line.TextureMode = Line2D.LineTextureMode.Tile;
-        line.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
-        line.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
-    }
-
-    private static Curve ThwackTaper()
-    {
-        if (_thwackTaper != null && GodotObject.IsInstanceValid(_thwackTaper))
-            return _thwackTaper;
-
-        var curve = new Curve();
-        curve.AddPoint(new Vector2(0f, 0.28f));
-        curve.AddPoint(new Vector2(0.14f, 1f));
-        curve.AddPoint(new Vector2(0.86f, 1f));
-        curve.AddPoint(new Vector2(1f, 0.28f));
-        _thwackTaper = curve;
-        return curve;
-    }
-
+    /// <summary>根细（绳），越往下越粗（摆锤那头有分量），尾钩再收尖。</summary>
     private static Curve TailTaper()
     {
         if (_tailTaper != null && GodotObject.IsInstanceValid(_tailTaper))
             return _tailTaper;
 
         var curve = new Curve();
-        curve.AddPoint(new Vector2(0f, 1f));
-        curve.AddPoint(new Vector2(0.45f, 0.82f));
-        curve.AddPoint(new Vector2(0.78f, 0.46f));
-        curve.AddPoint(new Vector2(1f, 0.7f));
+        curve.AddPoint(new Vector2(0f, 0.5f));
+        curve.AddPoint(new Vector2(0.55f, 0.7f));
+        curve.AddPoint(new Vector2(0.8f, 1f));
+        curve.AddPoint(new Vector2(1f, 0.45f));
         _tailTaper = curve;
         return curve;
     }
@@ -546,7 +442,7 @@ internal static class DanmakuSlitheringStranglerBullets
     private static Polygon2D MakeNub()
     {
         const int n = 14;
-        const float radius = 10f;
+        const float radius = 8f;
         var points = new Vector2[n];
         for (var i = 0; i < n; i++)
         {
@@ -565,8 +461,6 @@ internal static class DanmakuSlitheringStranglerBullets
 
     internal sealed class TailVisual
     {
-        internal Line2D Arc { get; }
-
         internal Line2D Shadow { get; }
 
         internal Line2D Body { get; }
@@ -577,21 +471,18 @@ internal static class DanmakuSlitheringStranglerBullets
 
         internal TailVisual(Control root)
         {
-            Arc = MakeTailLine("Arc", 3.4f, DanmakuSnakeSkin.Arc, textured: false, z: 0, tapered: false);
-            Shadow = MakeTailLine("Shadow", 40f, DanmakuSnakeSkin.Shadow, textured: false, z: 1, tapered: true);
-            Body = MakeTailLine("Body", 32f, DanmakuSnakeSkin.Body, textured: true, z: 3, tapered: true);
-            Belly = MakeTailLine("Belly", 11f, DanmakuSnakeSkin.Belly, textured: true, z: 4, tapered: true);
+            Shadow = MakeTailLine("Shadow", 22f, DanmakuSnakeSkin.TailOutline, textured: false, z: 1);
+            Body = MakeTailLine("Body", 18f, DanmakuSnakeSkin.Body, textured: true, z: 3);
+            Belly = MakeTailLine("Belly", 6f, DanmakuSnakeSkin.Belly, textured: true, z: 4);
             RootNub = MakeNub();
-            root.AddChildSafely(Arc);
             root.AddChildSafely(Shadow);
-            root.AddChildSafely(RootNub);
             root.AddChildSafely(Body);
             root.AddChildSafely(Belly);
+            root.AddChildSafely(RootNub);
         }
 
         internal void Dispose()
         {
-            Free(Arc);
             Free(Shadow);
             Free(Body);
             Free(Belly);
@@ -611,22 +502,36 @@ internal sealed class DanmakuSlitheringStranglerRuntime
 {
     internal Vector2 Pivot { get; init; }
 
-    internal float StartDegrees { get; init; }
-
-    internal float SweepDegrees { get; init; }
-
     internal float Length { get; init; }
 
-    internal float Angle { get; set; }
+    /// <summary>第一推往哪边，也决定尾钩往哪边卷。</summary>
+    internal float KickSign { get; init; } = 1f;
 
-    /// <summary>尾尖跟着根走，但慢半拍，扫起来才有拖重。</summary>
-    internal float TipAngle { get; set; }
+    /// <summary>摆角（弧度），0 是正下方，正值往画面右边摆。</summary>
+    internal float Theta { get; set; }
+
+    internal float Omega { get; set; }
+
+    /// <summary>尾尖的摆角，慢半拍跟着根。</summary>
+    internal float TipTheta { get; set; }
+
+    /// <summary>这一趟要摆到的幅度（弧度）。每次换方向重抽。</summary>
+    internal float TargetAmplitude { get; set; }
+
+    internal float LastOmegaSign { get; set; }
+
+    internal bool Kicked { get; set; }
+
+    /// <summary>垂下 / 收回时露出来的长度比例。</summary>
+    internal float Reach { get; set; }
 
     internal float Elapsed { get; set; }
 
     internal bool Hot { get; set; }
 
-    internal Vector2[] Spine { get; } = new Vector2[22];
+    internal Rect2? Rider { get; set; }
+
+    internal Vector2[] Spine { get; } = new Vector2[DanmakuSlitheringStranglerBullets.SpineCount];
 
     internal int SpineCount { get; set; }
 

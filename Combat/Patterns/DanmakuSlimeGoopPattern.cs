@@ -1,5 +1,6 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -7,10 +8,10 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=16/17</c> 状态黏液：飞近灵魂后裂成 3 份散开痕迹。
-/// <c>id=18</c> 伤害团块：瞄准吐出当时的灵魂位置。
-/// <c>id=19</c> 枝中黏糊：从身上朝灵魂先前位置吐 1 颗，共 3 次。
-/// <c>id=20</c> 枝中戳刺：更快的伤害球，一次 2 颗共 2 次；离灵魂较远时裂成 2 颗。
+/// 史莱姆吐黏液，每一口都放「黏糊射击」（Cast）动画，在原版子弹出现的那一帧从同一根骨骼吐出 <c>slime.png</c>，原版那颗藏掉。
+/// <c>id=16</c> 叶小黏液 2 口、<c>id=17</c> 叶中黏糊射击 2 口：飞近灵魂裂成 3 小滩。
+/// <c>id=18</c> 叶中团块 2 口：招式伤害，砸地震屏。<c>id=19</c> 枝中黏糊射击 3 口。
+/// 中史莱姆有小史莱姆在冲撞时先去叠塔当底座，边走边吐；没人叠就站在框外吐。
 /// </summary>
 internal static class DanmakuSlimeGoopPattern
 {
@@ -22,73 +23,95 @@ internal static class DanmakuSlimeGoopPattern
 
     internal const int TwigStickyPatternId = 19;
 
-    internal const int PokeyPatternId = 20;
+    /// <summary>中史莱姆身上原版子弹槽；叶小两滴口水槽。</summary>
+    private static readonly string[] MediumProjectileSlots = ["projectile"];
 
-    private const float CastWindupSeconds = 0.18f;
+    private static readonly string[] SmallProjectileSlots = ["projectile_small", "projectile_small2"];
 
-    private const float ThrowSpeedPxPerSec = 280f;
+    /// <summary>Spine 事件不来时，按 fire 时刻再多等这么久就自己吐。</summary>
+    private const float FireFallbackSlackSeconds = 0.22f;
 
-    private const float MinFlightSeconds = 0.28f;
+    private const float AimPadPx = 22f;
 
-    private const float MaxFlightSeconds = 0.7f;
+    /// <summary>叠塔里第一口前先让塔走两步。</summary>
+    private const float TowerFirstSpitSeconds = 0.9f;
 
-    private const float SlideSpeedPxPerSec = 160f;
+    private const float TowerTailSeconds = 0.9f;
 
-    private const float MinSlidePx = 16f;
+    private readonly record struct SpitPlan(
+        int Count,
+        float IntervalSeconds,
+        DanmakuSlimeGoopKind Kind,
+        bool Split,
+        float FireAtSeconds,
+        string MouthBone,
+        float SpeedPxPerSec,
+        float MinFlightSeconds,
+        float MaxFlightSeconds,
+        float Gravity,
+        float Scale,
+        float Lead,
+        float RestSeconds);
 
-    private const float MaxSlidePx = 28f;
+    private static readonly SpitPlan LeafSmallPlan = new(
+        Count: 2,
+        IntervalSeconds: 0.7f,
+        DanmakuSlimeGoopKind.Status,
+        Split: true,
+        FireAtSeconds: 0.333f,
+        MouthBone: "lips_base",
+        SpeedPxPerSec: 200f,
+        MinFlightSeconds: 0.75f,
+        MaxFlightSeconds: 1.55f,
+        Gravity: 700f,
+        Scale: 0.5f,
+        Lead: 0.18f,
+        DanmakuSlimeGoopBullet.StatusRestSeconds);
 
-    private const float MinSlideSeconds = 0.16f;
-
-    private const float MaxSlideSeconds = 0.28f;
-
-    private const float StatusThrowIntervalSeconds = 0.46f;
-
-    private const float StickyThrowIntervalSeconds = 0.34f;
-
-    private const float ClumpThrowIntervalSeconds = 0.52f;
-
-    private const float PastAimSeconds = 0.5f;
-
-    private const float TwigStatusIntervalSeconds = 0.7f;
-
-    private const float PokeyIntervalSeconds = 0.75f;
-
-    private const float PokeySpeedPxPerSec = 460f;
-
-    private const float PokeyPairSpreadPx = 16f;
-
-    private const int TwigStatusThrowCount = 3;
-
-    internal static Task RunAsync(MonsterModel enemy, int damagePerBullet)
+    private static readonly SpitPlan LeafStickyPlan = LeafSmallPlan with
     {
-        _ = damagePerBullet;
-        return RunStatusAsync(enemy, throwCount: 2, StatusThrowIntervalSeconds);
-    }
+        IntervalSeconds = 0.85f,
+        FireAtSeconds = 0.733f,
+        MouthBone = "spitwad",
+        Scale = 0.78f,
+    };
 
-    internal static Task RunStickyAsync(MonsterModel enemy, int damagePerBullet)
+    private static readonly SpitPlan LeafClumpPlan = LeafStickyPlan with
     {
-        _ = damagePerBullet;
-        return RunStatusAsync(enemy, throwCount: 2, StickyThrowIntervalSeconds);
-    }
+        Kind = DanmakuSlimeGoopKind.Clump,
+        Split = false,
+        IntervalSeconds = 0.9f,
+        SpeedPxPerSec = 250f,
+        MinFlightSeconds = 0.62f,
+        MaxFlightSeconds = 1.25f,
+        Gravity = 900f,
+        Scale = 1f,
+        Lead = 0.22f,
+        RestSeconds = DanmakuSlimeGoopBullet.ClumpRestSeconds,
+    };
 
-    internal static Task RunTwigStickyAsync(MonsterModel enemy, int damagePerBullet)
+    private static readonly SpitPlan TwigStickyPlan = LeafStickyPlan with
     {
-        _ = damagePerBullet;
-        return RunStatusAsync(enemy, TwigStatusThrowCount, TwigStatusIntervalSeconds, aimPast: true);
-    }
+        Count = 3,
+        Split = false,
+        IntervalSeconds = 0.62f,
+        FireAtSeconds = 0.4f,
+        Scale = 0.72f,
+    };
+
+    internal static Task RunAsync(MonsterModel enemy, int damagePerBullet) =>
+        RunPlanAsync(enemy, LeafSmallPlan, damagePerBullet);
+
+    internal static Task RunStickyAsync(MonsterModel enemy, int damagePerBullet) =>
+        RunPlanAsync(enemy, LeafStickyPlan, damagePerBullet);
 
     internal static Task RunClumpAsync(MonsterModel enemy, int damagePerBullet) =>
-        RunClumpShotsAsync(enemy, Math.Max(1, damagePerBullet), throwCount: 2, ClumpThrowIntervalSeconds);
+        RunPlanAsync(enemy, LeafClumpPlan, damagePerBullet);
 
-    internal static Task RunPokeyAsync(MonsterModel enemy, int damagePerBullet) =>
-        RunPokeyShotsAsync(enemy, Math.Max(1, damagePerBullet));
+    internal static Task RunTwigStickyAsync(MonsterModel enemy, int damagePerBullet) =>
+        RunPlanAsync(enemy, TwigStickyPlan, damagePerBullet);
 
-    private static async Task RunStatusAsync(
-        MonsterModel enemy,
-        int throwCount,
-        float intervalSeconds,
-        bool aimPast = false)
+    private static async Task RunPlanAsync(MonsterModel enemy, SpitPlan plan, int damage)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
@@ -99,132 +122,214 @@ internal static class DanmakuSlimeGoopPattern
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
 
+        var spine = DanmakuSlimeSpine.TryCreate(enemy.Creature);
+        var slots = enemy is LeafSlimeM or TwigSlimeM ? MediumProjectileSlots : SmallProjectileSlots;
+        var handedOff = false;
         try
         {
-            await PlayCastAsync(enemy, field);
-            if (!IsFieldActive(field))
-                return;
-
-            for (var i = 0; i < throwCount; i++)
+            if (spine != null)
             {
-                if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                    break;
-
-                if (aimPast)
-                    ThrowPastStatus(arena, field, bounds, enemy);
-                else
-                    ThrowStatus(arena, field, bounds, enemy);
-                if (i + 1 < throwCount)
-                {
-                    PlayThrowSfx(enemy);
-                    _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.15f);
-                    await WaitSecondsOrDeadAsync(intervalSeconds, field, enemy);
-                }
+                foreach (var slot in slots)
+                    spine.HideSlot(slot);
+                spine.HookEvents();
             }
 
-            await DrainOwnAsync(field, enemy, EstimateDrainSeconds(throwCount, intervalSeconds, isClump: false));
+            var towered = enemy is LeafSlimeM or TwigSlimeM
+                && await DanmakuSlimeTacklePattern.TryRunMediumInTowerAsync(
+                    enemy,
+                    window => SpitLoopAsync(arena, field, bounds, enemy, spine, plan, damage, window));
+            if (!towered)
+                await SpitWhileStranglerAttacksAsync(arena, field, bounds, enemy, spine, plan, damage);
+
+            handedOff = HandOffGoop(field, enemy, plan.MaxFlightSeconds + plan.RestSeconds + 1.2f);
         }
         finally
         {
-            if (IsFieldActive(field))
+            if (spine != null)
+            {
+                foreach (var slot in slots)
+                    spine.ShowSlot(slot);
+                spine.Dispose();
+            }
+
+            if (!handedOff && IsFieldActive(field))
                 field.EndSimulation();
         }
     }
 
-    private static async Task RunClumpShotsAsync(
+    /// <summary>
+    /// 先打完这一轮。和蛇行扼杀者同场时，它的攻击还没结束就再打一轮，直到它结束。
+    /// 单独遇到史莱姆时扼杀者不在，打完一轮就停。
+    /// </summary>
+    private static async Task SpitWhileStranglerAttacksAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        Rect2 bounds,
         MonsterModel enemy,
+        DanmakuSlimeSpine? spine,
+        SpitPlan plan,
+        int damage)
+    {
+        while (true)
+        {
+            await SpitLoopAsync(arena, field, bounds, enemy, spine, plan, damage, towerWindowSeconds: null);
+            if (enemy is not (LeafSlimeM or TwigSlimeM)
+                || !DanmakuSlitheringStrangler.IsAttacking
+                || !IsFieldActive(field)
+                || enemy.Creature.IsDead)
+                return;
+
+            await WaitSecondsOrDeadAsync(plan.IntervalSeconds, field, enemy);
+            if (!DanmakuSlitheringStrangler.IsAttacking || !IsFieldActive(field) || enemy.Creature.IsDead)
+                return;
+        }
+    }
+
+    /// <summary>
+    /// 一口一口吐。单独站着时按固定间隔；在叠塔里把几口均匀摊到塔的时长里，像防空炮一样隔一阵冲天上来一发。
+    /// </summary>
+    private static async Task SpitLoopAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        Rect2 bounds,
+        MonsterModel enemy,
+        DanmakuSlimeSpine? spine,
+        SpitPlan plan,
         int damage,
-        int throwCount,
-        float intervalSeconds,
-        bool useTwigVisual = false)
+        float? towerWindowSeconds)
     {
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
-            return;
-
-        var field = arena.BulletField;
-        var bounds = arena.BulletCoordinateBounds;
-        field.ConfigureBounds(bounds);
-        field.BeginSimulation(enemy, arena.LocalSoul);
-
-        try
+        var interval = plan.IntervalSeconds;
+        if (towerWindowSeconds is { } window)
         {
-            await PlayCastAsync(enemy, field);
-            if (!IsFieldActive(field))
+            await WaitSecondsOrDeadAsync(TowerFirstSpitSeconds, field, enemy);
+            var usable = Mathf.Max(0f, window - TowerFirstSpitSeconds - TowerTailSeconds);
+            interval = Mathf.Max(plan.IntervalSeconds, usable / Mathf.Max(1, plan.Count));
+        }
+
+        for (var i = 0; i < plan.Count; i++)
+        {
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
                 return;
 
-            for (var i = 0; i < throwCount; i++)
-            {
-                if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                    break;
-
-                ThrowClump(arena, field, bounds, enemy, damage, useTwigVisual);
-                if (i + 1 < throwCount)
-                {
-                    PlayThrowSfx(enemy);
-                    _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.15f);
-                    await WaitSecondsOrDeadAsync(intervalSeconds, field, enemy);
-                }
-            }
-
-            await DrainOwnAsync(field, enemy, EstimateDrainSeconds(throwCount, intervalSeconds, isClump: true));
-        }
-        finally
-        {
-            if (IsFieldActive(field))
-                field.EndSimulation();
+            var castSeconds = await CastAndFireAsync(arena, field, bounds, enemy, spine, plan, damage);
+            if (i + 1 < plan.Count)
+                await WaitSecondsOrDeadAsync(Mathf.Max(0.12f, interval - castSeconds), field, enemy);
         }
     }
 
-    private static async Task RunPokeyShotsAsync(MonsterModel enemy, int damage)
+    /// <summary>放一次 Cast，等到原版子弹该出现的那一帧把我们的弹吐出去。返回从抬手到吐出用了多久。</summary>
+    private static async Task<float> CastAndFireAsync(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        Rect2 bounds,
+        MonsterModel enemy,
+        DanmakuSlimeSpine? spine,
+        SpitPlan plan,
+        int damage)
     {
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
-            return;
+        var fired = false;
+        void OnEvent(string name)
+        {
+            if (name == "fire")
+                fired = true;
+        }
 
-        var field = arena.BulletField;
-        var bounds = arena.BulletCoordinateBounds;
-        field.ConfigureBounds(bounds);
-        field.BeginSimulation(enemy, arena.LocalSoul);
+        if (spine != null)
+            spine.AnimationEvent += OnEvent;
 
+        var elapsed = 0f;
         try
-        {
-            await PlayCastAsync(enemy, field);
-            if (!IsFieldActive(field))
-                return;
-
-            for (var i = 0; i < 2; i++)
-            {
-                if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                    break;
-
-                ThrowPokeyPair(arena, field, bounds, enemy, damage);
-                if (i == 0)
-                {
-                    PlayThrowSfx(enemy);
-                    _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.15f);
-                    await WaitSecondsOrDeadAsync(PokeyIntervalSeconds, field, enemy);
-                }
-            }
-
-            await DrainOwnAsync(field, enemy, EstimateDrainSeconds(2, PokeyIntervalSeconds, isClump: true, fast: true));
-        }
-        finally
-        {
-            if (IsFieldActive(field))
-                field.EndSimulation();
-        }
-    }
-
-    private static async Task PlayCastAsync(MonsterModel enemy, DanmakuBulletField field)
-    {
-        if (!enemy.Creature.IsDead)
         {
             PlayThrowSfx(enemy);
-            _ = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.5f);
+            _ = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0f);
+            while (!fired)
+            {
+                await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                    return elapsed;
+
+                elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+                if (spine != null
+                    && spine.CurrentAnimationName() is { } anim
+                    && anim.Contains("cast", StringComparison.OrdinalIgnoreCase)
+                    && spine.TrackTime() >= plan.FireAtSeconds)
+                    fired = true;
+                if (elapsed >= plan.FireAtSeconds + FireFallbackSlackSeconds)
+                    fired = true;
+            }
+        }
+        finally
+        {
+            if (spine != null)
+                spine.AnimationEvent -= OnEvent;
         }
 
-        await WaitSecondsOrDeadAsync(CastWindupSeconds, field, enemy);
+        Fire(arena, field, bounds, enemy, spine, plan, damage);
+        return elapsed;
+    }
+
+    private static void Fire(
+        DanmakuArena arena,
+        DanmakuBulletField field,
+        Rect2 bounds,
+        MonsterModel enemy,
+        DanmakuSlimeSpine? spine,
+        SpitPlan plan,
+        int damage)
+    {
+        var start = ResolveMouth(enemy, spine, plan, bounds);
+        var soul = DanmakuSlimeAim.PickSoul(arena, enemy);
+        var target = soul != null
+            ? DanmakuSlimeAim.Intercept(
+                start,
+                soul,
+                d => DanmakuSlimeGoopBullet.FlightSecondsFor(d, plan.SpeedPxPerSec, plan.MinFlightSeconds, plan.MaxFlightSeconds),
+                plan.Lead,
+                bounds,
+                AimPadPx,
+                DanmakuSlimeAim.BulletLeadCapPx)
+            : PickMidBoxPoint(bounds, enemy);
+        var flight = DanmakuSlimeGoopBullet.FlightSecondsFor(
+            start.DistanceTo(target),
+            plan.SpeedPxPerSec,
+            plan.MinFlightSeconds,
+            plan.MaxFlightSeconds);
+        field.Spawn(
+            DanmakuSlimeGoopBullet.Create(new DanmakuSlimeShot(
+                start,
+                target,
+                flight,
+                plan.Gravity,
+                plan.Scale,
+                plan.Kind,
+                damage,
+                plan.Split,
+                soul?.BoundPlayerNetId,
+                plan.RestSeconds)),
+            enemy);
+    }
+
+    /// <summary>原版子弹那根骨骼；读不到就用身体判定框靠灵魂一侧的上沿。</summary>
+    private static Vector2 ResolveMouth(MonsterModel enemy, DanmakuSlimeSpine? spine, SpitPlan plan, Rect2 bounds)
+    {
+        if (spine != null && spine.TryBoneField(plan.MouthBone, out var bone))
+            return bone;
+
+        var visuals = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.Visuals;
+        if (DanmakuSlimeTackleBullet.TryGetBodyFieldRect(visuals, out var body))
+        {
+            var towardBox = bounds.GetCenter().X < body.GetCenter().X ? -1f : 1f;
+            return new Vector2(body.GetCenter().X + towardBox * body.Size.X * 0.3f, body.Position.Y + body.Size.Y * 0.25f);
+        }
+
+        return new Vector2(bounds.End.X + 24f, bounds.GetCenter().Y);
+    }
+
+    private static Vector2 PickMidBoxPoint(Rect2 bounds, MonsterModel enemy)
+    {
+        var x = Mathf.Lerp(bounds.Position.X + bounds.Size.X * 0.25f, bounds.End.X - bounds.Size.X * 0.25f, enemy.Rng.NextFloat());
+        var y = Mathf.Lerp(bounds.Position.Y + bounds.Size.Y * 0.3f, bounds.End.Y - bounds.Size.Y * 0.3f, enemy.Rng.NextFloat());
+        return new Vector2(x, y);
     }
 
     private static void PlayThrowSfx(MonsterModel enemy)
@@ -233,236 +338,52 @@ internal static class DanmakuSlimeGoopPattern
         SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_attack");
     }
 
-    private static void ThrowStatus(DanmakuArena arena, DanmakuBulletField field, Rect2 bounds, MonsterModel enemy)
+    /// <summary>
+    /// 吐完就把招式交回去。还在飞、还摊在地上的弹继续留在框里，不挡下一个敌人。
+    /// 发下一手牌之前会先等框离场。
+    /// 叶小、叶中、枝中的黏液和团块都走这里。
+    /// </summary>
+    private static bool HandOffGoop(DanmakuBulletField field, MonsterModel enemy, float timeoutSeconds)
     {
-        var start = ResolveStartCenter(enemy, bounds);
-        var (land, aimNetId) = PickStatusAim(arena, bounds, enemy);
-        var flight = Mathf.Clamp(start.DistanceTo(land) / ThrowSpeedPxPerSec, MinFlightSeconds, MaxFlightSeconds);
-        var frame = enemy.Rng.NextInt(0, DanmakuSlimeGoopBullet.SheetFrames);
-        field.Spawn(
-            DanmakuSlimeGoopBullet.CreateStatusCarrier(start, land, flight, frame, aimNetId),
-            enemy);
+        if (!IsFieldActive(field) || !field.AnyUnconsumed(bullet => OwnsGoop(enemy, bullet)))
+            return false;
+
+        DanmakuPhase.RetainArena();
+        _ = TaskHelper.RunSafely(LingerThenReleaseAsync(field, enemy, timeoutSeconds));
+        return true;
     }
 
-    private static void ThrowPastStatus(DanmakuArena arena, DanmakuBulletField field, Rect2 bounds, MonsterModel enemy)
+    private static async Task LingerThenReleaseAsync(DanmakuBulletField field, MonsterModel enemy, float timeoutSeconds)
     {
-        var start = ResolveStartCenter(enemy, bounds);
-        var (land, aimNetId) = PickPastAim(arena, bounds, enemy);
-        var (slideEnd, slideSeconds, flight) = PlanLanding(bounds, start, land, enemy);
-        var frame = enemy.Rng.NextInt(0, DanmakuSlimeGoopBullet.SheetFrames);
-        field.Spawn(
-            DanmakuSlimeGoopBullet.CreateStatusLob(start, land, slideEnd, flight, slideSeconds, frame, aimNetId),
-            enemy);
-    }
-
-    private static void ThrowPokeyPair(
-        DanmakuArena arena,
-        DanmakuBulletField field,
-        Rect2 bounds,
-        MonsterModel enemy,
-        int damage)
-    {
-        var mouth = ResolveStartCenter(enemy, bounds);
-        var toBox = bounds.GetCenter() - mouth;
-        var perp = toBox.LengthSquared() > 16f
-            ? new Vector2(-toBox.Y, toBox.X).Normalized()
-            : Vector2.Up;
-        for (var n = 0; n < 2; n++)
+        try
         {
-            var (land, aimNetId) = PickPastAim(arena, bounds, enemy);
-            var start = mouth + perp * (n == 0 ? -PokeyPairSpreadPx : PokeyPairSpreadPx);
-            var (slideEnd, slideSeconds, flight) = PlanLanding(
-                bounds,
-                start,
-                land,
-                enemy,
-                PokeySpeedPxPerSec,
-                minFlight: 0.16f,
-                maxFlight: 0.4f);
-            field.Spawn(
-                DanmakuSlimeGoopBullet.CreateClump(
-                    start,
-                    land,
-                    slideEnd,
-                    flight,
-                    slideSeconds,
-                    damage,
-                    useTwigVisual: false,
-                    farSplitArmed: true,
-                    aimNetId),
-                enemy);
+            await DrainOwnAsync(field, enemy, timeoutSeconds);
         }
-    }
-
-    private static void ThrowClump(
-        DanmakuArena arena,
-        DanmakuBulletField field,
-        Rect2 bounds,
-        MonsterModel enemy,
-        int damage,
-        bool useTwigVisual = false)
-    {
-        var start = ResolveStartCenter(enemy, bounds);
-        var land = SnapshotSoulField(arena, enemy) ?? PickMidBoxPoint(bounds, enemy);
-        land = ClampInside(bounds, land, new Vector2(24f, 24f));
-        var (slideEnd, slideSeconds, flight) = PlanLanding(bounds, start, land, enemy);
-        field.Spawn(
-            DanmakuSlimeGoopBullet.CreateClump(
-                start,
-                land,
-                slideEnd,
-                flight,
-                slideSeconds,
-                damage,
-                useTwigVisual),
-            enemy);
-    }
-
-    private static (Vector2 SlideEnd, float SlideSeconds, float Flight) PlanLanding(
-        Rect2 bounds,
-        Vector2 start,
-        Vector2 land,
-        MonsterModel enemy,
-        float speedPxPerSec = ThrowSpeedPxPerSec,
-        float minFlight = MinFlightSeconds,
-        float maxFlight = MaxFlightSeconds)
-    {
-        var flight = Mathf.Clamp(start.DistanceTo(land) / speedPxPerSec, minFlight, maxFlight);
-        var travel = land - start;
-        var dir = travel.LengthSquared() > 16f
-            ? travel.Normalized()
-            : Vector2.FromAngle(enemy.Rng.NextFloat() * Mathf.Tau);
-        var perp = new Vector2(-dir.Y, dir.X) * (enemy.Rng.NextFloat() * 2f - 1f) * 8f;
-        var slidePx = Mathf.Lerp(MinSlidePx, MaxSlidePx, enemy.Rng.NextFloat());
-        var half = new Vector2(22f, 22f);
-        var slideEnd = ClampInside(bounds, land + dir * slidePx + perp, half);
-        var slideSeconds = Mathf.Clamp(land.DistanceTo(slideEnd) / SlideSpeedPxPerSec, MinSlideSeconds, MaxSlideSeconds);
-        return (slideEnd, slideSeconds, flight);
-    }
-
-    private static Vector2 ResolveStartCenter(MonsterModel enemy, Rect2 bounds)
-    {
-        if (enemy is not TwigSlimeM)
+        finally
         {
-            var fromMonster = DanmakuMonsterAnchor.TryGetSpitMouthFieldLocal(enemy);
-            if (fromMonster != null)
-                return fromMonster.Value;
+            if (IsFieldActive(field))
+                field.EndSimulation();
+
+            await DanmakuPhase.ReleaseArenaAsync();
         }
-
-        var visual = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.Visuals;
-        if (DanmakuSlimeTackleBullet.TryGetBodyCenterFieldPoint(visual, out var center))
-            return center;
-
-        return new Vector2(bounds.End.X + 24f, bounds.GetCenter().Y);
-    }
-
-    private static Vector2 PickMidBoxPoint(Rect2 bounds, MonsterModel enemy)
-    {
-        var center = bounds.GetCenter();
-        const float minFromCenter = 52f;
-        for (var i = 0; i < 8; i++)
-        {
-            var x = Mathf.Lerp(bounds.Position.X + bounds.Size.X * 0.28f, bounds.End.X - bounds.Size.X * 0.28f, enemy.Rng.NextFloat());
-            var y = Mathf.Lerp(bounds.Position.Y + bounds.Size.Y * 0.32f, bounds.End.Y - bounds.Size.Y * 0.32f, enemy.Rng.NextFloat());
-            var point = new Vector2(x, y);
-            if (point.DistanceTo(center) >= minFromCenter)
-                return point;
-        }
-
-        var side = enemy.Rng.NextFloat() < 0.5f ? -1f : 1f;
-        return new Vector2(
-            Mathf.Clamp(center.X + side * minFromCenter, bounds.Position.X + 28f, bounds.End.X - 28f),
-            center.Y);
-    }
-
-    private static (Vector2 Land, ulong? AimNetId) PickStatusAim(DanmakuArena arena, Rect2 bounds, MonsterModel enemy)
-    {
-        var soul = PickParticipatingSoul(arena, enemy);
-        if (soul != null)
-        {
-            var pos = DanmakuCoordBridge.TryGlobalToBulletField(soul.GetGlobalHitboxCenter());
-            if (pos != null)
-                return (ClampInside(bounds, pos.Value, new Vector2(24f, 24f)), soul.BoundPlayerNetId);
-        }
-
-        return (PickMidBoxPoint(bounds, enemy), null);
-    }
-
-    private static (Vector2 Land, ulong? AimNetId) PickPastAim(DanmakuArena arena, Rect2 bounds, MonsterModel enemy)
-    {
-        var soul = PickParticipatingSoul(arena, enemy);
-        if (soul != null)
-        {
-            var past = soul.GetTrailSampleCenterAgo(PastAimSeconds);
-            return (ClampInside(bounds, past, new Vector2(24f, 24f)), soul.BoundPlayerNetId);
-        }
-
-        return (PickMidBoxPoint(bounds, enemy), null);
-    }
-
-    private static Vector2? SnapshotSoulField(DanmakuArena arena, MonsterModel enemy)
-    {
-        var soul = PickParticipatingSoul(arena, enemy);
-        if (soul == null)
-            return null;
-
-        return DanmakuCoordBridge.TryGlobalToBulletField(soul.GetGlobalHitboxCenter());
-    }
-
-    private static DanmakuSoul? PickParticipatingSoul(DanmakuArena arena, MonsterModel enemy)
-    {
-        var candidates = new List<DanmakuSoul>();
-        foreach (var soul in arena.Souls)
-        {
-            if (!soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
-                continue;
-            candidates.Add(soul);
-        }
-
-        if (candidates.Count == 0)
-            return null;
-
-        return candidates[enemy.Rng.NextInt(0, candidates.Count)];
-    }
-
-    private static Vector2 ClampInside(Rect2 bounds, Vector2 point, Vector2 pad)
-    {
-        return new Vector2(
-            Mathf.Clamp(point.X, bounds.Position.X + pad.X, bounds.End.X - pad.X),
-            Mathf.Clamp(point.Y, bounds.Position.Y + pad.Y, bounds.End.Y - pad.Y));
-    }
-
-    private static float EstimateDrainSeconds(int throwCount, float intervalSeconds, bool isClump, bool fast = false)
-    {
-        var rest = isClump ? DanmakuSlimeGoopBullet.ClumpRestSeconds : DanmakuSlimeGoopBullet.StatusRestSeconds;
-        var slide = isClump ? MaxSlideSeconds : DanmakuSlimeGoopBullet.MaxSplitSlideSeconds;
-        var flight = fast ? 0.4f : isClump ? MaxFlightSeconds : DanmakuSlimeGoopBullet.SplitFallbackSeconds;
-        return CastWindupSeconds
-            + Mathf.Max(0, throwCount - 1) * intervalSeconds
-            + flight
-            + slide
-            + rest
-            + 0.45f;
     }
 
     private static async Task DrainOwnAsync(DanmakuBulletField field, MonsterModel enemy, float timeoutSeconds)
     {
-        var startMsec = Time.GetTicksMsec();
-        while (IsFieldActive(field)
-               && (Time.GetTicksMsec() - startMsec) / 1000f < timeoutSeconds
-               && field.AnyUnconsumed(IsOwnGoop))
+        var elapsed = 0f;
+        while (IsFieldActive(field) && elapsed < timeoutSeconds && field.AnyUnconsumed(bullet => OwnsGoop(enemy, bullet)))
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
             if (!IsFieldActive(field))
                 return;
 
-            _ = await DanmakuFrameWait.NextClampedDeltaAsync();
+            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
         }
-
-        bool IsOwnGoop(DanmakuBullet bullet) =>
-            bullet.TypeId == DanmakuSlimeGoopBullet.TypeId
-            && ReferenceEquals(bullet.DamageSource, enemy);
     }
+
+    private static bool OwnsGoop(MonsterModel enemy, DanmakuBullet bullet) =>
+        bullet.TypeId == DanmakuSlimeGoopBullet.TypeId
+        && ReferenceEquals(bullet.DamageSource, enemy);
 
     private static async Task WaitSecondsOrDeadAsync(float seconds, DanmakuBulletField field, MonsterModel enemy)
     {

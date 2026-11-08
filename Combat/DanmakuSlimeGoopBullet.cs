@@ -5,476 +5,267 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
-using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 
 namespace BBT_STR.Combat;
 
 internal enum DanmakuSlimeGoopKind
 {
+    /// <summary>黏液：0 伤，碰到往弃牌堆塞 1 张黏液。落地成一滩还会粘人。</summary>
     Status,
+
+    /// <summary>团块：招式伤害。只有飞行和落地那一下砸人，摊开以后只是痕迹。</summary>
     Clump,
 }
 
+/// <summary>吐一颗黏液弹要的全部参数。落点由瞄准那边算好。</summary>
+internal readonly record struct DanmakuSlimeShot(
+    Vector2 Start,
+    Vector2 Target,
+    float FlightSeconds,
+    float Gravity,
+    float Scale,
+    DanmakuSlimeGoopKind Kind,
+    int Damage,
+    bool SplitNearSoul,
+    ulong? AimSoulNetId,
+    float RestSeconds);
+
 /// <summary>
-/// 叶史莱姆黏液 / 团块：状态弹飞近灵魂后裂成 3 份散开痕迹；团块弹落地短滑后停。
+/// 史莱姆吐出的黏液弹，贴图统一用 <see cref="DanmakuBulletAssets.SlimeBullet"/>。
+/// <para>飞行：真抛物线（重力朝下），圆头朝前、尾巴拖在后面，越快拉得越长；刚吐出时从小鼓到正常大小。</para>
+/// <para>落地：先被拍成扁饼再弹回一滩（阻尼弹簧），带着落地速度的一部分打滑、靠摩擦停下；同时溅出几滴。团块再加轻微震屏。</para>
 /// </summary>
 internal static class DanmakuSlimeGoopBullet
 {
     internal const string TypeId = "slime_goop";
 
-    internal const int SheetFrames = 3;
-
-    internal const int SplitCount = 3;
-
     internal const float GrazePoints = 2f;
 
     internal const float StatusRestSeconds = 3f;
 
-    internal const float ClumpRestSeconds = 0.7f;
+    internal const float ClumpRestSeconds = 0.9f;
 
-    internal const float StatusStainAlpha = 0.45f;
+    /// <summary>贴图原始尺寸。</summary>
+    private static readonly Vector2 BaseSize = new(48f, 111f);
 
-    internal const float ClumpStainAlpha = 0.72f;
+    private const float PopSeconds = 0.09f;
 
-    internal const float FlyingAlpha = 1f;
+    private const float PopStartScale = 0.35f;
 
-    internal const float CarrierVisualScale = 0.78f;
+    /// <summary>速度到这个值时拉伸到顶。</summary>
+    private const float StretchFullSpeed = 650f;
 
-    internal const float PieceVisualScale = 0.5f;
+    private const float StretchMax = 0.26f;
 
-    internal const float ClumpVisualScale = 0.62f;
+    /// <summary>落地后保留多少落地速度去打滑。</summary>
+    private const float StatusSlideCarry = 0.26f;
 
-    internal const float HitboxScale = 0.68f;
+    private const float ClumpSlideCarry = 0.34f;
 
-    internal const float CarrierSpeedPxPerSec = 280f;
+    private const float MaxSlideSpeed = 260f;
 
-    internal const float SplitNearSoulPx = 62f;
+    /// <summary>打滑摩擦，指数衰减（1/秒）。</summary>
+    private const float SlideFriction = 7.5f;
 
-    internal const float SplitMinTravelPx = 28f;
+    /// <summary>摊开后的形状（相对贴图）：横向 1.45 倍、沿落地方向压到 0.47。</summary>
+    private static readonly Vector2 PuddleScale = new(1.45f, 0.47f);
 
-    internal const float SplitFallbackSeconds = 1.15f;
+    /// <summary>砸地那一帧：先拍得更扁更宽。</summary>
+    private static readonly Vector2 ImpactScale = new(2.05f, 0.28f);
 
-    internal const float MinSplitSlidePx = 52f;
+    private const float SplatSpringHz = 3.8f;
 
-    internal const float MaxSplitSlidePx = 78f;
+    private const float SplatSpringDecay = 9f;
 
-    internal const float MinSplitSlideSeconds = 0.22f;
+    /// <summary>落地后多久从不透明降到痕迹透明度。</summary>
+    private const float StainSettleSeconds = 0.3f;
 
-    internal const float MaxSplitSlideSeconds = 0.4f;
+    private const float StatusStainAlpha = 0.62f;
 
-    private const float SplitSlideSpeedPxPerSec = 210f;
+    private const float ClumpStainAlpha = 0.72f;
 
-    private const float SplitSpawnGapPx = 16f;
+    private const float FadeOutSeconds = 0.35f;
 
-    private const float StainFadeOutSeconds = 0.28f;
+    /// <summary>团块落地后这么久内还会砸人。</summary>
+    private const float ClumpImpactHitSeconds = 0.3f;
 
-    private const float SpinRadiansPerSec = 1.6f;
+    private const int DropCount = 5;
 
-    private static readonly Vector2 SheetSize = new(188f, 93f);
+    private const float DropLifeSeconds = 0.34f;
 
-    private static readonly Vector2 LeafClumpRegionSize = new(112f, 50f);
+    private const float DropDecay = 6.5f;
 
-    private static readonly Vector2 TwigClumpRegionSize = new(123f, 55f);
+    /// <summary>近魂分裂：离灵魂多近、飞了多少比例之后才裂。</summary>
+    private const float SplitNearSoulPx = 64f;
 
-    internal static DanmakuBullet CreateStatusCarrier(
-        Vector2 startCenter,
-        Vector2 landCenter,
-        float flightSeconds,
-        int frame,
-        ulong? aimSoulNetId) =>
-        Create(
-            startCenter,
-            landCenter,
-            slideEnd: landCenter,
-            flightSeconds,
-            slideSeconds: 0.08f,
-            StatusRestSeconds,
-            frame,
-            damage: 0,
-            DanmakuSlimeGoopKind.Status,
-            isCarrier: true,
-            isPiece: false,
-            aimSoulNetId,
-            useTwigClump: false,
-            farSplitArmed: false);
+    private const float SplitMinProgress = 0.4f;
 
-    internal static DanmakuBullet CreateStatusPiece(
-        Vector2 origin,
-        Vector2 slideEnd,
-        float slideSeconds,
-        int frame) =>
-        Create(
-            origin,
-            origin,
-            slideEnd,
-            flightSeconds: 0f,
-            slideSeconds,
-            StatusRestSeconds,
-            frame,
-            damage: 0,
-            DanmakuSlimeGoopKind.Status,
-            isCarrier: false,
-            isPiece: true,
-            aimSoulNetId: null,
-            useTwigClump: false,
-            farSplitArmed: false);
+    private const int SplitCount = 3;
 
-    internal static DanmakuBullet CreateStatusLob(
-        Vector2 startCenter,
-        Vector2 landCenter,
-        Vector2 slideEnd,
-        float flightSeconds,
-        float slideSeconds,
-        int frame,
-        ulong? aimSoulNetId) =>
-        Create(
-            startCenter,
-            landCenter,
-            slideEnd,
-            flightSeconds,
-            slideSeconds,
-            StatusRestSeconds,
-            frame,
-            damage: 0,
-            DanmakuSlimeGoopKind.Status,
-            isCarrier: false,
-            isPiece: false,
-            aimSoulNetId,
-            useTwigClump: false,
-            farSplitArmed: false);
+    private const float SplitPieceScale = 0.55f;
 
-    internal static DanmakuBullet CreateClump(
-        Vector2 startCenter,
-        Vector2 landCenter,
-        Vector2 slideEnd,
-        float flightSeconds,
-        float slideSeconds,
-        int damage,
-        bool useTwigVisual = false,
-        bool farSplitArmed = false,
-        ulong? aimSoulNetId = null) =>
-        Create(
-            startCenter,
-            landCenter,
-            slideEnd,
-            flightSeconds,
-            slideSeconds,
-            ClumpRestSeconds,
-            frame: 0,
-            damage,
-            DanmakuSlimeGoopKind.Clump,
-            isCarrier: false,
-            isPiece: false,
-            aimSoulNetId,
-            useTwigClump: useTwigVisual,
-            farSplitArmed);
+    private const float SplitPieceFlightSeconds = 0.26f;
 
-    private static DanmakuBullet Create(
-        Vector2 startCenter,
-        Vector2 landCenter,
-        Vector2 slideEnd,
-        float flightSeconds,
-        float slideSeconds,
-        float restSeconds,
-        int frame,
-        int damage,
-        DanmakuSlimeGoopKind kind,
-        bool isCarrier,
-        bool isPiece,
-        ulong? aimSoulNetId,
-        bool useTwigClump,
-        bool farSplitArmed)
+    private const float SplitPieceGravity = 900f;
+
+    internal static DanmakuBullet Create(DanmakuSlimeShot shot)
     {
-        var visual = ResolveVisualSize(kind, isPiece, useTwigClump);
-        var texturePath = kind == DanmakuSlimeGoopKind.Clump
-            ? (useTwigClump ? DanmakuBulletAssets.TwigSlimeMAtlas : DanmakuBulletAssets.LeafSlimeMAtlas)
-            : DanmakuBulletAssets.SlimeClumps;
+        var size = BaseSize * shot.Scale;
+        var flight = Mathf.Max(0.08f, shot.FlightSeconds);
+        var gravity = new Vector2(0f, shot.Gravity);
+        var launch = (shot.Target - shot.Start - 0.5f * gravity * flight * flight) / flight;
         return new DanmakuBullet
         {
             TypeId = TypeId,
-            Position = startCenter - visual * 0.5f,
+            Position = shot.Start - size * 0.5f,
             Velocity = Vector2.Zero,
-            VisualSize = visual,
-            HitboxSize = visual * HitboxScale,
-            TexturePath = texturePath,
+            VisualSize = size,
+            HitboxSize = new Vector2(size.X, size.X) * 0.72f,
+            TexturePath = DanmakuBulletAssets.SlimeBullet,
             GrazePoints = GrazePoints,
             Indestructible = false,
-            Damage = Math.Max(0, damage),
+            Damage = shot.Kind == DanmakuSlimeGoopKind.Clump ? Math.Max(1, shot.Damage) : 0,
+            RotationRadians = launch.Angle() - Mathf.Pi * 0.5f,
             SlimeGoopRuntime = new DanmakuSlimeGoopRuntime
             {
-                Kind = kind,
-                IsCarrier = isCarrier,
-                AimSoulNetId = aimSoulNetId,
-                UseTwigClump = useTwigClump,
-                FarSplitArmed = farSplitArmed,
-                StartCenter = startCenter,
-                LandCenter = landCenter,
-                SlideEnd = slideEnd,
-                FlightSeconds = isPiece ? 0f : Mathf.Max(0.08f, flightSeconds),
-                SlideSeconds = Mathf.Max(0.08f, slideSeconds),
-                RestSeconds = Mathf.Max(0.2f, restSeconds),
-                Frame = Mathf.Clamp(frame, 0, SheetFrames - 1),
-                IsStain = isPiece,
+                Kind = shot.Kind,
+                Start = shot.Start,
+                Target = shot.Target,
+                Launch = launch,
+                Gravity = gravity,
+                FlightSeconds = flight,
+                RestSeconds = Mathf.Max(0.2f, shot.RestSeconds),
+                SplitNearSoul = shot.SplitNearSoul,
+                AimSoulNetId = shot.AimSoulNetId,
+                Center = shot.Start,
+                Heading = launch,
+                Seed = (int)(shot.Start.X * 31f + shot.Target.Y * 17f),
             },
         };
     }
 
-    internal static bool IsStatus(DanmakuBullet bullet) =>
-        bullet.TypeId == TypeId && bullet.SlimeGoopRuntime is not { Kind: DanmakuSlimeGoopKind.Clump };
+    /// <summary>给定距离要飞多久。慢一点的弧线留出读招时间，近距离也别瞬间到。</summary>
+    internal static float FlightSecondsFor(float distance, float pxPerSecond, float min, float max) =>
+        Mathf.Clamp(distance / Mathf.Max(1f, pxPerSecond), min, max);
 
-    internal static void TickMotion(DanmakuBullet bullet, float delta)
+    internal static bool IsStatus(DanmakuBullet bullet) =>
+        bullet.TypeId == TypeId && bullet.SlimeGoopRuntime is { Kind: DanmakuSlimeGoopKind.Status };
+
+    /// <summary>团块摊开一会儿以后就只是痕迹，不再判定。</summary>
+    internal static bool CanTouch(DanmakuBullet bullet)
+    {
+        var rt = bullet.SlimeGoopRuntime;
+        if (rt == null)
+            return false;
+
+        if (rt.Kind == DanmakuSlimeGoopKind.Status || !rt.Landed)
+            return true;
+
+        return rt.SplatElapsed < ClumpImpactHitSeconds;
+    }
+
+    internal static void TickMotion(DanmakuBullet bullet, float delta, Rect2 bounds)
     {
         var rt = bullet.SlimeGoopRuntime;
         if (rt == null)
             return;
 
         rt.Elapsed += delta;
-        if (rt.IsCarrier)
+        if (!rt.Landed)
         {
-            TickCarrierChase(bullet, rt, delta);
-            return;
-        }
-
-        if (!rt.IsStain)
-        {
-            var duration = Mathf.Max(rt.FlightSeconds, 0.0001f);
-            var t = Mathf.Clamp(rt.Elapsed / duration, 0f, 1f);
-            var eased = 1f - (1f - t) * (1f - t);
-            var center = rt.StartCenter.Lerp(rt.LandCenter, eased);
-            bullet.Position = center - bullet.VisualSize * 0.5f;
-            var travel = rt.LandCenter - rt.StartCenter;
-            if (rt.Kind == DanmakuSlimeGoopKind.Clump && travel.LengthSquared() > 1f)
-                bullet.RotationRadians = travel.Angle();
-            else
-                bullet.RotationRadians += SpinRadiansPerSec * delta;
-
-            if (t >= 1f)
-                rt.IsStain = true;
-
-            return;
-        }
-
-        var stainElapsed = rt.Elapsed - rt.FlightSeconds;
-        Vector2 now;
-        if (stainElapsed < rt.SlideSeconds)
-        {
-            var u = Mathf.Clamp(stainElapsed / rt.SlideSeconds, 0f, 1f);
-            var slideEase = 1f - (1f - u) * (1f - u);
-            now = rt.LandCenter.Lerp(rt.SlideEnd, slideEase);
+            var t = Mathf.Min(rt.Elapsed, rt.FlightSeconds);
+            rt.Center = rt.Start + rt.Launch * t + 0.5f * rt.Gravity * t * t;
+            rt.Heading = rt.Launch + rt.Gravity * t;
+            bullet.RotationRadians = rt.Heading.Angle() - Mathf.Pi * 0.5f;
+            if (rt.Elapsed >= rt.FlightSeconds)
+                Land(bullet, rt, bounds);
         }
         else
         {
-            now = rt.SlideEnd;
+            rt.SplatElapsed += delta;
+            rt.Center += rt.SlideVelocity * delta;
+            rt.SlideVelocity *= Mathf.Exp(-SlideFriction * delta);
+            KeepInside(rt, bullet, bounds);
         }
 
-        bullet.Position = now - bullet.VisualSize * 0.5f;
+        bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
     }
 
     internal static bool TickLifetime(DanmakuBullet bullet)
     {
         var rt = bullet.SlimeGoopRuntime;
-        if (rt is not { IsStain: true })
-            return false;
-
-        return rt.Elapsed - rt.FlightSeconds >= rt.SlideSeconds + rt.RestSeconds;
+        return rt is { Landed: true } && rt.SplatElapsed >= rt.RestSeconds + FadeOutSeconds;
     }
 
     internal static bool ShouldSplit(DanmakuBullet bullet, Rect2 playableBounds)
     {
         var rt = bullet.SlimeGoopRuntime;
-        if (rt is not { IsCarrier: true } || bullet.Consumed)
+        if (rt is not { SplitNearSoul: true, Landed: false } || bullet.Consumed)
             return false;
 
-        var center = bullet.Position + bullet.VisualSize * 0.5f;
-        var traveled = rt.StartCenter.DistanceTo(center);
-        if (traveled < SplitMinTravelPx && rt.Elapsed < 0.16f)
+        if (rt.Elapsed < rt.FlightSeconds * SplitMinProgress || !playableBounds.HasPoint(rt.Center))
             return false;
 
-        if (playableBounds.HasPoint(center))
-        {
-            var aim = TryResolveAimField(rt, center);
-            if (aim != null && center.DistanceTo(aim.Value) <= SplitNearSoulPx)
-                return true;
-        }
-
-        return rt.Elapsed >= SplitFallbackSeconds;
+        var soul = TryResolveAimField(rt, rt.Center);
+        return soul != null && rt.Center.DistanceTo(soul.Value) <= SplitNearSoulPx;
     }
 
+    /// <summary>裂成 3 颗小的，按 120° 往外各自再抛一小段，落地照样摊开。</summary>
     internal static void SpawnSplitPieces(DanmakuBulletField field, DanmakuBullet parent, Rect2 bounds)
-    {
-        var center = parent.Position + parent.VisualSize * 0.5f;
-        var rng = parent.DamageSource?.Rng ?? Rng.Chaotic;
-        var spin = rng.NextFloat() * Mathf.Tau;
-        var pad = new Vector2(18f, 18f);
-        for (var i = 0; i < SplitCount; i++)
-        {
-            var dir = Vector2.FromAngle(spin + i * (Mathf.Tau / SplitCount));
-            var dist = Mathf.Lerp(MinSplitSlidePx, MaxSplitSlidePx, rng.NextFloat());
-            var origin = ClampInside(bounds, center + dir * SplitSpawnGapPx, pad);
-            var slideEnd = ClampInside(bounds, center + dir * dist, pad);
-            var slideSeconds = Mathf.Clamp(
-                origin.DistanceTo(slideEnd) / SplitSlideSpeedPxPerSec,
-                MinSplitSlideSeconds,
-                MaxSplitSlideSeconds);
-            field.Spawn(CreateStatusPiece(origin, slideEnd, slideSeconds, frame: i), parent.DamageSource);
-        }
-    }
-
-    internal const float FarSplitSoulPx = 132f;
-
-    internal static bool ShouldFarSplit(DanmakuBullet bullet, Rect2 playableBounds)
-    {
-        var rt = bullet.SlimeGoopRuntime;
-        if (rt is not { FarSplitArmed: true, IsStain: false } || bullet.Consumed)
-            return false;
-
-        var center = bullet.Position + bullet.VisualSize * 0.5f;
-        if (!playableBounds.HasPoint(center))
-            return false;
-
-        if (rt.StartCenter.DistanceTo(center) < 40f)
-            return false;
-
-        var soul = TryResolveAimField(rt, center);
-        return soul != null && center.DistanceTo(soul.Value) >= FarSplitSoulPx;
-    }
-
-    internal static void SpawnFarSplitPair(DanmakuBulletField field, DanmakuBullet parent, Rect2 bounds)
     {
         var rt = parent.SlimeGoopRuntime;
         if (rt == null)
             return;
 
-        var center = parent.Position + parent.VisualSize * 0.5f;
-        var inbound = rt.LandCenter - center;
-        var dir = inbound.LengthSquared() > 1f ? inbound.Normalized() : Vector2.Left;
-        var perp = new Vector2(-dir.Y, dir.X);
-        var pad = new Vector2(18f, 18f);
-        for (var i = 0; i < 2; i++)
+        var rng = new Random(rt.Seed);
+        var spin = (float)rng.NextDouble() * Mathf.Tau;
+        var scale = parent.VisualSize.Y / BaseSize.Y * SplitPieceScale;
+        var pad = BaseSize.X * scale;
+        for (var i = 0; i < SplitCount; i++)
         {
-            var sign = i == 0 ? -1f : 1f;
-            var land = ClampInside(bounds, rt.LandCenter + perp * sign * 52f, pad);
-            var slideEnd = ClampInside(bounds, land + dir * 16f + perp * sign * 12f, pad);
-            var flight = Mathf.Clamp(center.DistanceTo(land) / 460f, 0.12f, 0.34f);
+            var dir = Vector2.FromAngle(spin + i * Mathf.Tau / SplitCount);
+            var distance = Mathf.Lerp(48f, 74f, (float)rng.NextDouble());
+            var target = DanmakuSlimeAim.ClampInside(bounds, rt.Center + dir * distance, pad);
             field.Spawn(
-                CreateClump(
-                    center,
-                    land,
-                    slideEnd,
-                    flight,
-                    slideSeconds: 0.16f,
-                    parent.Damage,
-                    rt.UseTwigClump,
-                    farSplitArmed: false,
-                    rt.AimSoulNetId),
+                Create(new DanmakuSlimeShot(
+                    rt.Center,
+                    target,
+                    SplitPieceFlightSeconds,
+                    SplitPieceGravity,
+                    scale,
+                    DanmakuSlimeGoopKind.Status,
+                    0,
+                    SplitNearSoul: false,
+                    rt.AimSoulNetId,
+                    rt.RestSeconds)),
                 parent.DamageSource);
         }
+
+        DanmakuCombatSounds.PlaySlimeSplat(0.55f, 1.25f);
     }
-
-    private static void TickCarrierChase(DanmakuBullet bullet, DanmakuSlimeGoopRuntime rt, float delta)
-    {
-        var center = bullet.Position + bullet.VisualSize * 0.5f;
-        var target = TryResolveAimField(rt, center) ?? rt.LandCenter;
-        var to = target - center;
-        var dist = to.Length();
-        var step = CarrierSpeedPxPerSec * delta;
-        if (dist <= step || dist <= 0.001f)
-            center = target;
-        else
-            center += to / dist * step;
-
-        bullet.Position = center - bullet.VisualSize * 0.5f;
-        bullet.RotationRadians += SpinRadiansPerSec * delta;
-    }
-
-    private static Vector2? TryResolveAimField(DanmakuSlimeGoopRuntime rt, Vector2 from)
-    {
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
-            return null;
-
-        if (rt.AimSoulNetId is ulong netId)
-        {
-            var aimed = arena.TryGetSoulForNetId(netId);
-            if (IsUsableSoul(aimed))
-                return DanmakuCoordBridge.TryGlobalToBulletField(aimed!.GetGlobalHitboxCenter());
-        }
-
-        Vector2? nearest = null;
-        var best = float.MaxValue;
-        foreach (var soul in arena.Souls)
-        {
-            if (!IsUsableSoul(soul))
-                continue;
-
-            var pos = DanmakuCoordBridge.TryGlobalToBulletField(soul.GetGlobalHitboxCenter());
-            if (pos == null)
-                continue;
-
-            var d = from.DistanceSquaredTo(pos.Value);
-            if (d >= best)
-                continue;
-
-            best = d;
-            nearest = pos;
-        }
-
-        return nearest;
-    }
-
-    private static bool IsUsableSoul(DanmakuSoul? soul) =>
-        soul is { ParticipatesInDanmaku: true }
-        && GodotObject.IsInstanceValid(soul.Node);
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
-        var visualCenter = bullet.Position + bullet.VisualSize * 0.5f;
-        return new Rect2(visualCenter - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
+        var rt = bullet.SlimeGoopRuntime;
+        if (rt == null)
+            return new Rect2(bullet.Position, bullet.HitboxSize);
+
+        if (!rt.Landed)
+        {
+            var dir = rt.Heading.LengthSquared() > 1f ? rt.Heading.Normalized() : Vector2.Down;
+            var head = rt.Center + dir * bullet.VisualSize.Y * 0.22f;
+            return new Rect2(head - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
+        }
+
+        var puddle = new Vector2(bullet.VisualSize.X, bullet.VisualSize.X) * 0.95f;
+        return new Rect2(rt.Center - puddle * 0.5f, puddle);
     }
 
     internal static bool CanGreenBlock(DanmakuBullet bullet) =>
-        bullet.SlimeGoopRuntime is not { IsStain: true };
-
-    internal static Control CreateVisual(DanmakuBullet data)
-    {
-        var node = new Control
-        {
-            Name = $"Bullet_{TypeId}",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            CustomMinimumSize = data.VisualSize,
-            Size = data.VisualSize,
-            PivotOffset = data.VisualSize * 0.5f,
-            Position = data.Position,
-            Rotation = data.RotationRadians,
-        };
-
-        var texture = data.SlimeGoopRuntime?.Kind == DanmakuSlimeGoopKind.Clump
-            ? CreateClumpAtlasTexture(data)
-            : CreateAtlasTexture(data.SlimeGoopRuntime?.Frame ?? 0);
-        if (texture != null)
-        {
-            node.AddChildSafely(new TextureRect
-            {
-                Name = "Sprite",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Texture = texture,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = data.VisualSize,
-            });
-        }
-
-        SyncVisual(node, data);
-        return node;
-    }
-
-    internal static void SyncVisual(Control node, DanmakuBullet data)
-    {
-        node.PivotOffset = data.VisualSize * 0.5f;
-        node.Rotation = data.RotationRadians;
-        node.Position = data.Position;
-        node.Modulate = Colors.White with { A = ResolveAlpha(data) };
-    }
+        bullet.SlimeGoopRuntime is { Landed: false };
 
     internal static void OnHitPlayer(DanmakuBullet bullet, Creature target)
     {
@@ -485,96 +276,265 @@ internal static class DanmakuSlimeGoopBullet
             CardPileCmd.AddToCombatAndPreview<Slimed>(target, PileType.Discard, 1, null));
     }
 
-    internal static Texture2D? CreateAtlasTexture(int frame)
+    internal static Control CreateVisual(DanmakuBullet data)
     {
-        if (!ResourceLoader.Exists(DanmakuBulletAssets.SlimeClumps))
-            return null;
-
-        var source = GD.Load<Texture2D>(DanmakuBulletAssets.SlimeClumps);
-        if (source == null)
-            return null;
-
-        var width = source.GetWidth();
-        var height = source.GetHeight();
-        if (width < SheetFrames || height <= 0)
-            return source;
-
-        var frameW = width / (float)SheetFrames;
-        var clamped = Mathf.Clamp(frame, 0, SheetFrames - 1);
-        return new AtlasTexture
+        var size = data.VisualSize;
+        var root = new Control
         {
-            Atlas = source,
-            Region = new Rect2(frameW * clamped, 0f, frameW, height),
-            FilterClip = true,
+            Name = $"Bullet_{TypeId}",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            CustomMinimumSize = size,
+            Size = size,
+            Position = data.Position,
+        };
+
+        var body = new Control
+        {
+            Name = "Body",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = size,
+            PivotOffset = size * 0.5f,
+        };
+        root.AddChildSafely(body);
+
+        var sprite = CreateSprite(size);
+        if (sprite != null)
+            body.AddChildSafely(sprite);
+
+        var drops = new Control
+        {
+            Name = "Drops",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Size = size,
+            Visible = false,
+        };
+        root.AddChildSafely(drops);
+        var texture = LoadTexture();
+        for (var i = 0; i < DropCount && texture != null; i++)
+        {
+            drops.AddChildSafely(new TextureRect
+            {
+                Name = $"Drop{i}",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = texture,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+            });
+        }
+
+        SyncVisual(root, data);
+        return root;
+    }
+
+    internal static void SyncVisual(Control node, DanmakuBullet data)
+    {
+        node.Position = data.Position;
+        var rt = data.SlimeGoopRuntime;
+        if (rt == null || node.GetNodeOrNull<Control>("Body") is not { } body)
+            return;
+
+        body.Rotation = data.RotationRadians;
+        body.Scale = ResolveScale(rt);
+        body.Modulate = Colors.White with { A = ResolveAlpha(rt) };
+        SyncDrops(node, data, rt);
+    }
+
+    private static void Land(DanmakuBullet bullet, DanmakuSlimeGoopRuntime rt, Rect2 bounds)
+    {
+        rt.Landed = true;
+        rt.SplatElapsed = rt.Elapsed - rt.FlightSeconds;
+        rt.Center = rt.Target;
+        var impact = rt.Heading;
+        var carry = rt.Kind == DanmakuSlimeGoopKind.Clump ? ClumpSlideCarry : StatusSlideCarry;
+        var slide = impact * carry;
+        if (slide.Length() > MaxSlideSpeed)
+            slide = slide.Normalized() * MaxSlideSpeed;
+        rt.SlideVelocity = slide;
+        KeepInside(rt, bullet, bounds);
+
+        var small = bullet.VisualSize.Y < BaseSize.Y * 0.4f;
+        if (rt.Kind == DanmakuSlimeGoopKind.Clump)
+        {
+            DanmakuCombatSounds.PlaySlimeSplat(1f, 0.82f);
+            NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short, 90f);
+        }
+        else
+        {
+            DanmakuCombatSounds.PlaySlimeSplat(small ? 0.35f : 0.6f, small ? 1.3f : 1.05f);
+        }
+    }
+
+    private static void KeepInside(DanmakuSlimeGoopRuntime rt, DanmakuBullet bullet, Rect2 bounds)
+    {
+        var half = new Vector2(bullet.VisualSize.X, bullet.VisualSize.X) * 0.5f;
+        var clamped = new Vector2(
+            Mathf.Clamp(rt.Center.X, bounds.Position.X + half.X, bounds.End.X - half.X),
+            Mathf.Clamp(rt.Center.Y, bounds.Position.Y + half.Y, bounds.End.Y - half.Y));
+        if (!Mathf.IsEqualApprox(clamped.X, rt.Center.X))
+            rt.SlideVelocity = rt.SlideVelocity with { X = 0f };
+        if (!Mathf.IsEqualApprox(clamped.Y, rt.Center.Y))
+            rt.SlideVelocity = rt.SlideVelocity with { Y = 0f };
+        rt.Center = clamped;
+    }
+
+    private static Vector2 ResolveScale(DanmakuSlimeGoopRuntime rt)
+    {
+        if (!rt.Landed)
+        {
+            var pop = Mathf.Clamp(rt.Elapsed / PopSeconds, 0f, 1f);
+            var popScale = Mathf.Lerp(PopStartScale, 1f, EaseOutBack(pop));
+            var k = Mathf.Clamp(rt.Heading.Length() / StretchFullSpeed, 0f, 1f);
+            var along = 1f + StretchMax * k;
+            var across = 1f / Mathf.Sqrt(along) + Mathf.Sin(rt.Elapsed * 19f) * 0.04f;
+            return new Vector2(across, along) * popScale;
+        }
+
+        var u = rt.SplatElapsed;
+        var spring = Mathf.Exp(-SplatSpringDecay * u) * Mathf.Cos(u * SplatSpringHz * Mathf.Tau);
+        var shape = PuddleScale + (ImpactScale - PuddleScale) * spring;
+        var smear = Mathf.Clamp(rt.SlideVelocity.Length() / 220f, 0f, 1f) * 0.22f;
+        shape = new Vector2(shape.X - smear * 0.4f, shape.Y + smear);
+        var fadeStart = rt.RestSeconds;
+        if (u > fadeStart)
+            shape *= Mathf.Lerp(1f, 0.72f, Mathf.Clamp((u - fadeStart) / FadeOutSeconds, 0f, 1f));
+        return shape;
+    }
+
+    private static float ResolveAlpha(DanmakuSlimeGoopRuntime rt)
+    {
+        if (!rt.Landed)
+            return 1f;
+
+        var stain = rt.Kind == DanmakuSlimeGoopKind.Clump ? ClumpStainAlpha : StatusStainAlpha;
+        var u = rt.SplatElapsed;
+        var alpha = Mathf.Lerp(1f, stain, Mathf.Clamp(u / StainSettleSeconds, 0f, 1f));
+        if (u > rt.RestSeconds)
+            alpha *= 1f - Mathf.Clamp((u - rt.RestSeconds) / FadeOutSeconds, 0f, 1f);
+        return alpha;
+    }
+
+    /// <summary>溅出的几滴：大致顺着落地方向往前、往两边飞，减速、变小、淡掉。只是表现，不判定。</summary>
+    private static void SyncDrops(Control node, DanmakuBullet data, DanmakuSlimeGoopRuntime rt)
+    {
+        if (node.GetNodeOrNull<Control>("Drops") is not { } drops)
+            return;
+
+        var u = rt.Landed ? rt.SplatElapsed : -1f;
+        if (u < 0f || u > DropLifeSeconds)
+        {
+            drops.Visible = false;
+            return;
+        }
+
+        drops.Visible = true;
+        var rng = new Random(rt.Seed ^ 0x5bd1);
+        var heading = rt.Heading.LengthSquared() > 1f ? rt.Heading.Angle() : Mathf.Pi * 0.5f;
+        var center = data.VisualSize * 0.5f;
+        var life = u / DropLifeSeconds;
+        var dropSize = new Vector2(data.VisualSize.X, data.VisualSize.Y) * 0.26f;
+        var count = drops.GetChildCount();
+        for (var i = 0; i < count; i++)
+        {
+            if (drops.GetChild(i) is not TextureRect drop)
+                continue;
+
+            var angle = heading + ((float)rng.NextDouble() * 2f - 1f) * 1.35f;
+            var speed = Mathf.Lerp(150f, 270f, (float)rng.NextDouble());
+            var size = dropSize * Mathf.Lerp(0.6f, 1f, (float)rng.NextDouble()) * (1f - life * 0.55f);
+            var travel = speed / DropDecay * (1f - Mathf.Exp(-DropDecay * u));
+            var dir = Vector2.FromAngle(angle);
+            drop.Size = size;
+            drop.PivotOffset = size * 0.5f;
+            drop.Position = center + dir * travel - size * 0.5f;
+            drop.Rotation = angle - Mathf.Pi * 0.5f;
+            drop.Modulate = Colors.White with { A = 1f - life * life };
+        }
+    }
+
+    private static TextureRect? CreateSprite(Vector2 size)
+    {
+        if (ResourceLoader.Exists(DanmakuBulletAssets.SlimeBullet)
+            && GD.Load<Texture2D>(DanmakuBulletAssets.SlimeBullet) is { } texture)
+        {
+            return new TextureRect
+            {
+                Name = "Sprite",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Texture = texture,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = size,
+            };
+        }
+
+        // PCK 里还没有 slime.png 时用中叶史莱姆图集里的原版 projectile；图集里它是躺着的，转回竖直。
+        if (!ResourceLoader.Exists(DanmakuBulletAssets.LeafSlimeMAtlas)
+            || GD.Load<Texture2D>(DanmakuBulletAssets.LeafSlimeMAtlas) is not { } atlas)
+            return null;
+
+        var lying = new Vector2(size.Y, size.X);
+        return new TextureRect
+        {
+            Name = "Sprite",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Texture = new AtlasTexture
+            {
+                Atlas = atlas,
+                Region = DanmakuBulletAssets.LeafSlimeMProjectileRegion,
+                FilterClip = true,
+            },
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Size = lying,
+            PivotOffset = lying * 0.5f,
+            Position = (size - lying) * 0.5f,
+            Rotation = Mathf.Pi * 0.5f,
         };
     }
 
-    internal static Texture2D? CreateClumpAtlasTexture(DanmakuBullet? data = null)
+    private static Texture2D? LoadTexture()
     {
-        var useTwig = data?.SlimeGoopRuntime?.UseTwigClump == true;
-        var path = useTwig ? DanmakuBulletAssets.TwigSlimeMAtlas : DanmakuBulletAssets.LeafSlimeMAtlas;
-        var region = useTwig
-            ? DanmakuBulletAssets.TwigSlimeMProjectileRegion
-            : DanmakuBulletAssets.LeafSlimeMProjectileRegion;
-        if (!ResourceLoader.Exists(path))
-            return CreateAtlasTexture(0);
-
-        var source = GD.Load<Texture2D>(path);
-        if (source == null)
-            return CreateAtlasTexture(0);
-
-        return new AtlasTexture
-        {
-            Atlas = source,
-            Region = region,
-            FilterClip = true,
-        };
+        if (ResourceLoader.Exists(DanmakuBulletAssets.SlimeBullet))
+            return GD.Load<Texture2D>(DanmakuBulletAssets.SlimeBullet);
+        return null;
     }
 
-    private static float ResolveAlpha(DanmakuBullet bullet)
+    private static float EaseOutBack(float t)
     {
-        var rt = bullet.SlimeGoopRuntime;
-        if (rt is not { IsStain: true })
-            return FlyingAlpha;
-
-        var stainElapsed = rt.Elapsed - rt.FlightSeconds;
-        var total = rt.SlideSeconds + rt.RestSeconds;
-        var fade = 1f;
-        if (stainElapsed > total - StainFadeOutSeconds)
-        {
-            var u = Mathf.Clamp((total - stainElapsed) / StainFadeOutSeconds, 0f, 1f);
-            fade = u;
-        }
-
-        var baseAlpha = rt.Kind == DanmakuSlimeGoopKind.Clump ? ClumpStainAlpha : StatusStainAlpha;
-        return baseAlpha * fade;
+        const float c1 = 1.70158f;
+        const float c3 = c1 + 1f;
+        var u = t - 1f;
+        return 1f + c3 * u * u * u + c1 * u * u;
     }
 
-    private static Vector2 ResolveVisualSize(DanmakuSlimeGoopKind kind, bool isPiece, bool useTwigClump)
+    private static Vector2? TryResolveAimField(DanmakuSlimeGoopRuntime rt, Vector2 from)
     {
-        if (kind == DanmakuSlimeGoopKind.Clump)
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return null;
+
+        if (rt.AimSoulNetId is ulong netId
+            && arena.TryGetSoulForNetId(netId) is { ParticipatesInDanmaku: true } aimed
+            && GodotObject.IsInstanceValid(aimed.Node))
+            return aimed.GetTrailSampleCenter();
+
+        Vector2? nearest = null;
+        var best = float.MaxValue;
+        foreach (var soul in arena.Souls)
         {
-            var region = useTwigClump ? TwigClumpRegionSize : LeafClumpRegionSize;
-            return region * ClumpVisualScale;
+            if (!soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            var pos = soul.GetTrailSampleCenter();
+            var d = from.DistanceSquaredTo(pos);
+            if (d >= best)
+                continue;
+
+            best = d;
+            nearest = pos;
         }
 
-        var frame = new Vector2(SheetSize.X / SheetFrames, SheetSize.Y);
-        if (ResourceLoader.Exists(DanmakuBulletAssets.SlimeClumps))
-        {
-            var source = GD.Load<Texture2D>(DanmakuBulletAssets.SlimeClumps);
-            if (source != null)
-                frame = new Vector2(source.GetWidth() / (float)SheetFrames, source.GetHeight());
-        }
-
-        var scale = isPiece ? PieceVisualScale : CarrierVisualScale;
-        return frame * scale;
-    }
-
-    private static Vector2 ClampInside(Rect2 bounds, Vector2 point, Vector2 pad)
-    {
-        return new Vector2(
-            Mathf.Clamp(point.X, bounds.Position.X + pad.X, bounds.End.X - pad.X),
-            Mathf.Clamp(point.Y, bounds.Position.Y + pad.Y, bounds.End.Y - pad.Y));
+        return nearest;
     }
 }
 
@@ -582,29 +542,34 @@ internal sealed class DanmakuSlimeGoopRuntime
 {
     internal DanmakuSlimeGoopKind Kind { get; init; }
 
-    internal bool IsCarrier { get; init; }
+    internal Vector2 Start { get; init; }
 
-    internal ulong? AimSoulNetId { get; init; }
+    internal Vector2 Target { get; init; }
 
-    internal bool UseTwigClump { get; init; }
+    internal Vector2 Launch { get; init; }
 
-    internal bool FarSplitArmed { get; init; }
-
-    internal Vector2 StartCenter { get; init; }
-
-    internal Vector2 LandCenter { get; init; }
-
-    internal Vector2 SlideEnd { get; init; }
+    internal Vector2 Gravity { get; init; }
 
     internal float FlightSeconds { get; init; }
 
-    internal float SlideSeconds { get; init; }
-
     internal float RestSeconds { get; init; }
 
-    internal int Frame { get; init; }
+    internal bool SplitNearSoul { get; init; }
+
+    internal ulong? AimSoulNetId { get; init; }
+
+    internal int Seed { get; init; }
 
     internal float Elapsed { get; set; }
 
-    internal bool IsStain { get; set; }
+    internal bool Landed { get; set; }
+
+    internal float SplatElapsed { get; set; }
+
+    internal Vector2 Center { get; set; }
+
+    /// <summary>飞行中是当前速度；落地后保留落地那一刻的速度方向（溅射往哪边）。</summary>
+    internal Vector2 Heading { get; set; }
+
+    internal Vector2 SlideVelocity { get; set; }
 }

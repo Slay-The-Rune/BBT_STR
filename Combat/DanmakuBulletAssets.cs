@@ -93,6 +93,9 @@ internal static class DanmakuBulletAssets
     /// <summary>原版史莱姆受击团块图集（3 帧），飞行与落地痕迹共用。</summary>
     internal const string SlimeClumps = "res://images/vfx/vfx_slime_impact/slime_clumps.png";
 
+    /// <summary>中史莱姆 Spine 里的 <c>projectile</c> 转正后的单图（48×111，圆头朝下、尾巴朝上）。所有吐出的黏液弹共用。只走 PCK。</summary>
+    internal const string SlimeBullet = Root + "/slimes/slime.png";
+
     /// <summary>中叶史莱姆 Spine 图集，切 <c>projectile</c> 作伤害团块。</summary>
     internal const string LeafSlimeMAtlas = "res://animations/monsters/leaf_slime_m/leaf_slime_m.png";
 

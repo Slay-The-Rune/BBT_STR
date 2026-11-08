@@ -65,7 +65,7 @@ internal static class DanmakuPatternRegistry
         Register(17, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunStickyAsync));
         Register(18, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunClumpAsync));
         Register(19, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunTwigStickyAsync));
-        Register(20, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunPokeyAsync));
+        Register(20, 0, new DanmakuPatternRunner(DanmakuSlimeTacklePattern.RunPokeyAsync));
         Register(21, 0, new DanmakuPatternRunner(DanmakuCubexRepeaterPattern.RunDifficulty0Async));
         Register(21, 1, new DanmakuPatternRunner(DanmakuCubexRepeaterPattern.RunDifficulty1Async));
         Register(22, 0, new DanmakuPatternRunner(DanmakuCubexExpelPattern.RunDifficulty0Async));
