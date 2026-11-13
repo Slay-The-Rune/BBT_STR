@@ -62,9 +62,10 @@ internal static class DanmakuSoulColorOverride
     /// <summary>弹幕阶段开始：将 pending 移交为本次阶段生效颜色。</summary>
     internal static void OnDanmakuPhaseEntering()
     {
-        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _)
+        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out var difficulty)
             && (patternId == DanmakuGreenSoulTestPattern.PatternId
-                || patternId == DanmakuGreenSoulTestPattern.SquarePatternId))
+                || patternId == DanmakuGreenSoulTestPattern.SquarePatternId
+                || (patternId == DanmakuFogmogChargePattern.PatternId && difficulty is >= 1 and <= 3)))
         {
             _active = DanmakuSoulColor.Green;
             return;

@@ -32,6 +32,8 @@ internal static class DanmakuMonsterKinds
             Wriggler => true,
             SnappingJaxfruit => true,
             Flyconid => true,
+            Fogmog => true,
+            EyeWithTeeth => true,
             Mawler => true,
             VineShambler => true,
             SlitheringStrangler => true,
