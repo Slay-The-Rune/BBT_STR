@@ -203,7 +203,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
     private bool _mountUnique;
 
-    /// <summary>身体探进框内底时的蓝雾。和白雾共用材质，离开或 <see cref="ClearFog"/> 时关掉。</summary>
+    /// <summary>蓝雾正挂着。和白雾共用材质，白雾或 <see cref="ClearFog"/> 会把它换掉。</summary>
     private bool _boxFog;
 
     private bool _aboveBoxHooked;
@@ -277,6 +277,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _neutralizeCallable = Callable.From<GodotObject>(OnBeforeWorldTransforms);
         _liftReapplyCallable = Callable.From(ReapplyLift);
         _aboveBoxCallable = Callable.From(OnAboveBoxPreDraw);
+        TrackNearSoulFog();
         if (phantom)
         {
             var captured = CapturePhantomBones(body);
@@ -580,9 +581,12 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return;
 
         alpha = Mathf.Clamp(alpha, 0f, 1f);
+        _whiteAlpha = alpha;
         if (alpha <= 0.0008f)
         {
-            if (_fogAlpha > 0f || _fogMaterial != null)
+            if (_nearSoulBlue)
+                ApplyBlueFog();
+            else if (_fogAlpha > 0f || _fogMaterial != null)
                 ClearFog();
             return;
         }
@@ -605,27 +609,20 @@ internal sealed partial class DanmakuCeremonialBeastRig
     }
 
     /// <summary>
-    /// id=61 d=0 的框内蓝雾：身体和内底相交时叠上，离开就卸。
+    /// 可冲撞的蓝雾，开关见 <see cref="SyncNearSoulFog"/>。
     /// 颜色 <c>(0, 0x49, 0x99)</c>，浓度 0.8，公式和白雾相同（mix 再加一遍）。
     /// 钉层不会摘材质；Spine 若把网格材质清掉，绘制前会再挂一次。
     /// </summary>
-    internal void SetBoxFog(bool inside)
+    private void ApplyBlueFog()
     {
         if (!IsValid)
             return;
 
-        if (!inside)
-        {
-            if (!_boxFog)
-                return;
-
-            ClearFog();
-            return;
-        }
-
         var created = _fogMaterial == null || !GodotObject.IsInstanceValid(_fogMaterial);
         if (created)
             _fogMaterial = new ShaderMaterial { Shader = SharedFogShader() };
+        else if (_boxFog && _fogHomes.Count > 0)
+            return;
 
         _boxFog = true;
         _fogAlpha = BoxFogAlpha;
@@ -1001,6 +998,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             return;
 
         _restored = true;
+        UntrackNearSoulFog();
         FreePhantomPresentation();
         if (_companion != null)
         {

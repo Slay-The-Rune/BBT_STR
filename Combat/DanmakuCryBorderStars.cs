@@ -1,44 +1,43 @@
 using Godot;
-using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// id=62 边框装饰：战斗框上下缘的四芒星，大小不一，最大不超过 3 倍魂高（120px）。
-/// 贴图和青色加色跟中带死亡粒子同一张，共用一张加色材质。一次建好，不再每帧改位置或材质。
-/// 相对战斗框完全静止。不是子弹，没有伤害，也没有蓝锯齿。
-/// </summary>
+/// <summary>仪式兽招式共用的边框星：贴当前框边，按招式选择滚屏和上下边，接触伤害、不可擦。</summary>
 internal static class DanmakuCryBorderStars
 {
     internal const float MaxDiameterPx = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
 
-    private static readonly Color Cyan = DanmakuCeremonialBeastDeathStarBullet.CyanTint;
-
-    private static CanvasItemMaterial? _additive;
-
-    internal static Node2D Create(Node parent, Vector2 interiorSize)
+    internal static void Spawn(DanmakuBulletField field, Rect2 bounds, MonsterModel enemy, int damage,
+        bool includeTop = true, bool includeBottom = true, bool followsWorld = true)
     {
-        var root = new Node2D
+        foreach (var star in Layout(bounds.Size, includeTop, includeBottom))
         {
-            Name = "CryBorderStars",
-            ZAsRelative = true,
-            ZIndex = 1,
-        };
-        parent.AddChildSafely(root);
+            var center = new Vector2(bounds.Position.X + star.X,
+                (star.Bottom ? bounds.End.Y : bounds.Position.Y) + star.Inset);
+            field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
+                DanmakuCeremonialBeastCryStarKind.Border,
+                center,
+                DanmakuOrangeSoulGameplay.VisualFakeCamXDr,
+                0f, 0f, 0f, 0f,
+                damage, enemy,
+                followsWorld: followsWorld,
+                extentPx: star.Diameter,
+                borderBottom: star.Bottom,
+                borderInset: star.Inset,
+                borderXFraction: star.X / Mathf.Max(1f, bounds.Size.X)));
+        }
+    }
 
-        var texture = LoadTexture();
-        if (texture == null)
-            return root;
+    internal readonly record struct Star(float X, float Inset, float Diameter, bool Bottom);
 
-        var native = Mathf.Max(texture.GetSize().X, texture.GetSize().Y);
-        if (native < 1f)
-            native = 1f;
-
+    internal static IEnumerable<Star> Layout(Vector2 interiorSize, bool includeTop = true, bool includeBottom = true)
+    {
         var width = Mathf.Max(1f, interiorSize.X);
-        var height = Mathf.Max(1f, interiorSize.Y);
-        var material = Additive();
         for (var edge = 0; edge < 2; edge++)
         {
+            if (edge == 0 ? !includeTop : !includeBottom)
+                continue;
             var x = 0f;
             var i = 0;
             while (x < width && i < 480)
@@ -48,46 +47,21 @@ internal static class DanmakuCryBorderStars
                 var step = Mathf.Max(20f, radius * 1.15f);
                 var cx = x + radius * 0.42f;
                 var jitter = (Hash01(salt + 9) - 0.5f) * radius * 0.18f;
-                var cy = edge == 0 ? jitter : height + jitter;
-                AddStar(root, texture, material, native, new Vector2(cx, cy), radius * 2f);
+                yield return new Star(cx, jitter, radius * 2f, edge == 1);
 
                 if (Hash01(salt + 4) > 0.38f)
                 {
                     var outer = Mathf.Clamp(RadiusFor(salt + 97) * 0.7f, 14f, MaxDiameterPx * 0.5f);
-                    var outY = edge == 0 ? cy - radius * 0.62f : cy + radius * 0.62f;
+                    var inset = jitter + (edge == 0 ? -1f : 1f) * radius * 0.62f;
                     var ox = cx + (Hash01(salt + 6) - 0.5f) * radius * 0.8f;
-                    AddStar(root, texture, material, native, new Vector2(ox, outY), outer * 2f);
+                    yield return new Star(ox, inset, Mathf.Clamp(outer * 2f, 36f, MaxDiameterPx), edge == 1);
                 }
-
                 x += step;
                 i++;
             }
         }
-
-        return root;
     }
 
-    private static void AddStar(
-        Node parent,
-        Texture2D texture,
-        CanvasItemMaterial material,
-        float native,
-        Vector2 center,
-        float diameter)
-    {
-        diameter = Mathf.Clamp(diameter, 36f, MaxDiameterPx);
-        parent.AddChildSafely(new Sprite2D
-        {
-            Texture = texture,
-            Centered = true,
-            Position = center,
-            Scale = Vector2.One * (diameter / native),
-            Modulate = Cyan,
-            Material = material,
-        });
-    }
-
-    /// <summary>直径 36–120。散列拉开，大星占得够多，不会收成一排一样大的小点。</summary>
     private static float RadiusFor(int salt)
     {
         var t = Hash01(salt);
@@ -98,27 +72,7 @@ internal static class DanmakuCryBorderStars
             diameter = Mathf.Lerp(62f, 96f, (t - 0.32f) / 0.34f);
         else
             diameter = Mathf.Lerp(96f, MaxDiameterPx, (t - 0.66f) / 0.34f);
-
         return Mathf.Clamp(diameter, 36f, MaxDiameterPx) * 0.5f;
-    }
-
-    private static Texture2D? LoadTexture()
-    {
-        var path = DanmakuCeremonialBeastDeathStarBullet.TexturePath;
-        if (!ResourceLoader.Exists(path))
-            return null;
-
-        return GD.Load<Texture2D>(path);
-    }
-
-    private static CanvasItemMaterial Additive()
-    {
-        _additive ??= new CanvasItemMaterial
-        {
-            BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
-            LightMode = CanvasItemMaterial.LightModeEnum.Unshaded,
-        };
-        return _additive;
     }
 
     private static float Hash01(int salt)

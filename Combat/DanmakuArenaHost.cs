@@ -305,6 +305,18 @@ internal static class DanmakuArenaHost
         _arena.ClearFrameOverrides();
         _arena.SetOrangeFrame(false);
 
+        // 自由飞行、俯冲锁高的橙魂用封闭框，尺寸由招式开框前请求（id=62 d=1、id=64）。
+        // 这一支以前丢掉 layoutOffset，敲钟框的下移从这里补上。
+        if (DanmakuOrangeSoulGameplay.IsActive && DanmakuOrangeSoulGameplay.ClosedFrame && _pendingOuterSize is Vector2 closed)
+        {
+            var down = _pendingLayoutOffset?.Y ?? 0f;
+            _arena.SetOuterSize(closed, _pendingAllowThinHeight, _pendingAllowTight);
+            if (!Mathf.IsZeroApprox(down))
+                _arena.ApplyVerticalOffset(down);
+            ClearRequestedOuterSize();
+            return;
+        }
+
         if (DanmakuOrangeSoulGameplay.IsActive)
         {
             ClearRequestedOuterSize();
@@ -422,6 +434,22 @@ internal static class DanmakuArenaHost
         _arena.SetOrangeFrame(true);
         _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
         _arena.ApplyOrangeSoulDownOffset();
+        SyncArenaLayerForOrangeBox();
+    }
+
+    /// <summary>橙魂自由飞行用的封闭框。开框前没请求到尺寸时（例如 <c>dm</c> 借别的招式跑）在招式里补一次。</summary>
+    internal static void SetClosedOrangeFrame(Vector2 outerSize, float downPx = 0f)
+    {
+        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+            return;
+
+        ClearRequestedOuterSize();
+        _arena.ResetLayoutOffset();
+        _arena.ClearFrameOverrides();
+        _arena.SetOrangeFrame(false);
+        _arena.SetOuterSize(outerSize);
+        if (!Mathf.IsZeroApprox(downPx))
+            _arena.ApplyVerticalOffset(downPx);
         SyncArenaLayerForOrangeBox();
     }
 

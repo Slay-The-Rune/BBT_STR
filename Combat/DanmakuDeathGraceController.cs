@@ -158,8 +158,8 @@ internal static class DanmakuDeathGraceController
                 NAudioManager.Instance?.PlayMusic(DanmakuVanillaAudioGate.VanillaDefeatMusicEvent);
             }
 
-            var serializableRun = runManager.OnEnded(isVictory: false);
-            nRun.ShowGameOverScreen(serializableRun);
+            var result = runManager.OnEnded(isVictory: false);
+            nRun.ShowGameOverScreen(result);
             MainFile.Logger.Info("DanmakuDeathGraceController: give up finalized to vanilla game over");
         }
         finally
