@@ -37,6 +37,9 @@ internal sealed class DanmakuBullet
 
     internal bool Consumed { get; set; }
 
+    /// <summary>仅雾菇冲撞使用的独立碰撞寿命；已接受命中由会话账本保留。</summary>
+    internal DanmakuFogmogHitSession.Contact? FogmogContact { get; init; }
+
     /// <summary>已触发碰撞的玩家（一弹一判；不可消弹时保留）。</summary>
     internal HashSet<ulong> HitPlayerNetIds { get; } = [];
 

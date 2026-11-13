@@ -330,7 +330,7 @@ internal sealed class DanmakuBulletField
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
-            if (data.Consumed)
+            if (data.Consumed || data.FogmogContact?.CanCollide == false)
             {
                 RemoveAt(i, bulletNode);
                 continue;

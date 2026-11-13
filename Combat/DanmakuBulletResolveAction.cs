@@ -32,6 +32,12 @@ internal static class DanmakuBulletResolveAction
         Creature target,
         MonsterModel attacker)
     {
+        if (bullet.FogmogContact is { } fogmog)
+        {
+            fogmog.TryAccept(bullet, playerNetId, target);
+            return;
+        }
+
         if (target.IsDead)
             return;
 

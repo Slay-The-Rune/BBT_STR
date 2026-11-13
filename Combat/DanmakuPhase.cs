@@ -132,24 +132,49 @@ internal static class DanmakuPhase
 
     private static async Task HideArenaAsync()
     {
-        DanmakuCombatPerformance.ClearIntroArena();
-        ClearSoulSpeedMultipliers();
-        // Keep color override active through Reset/ClearFx + disappear so orange
-        // builtin (HeartWhite+GmOrange) is restamped and exit does not show redheart.
-        var stampOrange = DanmakuOrangeSoulGameplay.IsActive;
-        DanmakuYellowSoulGameplay.Reset();
-        DanmakuBlueSoulGameplay.Reset();
-        DanmakuCyanSoulGameplay.Reset();
-        DanmakuOrangeSoulGameplay.Reset();
-        DanmakuGreenSoulGameplay.Reset();
-        DanmakuInkletSlip.Clear();
-        if (stampOrange)
-            StampOrangeSoulsForExit();
-        DanmakuInvulnerability.ResetHitDuration();
-        await DanmakuArenaHost.HideWithSoulDisappearAndAwaitAsync();
-        DanmakuSoulColorOverride.ClearActive();
-        DanmakuGreenSoulTurn.OnPhaseExited();
-        _arenaReady = null;
+        var aborted = true;
+        try
+        {
+            await DanmakuFogmogHitSession.WaitBeforeArenaExitAsync();
+            aborted = false;
+        }
+        finally
+        {
+            try
+            {
+                DanmakuCombatPerformance.ClearIntroArena();
+                ClearSoulSpeedMultipliers();
+                // Keep color override active through Reset/ClearFx + disappear so orange
+                // builtin (HeartWhite+GmOrange) is restamped and exit does not show redheart.
+                var stampOrange = DanmakuOrangeSoulGameplay.IsActive;
+                DanmakuYellowSoulGameplay.Reset();
+                DanmakuBlueSoulGameplay.Reset();
+                DanmakuCyanSoulGameplay.Reset();
+                DanmakuOrangeSoulGameplay.Reset();
+                DanmakuGreenSoulGameplay.Reset();
+                DanmakuInkletSlip.Clear();
+                if (stampOrange)
+                    StampOrangeSoulsForExit();
+                DanmakuInvulnerability.ResetHitDuration();
+                if (!aborted)
+                    await DanmakuArenaHost.HideWithSoulDisappearAndAwaitAsync();
+            }
+            finally
+            {
+                try
+                {
+                    // 雾菇等待取消／失败时立即收框，不再等待可能已卸载的动画。
+                    if (aborted)
+                        DanmakuArenaHost.Hide();
+                }
+                finally
+                {
+                    DanmakuSoulColorOverride.ClearActive();
+                    DanmakuGreenSoulTurn.OnPhaseExited();
+                    _arenaReady = null;
+                }
+            }
+        }
     }
 
     private static void StampOrangeSoulsForExit()
