@@ -11,44 +11,37 @@ using MegaCrit.Sts2.Core.Nodes.Vfx;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。
-/// <c>d=1</c> 不走下面的中带滚屏。它走 id=61 的分身 runner，多放五只假身，见 <c>DanmakuCeremonialBeastPlowPattern.RunCryCloneFieldAsync</c>。
-/// <c>d≥2</c> 没有单独的 runner。
+/// 仪式兽 id=62 难度 0：橙魂宽框里的野兽咆哮。<c>d=1</c> 是敲钟的封闭框，见 <c>DanmakuCeremonialBeastCryPattern.Bells.cs</c>。
 /// 魂的 X 锁住（<c>chargetype = 1</c>），世界向左滚。鹿只抬绘制层，和 id=61 d=1/2/3 一样，世界 Y 留在原位，X 跟着世界。
-/// 边框只有静止的四芒星，相对框不动，没有蓝锯齿。
-/// 中带沿滚屏五段，整组右移半个外宽。①② 是两条三星直线，③ 是三组公转，④ 向上传送，⑤ 向下传送。鹿在最右。
-/// ① 三颗中带星排成直线，正中那颗在战斗框水平中轴上，整条线绕它顺时针转。
-/// 相邻间距是最短贴边臂的 1.245 倍，仍是三颗，不回到五颗密墙。竖直过魂时外端判定仍盖住贴顶贴底。
-/// ② 同一条直线，绕中轴那颗逆时针转。两枢轴相距三条臂长：两条扫过半径，再加一条臂长的空隙。相邻星距仍是一条臂长。
-/// ③ 左上、右上两组顺时针公转，正下那组逆时针。三组不共用一个角速度符号。每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。
-/// 三个圆心是尖朝下的大三角：左上、右上、正下。左右两组的间距是六点五倍半径，下组在它们的水平中点。
-/// 上两组同高，下组在中轴下方同样的深度。几何中心的 X 在站位上；Y 比中轴高三分之一深度，因为贴顶贴底都要用满这段深度，圆心不能再压回中轴。
-/// 竖直跨度仍用尽圆外的内高，拉宽不压扁。贴顶贴底都会被扫到。
-/// 每组起势是尖朝上的小三角（正上、左下、右下）。那是三颗星共用公转相位 π/2 的同一快照，不是另写的出生偏移，顶星也不另放大。
-/// ④⑤ 接在公转后面。直线和最近的公转组之间再留一条臂长的空隙。公转比 0.4 外宽更宽时，站距再让开，避免和直线、传送带叠上。
-/// ① 的 X 仍是回卷结束锚。②③④⑤ 都在 ① 右边，回卷先过它们，越过 ① 时开场已经过完。
-/// 直线的扫过范围要盖住贴顶贴底还能走到的 Y。边框星不造成伤害，那一条不算已经挡住。
-/// 中带星 FIRST=8，不可擦、不可消。边框星伤害 0，不是子弹。
+/// 上下边框的四芒星随滚屏沿当前框边循环，没有蓝锯齿。
+/// 中带由三块运动模板组成，块的先后每次随机，块与块之间的空隙相同，高度不变：
+/// 1 号时钟式一对（顺时针、逆时针各一根，四颗首尾相接，绕中轴上的枢轴转）；
+/// 2 号公转式三组（尖朝下的大三角：左上顺时针、右上逆时针、正下逆时针）；
+/// 3 号传送带一对（向上、向下）。最后一块后面是特写触发距离，再后面是鹿。
+/// 时钟的针长让外端那颗正好落在贴顶、贴底的魂上，所以针竖直时贴边也躲不过；针在另一半圈时才有路。
+/// 公转每组半径仍是 1.3×1.2，角速度按这个放大补偿，圆变大并不转得更快。上两组同高，下组在中轴下方同样的深度。
+/// 第一块的左缘是回卷结束锚。其余块都在它右边，回卷先过它们，越过这里时开场已经过完。
+/// 中带和边框星接触伤害 12，均不可擦、不可消。
 /// 尖头离鹿的接触点大约 180 DR（1.8 × 100 DR 满蓄冲刺，不是镜头多推的那一截）：开场尺寸的特写（不套战斗框、不放大魂）、世界慢动作、魂上的长按 Z。
 /// 特写把魂挂到框外，不另造一块包住魂的宽橙框。长条滚屏框（上下绿边、灰杆、边框星、中带星）留在暗幕上面。
 /// 内底纯黑在特写期间保持不透明，和特写前同一块实心黑。魂在更高的空宿主上，填色在魂后面，不会把魂重新包进填色节点。
 /// 不把整棵框 <c>Visible = false</c>，也不只摘绿边，也不在内底仍包着魂时把框抬到暗幕上，也不把填色调成半透明。回头开始时层级放回。
 /// 特写时长是原来的 1.2 倍（淡入、停、减速、转身）。180 DR 仍只是开始距离。
-/// 鹿的身体和框内底相交时叠和 id=61 d=0 相同的蓝雾，离开就卸。钉在框上也不摘。
+/// 鹿的蓝雾走全场规则：离魂三次冲撞距离以内才叠，见 <c>DanmakuCeremonialBeastRig.NearFog.cs</c>。
 /// Z 仍是橙魂蓄力，用来诱你冲，不是确认回头的键。咆哮按时间到，清掉这一下蓄力。
 /// 然后很快减速、至少 10 个逻辑帧把尖头转 180°，再翻转假镜头，让中带和鹿倒卷。
 /// 中带水平滚屏和直线、公转的角速度再乘 <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/>（0.88）。传送带只慢水平，纵向仍是 1.25。
 /// 尖啸挂在被抬起的身体上，和鹿同一层一起走，不留在 CombatVfxContainer 的旧中心点。
 /// 特写里三层声波各把魂往左轻推一下，回头时清掉。
 /// 战斗框保持平放。擦弹环跟着尖头，0 和 π 不交换判定轴。
-/// 回卷后越过开场 ① 的 X 结束。结算只上耳鸣，不再打第二下 8。
+/// 回卷后越过第一块的左缘结束。结算只上耳鸣，不再打第二下 8。
 /// </summary>
 internal static partial class DanmakuCeremonialBeastCryPattern
 {
     internal const int PatternId = 62;
 
-    /// <summary>中带星的接触伤害，和 <c>SingleAttackIntent(8)</c> 同一个字面量。咆哮、特写、边框星都不打这一下。</summary>
-    internal const int StarContactDamage = 8;
+    /// <summary>中带星的接触伤害，和 <c>SingleAttackIntent(12)</c> 同一个字面量。咆哮、特写、边框星都不打这一下。</summary>
+    internal const int StarContactDamage = 12;
 
     /// <summary>
     /// Same kind of absolute draw order id=61 uses (<c>DimZ + 10</c>).
@@ -59,20 +52,17 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
 
-    /// <summary>一轮的水平间距 = 0.4 × 橙框外宽。不用 1.3，也不用 336。</summary>
-    private const float RoundSpacingScale = 0.4f;
-
-    /// <summary>开场 ① 的 X，按内宽的比例。② 在它右侧三条臂长处。回卷结束仍用 ①，不读已经被清掉的子弹。</summary>
+    /// <summary>第一块的左缘，按内宽的比例。回卷结束读这个锚，不读已经被清掉的子弹。</summary>
     private const float PairAnchorFrac = 0.78f;
 
     /// <summary>
-    /// Extra lead-in for stations ①–⑤ and the deer, in outer-widths, added to every anchor including the deer contact.
-    /// Shifts the whole set to the right of the soul so the first station is not on top of the heart at entry.
+    /// Extra lead-in for the first block and the deer, in outer-widths.
+    /// Shifts the whole set to the right of the soul so the first block is not on top of the heart at entry.
     /// Border stars do not read this.
     /// </summary>
     private const float SpawnLeadOuterFrac = 0.5f;
 
-    /// <summary>下传送带再往前这么多外宽，是鹿左缘的接触点。</summary>
+    /// <summary>最后一块的右缘再往前这么多外宽，是鹿左缘的接触点。</summary>
     private const float DeerPastFrac = 0.42f;
 
     /// <summary>特写淡入的逻辑帧。</summary>
@@ -105,78 +95,38 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     private const float BobOmega = 2.4f;
 
     /// <summary>
-    /// Angular rate of a three-star line, before the mid-band speed scales.
-    /// Positive is counter-clockwise. Station ① negates it. The three stars share it, so the line stays straight.
-    /// Was 1.55. Stays 1.40 with <see cref="OrbitOmega"/>. <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/> multiplies on top and does not replace this.
+    /// Angular rate of a clock hand, before the mid-band speed scales.
+    /// Positive is counter-clockwise. The clockwise hand negates it. The four stars share it, so the hand stays straight.
+    /// Same 1.40 as <see cref="OrbitOmega"/>. <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandPaceScale"/> multiplies on top.
     /// The idle-crossing phase lead reads this same value, times that pace scale.
-    /// <see cref="LineNeighborSpacingScale"/> lengthens the arm, so the outer tip's linear speed rises;
-    /// this rate is not reduced to cancel that.
     /// </summary>
     private const float LineOmega = 1.40f;
 
     /// <summary>
-    /// Self-spin of a line star. The ticker multiplies bullet motion scale on top. Sign alternates along the line.
+    /// Self-spin of a hand star. The ticker multiplies bullet motion scale on top. Sign alternates along the hand.
     /// </summary>
     private const float LineSpin = 1.8f;
 
     /// <summary>
-    /// Angle at which the line stands vertical (positive slot straight up).
-    /// Spawn offsets this by the idle-scroll travel, so the line is vertical when its pivot crosses the soul.
+    /// Angle at which the hand points straight up.
+    /// Spawn offsets this by the idle-scroll travel, so the hand is upright when its pivot crosses the soul.
     /// </summary>
     private const float LinePhase = Mathf.Pi / 2f;
 
-    /// <summary>Odd. The middle star is the pivot on the box mid-axis. Three, not five.</summary>
-    private const int LineStarCount = 3;
+    /// <summary>1 号时钟式：四颗。枢轴那颗在中轴上，另外三颗依次往外。</summary>
+    private const int ClockStarCount = 4;
 
     /// <summary>
-    /// Neighbor gap on a three-star line, as a multiple of the shortest arm that still sweeps the hug.
-    /// Slots are −1, 0, and +1, so this multiple is the distance from the pivot to each outer star.
-    /// 1 leaves the stars on that shortest arm (they read as tight). 1.15 and 1.24 were still tight in play.
-    /// 1.24 was the last hundredth whose upright 78 px sprite fully contained a soul clamped to the top.
-    /// The hug gate is <see cref="LineHugOverlapPx"/> of hitbox overlap, not that full sprite containment.
-    /// An X-locked soul meets the three stars together only while the line is vertical, so the arm stops
-    /// at that overlap. Nominal float32: hug-limited arm 240.650 / sweep 193.150 = 1.24592.
-    /// 1.245 is the last thousandth under that cap (arm 240.472, top overlap 6.178). The sprite's inner
-    /// edge is then 37.928, 0.072 short of the top soul's inner edge at 38, so the sprite no longer
-    /// contains that soul. The hitbox still does. 1.246 asks for 240.665 and the helper clamps it to
-    /// the 6 px floor. The pivot stays on the mid-axis. This scale is only the neighbor gap.
-    /// The pivot pitch is <see cref="LineStationPitchArms"/> and does not move when this stops at the hug floor.
+    /// 相邻两颗判定之间最多留这么宽。魂判定是 16，比它窄才钻不过去。
+    /// 显示边长 78 比判定宽，所以这个间距画出来是首尾相接、没有空隙。
     /// </summary>
-    private const float LineNeighborSpacingScale = 1.245f;
+    private const float ClockMaxHitGapPx = 15f;
 
     /// <summary>
-    /// Upright hitbox overlap with a soul clamped to the top or bottom, in pixels.
-    /// Full containment ends at the pose window. This is the overlap that still kills that hug
-    /// after the arm grows past the window. The 1.245 arm clears it. The sprite no longer contains
-    /// the top soul; the hitbox still overlaps it.
+    /// 块与块之间（以及同一块里两根针、两条传送带之间）的空隙，单位是针长。
+    /// 量的是扫过范围的外缘，不是中心。名义内高上针长约 213，空隙也是 213。
     /// </summary>
-    private const float LineHugOverlapPx = 6f;
-
-    /// <summary>Extra arm so the swept hitbox clears the soul edge instead of only touching it.</summary>
-    private const float LineCoveragePadPx = 1f;
-
-    /// <summary>
-    /// Open rim between two different portions, in line-arm lengths.
-    /// Measured between swept circles, not between neighbors on one line.
-    /// 0 would set those circles tangent, so a star of each portion can sit on the same point.
-    /// 1 leaves one arm of air. On the nominal interior that arm is 240.472, so the sprite
-    /// daylight at closest approach is 240.472 − 78 = 162.472, just over two 78 px sprites.
-    /// Stations ① and ② spend it as <see cref="LineStationPitchArms"/>. The line pair and the
-    /// nearest orbit group spend the same rim; the orbit depth is folded into the scroll step.
-    /// The three orbit groups cannot spend a full arm without crossing
-    /// <see cref="OrbitColinearSpanFraction"/>. Their base is <see cref="OrbitGroupSideRadii"/>.
-    /// The arm and <see cref="LineOmega"/> stay put, so the outer tip's linear speed does not change.
-    /// </summary>
-    private const float PortionRimGapArms = 1f;
-
-    /// <summary>
-    /// Pivot pitch of stations ① and ②, in outer-radius units.
-    /// Two units are the two swept radii. The rest is <see cref="PortionRimGapArms"/> of open rim.
-    /// 1, the previous pitch, parks each outer star on the other pivot (sprite daylight −78).
-    /// 2 makes the outer circles tangent (sprite daylight −78, the sprites can occupy one point).
-    /// 3 leaves the open rim above. Nominal float32 pitch is 721.415. Neighbor spacing is not this number.
-    /// </summary>
-    private const float LineStationPitchArms = 2f + PortionRimGapArms;
+    private const float BlockGapHands = 1f;
 
     /// <summary>
     /// Angular rate of one orbit group, before the mid-band speed scales and before the per-group sign.
@@ -194,8 +144,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     /// </summary>
     private const float OrbitTopLeftOmegaSign = -1f;
 
-    /// <summary>Sign stored on the top-right group. Negative is clockwise, same as the top-left group.</summary>
-    private const float OrbitTopRightOmegaSign = -1f;
+    /// <summary>Sign stored on the top-right group. Positive is counter-clockwise, opposite the top-left group.</summary>
+    private const float OrbitTopRightOmegaSign = 1f;
 
     /// <summary>Sign stored on the bottom-center group. Positive is counter-clockwise.</summary>
     private const float OrbitBottomOmegaSign = 1f;
@@ -213,7 +163,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     /// span − base×0.25 = 1.016. The check is strict, so the nominal interior does not warn.
     /// Closest top-to-bottom star centers are 189.406 apart, 111.406 px of sprite daylight
     /// (was 95.980). The swept circles' horizontal projections are 144.581 px apart (was 127.231).
-    /// 6.54 crosses the bar. A full line-arm of rim does not fit on this base.
+    /// 6.54 crosses the bar.
     /// </summary>
     private const float OrbitGroupSideRadii = 6.5f;
 
@@ -425,8 +375,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         private DanmakuZHoldPrompt? _prompt;
 
-        private Node2D? _border;
-
         internal CryRun(
             DanmakuArena arena,
             DanmakuBulletField field,
@@ -469,9 +417,10 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
             DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+            _soul.GrazeAppear.Reset();
             // 战斗框是平的。回头只改假镜头和尖头，这里不转框。
             _arena.Node.Rotation = 0f;
-            HoldGrazeFrame();
+            SyncGrazeOrientation();
 
             if (_rig != null && _rig.IsValid)
             {
@@ -482,61 +431,83 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             }
         }
 
+        /// <summary>
+        /// 三块模板随机排序，块与块之间留同样的空隙。第一块的左缘就是回卷结束锚，最后一块的右缘再往前是鹿。
+        /// 每块按扫过范围的外缘算宽度，所以空隙量的是画出来的空当，不是中心距。
+        /// </summary>
         internal void Spawn()
         {
             var bounds = _arena.BulletCoordinateBounds;
             var outerW = _arena.ComputeOrangeSoulOuterSize().X;
-            var round = RoundSpacingScale * outerW;
             _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
             _pairAnchorX = bounds.Position.X + bounds.Size.X * PairAnchorFrac + SpawnLeadOuterFrac * outerW;
 
-            var interior = _arena.Interior;
-            if (GodotObject.IsInstanceValid(interior))
-                _border = DanmakuCryBorderStars.Create(interior, bounds.Size);
+            DanmakuCryBorderStars.Spawn(_field, bounds, _enemy, _damage);
 
             var band = ComputeClearBand(bounds.Size.Y);
-            var line = ComputeSpinLine(bounds, band);
-            // ①② pivots are LineStationPitchArms apart: two swept radii plus one arm of open rim.
-            var secondX = _pairAnchorX + line.StationSeparation;
-            if (!line.CoversClearBand || !line.CoversWalkable || !line.UprightHugOverlaps)
+            var clock = ComputeClockHand(bounds);
+            if (!clock.CoversHugs || !clock.Gapless)
             {
                 GD.PushWarning(
-                    "BBT cry 62 spin line missed Y coverage "
-                    + $"(clear {line.CoversClearBand}, walk {line.CoversWalkable}, "
-                    + $"vertical {line.VerticalPoseContainsExtremes}, "
-                    + $"hug {line.UprightHugOverlaps}, radius {line.OuterRadius:0.###}, "
-                    + $"pivot gap {line.StationSeparation:0.###}).");
+                    "BBT cry 62 clock hand off spec "
+                    + $"(hugs {clock.CoversHugs}, gapless {clock.Gapless}, "
+                    + $"length {clock.Length:0.###}, spacing {clock.Spacing:0.###}).");
             }
 
-            SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.ClockwiseLine, _pairAnchorX, line);
-            SpawnSpinLine(DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine, secondX, line);
+            var half = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * 0.5f;
+            var gap = clock.Length * BlockGapHands;
+            var blocks = new List<Block>();
 
-            // ③ then ④⑤. The orbit cluster is wider than one round on a narrow frame, so the
-            // step grows until the swept circles clear the line and the up conveyor.
-            var orbit = ComputeOrbitTrio(bounds, band, line.AxisY);
-            float upX;
+            var handReach = clock.Length + half;
+            var handPitch = handReach * 2f + gap;
+            blocks.Add(new Block(handReach, handPitch + handReach, x =>
+            {
+                SpawnClockHand(DanmakuCeremonialBeastCryStarKind.ClockwiseLine, x, clock);
+                SpawnClockHand(DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine, x + handPitch, clock);
+            }));
+
+            var orbit = ComputeOrbitTrio(bounds, band, clock.AxisY);
             if (orbit.Ok)
             {
-                var pad = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
-                    + DanmakuCeremonialBeastCryStarBullet.DrawnSoulHeightPx;
-                var afterLine = LineOrbitStationStep(round, pad, line, orbit);
-                var orbitX = secondX + afterLine;
-                SpawnOrbitGroups(orbitX, bounds, line.AxisY, orbit);
-                var beforeBelt = Mathf.Max(round, orbit.RightReach + pad);
-                upX = orbitX + beforeBelt;
+                var orbitReach = orbit.HalfBase + orbit.Radius + half;
+                blocks.Add(new Block(orbitReach, orbitReach, x => SpawnOrbitGroups(x, bounds, clock.AxisY, orbit)));
             }
             else
             {
                 GD.PushWarning("BBT cry 62 orbit trio skipped (clear band too short for one circle).");
-                upX = secondX + round;
             }
 
-            var downX = upX + round;
-            _deerAnchorX = downX + DeerPastFrac * outerW;
-            SpawnConveyor(upX, bounds.Size.Y, upward: true);
-            SpawnConveyor(downX, bounds.Size.Y, upward: false);
+            var beltPitch = half * 2f + gap;
+            blocks.Add(new Block(half, beltPitch + half, x =>
+            {
+                SpawnConveyor(x, bounds.Size.Y, upward: true);
+                SpawnConveyor(x + beltPitch, bounds.Size.Y, upward: false);
+            }));
+
+            var rng = new RandomNumberGenerator();
+            rng.Randomize();
+            for (var i = blocks.Count - 1; i > 0; i--)
+            {
+                var j = rng.RandiRange(0, i);
+                (blocks[i], blocks[j]) = (blocks[j], blocks[i]);
+            }
+
+            var left = _pairAnchorX;
+            var right = left;
+            foreach (var block in blocks)
+            {
+                var anchor = left + block.LeftReach;
+                block.Spawn(anchor);
+                right = anchor + block.RightReach;
+                left = right + gap;
+            }
+
+            _deerAnchorX = right + DeerPastFrac * outerW;
             SyncDeer();
         }
+
+        /// <summary>一块模板：锚点左右各扫到多远，以及在锚点上生成。</summary>
+        private readonly record struct Block(float LeftReach, float RightReach, Action<float> Spawn);
 
         internal async Task LoopAsync()
         {
@@ -551,7 +522,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 if (GodotObject.IsInstanceValid(_arena.Node))
                     _arena.Node.Rotation = 0f;
 
-                HoldGrazeFrame();
+                SyncGrazeOrientation();
                 SyncDeer();
                 if (_phase == Phase.Approach)
                 {
@@ -608,9 +579,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _prompt = null;
             }
 
-            if (_border != null && GodotObject.IsInstanceValid(_border))
-                _border.QueueFree();
-            _border = null;
+            _field.DestroyBulletsWhere(b => b.CryStarRuntime is { Kind: DanmakuCeremonialBeastCryStarKind.Border });
             FreeDim();
             _rig?.Restore();
         }
@@ -634,9 +603,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         /// <summary>
         /// Interior Y a mid-band center would use to stay clear of the border sprites
-        /// (border reach 60, plus half a mid-band star, plus 8). The spinning line does not clamp to this.
-        /// It is the band the center paths have to cover. The clamped soul sits further out, inside the
-        /// border reach, and those stars deal no damage, so that margin is not already safe.
+        /// (border reach 60, plus half a mid-band star, plus 8). The clock hands do not clamp to this.
+        /// 中带中心使用这段净空；贴上下边也会接触随框滚动的边框星。
         /// </summary>
         private static ClearBand ComputeClearBand(float height)
         {
@@ -654,148 +622,49 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// One three-star line. The middle star is the pivot. Over a full turn the segment of
-        /// half-length <see cref="SpinLineCoverage.OuterRadius"/> sweeps center Y
-        /// [<see cref="SpinLineCoverage.CenterTop"/>, <see cref="SpinLineCoverage.CenterBottom"/>],
-        /// and the hitboxes thicken that to the hit sweep. Both lines use the same arm.
-        /// ② sits <see cref="LineStationPitchArms"/> arms to the right of ①. The neighbor gap stays one arm.
+        /// 1 号时钟式的一根针。枢轴那颗在中轴上，另外三颗依次往外，四颗共用一个角度。
+        /// 针长让外端那颗的中心正好落在贴顶、贴底的魂的中心上，竖直时判定整颗盖住贴边的魂。
+        /// 相邻间距是针长的三分之一，判定之间的缝比魂窄，画出来首尾相接。
         /// </summary>
-        private readonly struct SpinLineCoverage
+        private readonly struct ClockHand
         {
-            internal float OuterRadius { get; init; }
+            internal float Length { get; init; }
 
             internal float Spacing { get; init; }
 
-            /// <summary>
-            /// Distance between the two pivots. <see cref="LineStationPitchArms"/> times
-            /// <see cref="OuterRadius"/>. The neighbor gap stays one arm.
-            /// </summary>
-            internal float StationSeparation { get; init; }
-
             internal float AxisY { get; init; }
 
-            internal float CenterTop { get; init; }
+            /// <summary>针竖直时外端判定盖住贴顶、贴底的魂。</summary>
+            internal bool CoversHugs { get; init; }
 
-            internal float CenterBottom { get; init; }
-
-            internal float HitTop { get; init; }
-
-            internal float HitBottom { get; init; }
-
-            internal float ClearTop { get; init; }
-
-            internal float ClearBottom { get; init; }
-
-            internal float WalkTop { get; init; }
-
-            internal float WalkBottom { get; init; }
-
-            internal bool CoversClearBand { get; init; }
-
-            internal bool CoversWalkable { get; init; }
-
-            /// <summary>
-            /// Straight up and down, the outer star's hitbox fully contains the clamped soul at that end.
-            /// False once the arm passes the upright window. <see cref="UprightHugOverlaps"/> is the
-            /// weaker check that the same pose still hits that soul.
-            /// </summary>
-            internal bool VerticalPoseContainsExtremes { get; init; }
-
-            /// <summary>
-            /// Straight up and down, the outer hitbox overlaps a soul clamped to that edge by at least
-            /// <see cref="LineHugOverlapPx"/>.
-            /// </summary>
-            internal bool UprightHugOverlaps { get; init; }
+            /// <summary>相邻判定之间的缝不超过 <see cref="ClockMaxHitGapPx"/>。</summary>
+            internal bool Gapless { get; init; }
         }
 
-        /// <summary>
-        /// Arm length for the nominal unclamped interior (180×1.33×2 = 478.8) starts from the walkable
-        /// hit sweep, which is longer than the clear band, plus one pixel, then
-        /// <see cref="LineNeighborSpacingScale"/>. Evaluated in float32:
-        /// clear band [107, 371.8], soul hitbox union [22, 460.8], shortest sweep 193.150,
-        /// widened arm 240.472, spacing 240.472 (one step each side, three stars),
-        /// pivot gap 721.415 (three arms: two swept radii plus one arm of open rim).
-        /// Center sweep [−1.072, 479.872] covers the clear band.
-        /// Hit sweep [−30.322, 509.122] covers the clamped soul.
-        /// The upright window ends at 230.650. This arm is 9.822 past it, so the outer hitbox no longer
-        /// fully contains the soul. It still overlaps the top soul [22, 38] by 6.178 px and the bottom
-        /// soul [444.8, 460.8] by 10.178 px, both above <see cref="LineHugOverlapPx"/>. The 78 px sprite's
-        /// inner edge is at 37.928, 0.072 short of the top soul, so the sprite no longer contains it.
-        /// The next thousandth clamps to the 6 px floor. The pivot gap is not this arm. Still three stars.
-        /// A shorter live box runs the same helper and stops at the overlap limit instead of opening a hole.
-        /// </summary>
-        private static SpinLineCoverage ComputeSpinLine(Rect2 bounds, ClearBand band)
+        private static ClockHand ComputeClockHand(Rect2 bounds)
         {
             var axisY = bounds.GetCenter().Y;
-            var clearTop = bounds.Position.Y + band.Top;
-            var clearBottom = bounds.Position.Y + band.Bottom;
             ClampedSoulNodeY(bounds, out var nodeTop, out var nodeBottom);
-            var soulH = DanmakuSoul.HitboxSize.Y;
-            var walkTop = nodeTop;
-            var walkBottom = nodeBottom + soulH;
-            var hitHalf = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx
-                * DanmakuCeremonialBeastCryStarBullet.HitboxScale
-                * 0.5f;
-
-            // Center paths must reach both edges of the clear band.
-            var radiusForClear = Mathf.Max(axisY - clearTop, clearBottom - axisY);
-            // Swept hitbox must reach both edges of the clamped soul. The extremes of that sweep
-            // are the outer star at the top and bottom of the circle, so this is also the shortest
-            // arm whose vertical pose still touches those edges.
-            var radiusForWalk = Mathf.Max(axisY - walkTop - hitHalf, walkBottom - axisY - hitHalf);
-            var sweep = Mathf.Max(0f, Mathf.Max(radiusForClear, radiusForWalk)) + LineCoveragePadPx;
-
-            // Three slots: the neighbor gap is this radius. The scale opens it past the shortest sweep.
-            // Full containment ends at poseMax. Stop instead at the overlap that still hits a hugged soul,
-            // which is as far as the upright sprite can go and still cover that soul.
-            var radius = sweep * LineNeighborSpacingScale;
-            var poseMax = Mathf.Min(
-                axisY - walkTop - soulH + hitHalf,
-                walkBottom - soulH - axisY + hitHalf);
-            var hugLimit = Mathf.Min(
-                axisY - walkTop + hitHalf - LineHugOverlapPx,
-                walkBottom - LineHugOverlapPx - axisY + hitHalf);
-            if (hugLimit >= sweep - LineCoveragePadPx && radius > hugLimit)
-                radius = hugLimit;
-
-            var steps = (LineStarCount - 1) / 2;
-            if (steps < 1)
-                steps = 1;
-
-            var centerTop = axisY - radius;
-            var centerBottom = axisY + radius;
-            var hitTop = centerTop - hitHalf;
-            var hitBottom = centerBottom + hitHalf;
+            var soulHalf = DanmakuSoul.HitboxSize.Y * 0.5f;
+            var topSoul = nodeTop + soulHalf;
+            var bottomSoul = nodeBottom + soulHalf;
+            var length = Mathf.Max(0f, Mathf.Max(axisY - topSoul, bottomSoul - axisY));
+            var spacing = length / Math.Max(1, ClockStarCount - 1);
+            var hit = DanmakuCeremonialBeastCryStarBullet.MidBandExtentPx * DanmakuCeremonialBeastCryStarBullet.HitboxScale;
+            var hitHalf = hit * 0.5f;
             const float slack = 0.05f;
-            var coversClear = centerTop <= clearTop + slack && centerBottom >= clearBottom - slack;
-            var coversWalk = hitTop <= walkTop + slack && hitBottom >= walkBottom - slack;
-            var poseContains = radius <= poseMax + slack
-                && centerTop + hitHalf >= walkTop + soulH - slack
-                && centerBottom - hitHalf <= walkBottom - soulH + slack;
-            // Overlap of the upright outer hitbox with the soul clamped to that edge.
-            var topOverlap = Mathf.Min(centerTop + hitHalf, walkTop + soulH) - Mathf.Max(centerTop - hitHalf, walkTop);
-            var bottomOverlap = Mathf.Min(centerBottom + hitHalf, walkBottom)
-                - Mathf.Max(centerBottom - hitHalf, walkBottom - soulH);
-            var hugOverlaps = topOverlap >= LineHugOverlapPx - slack
-                && bottomOverlap >= LineHugOverlapPx - slack;
-            return new SpinLineCoverage
+            var topCenter = axisY - length;
+            var bottomCenter = axisY + length;
+            var coversTop = topCenter - hitHalf <= nodeTop + slack && topCenter + hitHalf >= nodeTop + soulHalf * 2f - slack;
+            var coversBottom = bottomCenter + hitHalf >= nodeBottom + soulHalf * 2f - slack
+                && bottomCenter - hitHalf <= nodeBottom + slack;
+            return new ClockHand
             {
-                OuterRadius = radius,
-                Spacing = radius / steps,
-                StationSeparation = radius * LineStationPitchArms,
+                Length = length,
+                Spacing = spacing,
                 AxisY = axisY,
-                CenterTop = centerTop,
-                CenterBottom = centerBottom,
-                HitTop = hitTop,
-                HitBottom = hitBottom,
-                ClearTop = clearTop,
-                ClearBottom = clearBottom,
-                WalkTop = walkTop,
-                WalkBottom = walkBottom,
-                CoversClearBand = coversClear,
-                CoversWalkable = coversWalk,
-                VerticalPoseContainsExtremes = poseContains && coversWalk,
-                UprightHugOverlaps = hugOverlaps && coversWalk,
+                CoversHugs = coversTop && coversBottom,
+                Gapless = spacing - hit <= ClockMaxHitGapPx + slack,
             };
         }
 
@@ -820,37 +689,25 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Three stars on one straight line through <see cref="SpinLineCoverage.AxisY"/>.
-        /// Slots −1, 0, +1. Slot 0 is the pivot. The negative slot takes phase +π so it stays opposite
-        /// the positive slot. Clockwise stores a negative angular rate. The pivot has radius 0 and does
-        /// not leave the axis. The shared phase is chosen so the line is vertical when the pivot reaches
-        /// the soul at idle scroll. That is the moment a top or bottom hug meets the outer stars.
-        /// A dash changes the scroll and can walk the crossing off that pose.
+        /// 一根时针，枢轴钉在 <paramref name="x"/> 的中轴上。顺时针存负角速度。
+        /// 共用的起始相位让针在空闲滚屏下枢轴过魂时正好竖直朝上：那一刻贴顶的魂躲不过，下半边是路。
+        /// 冲刺改了滚屏速度，过魂时的角度就不再是这一下。
         /// </summary>
-        private void SpawnSpinLine(DanmakuCeremonialBeastCryStarKind kind, float x, SpinLineCoverage line)
+        private void SpawnClockHand(DanmakuCeremonialBeastCryStarKind kind, float x, ClockHand clock)
         {
             var clockwise = kind == DanmakuCeremonialBeastCryStarKind.ClockwiseLine;
             var omega = (clockwise ? -1f : 1f) * LineOmega;
             var speed = PathScale(kind);
-            var steps = (LineStarCount - 1) / 2;
-            if (steps < 1)
-                steps = 1;
-
-            var phase0 = PhaseForVerticalCrossing(x, clockwise);
-            for (var slot = -steps; slot <= steps; slot++)
+            var phase = PhaseForVerticalCrossing(x, clockwise);
+            for (var i = 0; i < ClockStarCount; i++)
             {
-                var radius = Mathf.Abs(slot) == steps
-                    ? line.OuterRadius
-                    : line.Spacing * Mathf.Abs(slot);
-                var phase = phase0 + (slot < 0 ? Mathf.Pi : 0f);
-                var spin = (slot & 1) == 0 ? LineSpin : -LineSpin;
                 SpawnMid(
                     kind,
                     x,
-                    line.AxisY,
+                    clock.AxisY,
                     0f,
-                    spin,
-                    orbitRadius: radius,
+                    (i & 1) == 0 ? LineSpin : -LineSpin,
+                    orbitRadius: clock.Spacing * i,
                     orbitOmega: omega,
                     orbitPhase: phase,
                     pathSpeedScale: speed);
@@ -889,10 +746,9 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// ③ Three orbits of equal radius. Top-left and top-right spin clockwise
-        /// (<see cref="OrbitTopLeftOmegaSign"/>, <see cref="OrbitTopRightOmegaSign"/>).
-        /// Bottom-center spins counter-clockwise (<see cref="OrbitBottomOmegaSign"/>).
-        /// They do not share one sign. Radius stays the clear-band radius times
+        /// Template 2 (orbit), three groups of equal radius. Top-left spins clockwise
+        /// (<see cref="OrbitTopLeftOmegaSign"/>). Top-right and bottom-center spin counter-clockwise
+        /// (<see cref="OrbitTopRightOmegaSign"/>, <see cref="OrbitBottomOmegaSign"/>). Radius stays the clear-band radius times
         /// <see cref="DanmakuCeremonialBeastCryStarBullet.OrbitRadiusScale"/> (1.3 × 1.2).
         /// <see cref="PathScale"/> divides the angular rate by that growth and stays positive,
         /// so it does not flip a group's sign.
@@ -1069,29 +925,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             };
         }
 
-        /// <summary>
-        /// Along-scroll distance from station ②'s pivot to station ③'s centroid.
-        /// The nearest orbit center is the top-left group, one <see cref="OrbitTrioLayout.Depth"/>
-        /// above the pivot. Center distance to that group is the line arm, plus the orbit radius,
-        /// plus <see cref="PortionRimGapArms"/> of line arm. Nominal float32: depth 94.485,
-        /// center distance 596.608, along-scroll dx 589.079. The tight clearance before this rim
-        /// was line arm + orbit radius + pad = 474.136, so the extra is 114.942. Sprite daylight
-        /// at closest approach is 162.472 (was 49.323). The extra sits outside the 0.4-outer-width
-        /// floor. A wide frame keeps that extra, then gives back the half-base growth from 6.2 to 6.5
-        /// (17.350). The nearest-center dx is still wider by 97.593. Conveyor ④ still uses the
-        /// swept reach plus the same pad, with no extra rim.
-        /// </summary>
-        private static float LineOrbitStationStep(float round, float pad, SpinLineCoverage line, OrbitTrioLayout orbit)
-        {
-            var rim = line.OuterRadius * PortionRimGapArms;
-            var minDist = line.OuterRadius + orbit.Radius + rim;
-            var under = minDist * minDist - orbit.Depth * orbit.Depth;
-            var dx = under > 0f ? Mathf.Sqrt(under) : 0f;
-            var tightNearest = line.OuterRadius + orbit.Radius + pad;
-            var extra = Mathf.Max(0f, dx - tightNearest);
-            return Mathf.Max(round, line.OuterRadius + orbit.LeftReach + pad) + extra;
-        }
-
         private void SpawnOrbitGroup(Vector2 center, float radius, float pathSpeedScale, float omegaSign)
         {
             // Path scale is positive. This sign is the only direction bit for the group.
@@ -1183,7 +1016,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         }
 
         /// <summary>
-        /// Along-track rate. The spinning lines use 0.85 × pace on the shared angle and are not divided by arm length.
+        /// Along-track rate. The clock hands use 0.85 × pace on the shared angle and are not divided by hand length.
         /// The orbit uses that product times <paramref name="baseRadius"/> / <paramref name="radius"/>,
         /// so a larger circle keeps the same along-track speed. Conveyors use 1.25 and do not take the 0.85 or the pace.
         /// Self-spin is outside this number. Horizontal scroll is the paced camera, not a second factor here.
@@ -1351,8 +1184,8 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             // 特写到这里结束。魂尽量回内底；长条层级放回，内底仍是不透明黑。慢动作和暗幕从这一拍收回。
             RestoreWideArena();
             // Reparent can run between the sign flip and the next orange-soul tick. Put the
-            // graze frame and mask back on the soul in the same frame, still facing π.
-            HoldGrazeFrame();
+            // graze orientation and mask back on the soul in the same frame, still facing π.
+            SyncGrazeOrientation();
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             _slow?.Restore();
             _slow = null;
@@ -1457,7 +1290,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         /// <summary>
         /// 尖头朝右时「前」是屏幕 +X。掉头之后尖头朝左，「前」改成屏幕 −X。
-        /// 锚是开场 ① 的 X，加上镜头位移。②③④⑤ 都在 ① 右边，回卷朝左时先过它们，越过 ① 时开场已经过完。
+        /// 锚是第一块的左缘，加上镜头位移。其余块都在它右边，回卷朝左时先过它们，越过这里时开场已经过完。
         /// 星星被清掉也算，不读场上的子弹。回卷加速还没完成时不结束。
         /// </summary>
         private bool PassedOriginalPair()
@@ -1498,10 +1331,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             var interior = _arena.Interior;
             if (!GodotObject.IsInstanceValid(interior))
-            {
-                _rig.SetBoxFog(false);
                 return;
-            }
 
             _rig.SustainAboveBox();
             _rig.UpdateShape();
@@ -1525,20 +1355,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _deerPlaceX += error;
                 _rig.Place(_deerPlaceX, 0f);
             }
-
-            // 钉在框上面之后身体仍可能探进内底。相交才叠蓝雾，离开就卸。
-            SyncBoxFog(interior);
-        }
-
-        /// <summary>立绘（含鹿头）和内底相交。立绘标记没跟着抬走时退回碰撞形状。</summary>
-        private void SyncBoxFog(Control interior)
-        {
-            if (_rig == null)
-                return;
-
-            var hasBody = TryDeerRect(out var body);
-            var box = interior.GetGlobalRect();
-            _rig.SetBoxFog(hasBody && body.Intersects(box, includeBorders: true));
         }
 
         /// <summary>立绘包围盒和碰撞形状取并。左缘对齐接触点。纵向留在原位。不缩放、不旋转。</summary>
@@ -1584,14 +1400,13 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private void Face(float radians)
         {
             DanmakuOrangeSoulGameplay.SetFacingRadians(radians);
-            HoldGrazeFrame();
+            SyncGrazeOrientation();
         }
 
         /// <summary>
-        /// Orange-soul graze mask and the graze frame stay up for the whole turn, including after
-        /// <see cref="DanmakuOrangeSoulGameplay.SetForwardSign"/> flips to +1. 0 and π keep the same axis.
+        /// 同步擦弹判定与朝向；可见反馈由真实擦弹触发，不为整场强制点亮。
         /// </summary>
-        private void HoldGrazeFrame()
+        private void SyncGrazeOrientation()
         {
             var radians = DanmakuOrangeSoulGameplay.FacingRadians;
             DanmakuGraze.SetLyingFlat(true);
@@ -1602,7 +1417,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             _soul.Node.ClipContents = false;
             _soul.GrazeAppear.SetLyingFlat(true);
             _soul.GrazeAppear.SetTipRadians(radians);
-            _soul.GrazeAppear.SetHoldFrame(true);
+            _soul.GrazeAppear.SetHoldFrame(false);
         }
 
         private void ApplyWorldScale(float scale)

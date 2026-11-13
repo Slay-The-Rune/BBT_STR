@@ -239,6 +239,15 @@ internal sealed partial class DanmakuCeremonialBeastRig
         _node.SetAnimationTrigger("Cast");
     }
 
+    /// <summary>原版踩踏、碾碎：触发名 <c>Attack</c>（任意状态进 <c>attack</c>，播完回待机）。连着触发会从头再播。</summary>
+    internal void PlayStomp()
+    {
+        if (!IsValid || _phantom)
+            return;
+
+        _node.SetAnimationTrigger("Attack");
+    }
+
     /// <summary>
     /// Parent a roar wave to the lifted body so it scrolls with <see cref="DanmakuCeremonialBeastRig.Place"/>
     /// and stays in that sprite's z family.

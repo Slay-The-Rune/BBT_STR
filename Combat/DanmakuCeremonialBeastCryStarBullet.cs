@@ -5,16 +5,17 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// id=62 中带的死亡粒子星。边框四芒星不是子弹，蓝锯齿这一层不存在。
-/// 贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
+/// 仪式兽的四芒星运动模板。贴图和青色加色跟 <see cref="DanmakuCeremonialBeastDeathStarBullet"/> 同一张，不走它的吸引追踪。
 /// <list type="bullet">
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.ClockwiseLine"/>：①，三星直线。正中那颗钉在水平中轴上，整条线绕它顺时针转。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine"/>：②，同一条三星直线，绕中轴那颗逆时针转。枢轴间距是三条臂长。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Orbit"/>：③，尖朝下的大三角（左上、右上、正下）。左上和右上顺时针，正下逆时针。每组起势为上、左下、右下，是相位 π/2 的公转快照。</item>
-/// <item><see cref="DanmakuCeremonialBeastCryStarKind.Conveyor"/>：④ 向上、⑤ 向下。正速度向下，离开框的一侧就从对面绕回来。</item>
+/// <item><c>ClockwiseLine</c> / <c>CounterClockwiseLine</c>：1 号时钟式。四颗首尾相接、没有空隙，
+/// 像时针一样绕最里面那颗转。<c>OrbitRadius</c> 是到枢轴的距离，枢轴那颗是 0。</item>
+/// <item><c>Orbit</c>：2 号公转式。三颗在等边三角形的顶点上，绕三角形中心转。</item>
+/// <item><c>Conveyor</c>：3 号传送带式。竖直上升或下降，中间留空，离开框的一侧就从对面绕回来。</item>
+/// <item><c>Fixed</c>：不动，只自转。id=62 d=1 的内框边。</item>
+/// <item><c>Border</c>：id=62 d=0，沿当前上下框边跟滚屏循环，接触伤害。</item>
 /// </list>
-/// 全部跟镜头，FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
-/// 上下半区对星不再生成。三组公转要生成，而且组与组要分开。
+/// FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
+/// <c>OrbitOmega</c> 正值逆时针、负值顺时针。
 /// </summary>
 internal enum DanmakuCeremonialBeastCryStarKind
 {
@@ -22,13 +23,15 @@ internal enum DanmakuCeremonialBeastCryStarKind
     CounterClockwiseLine = 2,
     Orbit = 3,
     Conveyor = 4,
+    Fixed = 5,
+    Border = 6,
 }
 
 internal sealed class DanmakuCeremonialBeastCryStarRuntime
 {
     internal required DanmakuCeremonialBeastCryStarKind Kind { get; init; }
 
-    /// <summary>中带星跟 <see cref="DanmakuOrangeSoulGameplay.FakeCamXDr"/>。边框星不走这里。</summary>
+    /// <summary>为真时 X 跟 <see cref="DanmakuOrangeSoulGameplay.FakeCamXDr"/> 滚。封闭框（自由飞行）里为假。</summary>
     internal required bool FollowsWorld { get; init; }
 
     /// <summary>出生时的中心 X（框内坐标）。传送带和摆动都不改这个锚。</summary>
@@ -58,14 +61,13 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
     internal float Elapsed { get; set; }
 
     /// <summary>
-    /// Line: distance from the mid-axis pivot. Zero keeps that star on the pivot.
+    /// Clock hand: distance from the pivot star. Zero keeps that star on the pivot.
     /// Orbit: radius of one group. Both use the same integrator.
     /// </summary>
     internal float OrbitRadius { get; init; }
 
     /// <summary>
-    /// Signed angular rate before speed scales. Positive is counter-clockwise.
-    /// Station ① is negative. Orbit top-left and top-right are negative. The bottom orbit group is positive.
+    /// Signed angular rate before speed scales. Positive is counter-clockwise, negative is clockwise.
     /// Path scale does not flip the sign.
     /// </summary>
     internal float OrbitOmega { get; init; }
@@ -79,9 +81,9 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
     internal float LoopOffset { get; init; }
 
     /// <summary>
-    /// Extra multiplier on the line's angle, the orbit's angle, and conveyor travel, on top of
+    /// Extra multiplier on the clock hand's angle, the orbit's angle, and conveyor travel, on top of
     /// <see cref="DanmakuCeremonialBeastCryStarBullet.MidBandYSpeedScale"/>.
-    /// Both spinning lines use 0.85 on one shared angular rate, so the three stars stay rigid.
+    /// The four stars of a clock hand share one angular rate, so the hand stays rigid.
     /// The orbit uses 0.85 times the radius compensation, so along-track speed does not rise with the circle.
     /// Conveyors use 1.25 and do not take the 0.85. Self-spin and FakeCam do not read this.
     /// </summary>
@@ -96,6 +98,12 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
     internal float SmoothedOrbitPhase { get; set; }
 
     internal float SmoothedBelt { get; set; }
+
+    internal bool BorderBottom { get; init; }
+
+    internal float BorderInset { get; init; }
+
+    internal float BorderXFraction { get; init; }
 }
 
 internal static class DanmakuCeremonialBeastCryStarBullet
@@ -216,9 +224,14 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         float loopPeriod = 0f,
         float loopOffset = 0f,
         float pathSpeedScale = 1f,
-        float bobPhase = 0f)
+        float bobPhase = 0f,
+        bool followsWorld = true,
+        float extentPx = MidBandExtentPx,
+        bool borderBottom = false,
+        float borderInset = 0f,
+        float borderXFraction = 0f)
     {
-        var extent = Mathf.Clamp(MidBandExtentPx, 8f, MaxDisplayHeightPx);
+        var extent = Mathf.Clamp(extentPx, 8f, MaxDisplayHeightPx);
         var size = new Vector2(extent, extent);
         return new DanmakuBullet
         {
@@ -237,7 +250,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             CryStarRuntime = new DanmakuCeremonialBeastCryStarRuntime
             {
                 Kind = kind,
-                FollowsWorld = true,
+                FollowsWorld = followsWorld,
                 AnchorX = center.X,
                 BaseY = center.Y,
                 EntryCamXDr = entryCamXDr,
@@ -253,6 +266,9 @@ internal static class DanmakuCeremonialBeastCryStarBullet
                 LoopPeriod = loopPeriod,
                 LoopOffset = loopOffset,
                 PathSpeedScale = pathSpeedScale,
+                BorderBottom = borderBottom,
+                BorderInset = borderInset,
+                BorderXFraction = borderXFraction,
             },
         };
     }
@@ -261,10 +277,14 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         kind == DanmakuCeremonialBeastCryStarKind.ClockwiseLine
         || kind == DanmakuCeremonialBeastCryStarKind.CounterClockwiseLine;
 
-    internal static void TickMotion(DanmakuBullet bullet, float delta)
+    internal static void TickMotion(DanmakuBullet bullet, float delta, Rect2 bounds)
     {
         var rt = bullet.CryStarRuntime;
         if (rt == null)
+            return;
+
+        // 撞击顿帧时星跟心一起停。
+        if (DanmakuOrangeSoulGameplay.IsFrozen && rt.PoseReady)
             return;
 
         var world = Mathf.Clamp(DanmakuOrangeSoulGameplay.WorldTimeScale, 0f, 1f);
@@ -291,7 +311,14 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 
         var x = rt.AnchorX + camDx;
         float y;
-        if (rt.Kind == DanmakuCeremonialBeastCryStarKind.Conveyor && rt.LoopPeriod > 1f)
+        if (rt.Kind == DanmakuCeremonialBeastCryStarKind.Border)
+        {
+            // 横向跟滚屏、回卷反向，绕回可见宽度；纵向始终贴当前上下边沿。
+            var width = Mathf.Max(1f, bounds.Size.X);
+            x = bounds.Position.X + Mod(rt.BorderXFraction * width + camDx, width);
+            y = (rt.BorderBottom ? bounds.End.Y : bounds.Position.Y) + rt.BorderInset;
+        }
+        else if (rt.Kind == DanmakuCeremonialBeastCryStarKind.Conveyor && rt.LoopPeriod > 1f)
         {
             var belt = Damp(rt.SmoothedBelt, rt.BeltOffset, dt, snap);
             rt.SmoothedBelt = belt;

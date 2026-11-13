@@ -524,8 +524,21 @@ internal sealed class DanmakuBulletField
 
             if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
             {
-                // 中带星跟镜头。离开画面也不删，回卷还要再看见。边框星不是子弹。
-                DanmakuCeremonialBeastCryStarBullet.TickMotion(data, deltaF);
+                // 中带星回卷时仍需保留；边框星沿当前框边循环滚动，参与伤害判定。
+                DanmakuCeremonialBeastCryStarBullet.TickMotion(data, deltaF, fieldBounds);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuCeremonialBeastRubbleBullet.TypeId)
+            {
+                if (DanmakuCeremonialBeastRubbleBullet.TickMotion(data, deltaF, fieldBounds))
+                {
+                    data.Consumed = true;
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }

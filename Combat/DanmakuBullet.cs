@@ -127,8 +127,11 @@ internal sealed class DanmakuBullet
     /// <summary>仪式兽 d≥4 假动作身后星运行时。</summary>
     internal DanmakuCeremonialBeastDeathStarRuntime? DeathStarRuntime { get; init; }
 
-    /// <summary>仪式兽 id=62：中带五站（①② 三星直线、③ 三组公转、④⑤ 上下传送）。边框星不是子弹。</summary>
+    /// <summary>仪式兽四角星：中带运动模板，以及沿当前框边循环滚动的伤害星。</summary>
     internal DanmakuCeremonialBeastCryStarRuntime? CryStarRuntime { get; init; }
+
+    /// <summary>仪式兽 id=63/64 碎石。</summary>
+    internal DanmakuCeremonialBeastRubbleRuntime? RubbleRuntime { get; init; }
 
     /// <summary>红宝石劫掠者斧、拳、弩箭、突进判定。</summary>
     internal DanmakuRubyRaiderRuntime? RubyRaiderRuntime { get; init; }
@@ -161,6 +164,7 @@ internal sealed class DanmakuBullet
             DanmakuFlyconidSporeBullet.TypeId => DanmakuFlyconidSporeBullet.GetHitbox(this),
             DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.GetHitbox(this),
             DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.GetHitbox(this),
+            DanmakuCeremonialBeastRubbleBullet.TypeId => DanmakuCeremonialBeastRubbleBullet.GetHitbox(this),
             DanmakuRubyRaiderBullets.SwingAxeTypeId
                 or DanmakuRubyRaiderBullets.HeavyAxeTypeId
                 or DanmakuRubyRaiderBullets.FistTypeId

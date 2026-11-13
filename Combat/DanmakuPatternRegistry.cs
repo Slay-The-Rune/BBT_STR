@@ -115,6 +115,10 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 4, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty4Async));
         Register(DanmakuCeremonialBeastCryPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty0Async));
         Register(DanmakuCeremonialBeastCryPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastStompPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastStompPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastStompPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastStompPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastCrushPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastCrushPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastCrushPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCrushPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderSwingPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty0Async));
         Register(DanmakuRubyRaiderSwingPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderKillshotPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderKillshotPattern.RunDifficulty0Async));

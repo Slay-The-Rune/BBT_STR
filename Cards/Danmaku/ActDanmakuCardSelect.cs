@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Debug;
@@ -44,26 +43,18 @@ internal static class ActDanmakuCardSelect
         if (ShouldSelectLocalCard(player))
         {
             NPlayerHand.Instance?.CancelAllCardPlay();
-
-            if (CardSelectCmd.Selector != null)
-            {
-                result = (await CardSelectCmd.Selector.GetSelectedCards(cards, 0, 1)).FirstOrDefault();
-            }
+            NChooseACardSelectionScreen? screen = NChooseACardSelectionScreen.ShowScreen(cards, canSkip);
+            if (screen == null)
+                result = cards[0];
             else
             {
-                NChooseACardSelectionScreen? screen = NChooseACardSelectionScreen.ShowScreen(cards, canSkip);
-                if (screen == null)
-                    result = cards[0];
-                else
+                if (LocalContext.IsMe(player))
                 {
-                    if (LocalContext.IsMe(player))
-                    {
-                        foreach (CardModel card in cards)
-                            SaveManager.Instance.MarkCardAsSeen(card);
-                    }
-
-                    result = (await screen.CardsSelected()).FirstOrDefault();
+                    foreach (CardModel card in cards)
+                        SaveManager.Instance.MarkCardAsSeen(card);
                 }
+
+                result = (await screen.CardsSelected()).FirstOrDefault();
             }
 
             int index = result == null ? -1 : cards.ToList().IndexOf(result);

@@ -47,6 +47,16 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static float _nodeY;
 
+    /// <summary>自由飞行时节点的 X。锁定横向（默认）时不读。</summary>
+    private static float _nodeX;
+
+    private static float _fromX;
+
+    private static float _toX;
+
+    /// <summary>还要停几个逻辑帧，见 <see cref="BeginHitstop"/>。</summary>
+    private static int _hitstopFrames;
+
     private static float _fromY;
 
     private static float _toY;
@@ -224,6 +234,136 @@ internal static class DanmakuOrangeSoulGameplay
     internal static bool Hitstop { get; set; }
 
     /// <summary>
+    /// 心正停在顿帧里（<see cref="Hitstop"/> 或 <see cref="BeginHitstop"/> 的倒数）。
+    /// 场上跟着心一起停的东西（星、钟）读这个。
+    /// </summary>
+    internal static bool IsFrozen => Hitstop || _hitstopFrames > 0;
+
+    /// <summary>
+    /// 自由飞行：框是封闭的，镜头不滚，心自己沿前进方向横着飞。
+    /// 速度仍是 <c>_base + _additional</c>，蓄力拖慢、冲刺前推都照旧，只是落在心的 X 上而不是世界上。
+    /// 碰到左右框边就掉头。必须在开框前设，出生点和飞入落点都读它。<see cref="Reset"/> 关掉。
+    /// </summary>
+    internal static bool FreeFlight { get; private set; }
+
+    /// <summary>开框前打开自由飞行，<paramref name="baseDr"/> 是空闲速度（DR/逻辑帧，负值向右飞）。</summary>
+    internal static void BeginFreeFlight(float baseDr)
+    {
+        FreeFlight = true;
+        SetForwardSign(baseDr > 0f ? 1f : -1f);
+        SetFacingRadians(baseDr > 0f ? Mathf.Pi : 0f);
+        SetCameraBaseDr(baseDr);
+    }
+
+    /// <summary>招式没跑起来也要关掉，免得下一个橙魂招式还在自由飞行。</summary>
+    internal static void EndFreeFlight() => FreeFlight = false;
+
+    /// <summary>
+    /// 俯冲锁高（id=64）：框是封闭的，镜头不滚，尖头朝下。心的高度锁在框底往上 <c>gap</c> 处，
+    /// 左右键横着走。只有冲刺把心往下推，推多远照旧按 <c>_additional</c> 算；撞到框底打断冲刺、顿帧，
+    /// 记录这次冲刺松手时的蓄力。招式通过 <see cref="TryTakeDiveFloorHit"/> 取出，决定撞开距离。
+    /// </summary>
+    internal static bool Dive { get; private set; }
+
+    /// <summary>封闭框：自由飞行或俯冲锁高。镜头不滚，灰杆不画，心的 X 由自己管。</summary>
+    internal static bool ClosedFrame => FreeFlight || Dive;
+
+    /// <summary>心画出的底边离框底留多少（px）。最轻的一下冲刺约 60px，要够得着。</summary>
+    private static float _diveGapPx;
+
+    private static float _diveOffset;
+
+    private static readonly Queue<float> DiveFloorHitCharges = new();
+
+    private static float _diveDashCharge01;
+
+    /// <summary>撞框底的顿帧，逻辑帧。</summary>
+    private const int DiveFloorHitstopFrames = 3;
+
+    /// <summary>不冲刺时每逻辑帧往回收多少 px。</summary>
+    private const float DiveReturnPxPerFrame = 10f;
+
+    internal static void BeginDive(float gapPx)
+    {
+        Dive = true;
+        _diveGapPx = Mathf.Max(0f, gapPx);
+        _diveOffset = 0f;
+        DiveFloorHitCharges.Clear();
+        _diveDashCharge01 = 0f;
+        SetForwardSign(-1f);
+        SetFacingRadians(Mathf.Pi * 0.5f);
+        SetCameraBaseDr(0f);
+    }
+
+    internal static void EndDive()
+    {
+        if (!Dive)
+            return;
+
+        Dive = false;
+        _diveOffset = 0f;
+        DiveFloorHitCharges.Clear();
+        _diveDashCharge01 = 0f;
+        SetFacingRadians(0f);
+        DanmakuGraze.SetTipRadians(0f);
+        SetCameraBaseDr(CameraBaseDr);
+    }
+
+    /// <summary>逐次取出撞底时保存的蓄力（0..1），不读已被打断清零的蓄力状态。</summary>
+    internal static bool TryTakeDiveFloorHit(out float charge01) => DiveFloorHitCharges.TryDequeue(out charge01);
+
+    /// <summary>
+    /// 框顶下移、框底钉住时，框内坐标整体上移 <paramref name="dy"/>（负值）。心和残影一起挪，补间不跳。
+    /// </summary>
+    internal static void ShiftLogicY(DanmakuSoul soul, float dy)
+    {
+        if (Mathf.IsZeroApprox(dy))
+            return;
+
+        _nodeY += dy;
+        _fromY += dy;
+        _toY += dy;
+        for (var i = 0; i < TrailCount; i++)
+        {
+            _prev[i].Y += dy;
+            _prevFrom[i].Y += dy;
+        }
+
+        if (IsActive && GodotObject.IsInstanceValid(soul.Node) && !soul.ScriptedMotion)
+            WritePosition(soul);
+    }
+
+    /// <summary>
+    /// 顿帧 <paramref name="logicFrames"/> 个逻辑帧，到点自己松开。心、蓄力和场上读 <see cref="IsFrozen"/> 的东西一起停。
+    /// 撞击都走这个，不用每个招式自己数帧。
+    /// </summary>
+    internal static void BeginHitstop(int logicFrames)
+    {
+        if (logicFrames <= 0)
+            return;
+
+        _hitstopFrames = Math.Max(_hitstopFrames, logicFrames);
+    }
+
+    /// <summary>
+    /// 撞上可反弹的东西：打断冲刺，前进方向、空闲速度和尖头一起翻过来，再顿 <paramref name="hitstopFrames"/> 帧。
+    /// 只改方向，不改速度大小。滚屏模式下翻的是世界滚动方向，自由飞行时翻的是心自己。
+    /// </summary>
+    internal static void ReverseFlight(int hitstopFrames)
+    {
+        if (!IsActive)
+            return;
+
+        InterruptCharge();
+        SetForwardSign(-_forwardSign);
+        _baseOriginal = Mathf.Abs(_baseOriginal) * _forwardSign;
+        _base = _baseOriginal;
+        SetFacingRadians(_forwardSign < 0f ? 0f : Mathf.Pi);
+        DanmakuGraze.SetTipRadians(_facingRadians);
+        BeginHitstop(hitstopFrames);
+    }
+
+    /// <summary>
     /// 撞上敌人时叠在锁定横向上的击退（橙魂节点像素，往左为负；和心贴图同一套，不乘像素缩放）。
     /// 横向仍由 <c>chargetype = 1</c> 锁住，这里只加受击位移。<see cref="Reset"/> 清掉。
     /// </summary>
@@ -264,6 +404,15 @@ internal static class DanmakuOrangeSoulGameplay
         _nodeY = 0f;
         _fromY = 0f;
         _toY = 0f;
+        _nodeX = 0f;
+        _fromX = 0f;
+        _toX = 0f;
+        _hitstopFrames = 0;
+        FreeFlight = false;
+        Dive = false;
+        _diveOffset = 0f;
+        DiveFloorHitCharges.Clear();
+        _diveDashCharge01 = 0f;
         _chargeCon = 0;
         _chargeTimer = 0f;
         _dashState = 0;
@@ -328,6 +477,9 @@ internal static class DanmakuOrangeSoulGameplay
             _nodeY = soul.Node.Position.Y;
             _fromY = _nodeY;
             _toY = _nodeY;
+            _nodeX = soul.Node.Position.X;
+            _fromX = _nodeX;
+            _toX = _nodeX;
             if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
                 _fxRoot.Position = Vector2.Zero;
             if (_chargeCon == 1)
@@ -349,6 +501,19 @@ internal static class DanmakuOrangeSoulGameplay
         }
 
         _accum += (float)delta;
+        while (_hitstopFrames > 0 && _accum >= StepSeconds)
+        {
+            _accum -= StepSeconds;
+            _hitstopFrames--;
+        }
+
+        if (_hitstopFrames > 0)
+        {
+            Present(soul, 1f);
+            WritePosition(soul);
+            return;
+        }
+
         var steps = 0;
         while (_accum >= StepSeconds && steps < 4)
         {
@@ -375,6 +540,9 @@ internal static class DanmakuOrangeSoulGameplay
         _nodeY = ClampNodeY(soul, soul.Node.Position.Y);
         _fromY = _nodeY;
         _toY = _nodeY;
+        _nodeX = ClampNodeX(soul.PlayableBounds, soul.Node.Position.X);
+        _fromX = _nodeX;
+        _toX = _nodeX;
         WritePosition(soul);
         var origin = VisualOrigin(soul);
         for (var i = 0; i < TrailCount; i++)
@@ -420,6 +588,7 @@ internal static class DanmakuOrangeSoulGameplay
     private static void StepLogic(DanmakuSoul soul)
     {
         _fromY = _nodeY;
+        _fromX = _nodeX;
         _time++;
         if (soul.BoundPlayerNetId is ulong netId)
             DanmakuInvulnerability.CapRemaining(netId, InvulnCapSeconds);
@@ -429,7 +598,17 @@ internal static class DanmakuOrangeSoulGameplay
         if (_chargeCon == 1)
             move *= ChargeMoveScale;
 
-        if (_canMoveVertically && !_rotateControl)
+        if (Dive && !_rotateControl)
+        {
+            var input = DanmakuInput.ReadMoveDirection();
+            if (input.X < 0f)
+                _nodeX -= move;
+            if (input.X > 0f)
+                _nodeX += move;
+            _nodeX = ClampNodeX(soul.PlayableBounds, _nodeX);
+            _toX = _nodeX;
+        }
+        else if (_canMoveVertically && !_rotateControl)
         {
             var input = DanmakuInput.ReadMoveDirection();
             if (input.Y < 0f)
@@ -478,6 +657,8 @@ internal static class DanmakuOrangeSoulGameplay
                 }
                 else
                 {
+                    // 在原作的轻蓄力补偿和撞墙清零之前保存真实按住时长。
+                    _diveDashCharge01 = Mathf.Clamp(_chargeTimer / ChargeFull, 0f, 1f);
                     if (_chargeTimer < ChargeFull)
                         _chargeTimer = 8f + _chargeTimer * 0.5f;
 
@@ -541,6 +722,8 @@ internal static class DanmakuOrangeSoulGameplay
 
         StepHurtFrame(soul);
         StepCamera();
+        StepFreeFlight(soul);
+        StepDive(soul);
         StepTrail(soul);
         StepHeight(soul);
         StepBursts();
@@ -565,7 +748,66 @@ internal static class DanmakuOrangeSoulGameplay
     {
         _fakeCamSpeed = CameraSpeedOverrideDr ?? (_base + _additional);
         _fakeCamStep = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f);
-        _fakeCamX += _fakeCamStep;
+        if (!ClosedFrame)
+            _fakeCamX += _fakeCamStep;
+    }
+
+    /// <summary>冲刺把心往下推（尖头朝下），不冲刺就退回锁定高度。撞到框底打断冲刺并记一次。</summary>
+    private static void StepDive(DanmakuSoul soul)
+    {
+        if (!Dive)
+            return;
+
+        var bounds = soul.PlayableBounds;
+        var floor = ClampNodeY(bounds, float.MaxValue);
+        var ceiling = ClampNodeY(bounds, float.MinValue);
+        var lockY = Mathf.Max(ceiling, floor - _diveGapPx);
+        var push = DashPushDr * DanmakuOrangeSoulAssets.PixelScale;
+        if (push > 0f)
+            _diveOffset += push;
+        else
+            _diveOffset = Approach(_diveOffset, 0f, DiveReturnPxPerFrame);
+
+        var y = lockY + _diveOffset;
+        if (y >= floor)
+        {
+            y = floor;
+            _diveOffset = floor - lockY;
+            if (push > 0f)
+            {
+                DiveFloorHitCharges.Enqueue(_diveDashCharge01);
+                InterruptCharge();
+                BeginHitstop(DiveFloorHitstopFrames);
+            }
+        }
+
+        _nodeY = y;
+        _toY = y;
+        WritePosition(soul);
+    }
+
+    /// <summary>
+    /// 镜头这一步落到心上：世界向左滚多少，心就向右飞多少。
+    /// 顶到左右框边就掉头，不然一直朝墙飞的心再也转不回来。
+    /// </summary>
+    private static void StepFreeFlight(DanmakuSoul soul)
+    {
+        if (!FreeFlight)
+            return;
+
+        var bounds = soul.PlayableBounds;
+        var x = _nodeX - _fakeCamStep * DanmakuOrangeSoulAssets.PixelScale;
+        var clamped = ClampNodeX(bounds, x);
+        _nodeX = clamped;
+        _toX = _nodeX;
+        WritePosition(soul);
+        if (Mathf.IsEqualApprox(clamped, x))
+            return;
+
+        var hitRight = clamped < x && _forwardSign < 0f;
+        var hitLeft = clamped > x && _forwardSign > 0f;
+        if (hitRight || hitLeft)
+            ReverseFlight(0);
     }
 
     /// <summary>
@@ -573,6 +815,9 @@ internal static class DanmakuOrangeSoulGameplay
     /// </summary>
     private static float CameraTrailDr()
     {
+        if (ClosedFrame)
+            return 0f;
+
         var camDr = CameraSpeedOverrideDr ?? (_base * 0.25f + _additional * 2f);
         return _forwardSign < 0f ? Mathf.Min(camDr, 0f) : Mathf.Max(camDr, 0f);
     }
@@ -624,7 +869,9 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void StepBursts()
     {
-        var cam = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f) * DanmakuOrangeSoulAssets.PixelScale;
+        var cam = ClosedFrame
+            ? 0f
+            : _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f) * DanmakuOrangeSoulAssets.PixelScale;
         for (var i = Bursts.Count - 1; i >= 0; i--)
         {
             if (!Bursts[i].Tick(cam))
@@ -638,8 +885,9 @@ internal static class DanmakuOrangeSoulGameplay
     private static void Present(DanmakuSoul soul, float fraction)
     {
         soul.SetBuiltinSpriteVisible(false);
+        soul.ReleaseLockedSpriteRotation();
         var parent = soul.Node.GetParent() as Control;
-        if (parent != null)
+        if (parent != null && !ClosedFrame)
         {
             // 刚走完一步时 fraction≈0，先画上一步的镜头，再滑向这一步。和心的 Y 同一套滞后。
             var visualCamDr = _fakeCamX - _fakeCamStep * (1f - fraction);
@@ -654,7 +902,8 @@ internal static class DanmakuOrangeSoulGameplay
             // offset so it glides. Cry holds the graze frame for the whole turn; that
             // frame is a sibling of the heart, so it has to take the same offset or it
             // leaps a full logic step ahead of the heart every tick.
-            drawnOffset = new Vector2(0f, visualY - soul.Node.Position.Y);
+            var offsetX = ClosedFrame ? Mathf.Lerp(_fromX, _toX, fraction) - soul.Node.Position.X : 0f;
+            drawnOffset = new Vector2(offsetX, visualY - soul.Node.Position.Y);
             _fxRoot.Position = drawnOffset;
         }
 
@@ -870,7 +1119,11 @@ internal static class DanmakuOrangeSoulGameplay
 
             if (a > 0)
             {
-                var dxDr = Mathf.Abs(_prev[a].X - _prev[a - 1].X) / DanmakuOrangeSoulAssets.PixelScale;
+                // 俯冲是竖着走的，按两帧之间的距离算，不然往下冲没有残影。
+                var dxDr = (Dive
+                        ? _prev[a].DistanceTo(_prev[a - 1])
+                        : Mathf.Abs(_prev[a].X - _prev[a - 1].X))
+                    / DanmakuOrangeSoulAssets.PixelScale;
                 if (dxDr < 1f)
                 {
                     trail.Visible = false;
@@ -938,6 +1191,9 @@ internal static class DanmakuOrangeSoulGameplay
         _nodeY = node.Y;
         _fromY = _nodeY;
         _toY = _nodeY;
+        _nodeX = node.X;
+        _fromX = _nodeX;
+        _toX = _nodeX;
         soul.Node.Position = node;
     }
 
@@ -957,6 +1213,7 @@ internal static class DanmakuOrangeSoulGameplay
         _dashing = false;
         _dashTimer = 0f;
         _additional = 0f;
+        _diveDashCharge01 = 0f;
         _heartCooldown = 0f;
         _stopDashBuffer = 0f;
         _glowTimer = 0f;
@@ -974,17 +1231,47 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void WritePosition(DanmakuSoul soul)
     {
-        if (_chargeType == 1)
+        if (ClosedFrame)
+            soul.Node.Position = new Vector2(_nodeX + HitShiftX, _nodeY);
+        else if (_chargeType == 1)
             soul.Node.Position = new Vector2(LockedX(soul) + HitShiftX, _nodeY);
     }
 
     private static float LockedX(DanmakuSoul soul) =>
         HeartLeftIn(soul.PlayableBounds) - HeartTopLeft.X;
 
-    private static Vector2 LogicNodePosition(Rect2 bounds) =>
-        new(
+    /// <summary>自由飞行出生在框的几何中心（判定中心对准）。锁定横向时是原作出生点。</summary>
+    private static Vector2 LogicNodePosition(Rect2 bounds)
+    {
+        if (FreeFlight)
+        {
+            var center = bounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
+            return new Vector2(ClampNodeX(bounds, center.X), ClampNodeY(bounds, center.Y));
+        }
+
+        if (Dive)
+        {
+            var center = bounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
+            var floor = ClampNodeY(bounds, float.MaxValue);
+            var lockY = Mathf.Max(ClampNodeY(bounds, float.MinValue), floor - _diveGapPx);
+            return new Vector2(ClampNodeX(bounds, center.X), lockY);
+        }
+
+        return new Vector2(
             HeartLeftIn(bounds) - HeartTopLeft.X,
             ClampNodeY(bounds, bounds.GetCenter().Y - HeartTopLeft.Y));
+    }
+
+    /// <summary>画出的心整颗留在框里。</summary>
+    private static float ClampNodeX(Rect2 bounds, float x)
+    {
+        var left = bounds.Position.X - HeartTopLeft.X;
+        var right = bounds.End.X - HeartDrawSize.X - HeartTopLeft.X;
+        if (right < left)
+            return (left + right) * 0.5f;
+
+        return Mathf.Clamp(x, left, right);
+    }
 
     /// <summary>精灵左缘。原作 <c>scr_get_box(4) - 75</c>，按 640 宽画面的比例落到当前框。</summary>
     private static float HeartLeftIn(Rect2 bounds) =>

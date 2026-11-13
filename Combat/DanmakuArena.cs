@@ -356,6 +356,7 @@ internal sealed partial class DanmakuArena
             var startGlobal = TryGetSoulAnchorGlobal(soul);
             if (startGlobal == null)
             {
+                soul.ApplyDiveAppearFacing();
                 soul.FinishAppearInInterior(_interior);
                 soul.SetSoulVisible(true);
                 continue;
@@ -511,13 +512,90 @@ internal sealed partial class DanmakuArena
     internal void SetOrangeFrame(bool enabled) => _orangeFrame = enabled;
 
     /// <summary>橙魂扁框下移 <see cref="OrangeSoulExtraDownPx"/>，底部停在手牌区之上。</summary>
-    internal void ApplyOrangeSoulDownOffset()
+    internal void ApplyOrangeSoulDownOffset() => ApplyDownOffset(OrangeSoulExtraDownPx);
+
+    /// <summary>在默认居中位置上再下移，底部停在手牌区之上。放不下时收到贴着手牌区。</summary>
+    internal void ApplyDownOffset(float desiredDownPx)
     {
         var viewport = ResolveViewportSize();
         var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
         var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - _outerHeight;
-        var down = Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown));
+        var down = Mathf.Clamp(desiredDownPx, 0f, Mathf.Max(0f, maxDown));
         ApplyLayoutOffset(new Vector2(0f, down));
+    }
+
+    /// <summary>
+    /// 只改外框高度，底边钉在屏幕上原处（id=64 鹿把框顶往下压）。
+    /// 返回框顶下移了多少：变矮为正。框内坐标的原点跟着框顶走，屏幕上不动的东西要减去这个值。
+    /// </summary>
+    internal float SetOuterHeightKeepBottom(float height)
+    {
+        // 用实际画出来的底边。只改 Position 时 Godot 会留着旧的底边偏移，增高就变成底边往下长。
+        var bottom = Node.Position.Y + Node.Size.Y;
+        var before = _outerHeight;
+        SetOuterSize(_outerWidth, height, allowThinHeight: true);
+        if (Node.IsInsideTree())
+            PinTopLeft(new Vector2(Node.Position.X, bottom - _outerHeight));
+
+        return before - _outerHeight;
+    }
+
+    /// <summary>
+    /// 只改外框高度，框顶钉在屏幕上原处（id=64 灵魂把底边往下踹）。
+    /// 底边没有下限，手牌区挡不住，冲撞照样把底边往下移。框内坐标原点不动。
+    /// </summary>
+    internal void SetOuterHeightKeepTop(float height)
+    {
+        var top = Node.Position.Y;
+        SetOuterSize(_outerWidth, height, allowThinHeight: true);
+        if (Node.IsInsideTree())
+            PinTopLeft(new Vector2(Node.Position.X, top));
+    }
+
+    /// <summary>
+    /// 开框用的纵向偏移：底边停在手牌区上方 <paramref name="bottomGapPx"/> 处，给「把底边往下踹」留空。
+    /// 顶边不低于屏幕。正值下移，负值上移。
+    /// </summary>
+    internal static Vector2 ComputeOffsetLeavingBottomGap(Vector2 viewport, Vector2 outerSize, float bottomGapPx)
+    {
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, outerSize.X, outerSize.Y);
+        var maxBottom = viewport.Y - HandReservedBottomPx - 8f;
+        var down = maxBottom - bottomGapPx - (defaultPos.Y + outerSize.Y);
+        if (defaultPos.Y + down < 8f)
+            down = 8f - defaultPos.Y;
+        return new Vector2(0f, down);
+    }
+
+    /// <summary>纵向挪框。正值下移并停在手牌区之上，负值上移并停在屏幕顶边之下。</summary>
+    internal void ApplyVerticalOffset(float dy)
+    {
+        if (dy >= 0f)
+        {
+            ApplyDownOffset(dy);
+            return;
+        }
+
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        var lifted = Mathf.Max(dy, 8f - defaultPos.Y);
+        ApplyLayoutOffset(new Vector2(LayoutOffset.X, lifted));
+    }
+
+    /// <summary>先把左上角放到 <paramref name="topLeft"/>，再重写尺寸，避免底边偏移被留在旧位置。</summary>
+    private void PinTopLeft(Vector2 topLeft)
+    {
+        Node.Position = topLeft;
+        Node.Size = new Vector2(_outerWidth, _outerHeight);
+        var drift = Node.Position - topLeft;
+        if (drift.LengthSquared() > 0.25f)
+        {
+            Node.Position = topLeft - drift;
+            Node.Size = new Vector2(_outerWidth, _outerHeight);
+        }
+
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        LayoutOffset = Node.Position - defaultPos;
     }
 
     /// <summary>

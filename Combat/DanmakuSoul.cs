@@ -887,6 +887,24 @@ internal sealed class DanmakuSoul
         ApplySpriteLayout();
     }
 
+    /// <summary>俯冲锁高的入场：内置心图先转到朝下，橙魂绘制接上之前不再闪一帧朝右。</summary>
+    internal void ApplyDiveAppearFacing()
+    {
+        if (!DanmakuOrangeSoulGameplay.Dive)
+            return;
+
+        SetSpriteRotation(DanmakuOrangeSoulGameplay.FacingRadians);
+    }
+
+    /// <summary>橙魂自己的心接上之后收回入场转角，退出时内置图不再侧着。</summary>
+    internal void ReleaseLockedSpriteRotation()
+    {
+        if (!_lockSpriteCenter)
+            return;
+
+        ClearSpriteRotation();
+    }
+
     /// <summary>演出转完心形后收回脚底对齐，避免之后一直绕中心画。</summary>
     internal void ClearSpriteRotation()
     {
@@ -1085,6 +1103,8 @@ internal sealed class DanmakuSoul
         _isTransitioning = true;
         SetScriptHidden(false);
         SetInputEnabled(false);
+        // 俯冲锁高在开框前就定了朝下。内置心图默认朝右，不在飞入前转过去的话，落地那一帧才会被橙魂绘制接走。
+        ApplyDiveAppearFacing();
         SetSoulVisible(true);
         ClearAfterimages();
 
@@ -1167,17 +1187,25 @@ internal sealed class DanmakuSoul
             var selfMod = _sprite != null && GodotObject.IsInstanceValid(_sprite)
                 ? _sprite.SelfModulate
                 : Colors.White;
-            ghostNode.AddChildSafely(new TextureRect
+            var ghost = new TextureRect
             {
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Texture = _spriteTexture,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Keep,
+                StretchMode = _sprite?.StretchMode ?? TextureRect.StretchModeEnum.Keep,
                 Size = _visualSize,
                 Position = _visualOffset,
                 SelfModulate = selfMod,
                 TextureFilter = _sprite?.TextureFilter ?? CanvasItem.TextureFilterEnum.ParentNode,
-            });
+            };
+            if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
+            {
+                ghost.PivotOffset = _sprite.PivotOffset;
+                ghost.Rotation = _sprite.Rotation;
+                ghost.Scale = _sprite.Scale;
+            }
+
+            ghostNode.AddChildSafely(ghost);
         }
 
         parent.AddChildSafely(ghostNode);
