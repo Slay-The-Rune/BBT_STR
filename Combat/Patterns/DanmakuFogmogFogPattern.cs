@@ -11,9 +11,9 @@ using static BBT_STR.Combat.Patterns.DanmakuFogmogChargeSequence;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// 雾菇 id=28，d=2/3：框外浓雾。每组先逐个播报方向（上一声喊完才喊下一声），紧接 lead_in，
+/// 雾菇 id=28，d=1/2/3：框外浓雾。方向播报复现该组攻击节拍，允许语音重叠，收尾后紧接 lead_in，
 /// 再由藏在雾里的雾菇与半透明假身破雾冲盾。绿魂只有四向正方形盾。
-/// d=2 的提示附带该方向的绿光；任一浓雾回合受击不少于 4 次后，本场此后的浓雾回合都附带绿光。
+/// d=1 的提示附带该方向的绿光；任一浓雾回合受击不少于 4 次后，本场此后的浓雾回合都附带绿光。
 /// </summary>
 internal static class DanmakuFogmogFogPattern
 {
@@ -26,7 +26,8 @@ internal static class DanmakuFogmogFogPattern
     private const float SettleSeconds = 0.35f;
     private const float RecedeSeconds = 0.85f;
     private const float GroupGapSeconds = 0.45f;
-    private const float CueGapSeconds = 0.06f;
+    private const float ChallengeGroupGapSeconds = 0.25f;
+    private const float ChargeTravelSeconds = 0.15f;
     private const float PushSeconds = 0.045f;
     private const float HoldSeconds = 0.03f;
     private const float RetreatSeconds = 0.3f;
@@ -39,26 +40,43 @@ internal static class DanmakuFogmogFogPattern
 
     private enum Pace { Normal, Fast, Slow, VeryFast }
 
-    private readonly record struct Group(Pace Pace, int Count);
-
     /// <summary>一次冲撞。<see cref="Actor"/> 为 0 是真身，其余是假身槽位。</summary>
     private readonly record struct Beat(Direction From, float Start, float Travel, Pace Pace, int Actor);
 
-    private static readonly Group[] Difficulty2 = [new(Pace.Normal, 3), new(Pace.Fast, 2), new(Pace.Slow, 4)];
+    private static readonly Pace[][] Difficulty1 =
+    [
+        [Pace.Normal, Pace.Normal, Pace.Normal],
+        [Pace.Fast, Pace.Fast],
+        [Pace.Slow, Pace.Slow, Pace.Slow, Pace.Slow],
+    ];
 
-    private static readonly Group[] Difficulty3 =
-        [new(Pace.VeryFast, 1), new(Pace.VeryFast, 1), new(Pace.Fast, 3), new(Pace.Slow, 4)];
+    private static readonly Pace[][] Difficulty2 =
+    [
+        [Pace.VeryFast],
+        [Pace.VeryFast],
+        [Pace.Fast, Pace.Fast, Pace.Fast],
+        [Pace.Slow, Pace.Slow, Pace.Slow, Pace.Slow],
+    ];
 
-    /// <summary>Travel：从雾中藏身处冲到盾面；Spacing：同组相邻两撞的起跑间隔。</summary>
+    // 每轮恰好 11 撞，慢:中:快:极快 = 1:2:4:4；洗牌后分成 4+4+3 三组。
+    private static readonly Pace[] Difficulty3Bag =
+    [
+        Pace.Slow, Pace.Normal, Pace.Normal,
+        Pace.Fast, Pace.Fast, Pace.Fast, Pace.Fast,
+        Pace.VeryFast, Pace.VeryFast, Pace.VeryFast, Pace.VeryFast,
+    ];
+
+    /// <summary>Travel：快速冲到盾面的时间；Spacing：播报和攻击共用的节拍间隔。慢速只拉长间隔。</summary>
     private static (float Travel, float Spacing) Timing(Pace pace) => pace switch
     {
-        Pace.Normal => (0.22f, 0.62f),
-        Pace.Fast => (0.15f, 0.42f),
-        Pace.Slow => (0.32f, 0.98f),
+        Pace.Normal => (ChargeTravelSeconds, 0.62f),
+        Pace.Fast => (ChargeTravelSeconds, 0.42f),
+        Pace.Slow => (ChargeTravelSeconds, 0.98f),
         Pace.VeryFast => (0.10f, 0.3f),
         _ => throw new ArgumentOutOfRangeException(nameof(pace)),
     };
 
+    internal static Task RunDifficulty1Async(MonsterModel enemy, int damage) => RunAsync(enemy, damage, 1);
     internal static Task RunDifficulty2Async(MonsterModel enemy, int damage) => RunAsync(enemy, damage, 2);
     internal static Task RunDifficulty3Async(MonsterModel enemy, int damage) => RunAsync(enemy, damage, 3);
 
@@ -87,37 +105,71 @@ internal static class DanmakuFogmogFogPattern
             + (ulong)owner.RunState.TotalFloor * 7919UL
             + (ulong)enemy.CombatState.RoundNumber * 104729UL
             + (enemy.Creature.CombatId ?? 0u));
-        var plan = Plan(difficulty == 2 ? Difficulty2 : Difficulty3,
-            new Rng(seed, $"bbt_str_fogmog_fog_{difficulty}"), copies: eye != null);
+        var plan = Plan(difficulty, new Rng(seed, $"bbt_str_fogmog_fog_{difficulty}"), copies: eye != null);
         // 调试覆盖可能借用无伤害的召唤回合；攻击不能因此生成零伤害碰撞弹。
         damage = damage > 0 ? damage : 14;
         var hits = DanmakuFogmogHitSession.Begin(enemy, ownerId, damage, plan.Sum(group => group.Length));
         var run = new FogRun(arena, enemy, soul, real, eye, hits, damage, plan,
-            cueLight: difficulty == 2 || (fogmog != null && DanmakuFogmogSchedule.HasFogCueLight(fogmog)));
+            cueLight: difficulty == 1 || (fogmog != null && DanmakuFogmogSchedule.HasFogCueLight(fogmog)),
+            groupGap: difficulty == 3 ? ChallengeGroupGapSeconds : GroupGapSeconds);
         await run.ExecuteAsync();
         if (fogmog != null && run.Completed && hits.AcceptedHitCount >= CueLightHitThreshold)
             DanmakuFogmogSchedule.EnableFogCueLight(fogmog);
     }
 
-    /// <summary>方向全随机。真身空闲就由真身撞，否则交给空闲假身；眼睛不在场时不凭空补假身，那一撞取消。</summary>
-    private static List<Beat[]> Plan(IReadOnlyList<Group> groups, Rng rng, bool copies)
+    private static Pace[][] ChallengeGroups(Rng rng)
     {
+        var paces = (Pace[])Difficulty3Bag.Clone();
+        for (var i = paces.Length - 1; i > 0; i--)
+        {
+            var j = rng.NextInt(0, i + 1);
+            (paces[i], paces[j]) = (paces[j], paces[i]);
+        }
+        return paces.Chunk(4).ToArray();
+    }
+
+    /// <summary>真身优先，空闲假身接替。d=3 洗牌混速且不连同方向；缺眼睛时延后真身出手，保留 11 撞。</summary>
+    private static List<Beat[]> Plan(int difficulty, Rng rng, bool copies)
+    {
+        var groups = difficulty switch
+        {
+            1 => Difficulty1,
+            2 => Difficulty2,
+            3 => ChallengeGroups(rng),
+            _ => throw new ArgumentOutOfRangeException(nameof(difficulty)),
+        };
+        var relentless = difficulty == 3;
         var plan = new List<Beat[]>();
+        Direction? previous = null;
         foreach (var group in groups)
         {
-            var (travel, spacing) = Timing(group.Pace);
-            var busy = travel + PushSeconds + HoldSeconds + ImpactStopSeconds + HiddenAfterRetreatSeconds + 0.05f;
-            var freeAt = new float[1 + MaxCopies];
+            var freeAt = new float[copies ? 1 + MaxCopies : 1];
             var beats = new List<Beat>();
-            for (var i = 0; i < group.Count; i++)
+            var start = 0f;
+            for (var i = 0; i < group.Length; i++)
             {
-                var from = (Direction)(rng.NextInt(0, 4) * 2);
-                var start = i * spacing;
+                var pace = group[i];
+                var (travel, spacing) = Timing(pace);
+                if (relentless)
+                    travel = Timing(Pace.VeryFast).Travel;
+                if (i > 0)
+                    start += spacing;
+                var from = relentless && previous is { } last
+                    ? (Direction)((((int)last / 2 + 1 + rng.NextInt(0, 3)) % 4) * 2)
+                    : (Direction)(rng.NextInt(0, 4) * 2);
                 var slot = Array.FindIndex(freeAt, t => t <= start + 0.0001f);
-                if (slot < 0 || (slot > 0 && !copies))
-                    continue;
+                if (slot < 0)
+                {
+                    if (!relentless)
+                        continue;
+                    // 不靠删攻击补身体周转；眼睛缺席时也由真身完成整套 11 撞。
+                    slot = Array.IndexOf(freeAt, freeAt.Min());
+                    start = freeAt[slot];
+                }
+                var busy = travel + PushSeconds + HoldSeconds + ImpactStopSeconds + HiddenAfterRetreatSeconds + 0.05f;
                 freeAt[slot] = start + busy;
-                beats.Add(new Beat(from, start, travel, group.Pace, slot));
+                beats.Add(new Beat(from, start, travel, pace, slot));
+                previous = from;
             }
             if (beats.Count > 0)
                 plan.Add(beats.ToArray());
@@ -145,6 +197,7 @@ internal static class DanmakuFogmogFogPattern
         private readonly MonsterModel? _eye;
         private readonly IReadOnlyList<Beat[]> _plan;
         private readonly bool _cueLight;
+        private readonly float _groupGap;
         private readonly DanmakuFogmogActor?[] _actors = new DanmakuFogmogActor?[1 + MaxCopies];
         private readonly Attack?[] _owners = new Attack?[1 + MaxCopies];
         private readonly List<DanmakuFogmogActor> _copies = [];
@@ -163,7 +216,7 @@ internal static class DanmakuFogmogFogPattern
         internal DanmakuFogmogVeil Veil => _veil!;
 
         internal FogRun(DanmakuArena arena, MonsterModel enemy, DanmakuSoul soul, DanmakuFogmogActor real,
-            MonsterModel? eye, DanmakuFogmogHitSession hits, int damage, IReadOnlyList<Beat[]> plan, bool cueLight)
+            MonsterModel? eye, DanmakuFogmogHitSession hits, int damage, IReadOnlyList<Beat[]> plan, bool cueLight, float groupGap)
         {
             _arena = arena;
             _soul = soul;
@@ -171,6 +224,7 @@ internal static class DanmakuFogmogFogPattern
             _eye = eye;
             _plan = plan;
             _cueLight = cueLight;
+            _groupGap = groupGap;
             Enemy = enemy;
             Field = arena.BulletField;
             Hits = hits;
@@ -218,7 +272,7 @@ internal static class DanmakuFogmogFogPattern
                 {
                     if (!await AnnounceAsync(group) || !await AttackAsync(group))
                         return;
-                    if (!await StepAsync(GroupGapSeconds))
+                    if (!await StepAsync(_groupGap))
                         return;
                 }
                 Completed = true;
@@ -298,17 +352,33 @@ internal static class DanmakuFogmogFogPattern
         private async Task<bool> AnnounceAsync(Beat[] group)
         {
             var cues = group.Where(beat => beat.Actor == 0 || Participation.Check()).ToArray();
-            for (var i = 0; i < cues.Length; i++)
+            var next = 0;
+            var clock = 0f;
+            var voicesEnd = 0f;
+            // 与实际攻击共用绝对起点；素材长短不再拖慢后续方向，快连击可以叠声。
+            while (next < cues.Length || clock < voicesEnd)
             {
-                var seconds = DanmakuCombatSounds.PlayFogmogCue(CueFile(cues[i].From));
-                Veil.Beat();
-                if (_cueLight)
-                    Veil.Cue(ToVector(cues[i].From));
-                if (!await StepAsync(seconds + (i + 1 < cues.Length ? CueGapSeconds : 0f)))
+                while (next < cues.Length && cues[next].Start <= clock + 0.0001f)
+                {
+                    var cue = cues[next++];
+                    var seconds = DanmakuCombatSounds.PlayFogmogCue(CueFile(cue.From));
+                    voicesEnd = Mathf.Max(voicesEnd, clock + seconds);
+                    Veil.Beat();
+                    if (_cueLight)
+                    {
+                        var interval = next < cues.Length ? cues[next].Start - cue.Start : Timing(cue.Pace).Spacing;
+                        Veil.Cue(ToVector(cue.From), interval);
+                    }
+                }
+                if (next >= cues.Length && clock >= voicesEnd)
+                    break;
+                if (await NextFrameAsync() is not { } delta)
                     return false;
+                clock += delta;
+                Veil.Advance(delta);
             }
 
-            // 方向播完立刻接上 lead_in；雾在这一声里慢慢压暗，第一撞起跑时松开。
+            // 所有叠声收尾后接 lead_in；雾在这一声里慢慢压暗，第一撞起跑时松开。
             var leadIn = DanmakuCombatSounds.PlayFogmogCue("lead_in.wav");
             var active = await StepAsync(leadIn, t => Veil.HoldBreath(t * t));
             Veil.ReleaseBreath();

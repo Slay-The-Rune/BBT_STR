@@ -27,8 +27,8 @@ internal sealed class DanmakuFogmogHitSession
     internal readonly record struct Hit(MonsterModel Source, Creature Target, int Damage, bool ApplyDamage);
 
     private static readonly ConditionalWeakTable<ICombatState, CombatSessions> ByCombat = new();
-    // 三档最多 9 次真实冲撞；假动作不是接触。此上限来自本地设计，不接受网络扩张。
-    internal const int MaximumContacts = 9;
+    // 27 号最多 9 撞，28,3 最多 11 撞；假动作不是接触。上限来自本地设计，不接受网络扩张。
+    internal const int MaximumContacts = 11;
     private static readonly TimeSpan DefaultWaitLimit = TimeSpan.FromSeconds(30);
     private static ICombatState? _activeCombat;
     private static CombatManager? _registeredManager;

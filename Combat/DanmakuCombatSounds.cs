@@ -229,7 +229,7 @@ internal static class DanmakuCombatSounds
 
     internal static void PlayFogmogHeartbeat() => PlaySound(InkletCueHitPath, pitch: 0.42f, volumeMultiplier: 0.62f);
 
-    /// <summary>播放 <c>up/down/left/right/lead_in.wav</c> 之一，返回素材时长，供下一声在这一声喊完后再接。</summary>
+    /// <summary>独立播放 <c>up/down/left/right/lead_in.wav</c> 之一并返回时长；方向可叠声，时长仅用于组尾收声。</summary>
     internal static float PlayFogmogCue(string fileName)
     {
         var path = Path.Combine(ModAudiosDir, "sounds", fileName);
