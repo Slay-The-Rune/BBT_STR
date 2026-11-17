@@ -21,9 +21,6 @@ internal static class DanmakuSlitheringStranglerLashPattern
 {
     internal const int PatternId = 46;
 
-    /// <summary>外框加宽到 1.6 倍，高度不变。摆幅最大时伙伴不会甩出左右边框。</summary>
-    internal static Vector2 OuterSize => new(DanmakuArena.ArenaSize * 1.6f, DanmakuArena.ArenaSize);
-
     /// <summary>尾巴垂下来的最后这么久，伙伴从尾钩正上方掉下来挂住。</summary>
     private const float HookOntoSeconds = 0.45f;
 

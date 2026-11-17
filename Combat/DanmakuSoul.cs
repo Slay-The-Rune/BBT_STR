@@ -81,6 +81,8 @@ internal sealed class DanmakuSoul
     /// <summary>脚本在搬灵魂（被吃进嘴里、吐出来）时，可玩区夹紧和绿魂回中都先让开。</summary>
     internal bool ScriptedMotion { get; set; }
 
+    internal bool AllowScriptedShieldInput { get; set; }
+
     internal bool HasPolygonPlayable => _polygonPlayable is { Length: >= 3 };
 
     private Vector2 _visualOffset;
@@ -1422,7 +1424,11 @@ internal sealed class DanmakuSoul
     }
 
     /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
-    internal void TickMovementDuringTimeStop(double delta) => TickMovement(delta);
+    internal void TickMovementDuringTimeStop(double delta)
+    {
+        if (!ScriptedMotion)
+            TickMovement(delta);
+    }
 
     private float GetCurrentMoveSpeedPxPerSec()
     {

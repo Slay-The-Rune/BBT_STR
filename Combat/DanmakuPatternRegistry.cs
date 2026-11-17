@@ -75,9 +75,14 @@ internal static class DanmakuPatternRegistry
         Register(23, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunVulnerableAsync));
         Register(24, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunFrailAsync));
         Register(25, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunSmashAsync));
+        Register(27, 0, new DanmakuPatternRunner(DanmakuFogmogIntroPattern.RunAsync));
         Register(27, 1, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty1Async));
         Register(27, 2, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty2Async));
         Register(27, 3, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty3Async));
+        Register(28, 0, new DanmakuPatternRunner(DanmakuFogmogPongPattern.RunDifficulty0Async));
+        Register(28, 1, new DanmakuPatternRunner(DanmakuFogmogPongPattern.RunDifficulty1Async));
+        Register(28, 2, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty2Async));
+        Register(28, 3, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty3Async));
         Register(33, 0, new DanmakuPatternRunner(DanmakuMawlerClawPattern.RunDifficulty0Async));
         Register(34, 0, new DanmakuPatternRunner(DanmakuMawlerRipPattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerSwipePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerSwipePattern.RunDifficulty0Async));

@@ -63,14 +63,7 @@ internal static class DanmakuSlitheringStrangler
 
         foreach (var enemy in state.Enemies)
         {
-            if (!enemy.IsAlive || enemy.Monster is not MegaCrit.Sts2.Core.Models.Monsters.SlitheringStrangler strangler)
-                continue;
-
-            if (!DanmakuEnemyTurns.InProgress(enemy))
-                continue;
-
-            var move = strangler.NextMove?.Id;
-            if (move is not ("LASH" or "LASH_RAND"))
+            if (!IsLashing(enemy, out var strangler))
                 continue;
 
             var target = NearestLivingPartner(strangler, DanmakuRubyRaiderAnchors.TryCenterField(strangler));
@@ -79,6 +72,22 @@ internal static class DanmakuSlitheringStrangler
         }
 
         return false;
+    }
+
+    private static bool IsLashing(Creature enemy, out MegaCrit.Sts2.Core.Models.Monsters.SlitheringStrangler strangler)
+    {
+        strangler = null!;
+        if (!enemy.IsAlive || enemy.Monster is not MegaCrit.Sts2.Core.Models.Monsters.SlitheringStrangler s)
+            return false;
+
+        if (!DanmakuEnemyTurns.InProgress(enemy) && !s.IsPerformingMove)
+            return false;
+
+        if (s.NextMove?.Id is not ("LASH" or "LASH_RAND"))
+            return false;
+
+        strangler = s;
+        return true;
     }
 
     internal static bool HasLivingPartner(MonsterModel self)

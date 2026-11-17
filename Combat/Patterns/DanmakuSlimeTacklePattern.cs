@@ -106,24 +106,9 @@ internal static partial class DanmakuSlimeTacklePattern
         var bounds = arena.BulletCoordinateBounds;
         var creatureNode = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
         var visuals = creatureNode?.Visuals;
-        var homeVisualLocal = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.Position
-            : (Vector2?)null;
-        var homeScale = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.Scale
-            : Vector2.One;
-        var homeParent = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.GetParent()
+        var home = visuals != null && GodotObject.IsInstanceValid(visuals)
+            ? VisualsHome.Capture(visuals)
             : null;
-        var homeChildIndex = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.GetIndex()
-            : -1;
-        var homeZIndex = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.ZIndex
-            : 0;
-        var homeZAsRelative = visuals == null
-            || !GodotObject.IsInstanceValid(visuals)
-            || visuals.ZAsRelative;
 
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
@@ -157,22 +142,13 @@ internal static partial class DanmakuSlimeTacklePattern
         }
         finally
         {
-            if (visuals != null && GodotObject.IsInstanceValid(visuals)
-                && !DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals))
-            {
-                RestoreVisualsParent(visuals, homeParent, homeChildIndex, homeZIndex, homeZAsRelative);
-                visuals.Scale = homeScale;
-                if (homeVisualLocal != null)
-                    await SlideVisualsToLocalAsync(visuals, homeVisualLocal.Value, SlideSeconds);
-            }
+            if (home != null && visuals != null)
+                await home.RestoreAsync(visuals);
 
             if (bodyHitbox != null)
             {
                 if (bodyHitbox.SlimeTackleRuntime != null)
-                {
-                    bodyHitbox.SlimeTackleRuntime.SuppressHit = false;
                     bodyHitbox.SlimeTackleRuntime.HitActive = false;
-                }
 
                 bodyHitbox.Consumed = true;
             }

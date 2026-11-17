@@ -83,7 +83,6 @@ internal static class SlitheringStranglerDanmakuMoves
             __instance,
             ["LashDamage", "TailDamage", "WhipDamage"],
             AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 12));
-        DanmakuArenaHost.RequestOuterSize(DanmakuSlitheringStranglerLashPattern.OuterSize);
         __result = RunAttack(() =>
             DanmakuPatternResolver.RunForMoveAsync(
                 __instance,

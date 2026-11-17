@@ -40,8 +40,9 @@ internal static class DanmakuFogmogChargeSequence
         _ => throw new ArgumentOutOfRangeException(nameof(difficulty)),
     };
 
-    // 文档仅定量 d=1 约 0.3 秒；d=2/3 要更快，假动作后的下一撞还要更快。
-    internal static float IntervalSeconds(int difficulty) => difficulty == 1 ? 0.3f : 0.2f;
-    internal const float FlashSeconds = 0.1f;
+    // 三档共用尺寸、预告和冲撞表现；仅方向序列和 d=3 假动作不同。
+    internal static bool UsesPolishedPresentation(int difficulty) => difficulty is >= 1 and <= 3;
+    internal static float IntervalSeconds(int difficulty) => UsesPolishedPresentation(difficulty) ? 0.7f : 0.2f;
+    internal static float FlashSeconds(int difficulty) => UsesPolishedPresentation(difficulty) ? 0.28f : 0.12f;
     internal const float FeintIntervalSeconds = 0.1f;
 }

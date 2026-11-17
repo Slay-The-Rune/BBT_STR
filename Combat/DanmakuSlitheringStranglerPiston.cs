@@ -28,6 +28,8 @@ internal static class DanmakuSlitheringStranglerPiston
     /// <summary>判定半高。画出来的麻花更宽，外圈留给擦弹。</summary>
     internal const float HitHalfHeight = 9f;
 
+    private const float GrazeRim = 7f;
+
     /// <summary>平时露在框边的弹簧长度。</summary>
     private const float RestLength = 30f;
 
@@ -81,6 +83,13 @@ internal static class DanmakuSlitheringStranglerPiston
         bullet.StranglerPistonRuntime is { Hot: true };
 
     internal static bool CanDamage(DanmakuBullet bullet) => IsHot(bullet) && bullet.Damage > 0;
+
+    /// <summary>擦弹比判定上下各宽 <see cref="GrazeRim"/>，对上画出来的麻花外圈。</summary>
+    internal static bool TouchesGraze(DanmakuBullet bullet, Rect2 mask) =>
+        IsHot(bullet)
+        && new Rect2(bullet.Position, bullet.HitboxSize)
+            .GrowIndividual(0f, GrazeRim, 0f, GrazeRim)
+            .Intersects(mask, includeBorders: true);
 
     /// <summary>返回 true 表示整段结束，可以移除。</summary>
     internal static bool Tick(DanmakuBullet bullet, float delta)
