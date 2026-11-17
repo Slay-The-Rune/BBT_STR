@@ -87,13 +87,18 @@ internal static class DanmakuPhase
     /// <summary>
     /// 等到战斗框、弹幕和灵魂都离场。敌人回合可以先把招式交回去，
     /// 但玩家发牌必须等这一场真正收完，避免手牌已经发完框还在。
+    /// 死亡演出或死亡选择开着的时候不计超时，选多久都等。
     /// </summary>
     internal static async Task WaitUntilClearAsync()
     {
         const float timeoutSeconds = 12f;
         var elapsed = 0f;
         while (!IsSettled && elapsed < timeoutSeconds)
-            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+        {
+            var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
+            if (!DanmakuDeathPresentationGate.IsBlocking && !DanmakuDeathHandler.IsAwaitingAllDeathDecision)
+                elapsed += delta;
+        }
     }
 
     /// <summary>

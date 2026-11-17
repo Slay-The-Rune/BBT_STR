@@ -156,7 +156,16 @@ internal static class DanmakuCombatSounds
 
     private static string SmashRumblePath => Path.Combine(ModAudiosDir, "sounds", SmashRumbleFileName);
 
+    private static string PerfectBlockPath => Path.Combine(ModAudiosDir, "sounds", "snd_bell_bounce_short.ogg");
+
+    private static string ShieldTurnPath => Path.Combine(ModAudiosDir, "sounds", "snd_wing.wav");
+
     private static string GreenBlockPath => Path.Combine(ModAudiosDir, "sounds", GreenBlockFileName);
+
+    /// <summary>雾菇浓雾回合的方向语音，素材自带左右声像；上下两声为居中。</summary>
+    private static readonly string[] FogmogCueFileNames = ["up.wav", "down.wav", "left.wav", "right.wav", "lead_in.wav"];
+
+    private static readonly Dictionary<string, float> WavDurations = new();
 
     private static IAudioHandle? _knightRotatingLineHandle;
 
@@ -188,7 +197,11 @@ internal static class DanmakuCombatSounds
         TryPreload(SmashBurstPath, "smash_burst");
         TryPreload(SmashRumblePath, "smash_rumble");
         TryPreload(GreenBlockPath, "green_block");
+        TryPreload(PerfectBlockPath, "green_perfect_block");
+        TryPreload(ShieldTurnPath, "green_shield_turn");
         TryPreload(GreatShinePath, "great_shine");
+        foreach (var name in FogmogCueFileNames)
+            TryPreload(Path.Combine(ModAudiosDir, "sounds", name), $"fogmog_cue_{name}");
     }
 
     private static void TryPreload(string path, string label)
@@ -209,6 +222,58 @@ internal static class DanmakuCombatSounds
 
     /// <summary>绿魂盾挡住可消弹时播放 <c>bell.wav</c>。</summary>
     internal static void PlayGreenBlock() => PlaySound(GreenBlockPath);
+
+    internal static void PlayPerfectBlock() => PlaySound(PerfectBlockPath);
+
+    internal static void PlayShieldTurn() => PlaySound(ShieldTurnPath, volumeMultiplier: 0.8f);
+
+    internal static void PlayFogmogHeartbeat() => PlaySound(InkletCueHitPath, pitch: 0.42f, volumeMultiplier: 0.62f);
+
+    /// <summary>播放 <c>up/down/left/right/lead_in.wav</c> 之一，返回素材时长，供下一声在这一声喊完后再接。</summary>
+    internal static float PlayFogmogCue(string fileName)
+    {
+        var path = Path.Combine(ModAudiosDir, "sounds", fileName);
+        PlaySound(path);
+        return WavDurationSeconds(path);
+    }
+
+    private static float WavDurationSeconds(string path)
+    {
+        if (WavDurations.TryGetValue(path, out var cached))
+            return cached;
+
+        var seconds = 0.8f;
+        try
+        {
+            using var reader = new BinaryReader(File.OpenRead(path));
+            reader.BaseStream.Position = 12;
+            var byteRate = 0;
+            while (reader.BaseStream.Position + 8 <= reader.BaseStream.Length)
+            {
+                var id = new string(reader.ReadChars(4));
+                var size = reader.ReadInt32();
+                var next = reader.BaseStream.Position + size + (size & 1);
+                if (id == "fmt ")
+                {
+                    reader.BaseStream.Position += 8;
+                    byteRate = reader.ReadInt32();
+                }
+                else if (id == "data" && byteRate > 0)
+                {
+                    seconds = (float)size / byteRate;
+                    break;
+                }
+                reader.BaseStream.Position = next;
+            }
+        }
+        catch (Exception error)
+        {
+            MainFile.Logger.Warn($"DanmakuCombatSounds: cannot read wav length of {path}: {error.Message}");
+        }
+
+        WavDurations[path] = seconds;
+        return seconds;
+    }
 
     internal static void PlayScratch() => PlaySound(ScratchPath);
 

@@ -51,6 +51,9 @@ internal sealed class DanmakuFogmogHitSession
     internal uint SourceId { get; }
     internal uint Sequence { get; }
 
+    /// <summary>已接受的命中数（含无敌帧内的接触）。结算完成后各端一致。</summary>
+    internal int AcceptedHitCount => _hits.Count;
+
     private DanmakuFogmogHitSession(ICombatState combat, uint sourceId, uint sequence, TimeSpan waitLimit)
     {
         _combat = combat;
@@ -188,7 +191,7 @@ internal sealed class DanmakuFogmogHitSession
         }
     }
 
-    internal Contact CreateContact(int damage, Func<bool> sourceEnabled)
+    internal Contact CreateContact(int damage, Func<bool> sourceEnabled, Action? onImpact = null)
     {
         ThrowIfFailed();
         if (!_bound || damage != _baseDamage || _contacts.Count >= _contactLimit)
@@ -197,12 +200,12 @@ internal sealed class DanmakuFogmogHitSession
             Abort(error);
             throw error;
         }
-        var contact = new Contact(this, damage, sourceEnabled);
+        var contact = new Contact(this, damage, sourceEnabled, onImpact);
         _contacts.Add(contact);
         return contact;
     }
 
-    internal sealed class Contact(DanmakuFogmogHitSession session, int damage, Func<bool> sourceEnabled)
+    internal sealed class Contact(DanmakuFogmogHitSession session, int damage, Func<bool> sourceEnabled, Action? onImpact)
     {
         private bool _expired;
         private bool _accepted;
@@ -212,6 +215,14 @@ internal sealed class DanmakuFogmogHitSession
         // 到期／眼睛死亡只撤销尚未接受的碰撞，绝不修改已接受的账本记录。
         internal void Retire() => _expired = true;
 
+        internal void NotifyBlocked()
+        {
+            if (!CanCollide)
+                return;
+            _expired = true;
+            onImpact?.Invoke();
+        }
+
         internal void TryAccept(DanmakuBullet bullet, ulong playerId, Creature target)
         {
             if (!CanCollide || bullet.Consumed || target.IsDead || !ReferenceEquals(target, session._target)
@@ -220,6 +231,7 @@ internal sealed class DanmakuFogmogHitSession
                 return;
 
             _accepted = true;
+            onImpact?.Invoke();
             var hit = new Hit(session._source!, target, damage,
                 damage > 0 && !DanmakuInvulnerability.IsInvulnerable(target));
             var index = session._submitted++;

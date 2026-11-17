@@ -1,4 +1,5 @@
 using Godot;
+using BBT_STR.Combat.Patterns;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -20,8 +21,15 @@ internal sealed class DanmakuFogmogActor : IDisposable
     private readonly Vector2 _centerOffset;
     private readonly Vector2 _size;
     private readonly List<(CanvasItem Item, Material? Material, bool UseParent)> _materials = [];
-    private ShaderMaterial? _whiteMaterial;
+    private ShaderMaterial? _fogMaterial;
+    private readonly HashSet<ulong> _painted = [];
+    private float _opacity = 1f;
     private float _factor = 1f;
+    private float _flashAlpha;
+    private Color _flashColor = Colors.White;
+    private bool _charging;
+    private bool _mirrored;
+    private bool _fogHooked;
     private bool _disposed;
     private Func<bool>? _ownerAlive;
 
@@ -100,8 +108,29 @@ internal sealed class DanmakuFogmogActor : IDisposable
         if (!IsValid)
             return;
         _factor = pixels / Mathf.Max(1f, Mathf.Max(_size.X, _size.Y));
-        _body.Scale = _homeScale * _factor;
+        _body.Scale = _homeScale * _factor * MirrorScale;
+        _opacity = opacity;
         _body.Modulate = new Color(1f, 1f, 1f, opacity);
+    }
+
+    /// <summary>原版身体朝左；从左侧冲向右边时水平翻转，让头槌朝着前进方向。</summary>
+    internal void SetMirrored(bool mirrored)
+    {
+        if (!IsValid || _mirrored == mirrored)
+            return;
+        _mirrored = mirrored;
+        _body.Scale = _homeScale * _factor * MirrorScale;
+    }
+
+    private Vector2 MirrorScale => new(_mirrored ? -1f : 1f, 1f);
+
+    /// <summary>沿冲撞方向取缩放后身体椭圆的前沿，把小判定盒放在前沿而非身体中心。</summary>
+    internal Vector2 ChargeContactOffset(Vector2 from, float colliderHalfSize)
+    {
+        var half = _size * (_factor * 0.5f);
+        var normalized = from / new Vector2(Mathf.Max(1f, half.X), Mathf.Max(1f, half.Y));
+        var reach = 1f / Mathf.Max(0.0001f, normalized.Length());
+        return from * Mathf.Max(0f, reach - colliderHalfSize);
     }
 
     internal void Place(Vector2 fieldCenter, float rotation = 0f)
@@ -109,36 +138,43 @@ internal sealed class DanmakuFogmogActor : IDisposable
         if (!IsValid || DanmakuCoordBridge.TryBulletFieldToGlobal(fieldCenter) is not { } global)
             return;
         _body.Rotation = _homeRotation + rotation;
-        _body.GlobalPosition = global - (_centerOffset * _factor).Rotated(rotation);
+        _body.GlobalPosition = global - (_centerOffset * _factor * MirrorScale).Rotated(rotation);
+        RefreshFog();
     }
 
-    internal void Flash(float amount)
+    internal void Flash(float amount) => Flash(amount, Colors.White);
+
+    internal void Flash(float amount, Color color)
+    {
+        _flashColor = color;
+        _flashAlpha = Mathf.Clamp(amount, 0f, 1f);
+        RefreshFog();
+    }
+
+    internal void SetCharging(bool charging)
+    {
+        _charging = charging;
+        RefreshFog();
+    }
+
+    private void RefreshFog()
     {
         if (!IsValid)
             return;
-        if (_whiteMaterial == null)
+        if (_fogMaterial == null && !_charging && _flashAlpha <= 0f)
+            return;
+        // 直接复用仪式兽的 mix + 加色材质。每次明确指定颜色，白色预告不会沿用蓝色状态。
+        _fogMaterial ??= DanmakuCeremonialBeastRig.CreateDashableFogMaterial();
+        if (!_fogHooked)
         {
-            _whiteMaterial = new ShaderMaterial
-            {
-                Shader = new Shader
-                {
-                    Code = """
-                        shader_type canvas_item;
-                        uniform float white_amount = 0.0;
-                        varying vec4 body_tint;
-                        void vertex() {
-                            body_tint = COLOR;
-                        }
-                        void fragment() {
-                            vec4 tex = texture(TEXTURE, UV);
-                            COLOR = vec4(mix(tex.rgb * body_tint.rgb, vec3(1.0), white_amount), tex.a * body_tint.a);
-                        }
-                        """,
-                },
-            };
-            ApplyWhiteMaterial(_body);
+            RenderingServer.FramePreDraw += RefreshFog;
+            _fogHooked = true;
         }
-        _whiteMaterial.SetShaderParameter("white_amount", amount);
+        var flashing = _flashAlpha > 0f;
+        _fogMaterial.SetShaderParameter("fog_color", flashing ? _flashColor : new Color(0f, 0x49 / 255f, 0x99 / 255f));
+        _fogMaterial.SetShaderParameter("fog_alpha", flashing ? _flashAlpha : _charging ? 0.8f : 0f);
+        ApplyFogMaterial(_body);
+        _body.Modulate = new Color(1f, 1f, 1f, Mathf.Lerp(_opacity, 1f, _flashAlpha));
     }
 
     internal void PlayIdle()
@@ -153,17 +189,26 @@ internal sealed class DanmakuFogmogActor : IDisposable
         state.Set("time_scale", 1f);
     }
 
-    private void ApplyWhiteMaterial(Node node)
+    internal void SetAnimationSpeed(float speed)
+    {
+        var spine = IsValid ? FindSpine(_body) : null;
+        if (spine?.HasMethod("get_animation_state") != true)
+            return;
+        spine.Call("get_animation_state").AsGodotObject()?.Set("time_scale", speed);
+    }
+
+    private void ApplyFogMaterial(Node node)
     {
         if (node is CanvasItem canvas
-            && (node.IsClass("SpineSprite") || node is Sprite2D or MeshInstance2D))
+            && (node == _body || node.IsClass("SpineSprite") || node.IsClass("SpineMesh2D") || node is Sprite2D or MeshInstance2D))
         {
-            _materials.Add((canvas, canvas.Material, canvas.UseParentMaterial));
-            canvas.Material = _whiteMaterial;
+            if (_painted.Add(canvas.GetInstanceId()))
+                _materials.Add((canvas, canvas.Material, canvas.UseParentMaterial));
+            canvas.Material = _fogMaterial;
             canvas.UseParentMaterial = false;
         }
         foreach (var child in node.GetChildren())
-            ApplyWhiteMaterial(child);
+            ApplyFogMaterial(child);
     }
 
     private static Node? FindSpine(Node node)
@@ -200,6 +245,11 @@ internal sealed class DanmakuFogmogActor : IDisposable
     {
         if (_disposed)
             return;
+        if (_fogHooked)
+        {
+            RenderingServer.FramePreDraw -= RefreshFog;
+            _fogHooked = false;
+        }
         if (IsValid)
         {
             if (_copy)

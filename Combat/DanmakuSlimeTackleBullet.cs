@@ -79,13 +79,6 @@ internal static class DanmakuSlimeTackleBullet
         bullet.VisualSize = fieldRect.Size;
         bullet.Position = fieldRect.Position;
 
-        if (runtime.SuppressHit)
-        {
-            runtime.HitActive = false;
-            bullet.HitPlayerNetIds.Clear();
-            return;
-        }
-
         var playable = DanmakuArenaHost.Arena?.BulletCoordinateBounds;
         runtime.HitActive = playable is { } bounds
             && bounds.Size.X > 1f
@@ -246,7 +239,4 @@ internal sealed class DanmakuSlimeTackleRuntime
     internal NCreatureVisuals? Visuals { get; init; }
 
     internal bool HitActive { get; set; }
-
-    /// <summary>骑乘时关掉碰撞，只保留载体的身体判定。</summary>
-    internal bool SuppressHit { get; set; }
 }

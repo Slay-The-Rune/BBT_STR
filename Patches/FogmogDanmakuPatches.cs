@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace BBT_STR.Patches;
 
@@ -32,7 +33,7 @@ internal static class FogmogDanmakuMoves
         var damage = smash ? SmashDamage : HeadbuttDamage;
         if (!await TryRunSlot(fogmog, damage))
         {
-            // 固定基线没有 27,0 或任何 28 的实现。沿用指定式先例：缺档保留普通招式，
+            // 尚未实现的档位（例如 28,2）保留普通招式，
             // 既不向下钳制，也不拿已实现的 27 档位顶替未完成的设计。
             await DamageCmd.Attack(damage)
                 .FromMonster(fogmog)
@@ -52,7 +53,7 @@ internal static class FogmogDanmakuMoves
     internal static async Task AfterSummon(Task original, Fogmog fogmog)
     {
         // 26 待设计，召唤的内外场时机未定。本任务保留完整原版召唤及幻象被动，
-        // 再处理首个指定槽 27,0；不新造 26 或 27,0 的演出。
+        // 召唤结束后处理首个指定槽 27,0，播放眼睛激光变魂特写。
         await original;
         await TryRunSlot(fogmog, 0);
     }
@@ -67,9 +68,8 @@ internal static class FogmogDanmakuMoves
             return false;
         }
 
-        // 在开框前设绿魂，确保独战座位、入场动画和盾初始化一致；dm 的魂色由共用入口决定。
-        if (!DanmakuDebugOverride.HasPending && slot.Id == 27 && slot.Difficulty >= 1)
-            DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Green);
+        if (!DanmakuDebugOverride.HasPending && slot.Id is 27 or 28)
+            DanmakuSoulColorOverride.TrySet(slot == (27, 0) ? DanmakuSoulColor.Red : DanmakuSoulColor.Green);
 
         await DanmakuPhase.RunAsync(async () =>
         {
@@ -165,16 +165,24 @@ internal static class FogmogEyeDistractPatch
     }
 }
 
-/// <summary>使用原版无限血条；复活后仍显示无限。原版幻象和仆从的初始化保持不变。</summary>
-[HarmonyPatch(typeof(Creature), nameof(Creature.HpDisplay), MethodType.Getter)]
+/// <summary>写入真实显示状态，不依赖可能被内联的自动属性 getter。</summary>
+[HarmonyPatch(typeof(EyeWithTeeth), nameof(EyeWithTeeth.AfterAddedToRoom))]
 internal static class FogmogEyeHealthDisplayPatch
 {
-    [HarmonyPostfix]
-    private static void Postfix(Creature __instance, ref HpDisplay __result)
+    [HarmonyPrefix]
+    private static void Prefix(EyeWithTeeth __instance) =>
+        __instance.Creature.HpDisplay = HpDisplay.InfiniteWithoutNumbers;
+}
+
+// 已生成的眼睛及复活后的血条刷新也必须使用同一真实状态。
+[HarmonyPatch(typeof(NHealthBar), "RefreshText")]
+internal static class FogmogEyeRefreshHealthDisplayPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(Creature ____creature)
     {
-        if (__instance is { IsAlive: true, Monster: EyeWithTeeth eye }
-            && DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(eye))
-            __result = HpDisplay.InfiniteWithoutNumbers;
+        if (____creature is { IsAlive: true, Monster: EyeWithTeeth })
+            ____creature.HpDisplay = HpDisplay.InfiniteWithoutNumbers;
     }
 }
 

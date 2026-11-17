@@ -228,8 +228,7 @@ internal static class DanmakuBulletResolveAction
                     return;
             }
 
-            if (applyDamage)
-                DanmakuSlitheringStrangler.TryApplyContact(bullet, creature, alreadyConsumed);
+            DanmakuSlitheringStrangler.TryApplyContact(bullet, creature, alreadyConsumed);
 
             if (!applyDamage || alreadyConsumed || creature.IsDead || damage <= 0)
             {

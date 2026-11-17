@@ -17,6 +17,8 @@ internal sealed class DanmakuFogmogAcceptedHits<T> where T : notnull
 
     internal Task Settled => _settled.Task;
 
+    internal int Count => _hits.Count;
+
     internal void Accept(int index, T snapshot)
     {
         if (_failure != null)

@@ -336,6 +336,14 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.FogmogContact != null)
+            {
+                // 雾菇从框外开始冲撞，位置由 runner 搬移；不得被普通弹的越界规则提前清掉。
+                // 命中、格挡、动作结束和眼睛死亡均由 Contact 控制回收。
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.TypeId == DanmakuInkletBallBullet.TypeId)
             {
                 DanmakuInkletBallBullet.SyncVisual(bulletNode, data);
@@ -844,6 +852,7 @@ internal sealed class DanmakuBulletField
                 DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
                 DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesGraze(data, maskHitbox),
                 DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, maskHitbox),
+                DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.TouchesGraze(data, maskHitbox),
                 DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
                 _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
             };
