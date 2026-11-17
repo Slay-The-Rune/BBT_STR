@@ -80,7 +80,7 @@ internal static class DanmakuPatternRegistry
         Register(27, 2, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty2Async));
         Register(27, 3, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty3Async));
         Register(28, 0, new DanmakuPatternRunner(DanmakuFogmogPongPattern.RunDifficulty0Async));
-        Register(28, 1, new DanmakuPatternRunner(DanmakuFogmogPongPattern.RunDifficulty1Async));
+        Register(28, 1, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty1Async));
         Register(28, 2, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty2Async));
         Register(28, 3, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty3Async));
         Register(33, 0, new DanmakuPatternRunner(DanmakuMawlerClawPattern.RunDifficulty0Async));

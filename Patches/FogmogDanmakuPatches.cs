@@ -33,7 +33,7 @@ internal static class FogmogDanmakuMoves
         var damage = smash ? SmashDamage : HeadbuttDamage;
         if (!await TryRunSlot(fogmog, damage))
         {
-            // 尚未实现的档位（例如 28,2）保留普通招式，
+            // 尚未实现的档位保留普通招式，
             // 既不向下钳制，也不拿已实现的 27 档位顶替未完成的设计。
             await DamageCmd.Attack(damage)
                 .FromMonster(fogmog)

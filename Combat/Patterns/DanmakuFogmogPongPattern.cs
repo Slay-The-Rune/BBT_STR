@@ -9,7 +9,7 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
-/// <summary>雾菇 id=28，d=0/1：共用乒乓回合，仅连挡提速与七连挡降速倍率不同。</summary>
+/// <summary>雾菇 id=28，d=0：乒乓回合。</summary>
 internal static class DanmakuFogmogPongPattern
 {
     private const int TotalBeats = 12;
@@ -26,9 +26,6 @@ internal static class DanmakuFogmogPongPattern
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damage) =>
         RunAsync(enemy, damage, 1.15f, 0.7f);
-
-    internal static Task RunDifficulty1Async(MonsterModel enemy, int damage) =>
-        RunAsync(enemy, damage, 1.18f, 0.75f);
 
     private static async Task RunAsync(MonsterModel enemy, int damage, float speedUp, float slowDown)
     {

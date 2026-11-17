@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 雾菇 id=28 d≥2 的框外浓雾。程序雾底上叠三层原版 <c>fog_sheet_2</c> 云，再加一排随雾线起落的云顶；
+/// 雾菇 id=28 d≥1 的框外浓雾。程序雾底上叠三层原版 <c>fog_sheet_2</c> 云，再加一排随雾线起落的云顶；
 /// 全部雾片共用一套遮罩着色器，按战斗框外沿挖洞，雾线自下而上涨满、结束时向下退去。
 /// 方向提示的绿光从屏幕对应边缘向内扩散，水波和光晕均以视口定位。
 /// 只做表现：由招式逐帧推进，时停与死亡演出期间随招式一起停。
@@ -16,8 +16,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
     private const string RipplePathFormat =
         "res://BBT_STR/images/danmaku/vfx/ripple_rgba_frames/rgba_white_alpha/frame_{0:0000}.png";
     private const int RippleFrameCount = 9;
-    // manifest.json：每帧 120 ms。
-    private const float RippleFrameSeconds = 0.12f;
+    // 原素材每帧 120 ms；方向提示将九帧压进当前节拍的提示窗，避免快连击余辉堆叠。
     private const float RippleSourceWidth = 557f;
     // 水波从素材底边中点向上扩散，首帧弧底约在 y=306。
     private static readonly Vector2 RipplePivot = new(278.5f, 306f);
@@ -221,6 +220,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
     {
         internal required Sprite2D Sprite { get; init; }
         internal float Age;
+        internal float Lifetime;
     }
 
     private sealed class EdgeLight
@@ -236,6 +236,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
         internal Vector2 At;
         internal float Radius;
         internal float Age;
+        internal float Lifetime;
         internal bool Live;
     }
 
@@ -342,11 +343,12 @@ internal sealed class DanmakuFogmogVeil : IDisposable
     }
 
     /// <summary>方向提示的绿光：在屏幕对应边缘亮起，水波与渐变向屏幕内扩散。</summary>
-    internal void Cue(Vector2 direction)
+    internal void Cue(Vector2 direction, float interval)
     {
         if (_disposed || !GodotObject.IsInstanceValid(_root))
             return;
         RefreshGeometry();
+        var lifetime = Mathf.Clamp(interval * 0.8f, 0.24f, 0.65f);
         var shortSide = Mathf.Min(_view.Size.X, _view.Size.Y);
         var thickness = shortSide * (8f / 1080f);
         var center = _view.GetCenter();
@@ -356,9 +358,9 @@ internal sealed class DanmakuFogmogVeil : IDisposable
         var edge = center + direction * axisHalf;
 
         // 素材向给定方向扩散；从屏幕边缘发出时朝内，避免水波落到屏幕外。
-        SpawnRipple(edge, -direction, side);
+        SpawnRipple(edge, -direction, side, lifetime);
 
-        _glows[_nextGlow] = new Glow { At = edge, Radius = shortSide * 0.4f, Live = true };
+        _glows[_nextGlow] = new Glow { At = edge, Radius = shortSide * 0.4f, Lifetime = lifetime, Live = true };
         _nextGlow = (_nextGlow + 1) % _glows.Length;
 
         var strip = direction switch
@@ -378,7 +380,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
             ZIndex = 8,
         };
         _root.AddChildSafely(frame);
-        _edgeLights.Add(new EdgeLight { Item = frame, Lifetime = 0.55f, Peak = 1f });
+        _edgeLights.Add(new EdgeLight { Item = frame, Lifetime = lifetime, Peak = 1f });
 
         var depth = shortSide * 0.16f;
         var inner = direction switch
@@ -416,7 +418,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
             ZIndex = 7,
         };
         _root.AddChildSafely(spill);
-        _edgeLights.Add(new EdgeLight { Item = spill, Lifetime = 0.8f, Peak = 1f });
+        _edgeLights.Add(new EdgeLight { Item = spill, Lifetime = lifetime, Peak = 1f });
     }
 
     /// <summary>身体破雾而出 / 退回雾里时，在框边带出几缕雾丝。</summary>
@@ -487,7 +489,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
             if (!_glows[i].Live)
                 continue;
             _glows[i].Age += delta;
-            if (_glows[i].Age > 1.4f)
+            if (_glows[i].Age >= _glows[i].Lifetime)
                 _glows[i].Live = false;
         }
         ApplyUniforms();
@@ -657,7 +659,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
         }
     }
 
-    private void SpawnRipple(Vector2 edge, Vector2 direction, float side)
+    private void SpawnRipple(Vector2 edge, Vector2 direction, float side, float lifetime)
     {
         if (RippleFrames() is not { } frames || frames[0] == null)
             return;
@@ -675,7 +677,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
             ZIndex = 7,
         };
         _root.AddChildSafely(sprite);
-        _ripples.Add(new Ripple { Sprite = sprite });
+        _ripples.Add(new Ripple { Sprite = sprite, Lifetime = lifetime });
     }
 
     private void AdvanceRipples(float delta)
@@ -685,7 +687,7 @@ internal sealed class DanmakuFogmogVeil : IDisposable
         {
             var ripple = _ripples[i];
             ripple.Age += delta;
-            var frame = Mathf.FloorToInt(ripple.Age / RippleFrameSeconds);
+            var frame = Mathf.FloorToInt(ripple.Age / ripple.Lifetime * RippleFrameCount);
             if (frames == null || frame >= RippleFrameCount || !GodotObject.IsInstanceValid(ripple.Sprite))
             {
                 if (GodotObject.IsInstanceValid(ripple.Sprite))
@@ -742,8 +744,9 @@ internal sealed class DanmakuFogmogVeil : IDisposable
     {
         if (!glow.Live)
             return Vector4.Zero;
-        // 快速亮起，随后指数衰减；与一声方向提示的长度大致相当。
-        var envelope = glow.Age < 0.07f ? glow.Age / 0.07f : Mathf.Exp(-(glow.Age - 0.07f) * 2.6f);
+        // 按当前节拍快速亮起、收光，同方向连报也能看清每一拍。
+        var t = Mathf.Clamp(glow.Age / glow.Lifetime, 0f, 1f);
+        var envelope = Mathf.Min(1f, t * 14f) * (1f - t) * (1f - t);
         return new Vector4(glow.At.X, glow.At.Y, glow.Radius, envelope);
     }
 
