@@ -6,7 +6,6 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Combat;
 
@@ -1110,19 +1109,21 @@ internal sealed class DanmakuSoul
     }
 
     /// <summary>从全局锚点飞入框内中心；动画期间挂在 <paramref name="animationParent"/> 上以免被裁剪。</summary>
-    internal async Task PlayAppearAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
-    {
-        await PlayTransitionAsync(animationParent, startGlobal, endGlobalProvider);
-    }
+    internal Task PlayAppearAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame) =>
+        PlayTransitionAsync(animationParent, startGlobal, endGlobalProvider, nextFrame);
 
     /// <summary>从当前位置飞回玩家锚点。</summary>
     internal async Task PlayDisappearAsync(
         Control animationParent,
         Vector2 endGlobal,
+        Func<Task<float>> nextFrame,
         Action? onArrivedAtEnd = null)
     {
         var startGlobal = GetGlobalHitboxCenterInternal();
-        await PlayTransitionAsync(animationParent, startGlobal, () => endGlobal);
+        await PlayTransitionAsync(animationParent, startGlobal, () => endGlobal, nextFrame);
+        if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+            return;
 
         onArrivedAtEnd?.Invoke();
         SetSoulVisible(false);
@@ -1196,9 +1197,24 @@ internal sealed class DanmakuSoul
         Node.ZIndex = 3;
     }
 
-    private async Task PlayTransitionAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
+    private async Task PlayTransitionAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame)
     {
         _isTransitioning = true;
+        try
+        {
+            await AnimateTransitionAsync(animationParent, startGlobal, endGlobalProvider, nextFrame);
+        }
+        finally
+        {
+            ClearAfterimages();
+            _isTransitioning = false;
+        }
+    }
+
+    private async Task AnimateTransitionAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame)
+    {
         SetScriptHidden(false);
         SetInputEnabled(false);
         // 俯冲锁高在开框前就定了朝下。内置心图默认朝右，不在飞入前转过去的话，落地那一帧才会被橙魂绘制接走。
@@ -1213,7 +1229,9 @@ internal sealed class DanmakuSoul
         var elapsed = 0f;
         while (elapsed < TransitionDurationSeconds)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await nextFrame();
+            if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+                return;
             elapsed += delta;
             var t = EaseOutCubic(Mathf.Clamp(elapsed / TransitionDurationSeconds, 0f, 1f));
             var targetGlobal = startGlobal.Lerp(endGlobalProvider(), t);
@@ -1232,11 +1250,11 @@ internal sealed class DanmakuSoul
         SetGlobalHitboxCenter(endGlobalProvider());
         while (_afterimages.Count > 0)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await nextFrame();
+            if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+                return;
             TickAfterimages(delta);
         }
-
-        _isTransitioning = false;
     }
 
     private void ReparentForTransition(Control newParent, Vector2 globalHitboxCenter)

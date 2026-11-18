@@ -324,6 +324,39 @@ internal sealed partial class DanmakuArena
     /// <summary>判定点过渡动画的父节点：使用不旋转的战斗场景，避免随战斗框旋转。</summary>
     internal Control GetSoulTransitionParent() => Node.GetParent() as Control ?? Node;
 
+    /// <summary>等本场地退场后清理招式留下的框形。</summary>
+    internal event Action? FrameHidden;
+
+    internal void FlushFrameHiddenCallbacks()
+    {
+        var callbacks = FrameHidden;
+        FrameHidden = null;
+        if (callbacks == null)
+            return;
+
+        foreach (Action callback in callbacks.GetInvocationList())
+        {
+            try
+            {
+                callback();
+            }
+            catch (Exception ex)
+            {
+                MainFile.Logger.Error($"Arena after-frame cleanup failed: {ex}");
+            }
+        }
+    }
+
+    internal void FreeTransitionSouls()
+    {
+        foreach (var soul in _souls.Values)
+        {
+            var node = soul.Node;
+            if (GodotObject.IsInstanceValid(node) && node.GetParent() != _interior && !node.IsQueuedForDeletion())
+                node.QueueFree();
+        }
+    }
+
     internal async Task PlaySoulAppearAsync()
     {
         BindSoulsToPlayers();
@@ -361,17 +394,14 @@ internal sealed partial class DanmakuArena
                 continue;
             }
 
-            _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, startGlobal.Value, DanmakuSoul.TransitionZIndex);
+            _ = TaskHelper.RunSafely(DanmakuHeartOutlineBurst.PlayAsync(transitionParent, startGlobal.Value, DanmakuSoul.TransitionZIndex));
             appearTasks.Add(PlaySoulAppearFromAnchorAsync(soul, transitionParent, startGlobal.Value));
         }
 
-        if (appearTasks.Count > 0)
-        {
-            await transitionParent.AwaitProcessFrame();
-            await Task.WhenAll(appearTasks);
-        }
+        await Task.WhenAll(appearTasks);
 
-        DanmakuSoulVisibility.ApplyToArena(this);
+        if (DanmakuArenaHost.IsCurrentArena(this))
+            DanmakuSoulVisibility.ApplyToArena(this);
     }
 
     internal async Task PlaySoulDisappearAsync()
@@ -412,7 +442,9 @@ internal sealed partial class DanmakuArena
 
     private async Task PlaySoulAppearFromAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 startGlobal)
     {
-        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal);
+        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal, AwaitTransitionFrameAsync);
+        if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
+            return;
         soul.FinishAppearInInterior(_interior);
         soul.SetSoulVisible(true);
     }
@@ -422,9 +454,10 @@ internal sealed partial class DanmakuArena
         await soul.PlayDisappearAsync(
             transitionParent,
             endGlobal,
-            () => _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex));
+            AwaitTransitionFrameAsync,
+            () => TaskHelper.RunSafely(DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex)));
 
-        if (!GodotObject.IsInstanceValid(soul.Node))
+        if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
             return;
 
         soul.ReturnToInteriorHidden(_interior);

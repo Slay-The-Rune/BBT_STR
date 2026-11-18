@@ -71,6 +71,7 @@ internal static class DanmakuKnifeFanBloomPattern
             var elapsed = 0f;
             var nextRingAt = 0f;
             var ringCooldown = InitialRingCooldownSeconds;
+            var ringIndex = 0u;
 
             while (elapsed < DurationSeconds)
             {
@@ -82,7 +83,7 @@ internal static class DanmakuKnifeFanBloomPattern
                 if (elapsed >= nextRingAt)
                 {
                     var ring = SampleRing(bounds, rng, scale);
-                    _ = SpawnRingAsync(field, ring, scale, damagePerBullet, enemy);
+                    _ = SpawnRingAsync(field, ring, scale, damagePerBullet, enemy, ringIndex++);
                     nextRingAt += ringCooldown;
                     ringCooldown = Mathf.Max(
                         MinRingCooldownSeconds,
@@ -128,7 +129,8 @@ internal static class DanmakuKnifeFanBloomPattern
         RingParams ring,
         ArenaScale scale,
         int damagePerBullet,
-        MonsterModel enemy)
+        MonsterModel enemy,
+        uint ringIndex)
     {
         var ringKnives = new List<DanmakuBullet>(KnivesPerRing);
 
@@ -142,7 +144,7 @@ internal static class DanmakuKnifeFanBloomPattern
             var petalDir = ring.BaseDir + Mathf.Tau / KnivesPerRing * slot;
             var knifeAnchor = ring.Anchor + Vector2.FromAngle(petalDir) * scale.RadialOffset;
 
-            if (field.Spawn(DanmakuKnifeFanBullet.CreateBloom(
+            if (field.SpawnAt(DanmakuKnifeFanBullet.CreateBloom(
                     knifeAnchor,
                     petalDir,
                     ring.FlipSign,
@@ -153,7 +155,7 @@ internal static class DanmakuKnifeFanBloomPattern
                     WarningScaleX,
                     WarningScaleY,
                     ActiveScaleX,
-                    ActiveScaleY), enemy) is { } knife)
+                    ActiveScaleY), enemy, "knife.bloom.ring", (ringIndex << 8) | (uint)slot) is { } knife)
             {
                 ringKnives.Add(knife);
                 DanmakuCombatSounds.PlayKnifeSpawn();

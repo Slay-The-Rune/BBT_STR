@@ -1,4 +1,6 @@
+using System.Reflection;
 using BBT_STR.Achievements;
+using BBT_STR.Compatibility;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.addons.mega_text;
@@ -164,9 +166,12 @@ internal static class StrAchievementPauseMenuClosedPatch
     }
 }
 
-[HarmonyPatch(typeof(NPauseMenu), "CloseToMenu")]
+[HarmonyPatch]
 internal static class StrAchievementPauseMenuCloseToMenuPatch
 {
+    private static bool Prepare() => PauseMenuApi.CloseToMenu != null;
+    private static MethodBase TargetMethod() => PauseMenuApi.CloseToMenu!;
+
     [HarmonyPrefix]
     private static void Prefix(NPauseMenu __instance)
     {

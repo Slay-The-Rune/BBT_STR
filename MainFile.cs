@@ -1,6 +1,7 @@
 using System.Reflection;
 using BBT_STR.Achievements;
 using BBT_STR.Combat;
+using BBT_STR.Compatibility;
 using BBT_STR.Patches;
 using BBT_STR.Equipments;
 using BBT_STR.Events;
@@ -72,6 +73,11 @@ public partial class MainFile : Node
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 
+        if (EnemyTurnApi.Current == null)
+            Logger.Warn("原版敌人回合接口不受支持，已保留原版回合流程。");
+        if (PauseMenuApi.SaveAndQuit == null || PauseMenuApi.CloseToMenu == null)
+            Logger.Warn("原版暂停退出接口不完整，依赖缺失接口的模组补丁已停用。");
+
         var harmony = new Harmony(ModId);
         harmony.PatchAll(assembly);
         RubyRaiderDanmakuMoves.Apply(harmony);
@@ -86,6 +92,7 @@ public partial class MainFile : Node
         DanmakuCeremonialBeastDeathStarSounds.Register();
         DanmakuTimeStopSounds.Register();
         DanmakuTimeStopController.Register();
+        DanmakuPhase.Register();
         DanmakuArenaHost.Register();
         DanmakuPatternRegistry.Register();
         DanmakuStrengthenCounter.Register();

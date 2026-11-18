@@ -13,6 +13,7 @@ internal static class DanmakuMultiplayerNetRegistration
     internal static void RegisterLifecycle()
     {
         RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: true);
+        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: false);
         RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
             _ =>
             {
@@ -39,6 +40,8 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void ClearHandlerBindings()
     {
+        DanmakuPhase.CancelCurrentCombat();
+        DanmakuNetworkPhase.End();
         DanmakuBulletResolveAction.ClearQueueBinding();
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();

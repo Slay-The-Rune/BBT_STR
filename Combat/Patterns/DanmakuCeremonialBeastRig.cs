@@ -231,7 +231,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private readonly Dictionary<ulong, FogHome> _fogHomes = new();
 
     /// <summary>第一次改层级前记下的 z / 相对层级 / 是否画在父节点后面，结束时原样放回。</summary>
-    private readonly Dictionary<ulong, LayerHome> _layerHomes = new();
+    private readonly DanmakuCeremonialBeastLayers _layers = new();
 
     private Node? _spineNode;
 
@@ -861,46 +861,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
             _boneMatrix[o + 5] = bone.Call("get_world_y").AsSingle();
         }
 
-        var starts = DanmakuCeremonialBeastHitShape.VertexStart;
-        var infBone = DanmakuCeremonialBeastHitShape.InfluenceBone;
-        var xyw = DanmakuCeremonialBeastHitShape.InfluenceXyw;
-        for (var v = 0; v < _srcVerts.Length; v++)
-        {
-            var sx = 0f;
-            var sy = 0f;
-            for (var k = starts[v]; k < starts[v + 1]; k++)
-            {
-                var o = infBone[k] * 6;
-                var lx = xyw[k * 3];
-                var ly = xyw[k * 3 + 1];
-                var w = xyw[k * 3 + 2];
-                sx += w * (_boneMatrix[o] * lx + _boneMatrix[o + 1] * ly + _boneMatrix[o + 4]);
-                sy += w * (_boneMatrix[o + 2] * lx + _boneMatrix[o + 3] * ly + _boneMatrix[o + 5]);
-            }
-
-            // spine-godot 启动时 Bone::setYDown(true)：骨骼世界矩阵本来就是 Y 朝下的 SpineSprite 本地坐标，不能再翻。
-            _srcVerts[v] = xf * new Vector2(sx, sy);
-        }
-
-        // 判定块顶点：蒙皮在源三角形内是线性的，按重心坐标插值就是精确位置。
-        var src = DanmakuCeremonialBeastHitShape.SourceTriangles;
-        var pieceSource = DanmakuCeremonialBeastHitShape.PieceSource;
-        var bary = DanmakuCeremonialBeastHitShape.PieceBary;
-        var min = new Vector2(float.MaxValue, float.MaxValue);
-        var max = new Vector2(float.MinValue, float.MinValue);
-        for (var v = 0; v < _verts.Length; v++)
-        {
-            var t = pieceSource[v] * 3;
-            var a = _srcVerts[src[t]];
-            var b1 = bary[v * 2];
-            var b2 = bary[v * 2 + 1];
-            var p = a + b1 * (_srcVerts[src[t + 1]] - a) + b2 * (_srcVerts[src[t + 2]] - a);
-            _verts[v] = p;
-            min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
-            max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
-        }
-
-        _bounds = new Rect2(min, max - min);
+        _bounds = DanmakuCeremonialBeastGeometry.Sample(xf, _boneMatrix, _srcVerts, _verts);
         _shapeValid = _verts.Length > 0;
         RedrawDebug();
         SyncPresentation();
@@ -919,24 +880,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (!UsesSkeletonShape)
             return true;
 
-        var tris = DanmakuCeremonialBeastHitShape.Triangles;
-        for (var i = 0; i + 2 < tris.Length; i += 3)
-        {
-            var a = _verts[tris[i]];
-            var b = _verts[tris[i + 1]];
-            var c = _verts[tris[i + 2]];
-            if (Mathf.Max(a.X, Mathf.Max(b.X, c.X)) < rect.Position.X
-                || Mathf.Min(a.X, Mathf.Min(b.X, c.X)) > rect.End.X
-                || Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) < rect.Position.Y
-                || Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)) > rect.End.Y)
-                continue;
-
-            tested++;
-            if (TriangleOverlapsRect(a, b, c, rect))
-                return true;
-        }
-
-        return false;
+        return DanmakuCeremonialBeastGeometry.Overlaps(_verts, rect, out tested);
     }
 
     /// <summary>
@@ -1334,17 +1278,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (!GodotObject.IsInstanceValid(item))
             return;
 
-        var id = item.GetInstanceId();
-        if (!_layerHomes.TryGetValue(id, out var home))
-        {
-            home = new LayerHome
-            {
-                Z = item.ZIndex,
-                Relative = item.ZAsRelative,
-                Behind = item.ShowBehindParent,
-            };
-            _layerHomes[id] = home;
-        }
+        var home = _layers.Remember(item);
 
         // 相对偏移留着，阴影之类仍可略靠后，但最低停在抬层 -8（仍高于被抬起的框 3001），
         // 最高抬层 +1（斩痕在 BeastZ+2）。绝对层级不靠父节点继承。
@@ -1585,39 +1519,20 @@ internal sealed partial class DanmakuCeremonialBeastRig
         if (!GodotObject.IsInstanceValid(item) || !item.ShowBehindParent)
             return;
 
-        var id = item.GetInstanceId();
-        if (!_layerHomes.ContainsKey(id))
-        {
-            _layerHomes[id] = new LayerHome
-            {
-                Z = item.ZIndex,
-                Relative = item.ZAsRelative,
-                Behind = true,
-            };
-        }
-
+        _layers.Remember(item);
         item.ShowBehindParent = false;
     }
 
     /// <summary>
     /// Same absolute z on every slot mesh so tree order stays the draw order.
-    /// Homes go through <see cref="_layerHomes"/> and <see cref="ReleaseLift"/> puts them back.
+    /// <see cref="ReleaseLift"/> restores the original layers.
     /// </summary>
     private void PinMeshAtLift(CanvasItem item)
     {
         if (!GodotObject.IsInstanceValid(item) || item == _body)
             return;
 
-        var id = item.GetInstanceId();
-        if (!_layerHomes.ContainsKey(id))
-        {
-            _layerHomes[id] = new LayerHome
-            {
-                Z = item.ZIndex,
-                Relative = item.ZAsRelative,
-                Behind = item.ShowBehindParent,
-            };
-        }
+        _layers.Remember(item);
 
         if (item.ShowBehindParent)
             item.ShowBehindParent = false;
@@ -1706,18 +1621,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
         UnmountBesideArena();
         DisarmAboveBox();
         _liftReapplyQueued = false;
-        foreach (var (id, home) in _layerHomes)
-        {
-            var obj = GodotObject.InstanceFromId(id);
-            if (obj is not CanvasItem item || !GodotObject.IsInstanceValid(item))
-                continue;
-
-            item.ZIndex = home.Z;
-            item.ZAsRelative = home.Relative;
-            item.ShowBehindParent = home.Behind;
-        }
-
-        _layerHomes.Clear();
+        _layers.Restore();
         _spineNode = null;
     }
 
@@ -2460,15 +2364,6 @@ internal sealed partial class DanmakuCeremonialBeastRig
         internal bool UseParent { get; init; }
     }
 
-    private readonly struct LayerHome
-    {
-        internal int Z { get; init; }
-
-        internal bool Relative { get; init; }
-
-        internal bool Behind { get; init; }
-    }
-
     private bool IsInRootMotionAnimation()
     {
         var name = CurrentAnimation();
@@ -2551,34 +2446,6 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var x0 = Mathf.Lerp(p.X, q.X, (y0 - p.Y) / (q.Y - p.Y));
         var x1 = Mathf.Lerp(p.X, q.X, (y1 - p.Y) / (q.Y - p.Y));
         return Mathf.Min(x0, x1);
-    }
-
-    /// <summary>三角形对轴对齐矩形的分离轴测试：两条坐标轴加三条边的法线。</summary>
-    private static bool TriangleOverlapsRect(Vector2 a, Vector2 b, Vector2 c, Rect2 rect)
-    {
-        if (Mathf.Max(a.X, Mathf.Max(b.X, c.X)) < rect.Position.X
-            || Mathf.Min(a.X, Mathf.Min(b.X, c.X)) > rect.End.X
-            || Mathf.Max(a.Y, Mathf.Max(b.Y, c.Y)) < rect.Position.Y
-            || Mathf.Min(a.Y, Mathf.Min(b.Y, c.Y)) > rect.End.Y)
-            return false;
-
-        return !SeparatedByEdge(a, b, c, rect) && !SeparatedByEdge(b, c, a, rect) && !SeparatedByEdge(c, a, b, rect);
-    }
-
-    private static bool SeparatedByEdge(Vector2 p, Vector2 q, Vector2 other, Rect2 rect)
-    {
-        var n = new Vector2(q.Y - p.Y, p.X - q.X);
-        if (n.LengthSquared() < 1e-6f)
-            return false;
-
-        var triSide = n.Dot(other - p);
-        var r0 = n.Dot(rect.Position - p);
-        var r1 = n.Dot(new Vector2(rect.End.X, rect.Position.Y) - p);
-        var r2 = n.Dot(rect.End - p);
-        var r3 = n.Dot(new Vector2(rect.Position.X, rect.End.Y) - p);
-        var rMin = Mathf.Min(Mathf.Min(r0, r1), Mathf.Min(r2, r3));
-        var rMax = Mathf.Max(Mathf.Max(r0, r1), Mathf.Max(r2, r3));
-        return triSide >= 0f ? rMax < 0f : rMin > 0f;
     }
 
     /// <summary>控制台 <c>hb</c> 开着（或常量开着）时，把判定形状画在鹿和暗幕上面；关掉就收走。</summary>

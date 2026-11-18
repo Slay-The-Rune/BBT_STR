@@ -18,6 +18,8 @@ internal static class DanmakuArenaHost
 {
     private static DanmakuArena? _arena;
 
+    private static DanmakuArena? _openingArena;
+
     private static NCapstoneContainer? _boundCapstone;
 
     private static bool _screenHooked;
@@ -35,38 +37,6 @@ internal static class DanmakuArenaHost
     private static bool _pendingAllowTight;
 
     private static Vector2? _pendingLayoutOffset;
-
-    /// <summary>离场动画把框藏起来、布局也复位之后再跑。大啃在这里才拆掉啃过的多边形。</summary>
-    private static Action? _afterFrameHidden;
-
-    internal static void RunAfterFrameHidden(Action action)
-    {
-        var prior = _afterFrameHidden;
-        _afterFrameHidden = prior == null
-            ? action
-            : () =>
-            {
-                prior();
-                action();
-            };
-    }
-
-    private static void FlushAfterFrameHidden()
-    {
-        var action = _afterFrameHidden;
-        _afterFrameHidden = null;
-        if (action == null)
-            return;
-
-        try
-        {
-            action();
-        }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[Arena] after-frame cleanup failed: {ex}");
-        }
-    }
 
     internal static void Register()
     {
@@ -88,37 +58,29 @@ internal static class DanmakuArenaHost
 
     internal static DanmakuArena? Arena => GetValidArena();
 
-    /// <summary>房间卸载等会先销毁 Node，此时清掉陈旧引用，避免读 <c>Visible</c> 抛 ObjectDisposed。</summary>
-    private static DanmakuArena? GetValidArena()
+    private static DanmakuArena? GetValidArena() =>
+        _arena is { } arena && IsCurrentArena(arena) ? arena : null;
+
+    internal static bool IsCurrentArena(DanmakuArena arena) =>
+        DanmakuPhase.CanAccessArena && IsAttachedArena(arena);
+
+    internal static bool IsAttachedArena(DanmakuArena arena) =>
+        ReferenceEquals(_arena, arena)
+        && NCombatRoom.Instance is { } room && GodotObject.IsInstanceValid(room)
+        && room.IsInsideTree() && !room.IsQueuedForDeletion()
+        && GodotObject.IsInstanceValid(arena.Node) && arena.Node.IsInsideTree()
+        && !arena.Node.IsQueuedForDeletion() && ReferenceEquals(arena.Node.GetParent(), room);
+
+    internal static bool IsArenaOpen(DanmakuArena arena) => _arenaWantedVisible && IsCurrentArena(arena);
+
+    internal static void ResetSouls() => Arena?.ResetSouls();
+
+    private static void Show(bool prepareFrameAppear, bool reveal)
     {
-        if (_arena == null)
-            return null;
-
-        if (!GodotObject.IsInstanceValid(_arena.Node))
-        {
-            _arena.SplitSouls?.Dispose();
-            _arena = null;
-            _arenaWantedVisible = false;
-            _hiddenForOverlay = false;
-            return null;
-        }
-
-        return _arena;
-    }
-
-    internal static void ResetSouls()
-    {
-        if (_arena != null && GodotObject.IsInstanceValid(_arena.Node))
-            _arena.ResetSouls();
-    }
-
-    internal static void Show(bool prepareFrameAppear = false, bool reveal = true)
-    {
-        EnsureOverlayHooks();
-
         if (!TryEnsureAttached())
             return;
 
+        EnsureOverlayHooks();
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
 
@@ -152,42 +114,64 @@ internal static class DanmakuArenaHost
 
     internal static async Task ShowWithSoulAppearAsync()
     {
-        if (Arena is { SplitSouls: { PersistsBetweenRounds: true } split } splitArena)
-        {
-            Show();
-            await split.EnterAsync();
-            if (Arena == splitArena && split.DeathPlayback == null && !IsOverlayBlocking())
-                splitArena.SetSoulsInputEnabled(true);
-            return;
-        }
-
-        var fillRoom = WantsCelesteRoomBeforeReveal();
-        Show(prepareFrameAppear: true, reveal: !fillRoom);
-        if (_arena == null)
+        DanmakuPhase.ThrowIfWorkCancelled();
+        var split = Arena?.SplitSouls;
+        var hasSplit = split?.PersistsBetweenRounds == true;
+        var fillRoom = !hasSplit && WantsCelesteRoomBeforeReveal();
+        Show(prepareFrameAppear: !hasSplit, reveal: !fillRoom);
+        if (Arena is not { } arena)
             return;
 
-        if (fillRoom && !IsOverlayBlocking())
+        _openingArena = arena;
+        try
         {
-            DanmakuCelesteAssets.Preload();
-            _arena.BindSoulsToPlayers();
-            DanmakuCelesteRoomHost.TryCreate(_arena);
-            if (GodotObject.IsInstanceValid(_arena.Node))
-                _arena.Node.Visible = true;
+            if (hasSplit)
+            {
+                await split!.EnterAsync();
+            }
+            else
+            {
+                if (fillRoom && !IsOverlayBlocking())
+                {
+                    DanmakuCelesteAssets.Preload();
+                    arena.BindSoulsToPlayers();
+                    DanmakuCelesteRoomHost.TryCreate(arena);
+                    if (IsCurrentArena(arena))
+                        arena.Node.Visible = true;
+                }
+
+                if (!IsCurrentArena(arena))
+                    return;
+
+                if (IsOverlayBlocking())
+                    await arena.PlaySoulAppearAsync();
+                else
+                    await Task.WhenAll(arena.PlayFrameAppearAsync(), PlaySoulAfterStaggerAsync());
+            }
+
+            if (IsCurrentArena(arena) && _arenaWantedVisible && split?.DeathPlayback == null)
+            {
+                DanmakuTimeStopController.OnArenaReady(arena);
+                if (!IsOverlayBlocking())
+                    arena.SetSoulsInputEnabled(true);
+            }
+        }
+        catch (OperationCanceledException) when (!IsCurrentArena(arena))
+        {
+            // 房间卸载会中断旧场地的帧等待。
+        }
+        finally
+        {
+            if (DanmakuPhase.CanAccessArena && ReferenceEquals(_openingArena, arena))
+                _openingArena = null;
         }
 
-        if (!IsOverlayBlocking())
+        async Task PlaySoulAfterStaggerAsync()
         {
-            var frameTask = _arena.PlayFrameAppearAsync();
-            await _arena.DelayTransitionStaggerAsync();
-            await Task.WhenAll(frameTask, _arena.PlaySoulAppearAsync());
+            await arena.DelayTransitionStaggerAsync();
+            if (IsCurrentArena(arena) && _arenaWantedVisible)
+                await arena.PlaySoulAppearAsync();
         }
-        else
-        {
-            await _arena.PlaySoulAppearAsync();
-        }
-
-        if (!IsOverlayBlocking())
-            _arena.SetSoulsInputEnabled(true);
     }
 
     /// <summary>蔚蓝地图回合：框转出来之前就把房间和出生点装好，避免先看到空心黑框。</summary>
@@ -202,48 +186,42 @@ internal static class DanmakuArenaHost
 
     internal static void Hide()
     {
+        if (!DanmakuPhase.CanAccessArena)
+            return;
+
+        _openingArena = null;
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
 
-        if (_arena == null)
+        if (Arena is not { } arena)
             return;
 
         ApplyArenaVisible(false);
-        _arena.ResetFrameVisualState();
-        _arena.SetAllSoulsVisible(false);
+        arena.ResetFrameVisualState();
+        arena.SetAllSoulsVisible(false);
+        arena.FlushFrameHiddenCallbacks();
     }
 
     internal static Task HideWithSoulDisappearAsync()
     {
-        if (_arena == null || !_arenaWantedVisible)
-        {
-            Hide();
-            return Task.CompletedTask;
-        }
-
-        _arena.SetSoulsInputEnabled(false);
-        _arenaWantedVisible = false;
-        _hiddenForOverlay = false;
-        DanmakuBackgroundDarkener.Hide();
-
-        _ = PlayDisappearVisualsAsync(_arena);
+        TaskHelper.RunSafely(HideWithSoulDisappearAndAwaitAsync());
         return Task.CompletedTask;
     }
 
     internal static Task HideWithSoulDisappearAndAwaitAsync()
     {
-        if (_arena == null || !_arenaWantedVisible)
+        if (Arena is not { } arena || !_arenaWantedVisible)
         {
             Hide();
             return Task.CompletedTask;
         }
 
-        _arena.SetSoulsInputEnabled(false);
+        arena.SetSoulsInputEnabled(false);
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
         DanmakuBackgroundDarkener.Hide();
 
-        return PlayDisappearVisualsAsync(_arena);
+        return PlayDisappearVisualsAsync(arena);
     }
 
     private static async Task PlayDisappearVisualsAsync(DanmakuArena arena)
@@ -252,30 +230,33 @@ internal static class DanmakuArenaHost
         try
         {
             if (split?.PersistsBetweenRounds == true)
-            {
                 await split.ParkAsync();
-                return;
-            }
-
-            if (!IsOverlayBlocking())
-            {
-                var soulTask = arena.PlaySoulDisappearAsync();
-                await arena.DelayTransitionStaggerAsync();
-                await Task.WhenAll(soulTask, arena.PlayFrameDisappearAsync());
-                return;
-            }
-
-            await arena.PlaySoulDisappearAsync();
+            else if (IsOverlayBlocking())
+                await arena.PlaySoulDisappearAsync();
+            else
+                await Task.WhenAll(arena.PlaySoulDisappearAsync(), PlayFrameAfterStaggerAsync());
+        }
+        catch (OperationCanceledException) when (!IsCurrentArena(arena))
+        {
+            // 场地卸载时清理当前场地的退场回调。
         }
         finally
         {
-            if (split?.PersistsBetweenRounds != true && GodotObject.IsInstanceValid(arena.Node))
+            if (split?.PersistsBetweenRounds != true && IsCurrentArena(arena) && !_arenaWantedVisible)
             {
                 arena.ResetLayoutOffset();
                 arena.ResetOuterSize();
             }
 
-            FlushAfterFrameHidden();
+            if (DanmakuPhase.CanAccessArena)
+                arena.FlushFrameHiddenCallbacks();
+        }
+
+        async Task PlayFrameAfterStaggerAsync()
+        {
+            await arena.DelayTransitionStaggerAsync();
+            if (IsCurrentArena(arena) && !_arenaWantedVisible)
+                await arena.PlayFrameDisappearAsync();
         }
     }
 
@@ -286,6 +267,9 @@ internal static class DanmakuArenaHost
         Vector2? layoutOffset = null,
         bool allowTight = false)
     {
+        if (!DanmakuPhase.CanAccessArena)
+            return;
+
         _pendingOuterSize = size;
         _pendingAllowThinHeight = allowThinHeight;
         _pendingLayoutOffset = layoutOffset;
@@ -392,36 +376,46 @@ internal static class DanmakuArenaHost
     {
         BindCapstone(null);
         DanmakuBackgroundDarkener.Detach();
-        if (_arena == null)
+        DetachArena();
+        ClearRequestedOuterSize();
+    }
+
+    private static void DetachArena()
+    {
+        if (_arena is not { } arena)
             return;
 
-        _arena.SetSoulsInputEnabled(false);
-        _arena.SplitSouls?.Dispose();
-        DanmakuInvulnerability.Clear();
-        DanmakuSoulVisibility.End();
+        _arena = null;
+        _openingArena = null;
+        _arenaWantedVisible = false;
+        _hiddenForOverlay = false;
 
-        if (GodotObject.IsInstanceValid(_arena.Node))
+        DanmakuTimeStopController.OnArenaDetached(arena);
+        arena.SetSoulsInputEnabled(false);
+        arena.SplitSouls?.Dispose();
+        DanmakuInvulnerability.Clear();
+        arena.FlushFrameHiddenCallbacks();
+        arena.FreeTransitionSouls();
+
+        if (GodotObject.IsInstanceValid(arena.Node))
         {
-            DanmakuArenaShift.Reset(_arena);
-            _arena.ResetOuterSize();
-            _arena.ResetLayoutOffset();
-            _arena.Node.QueueFree();
+            DanmakuArenaShift.Reset(arena);
+            arena.Node.QueueFree();
         }
 
         DanmakuHitboxDebug.OnArenaDetached();
-        _arena = null;
-        ClearRequestedOuterSize();
     }
 
     private static bool TryEnsureAttached()
     {
-        var room = NCombatRoom.Instance;
-        if (room == null)
+        if (NCombatRoom.Instance is not { } room || !GodotObject.IsInstanceValid(room)
+            || !room.IsInsideTree() || room.IsQueuedForDeletion())
             return false;
 
-        if (_arena != null && GodotObject.IsInstanceValid(_arena.Node))
+        if (Arena != null)
             return true;
 
+        DetachArena();
         _arena = DanmakuArena.Create();
         _arena.Node.Visible = false;
         // 必须 ≤0：绝对 Z>0 会画在 GlobalUi/TopBar（z=0）之上，框外弹幕会盖住顶栏。
@@ -431,7 +425,7 @@ internal static class DanmakuArenaHost
         _arena.SyncLayoutToViewport();
         _arena.ListenForViewportResize();
 
-        return true;
+        return IsCurrentArena(_arena);
     }
 
     /// <summary>
@@ -544,14 +538,14 @@ internal static class DanmakuArenaHost
 
     private static void SyncOverlayVisibility()
     {
-        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+        if (Arena is not { } arena)
             return;
 
         var blocking = IsOverlayBlocking();
-        _arena.SplitSouls?.SetOverlayBlocked(blocking);
+        arena.SplitSouls?.SetOverlayBlocked(blocking);
         if (blocking)
         {
-            if (_arenaWantedVisible && (_arena.Node.Visible || !_hiddenForOverlay))
+            if (_arenaWantedVisible && (arena.Node.Visible || !_hiddenForOverlay))
             {
                 ApplyArenaVisible(false);
                 _hiddenForOverlay = true;
@@ -559,9 +553,12 @@ internal static class DanmakuArenaHost
         }
         else if (_hiddenForOverlay && _arenaWantedVisible)
         {
-            _arena.ResetFrameVisualState();
+            var opening = ReferenceEquals(_openingArena, arena);
+            if (!opening)
+                arena.ResetFrameVisualState();
             ApplyArenaVisible(true);
-            _arena.SetSoulsInputEnabled(true);
+            if (!opening)
+                arena.SetSoulsInputEnabled(true);
             _hiddenForOverlay = false;
         }
     }

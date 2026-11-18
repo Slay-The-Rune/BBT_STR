@@ -164,13 +164,14 @@ internal sealed class DanmakuFogmogHitSession
         MainFile.Logger.Error($"雾菇会话 {SourceId}/{Sequence} 终止：{error.Message}");
     }
 
-    private async Task WaitForAsync(Task task)
+    private async Task WaitForAsync(Task task, CancellationToken cancellationToken = default)
     {
         var elapsed = Stopwatch.StartNew();
         try
         {
             while (!task.IsCompleted)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 ThrowIfFailed();
                 CheckCombat(_combat);
                 if (!_bound && !_combat.Enemies.Any(c => c.CombatId == SourceId && c.Monster != null && !c.IsDead))
@@ -180,6 +181,7 @@ internal sealed class DanmakuFogmogHitSession
                 // 使用真实时间，战斗框被销毁或暂停时也能观察取消，不依赖弹场帧时钟。
                 await Task.WhenAny(task, Task.Delay(25));
             }
+            cancellationToken.ThrowIfCancellationRequested();
             await task;
             ThrowIfFailed();
             CheckCombat(_combat);
@@ -300,13 +302,12 @@ internal sealed class DanmakuFogmogHitSession
             throw new InvalidOperationException("雾菇命中与结束标记必须来自本轮独战玩家。");
     }
 
-    internal static async Task WaitBeforeArenaExitAsync()
+    internal static async Task WaitBeforeArenaExitAsync(ICombatState combat, CancellationToken cancellationToken)
     {
-        if (_activeCombat == null || !ReferenceEquals(CombatManager.Instance?.DebugOnlyGetState(), _activeCombat)
-            || !ByCombat.TryGetValue(_activeCombat, out var registry))
+        if (!ByCombat.TryGetValue(combat, out var registry))
             return;
         foreach (var session in registry.Sessions.Values.Where(s => s._bound).ToArray())
-            await session.WaitForAsync(session._hits.Settled);
+            await session.WaitForAsync(session._hits.Settled, cancellationToken);
     }
 
     internal async Task SettleAsync()

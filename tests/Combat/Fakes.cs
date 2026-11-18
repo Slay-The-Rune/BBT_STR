@@ -1,0 +1,240 @@
+using System.Reflection;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace HarmonyLib {
+    public static class AccessTools {
+        public static MethodInfo? DeclaredMethod(Type type, string name) => type.GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        public static MethodInfo? PropertyGetter(Type type, string name) => type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetGetMethod(true);
+    }
+}
+namespace MegaCrit.Sts2.Core.Combat {
+    public interface ICombatState { int RoundNumber { get; } List<Creature> Enemies { get; } List<Player> Players { get; } bool ContainsCreature(Creature creature); }
+    public sealed class State : ICombatState {
+        public int RoundNumber { get; set; } = 1;
+        public List<Creature> Enemies { get; } = [];
+        public List<Player> Players { get; } = [];
+        public bool ContainsCreature(Creature creature) => Enemies.Contains(creature);
+    }
+    public sealed record CombatTurnState(CancellationToken Ct);
+    public sealed class CombatManager {
+        public static CombatManager Instance { get; } = new();
+        public ICombatState? State { get; set; }
+        public bool IsInProgress { get; set; }
+        public int EndedTurns { get; private set; }
+        public Action? CheckWin { get; set; }
+        public event Action<ICombatState>? CombatSetUp;
+        public event Action<Rooms.CombatRoom>? CombatEnded;
+        public ICombatState? DebugOnlyGetState() => State;
+        public Task WaitForUnpause() => Task.CompletedTask;
+        public Task CheckWinCondition() { CheckWin?.Invoke(); return Task.CompletedTask; }
+        private Task ExecuteEnemyTurn(CombatTurnState turnState, Func<Task>? action) =>
+            action?.Invoke() ?? Task.CompletedTask;
+        private Task EndEnemyTurn(CombatTurnState turnState) { EndedTurns++; return Task.CompletedTask; }
+        public void StartCombat(ICombatState state)
+        {
+            State = state;
+            IsInProgress = true;
+            CombatSetUp?.Invoke(state);
+        }
+        public void EndCombat()
+        {
+            IsInProgress = false;
+            CombatEnded?.Invoke(new(State));
+        }
+    }
+}
+namespace MegaCrit.Sts2.Core.Helpers {
+    internal static class TaskHelper { internal static Task RunSafely(Task work) => work; }
+}
+namespace MegaCrit.Sts2.Core.Entities.Creatures {
+    public sealed class Creature {
+        public uint? CombatId;
+        public ICombatState? CombatState;
+        public Player? Player;
+        public object? Monster;
+        public bool IsDead;
+        public bool IsAlive => !IsDead;
+        public Func<Task> Turn = () => Task.CompletedTask;
+        public Task TakeTurn() => Turn();
+    }
+}
+namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulong NetId, Creature Creature); }
+namespace MegaCrit.Sts2.Core.Entities.Multiplayer { public enum NetError { StateDivergence } public struct NetErrorInfo; }
+namespace MegaCrit.Sts2.Core.Rooms { public sealed record CombatRoom(ICombatState? CombatState); }
+namespace MegaCrit.Sts2.Core.Nodes.Rooms {
+    public sealed class NCombatRoom {
+        public static NCombatRoom? Instance => null;
+        public NCreature? GetCreatureNode(Creature creature) => null;
+    }
+    public sealed class NCreature { public Task PerformIntent() => Task.CompletedTask; }
+}
+namespace MegaCrit.Sts2.Core.Models.Monsters { public sealed class ShrinkerBeetle; }
+namespace MegaCrit.Sts2.Core.Multiplayer.Game.Lobby {
+    public sealed class RunLobby(params ulong[] ids) {
+        public HashSet<ulong> PlayerIds { get; } = [..ids];
+        public event Action<ulong>? RemotePlayerDisconnected;
+        public void Depart(ulong id) { PlayerIds.Remove(id); RemotePlayerDisconnected?.Invoke(id); }
+    }
+}
+namespace MegaCrit.Sts2.Core.Multiplayer.Game {
+    public enum NetGameType { Host, Client, Singleplayer }
+    public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => type != NetGameType.Singleplayer; }
+    public interface INetGameService {
+        NetGameType Type { get; } ulong NetId { get; } bool IsConnected { get; }
+        event Action<NetErrorInfo>? Disconnected;
+        void RegisterMessageHandler<T>(Action<T, ulong> handler);
+        void UnregisterMessageHandler<T>(Action<T, ulong> handler);
+        void SendMessage<T>(T message) where T : INetMessage;
+        void Disconnect(NetError error);
+    }
+    public interface INetClientGameService : INetGameService { Peer? NetClient { get; } }
+    public sealed record Peer(ulong HostNetId);
+    public class FakeNetwork(NetGameType type, ulong id) : INetGameService {
+        private readonly Dictionary<Type, Delegate> _handlers = [];
+        public NetGameType Type => type;
+        public ulong NetId => id;
+        public bool IsConnected { get; private set; } = true;
+        public event Action<NetErrorInfo>? Disconnected;
+        public List<INetMessage> Sent { get; } = [];
+        public void RegisterMessageHandler<T>(Action<T, ulong> handler) => _handlers.Add(typeof(T), handler);
+        public void UnregisterMessageHandler<T>(Action<T, ulong> handler) => _handlers.Remove(typeof(T));
+        public void SendMessage<T>(T message) where T : INetMessage => Sent.Add(message);
+        public void Disconnect(NetError error) { IsConnected = false; Disconnected?.Invoke(default); }
+        public void Receive<T>(T message, ulong sender) { if (_handlers.TryGetValue(typeof(T), out var handler)) ((Action<T, ulong>)handler)(message, sender); }
+    }
+    public sealed class Client() : FakeNetwork(NetGameType.Client, 20), INetClientGameService { public Peer? NetClient => new(10); }
+}
+namespace MegaCrit.Sts2.Core.Runs {
+    public readonly record struct RunLocation(int Id);
+    public sealed record RunState(RunLocation RunLocation);
+    public sealed class RunManager(INetGameService service, RunLobby lobby, RunLocation location) {
+        private readonly RunState _state = new(location);
+        public static RunManager? Instance { get; set; }
+        public INetGameService NetService => service;
+        public bool IsPaused { get; set; }
+        public RunLobby RunLobby => lobby;
+        public FakeChecksums ChecksumTracker { get; } = new();
+        public RunState DebugOnlyGetState() => _state;
+    }
+    public sealed class FakeChecksums { public Action? OnChecksum; public int Count; public void GenerateChecksum(string name, object? data) { Count++; OnChecksum?.Invoke(); } }
+}
+namespace MegaCrit.Sts2.Core.Logging { public enum LogLevel { Debug } }
+namespace MegaCrit.Sts2.Core.Multiplayer.Transport { public enum NetTransferMode { Reliable } }
+namespace MegaCrit.Sts2.Core.Multiplayer.Serialization {
+    public interface INetMessage;
+    public interface IPacketSerializable;
+    public sealed class PacketWriter {
+        public Queue<object> Buffer { get; } = new();
+        public void Write<T>(T value) where T : notnull => Buffer.Enqueue(value);
+        public void WriteUInt(uint value, int bits) => Write(value);
+        public void WriteULong(ulong value, int bits) => Write(value);
+        public void WriteInt(int value) => Write(value);
+    }
+    public sealed class PacketReader(Queue<object> buffer) {
+        public T Read<T>() => (T)buffer.Dequeue();
+        public uint ReadUInt(int bits) => Read<uint>();
+        public ulong ReadULong(int bits) => Read<ulong>();
+        public int ReadInt() => Read<int>();
+    }
+}
+namespace BBT_STR {
+    internal static class MainFile { internal static Logger Logger { get; } = new(); }
+    internal sealed class Logger { internal void Warn(string message) { } internal void Error(string message) { } }
+}
+namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifySoulColorInUse() { } } }
+namespace BBT_STR.Monsters { internal static class DanmakuMonsterKinds { internal static bool IsDanmakuMonster(object? model) => model != null; } }
+namespace BBT_STR.Combat {
+    internal static class DanmakuShrinkApplyNetAction { internal const int HundredthsBits = 7; }
+    internal static class DanmakuBulletResolveAction { internal static bool UsesActionQueue => true; }
+    internal static class DanmakuShrinkPowerScaling {
+        internal const uint MaxHundredths = 60;
+        internal static readonly List<(ulong Player, uint Fraction, uint? Source)> Applied = [];
+        internal static float TryGetArenaShrinkFraction(Creature target) => 0.1f;
+        internal static uint QuantizeHundredths(float fraction) => (uint)Math.Round(fraction * 100f);
+        internal static Task ApplyFromNetworkAsync(Player owner, uint hundredths, Creature applier) { Applied.Add((owner.NetId, hundredths, applier.CombatId)); return Task.CompletedTask; }
+    }
+    internal static class DanmakuDebugOverride { internal static void OnDanmakuPhaseEntering() { } }
+    internal static class DanmakuSoulColorOverride { internal static void OnDanmakuPhaseEntering() { } internal static void ClearActive() { } }
+    internal static class DanmakuGreenSoulTurn { internal static void OnDanmakuPhaseEntering() { } internal static void OnPhaseExited() { } }
+    internal static class DanmakuShortcutSuppression { internal static void HoldFor(float seconds) { } }
+    internal static class DanmakuCombatPerformance {
+        internal static Task EnsureFirstDanmakuIntroAsync() => Task.CompletedTask;
+        internal static bool TryConsumeIntroArena() => false;
+        internal static void ClearIntroArena() { }
+    }
+    internal static class DanmakuArenaHost {
+        internal static bool IsVisible { get; set; }
+        internal static FakeArena Scene { get; } = new();
+        internal static FakeArena? Arena => DanmakuPhase.CanAccessArena ? Scene : null;
+        internal static int ShowCount { get; private set; }
+        internal static int HideCount { get; private set; }
+        internal static Func<Task>? OnShow { get; set; }
+        internal static Func<Task>? OnHide { get; set; }
+
+        internal static Task ShowWithSoulAppearAsync()
+        {
+            ShowCount++;
+            IsVisible = true;
+            return OnShow?.Invoke() ?? Task.CompletedTask;
+        }
+        internal static Task HideWithSoulDisappearAndAwaitAsync()
+        {
+            Hide();
+            return OnHide?.Invoke() ?? Task.CompletedTask;
+        }
+        internal static void Hide()
+        {
+            if (!DanmakuPhase.CanAccessArena)
+                return;
+            HideCount++;
+            IsVisible = false;
+        }
+    }
+    internal sealed class FakeArena {
+        internal FakeField BulletField { get; } = new();
+        internal List<FakeSoul> Souls { get; } = [];
+    }
+    internal sealed class FakeField {
+        internal int Cleared { get; private set; }
+        internal bool IsSimulationActive { get; set; }
+        internal void ForceEndSimulation() { Cleared++; IsSimulationActive = false; }
+    }
+    internal sealed class FakeSoul { internal void StampActiveSoulColor() { } internal void ClearStackedSpeedMultiplier() { } }
+    internal static class DanmakuFrameWait {
+        internal static Action? OnFrame;
+        internal static Func<Task<float>>? NextFrame;
+        internal static Task<float> NextClampedProcessDeltaAsync()
+        {
+            OnFrame?.Invoke();
+            return NextFrame?.Invoke() ?? Task.FromResult(0.05f);
+        }
+    }
+    internal static class DanmakuDeathPresentationGate { internal static bool IsBlocking { get; set; } }
+    internal static class DanmakuDeathHandler { internal static bool IsAwaitingAllDeathDecision { get; set; } }
+    internal sealed class DanmakuArena;
+    internal static class DanmakuTimeStopController
+    {
+        internal static bool IsActive => false;
+        internal static void OnPhaseEnded(DanmakuNetworkPhase phase) { }
+    }
+    internal static class DanmakuFogmogHitSession {
+        internal static Task WaitBeforeArenaExitAsync(ICombatState combat, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+    internal static class DanmakuOrangeSoulGameplay { internal static bool IsActive => false; internal static void Reset() { } }
+    internal static class DanmakuBlueSoulGameplay { internal static bool IsDashFreezeActive => false; internal static void Reset() { } }
+    internal static class DanmakuYellowSoulGameplay { internal static void Reset() { } }
+    internal static class DanmakuCyanSoulGameplay { internal static void Reset() { } }
+    internal static class DanmakuGreenSoulGameplay { internal static void Reset() { } }
+    internal static class DanmakuInkletSlip { internal static void Clear() { } }
+    internal static class DanmakuInvulnerability { internal static void ResetHitDuration() { } }
+}
+
+namespace BBT_STR.Combat { internal static class DanmakuBulletNetworkState { internal static bool Pending; internal static bool HasPending(ICombatState? combat) => Pending; } }
