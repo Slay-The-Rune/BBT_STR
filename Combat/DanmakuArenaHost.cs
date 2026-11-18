@@ -97,6 +97,7 @@ internal static class DanmakuArenaHost
 
         if (!GodotObject.IsInstanceValid(_arena.Node))
         {
+            _arena.SplitSouls?.Dispose();
             _arena = null;
             _arenaWantedVisible = false;
             _hiddenForOverlay = false;
@@ -136,7 +137,8 @@ internal static class DanmakuArenaHost
 
             if (reveal)
                 _arena.Node.Visible = true;
-            _arena.PrepareSoulsHidden();
+            if (_arena.SplitSouls?.PersistsBetweenRounds != true)
+                _arena.PrepareSoulsHidden();
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);
             DanmakuBackgroundDarkener.Show();
         }
@@ -161,6 +163,15 @@ internal static class DanmakuArenaHost
 
     internal static async Task ShowWithSoulAppearAsync()
     {
+        if (Arena is { SplitSouls: { PersistsBetweenRounds: true } split } splitArena)
+        {
+            Show();
+            await split.EnterAsync();
+            if (Arena == splitArena && split.DeathPlayback == null && !IsOverlayBlocking())
+                splitArena.SetSoulsInputEnabled(true);
+            return;
+        }
+
         var fillRoom = WantsCelesteRoomBeforeReveal();
         Show(prepareFrameAppear: true, reveal: !fillRoom);
         if (_arena == null)
@@ -248,8 +259,15 @@ internal static class DanmakuArenaHost
 
     private static async Task PlayDisappearVisualsAsync(DanmakuArena arena)
     {
+        var split = arena.SplitSouls;
         try
         {
+            if (split?.PersistsBetweenRounds == true)
+            {
+                await split.ParkAsync();
+                return;
+            }
+
             if (!IsOverlayBlocking())
             {
                 var soulTask = arena.PlaySoulDisappearAsync();
@@ -262,7 +280,7 @@ internal static class DanmakuArenaHost
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(arena.Node))
+            if (split?.PersistsBetweenRounds != true && GodotObject.IsInstanceValid(arena.Node))
             {
                 arena.ResetLayoutOffset();
                 arena.ResetOuterSize();
@@ -304,6 +322,13 @@ internal static class DanmakuArenaHost
         _arena.ResetLayoutOffset();
         _arena.ClearFrameOverrides();
         _arena.SetOrangeFrame(false);
+
+        if (_arena.SplitSouls?.PersistsBetweenRounds == true)
+        {
+            _arena.SetOuterSize(DanmakuSplitSoulSession.OuterSize(DanmakuSplitSoulSession.BattleGap));
+            ClearRequestedOuterSize();
+            return;
+        }
 
         // 自由飞行、俯冲锁高的橙魂用封闭框，尺寸由招式开框前请求（id=62 d=1、id=64）。
         // 这一支以前丢掉 layoutOffset，敲钟框的下移从这里补上。
@@ -381,6 +406,7 @@ internal static class DanmakuArenaHost
             return;
 
         _arena.SetSoulsInputEnabled(false);
+        _arena.SplitSouls?.Dispose();
         DanmakuInvulnerability.Clear();
         DanmakuSoulVisibility.End();
 

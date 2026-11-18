@@ -150,11 +150,12 @@ internal static class DanmakuVantomInkDotBullet
         int damage,
         bool extendDown,
         int splashIndex,
-        DanmakuSoul? lockedSoul)
+        DanmakuSoul? lockedSoul,
+        Vector2? extendDirection = null)
     {
         var visualSize = VisualSize;
-        var extendSign = extendDown ? 1f : -1f;
-        var aim = new Vector2(0f, extendSign).Angle() + AimSpriteUpOffsetRadians;
+        var direction = extendDirection ?? (extendDown ? Vector2.Down : Vector2.Up);
+        var aim = direction.Angle() + AimSpriteUpOffsetRadians;
         return new DanmakuBullet
         {
             TypeId = TypeId,
@@ -173,7 +174,7 @@ internal static class DanmakuVantomInkDotBullet
                 Slot = slot,
                 LockedSoul = lockedSoul,
                 LastAimRadians = aim,
-                TrailExtendSignY = extendSign,
+                TrailExtendDirection = direction,
                 SplashIndex = splashIndex,
                 TrailPhase = DanmakuVantomInkTrailPhase.Inertia,
             },
@@ -181,7 +182,7 @@ internal static class DanmakuVantomInkDotBullet
     }
 
     internal static bool IsLanceTrail(DanmakuBullet bullet) =>
-        bullet.TypeId == TypeId && bullet.VantomInkDotRuntime?.TrailExtendSignY != null;
+        bullet.TypeId == TypeId && bullet.VantomInkDotRuntime?.TrailExtendDirection != null;
 
     internal static Control CreateVisual(DanmakuBullet data)
     {
@@ -270,9 +271,9 @@ internal static class DanmakuVantomInkDotBullet
 
         rt.Elapsed += delta;
         Vector2 center;
-        if (rt.TrailExtendSignY is { } sign)
+        if (rt.TrailExtendDirection is { } direction)
         {
-            TickTrail(bullet, rt, sign, delta);
+            TickTrail(bullet, rt, direction, delta);
             return;
         }
 
@@ -295,7 +296,7 @@ internal static class DanmakuVantomInkDotBullet
     internal static bool TickLifetime(DanmakuBullet bullet, Rect2 fieldBounds)
     {
         var rt = bullet.VantomInkDotRuntime;
-        if (rt?.TrailExtendSignY == null)
+        if (rt?.TrailExtendDirection == null)
             return false;
 
         var center = bullet.Position + bullet.VisualSize * 0.5f;
@@ -309,17 +310,17 @@ internal static class DanmakuVantomInkDotBullet
         return rt.Elapsed > 4.2f;
     }
 
-    private static void TickTrail(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrail(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         UpdateLaggedSoul(rt, delta);
         rt.PhaseElapsed += delta;
         switch (rt.TrailPhase)
         {
             case DanmakuVantomInkTrailPhase.Inertia:
-                TickTrailInertia(bullet, rt, extendSign, delta);
+                TickTrailInertia(bullet, rt, extendDirection, delta);
                 return;
             case DanmakuVantomInkTrailPhase.Aim:
-                TickTrailAim(bullet, rt, extendSign, delta);
+                TickTrailAim(bullet, rt, extendDirection, delta);
                 return;
             default:
                 TickTrailHome(bullet, rt, delta);
@@ -327,12 +328,12 @@ internal static class DanmakuVantomInkDotBullet
         }
     }
 
-    private static void TickTrailInertia(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrailInertia(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         var u = Mathf.Clamp(rt.PhaseElapsed / TrailInertiaSeconds, 0f, 1f);
         var eased = 1f - (1f - u) * (1f - u) * (1f - u);
-        var center = rt.Rest + new Vector2(0f, extendSign * TrailInertiaPx * eased);
-        ApplyTrailPose(bullet, rt, center, new Vector2(0f, extendSign), delta);
+        var center = rt.Rest + extendDirection * (TrailInertiaPx * eased);
+        ApplyTrailPose(bullet, rt, center, extendDirection, delta);
         if (u < 1f)
             return;
 
@@ -341,12 +342,12 @@ internal static class DanmakuVantomInkDotBullet
         rt.PhaseElapsed = 0f;
     }
 
-    private static void TickTrailAim(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrailAim(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         var bob = Mathf.Sin(rt.PhaseElapsed * 8.2f) * 1.5f;
-        var center = rt.Rest + new Vector2(0f, bob);
+        var center = rt.Rest + extendDirection * bob;
         var toLagged = rt.LastSoulCenter - center;
-        var aimDir = toLagged.LengthSquared() < 16f ? new Vector2(0f, extendSign) : toLagged;
+        var aimDir = toLagged.LengthSquared() < 16f ? extendDirection : toLagged;
         ApplyTrailPose(bullet, rt, center, aimDir, delta);
         if (rt.PhaseElapsed < TrailAimSeconds + rt.SplashIndex * TrailHomingStaggerSeconds)
             return;
@@ -583,8 +584,8 @@ internal sealed class DanmakuVantomInkDotRuntime
 
     internal float LastAimRadians { get; set; }
 
-    /// <summary>长枪轨迹：+1 随触手向下伸，-1 向上伸；<c>null</c> 为悬停 / 公转墨点。</summary>
-    internal float? TrailExtendSignY { get; init; }
+    /// <summary>长枪溅射的初始方向；<c>null</c> 为悬停 / 公转墨点。</summary>
+    internal Vector2? TrailExtendDirection { get; init; }
 
     internal int SplashIndex { get; init; }
 

@@ -1,16 +1,13 @@
 using Godot;
-using MegaCrit.Sts2.Core.Entities.Creatures;
 
 namespace BBT_STR.Combat;
 
 /// <summary>墨影幻灵死亡后的专用退场，从当前的两框与两半魂接手演出。</summary>
 internal sealed class DanmakuVantomDeathMerge(
-    Creature boss,
     Control parent,
     DanmakuSplitSoulFrame leftSource,
     DanmakuSplitSoulFrame rightSource,
-    IReadOnlyList<(DanmakuSoul Left, DanmakuSoul Right)> sourceSouls,
-    Action onTakeOver)
+    IReadOnlyList<(DanmakuSoul Left, DanmakuSoul Right)> sourceSouls)
 {
     internal const float ApproachSeconds = 0.24f;
     internal const float DissolveSeconds = 0.14f;
@@ -27,13 +24,7 @@ internal sealed class DanmakuVantomDeathMerge(
         }
         """;
 
-    internal Creature Boss { get; } = boss;
-
-    internal Task? Playback { get; private set; }
-
-    internal Task PlayAsync() => Playback ??= PlayCoreAsync();
-
-    private async Task PlayCoreAsync()
+    internal async Task PlayAsync()
     {
         if (!IsVisible(parent) || !IsVisible(leftSource.Node) || !IsVisible(rightSource.Node))
             return;
@@ -74,8 +65,6 @@ internal sealed class DanmakuVantomDeathMerge(
             var souls = visibleSouls.Select(pair => new RejoiningSoul(
                 layer, pair.Left, pair.Right, toLayer, leftEnd, rightEnd, contactBorder)).ToArray();
 
-            // 两半的当前位置已经取好，可停掉弹幕并隐藏原框。演出节点挂在房间下。
-            onTakeOver();
             if (!await AnimateAsync(layer, ApproachSeconds, t =>
                 {
                     var step = t * t * (3f - 2f * t);

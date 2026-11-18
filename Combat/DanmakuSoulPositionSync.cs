@@ -135,7 +135,10 @@ internal static class DanmakuSoulPositionSync
         if (localSoul == null || !localSoul.ParticipatesInDanmaku)
             return;
 
-        var position = localSoul.Node.Position;
+        // 分裂时左半只有 X 可变，右半只有 Y 可变。沿用同一个位置包。
+        var position = localSoul.RightHalf is { } right
+            ? new Vector2(localSoul.Node.Position.X, right.Node.Position.Y)
+            : localSoul.Node.Position;
         var now = Time.GetTicksMsec();
         var shrinkHundredths = (uint)Mathf.RoundToInt(
             Mathf.Clamp(localSoul.ArenaShrinkFraction, 0f, DanmakuSoul.MaxArenaShrinkFraction) * 100f);
@@ -177,7 +180,20 @@ internal static class DanmakuSoulPositionSync
         if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
-        soul.SetNetworkTargetPosition(DequantizePosition(message.PositionTenthsX, message.PositionTenthsY));
+        var position = DequantizePosition(message.PositionTenthsX, message.PositionTenthsY);
+        if (soul.RightHalf is { } right)
+        {
+            var leftRange = soul.GetAllowedNodePositionRectFor(soul.GetPlayableClampBoundsInNode());
+            var rightRange = right.GetAllowedNodePositionRectFor(right.GetPlayableClampBoundsInNode());
+            soul.SetNetworkTargetPosition(new Vector2(
+                Mathf.Clamp(position.X, leftRange.Position.X, leftRange.End.X), soul.Node.Position.Y));
+            right.SetNetworkTargetPosition(new Vector2(
+                right.Node.Position.X, Mathf.Clamp(position.Y, rightRange.Position.Y, rightRange.End.Y)));
+        }
+        else
+        {
+            soul.SetNetworkTargetPosition(position);
+        }
         soul.SetNetworkDisplayShrinkFraction(message.ShrinkHundredths / 100f);
     }
 
