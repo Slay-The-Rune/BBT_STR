@@ -45,8 +45,8 @@ internal sealed class DanmakuVantomDeathMerge(
         {
             parent.AddChild(layer);
             var toLayer = layer.GetGlobalTransform().AffineInverse();
-            var leftStart = ToLayerRect(leftSource.Node, leftSource.Node.Size, toLayer);
-            var rightStart = ToLayerRect(rightSource.Node, rightSource.Node.Size, toLayer);
+            var (leftStart, leftRotation) = ToLayerPose(leftSource.Node, new Rect2(Vector2.Zero, leftSource.Node.Size), toLayer);
+            var (rightStart, rightRotation) = ToLayerPose(rightSource.Node, new Rect2(Vector2.Zero, rightSource.Node.Size), toLayer);
             var seam = new Vector2(
                 (leftStart.End.X + rightStart.Position.X) * 0.5f,
                 (leftStart.GetCenter().Y + rightStart.GetCenter().Y) * 0.5f);
@@ -68,8 +68,10 @@ internal sealed class DanmakuVantomDeathMerge(
             if (!await AnimateAsync(layer, ApproachSeconds, t =>
                 {
                     var step = t * t * (3f - 2f * t);
-                    leftFrame.SetRect(LerpRect(leftStart, leftEnd, step), Mathf.Lerp(leftBorder, contactBorder, step));
-                    rightFrame.SetRect(LerpRect(rightStart, rightEnd, step), Mathf.Lerp(rightBorder, contactBorder, step));
+                    leftFrame.SetRect(LerpRect(leftStart, leftEnd, step), Mathf.Lerp(leftBorder, contactBorder, step),
+                        Mathf.Lerp(leftRotation, 0f, step));
+                    rightFrame.SetRect(LerpRect(rightStart, rightEnd, step), Mathf.Lerp(rightBorder, contactBorder, step),
+                        Mathf.Lerp(rightRotation, 0f, step));
                     foreach (var soul in souls)
                         soul.Approach(step);
                 }))
@@ -128,8 +130,13 @@ internal sealed class DanmakuVantomDeathMerge(
         return false;
     }
 
-    private static Rect2 ToLayerRect(Control node, Vector2 size, Transform2D toLayer) =>
-        (toLayer * node.GetGlobalTransform()) * new Rect2(Vector2.Zero, size);
+    private static (Rect2 Rect, float Rotation) ToLayerPose(Control node, Rect2 rect, Transform2D toLayer)
+    {
+        var transform = toLayer * node.GetGlobalTransform();
+        var center = transform * rect.GetCenter();
+        var size = rect.Size * transform.Scale.Abs();
+        return (new Rect2(center - size * 0.5f, size), transform.Rotation);
+    }
 
     private static Rect2 LerpRect(Rect2 from, Rect2 to, float t) =>
         new(from.Position.Lerp(to.Position, t), from.Size.Lerp(to.Size, t));
@@ -140,6 +147,8 @@ internal sealed class DanmakuVantomDeathMerge(
         private readonly DanmakuSoul _right;
         private readonly Rect2 _leftStart;
         private readonly Rect2 _rightStart;
+        private readonly float _leftStartRotation;
+        private readonly float _rightStartRotation;
         private readonly Rect2 _leftEnd;
         private readonly Rect2 _rightEnd;
         private readonly Rect2 _joined;
@@ -154,8 +163,8 @@ internal sealed class DanmakuVantomDeathMerge(
             _layer = layer;
             _playerNetId = leftSource.BoundPlayerNetId;
             _tint = leftSource.Node.Modulate;
-            _leftStart = (toLayer * leftSource.Node.GetGlobalTransform()) * leftSource.GetVisibleHeartBoundsInNode();
-            _rightStart = (toLayer * rightSource.Node.GetGlobalTransform()) * rightSource.GetVisibleHeartBoundsInNode();
+            (_leftStart, _leftStartRotation) = ToLayerPose(leftSource.Node, leftSource.GetVisibleHeartBoundsInNode(), toLayer);
+            (_rightStart, _rightStartRotation) = ToLayerPose(rightSource.Node, rightSource.GetVisibleHeartBoundsInNode(), toLayer);
 
             var size = (_leftStart.Size + _rightStart.Size) * 0.5f;
             // 合魂时平齐切面。若原本是头顶小框，仍让半魂贴合框的剩余可用空间。
@@ -175,8 +184,8 @@ internal sealed class DanmakuVantomDeathMerge(
 
         internal void Approach(float t)
         {
-            PlaceVisual(_left, LerpRect(_leftStart, _leftEnd, t));
-            PlaceVisual(_right, LerpRect(_rightStart, _rightEnd, t));
+            PlaceVisual(_left, LerpRect(_leftStart, _leftEnd, t), Mathf.Lerp(_leftStartRotation, 0f, t));
+            PlaceVisual(_right, LerpRect(_rightStart, _rightEnd, t), Mathf.Lerp(_rightStartRotation, 0f, t));
         }
 
         internal void Join()
@@ -216,11 +225,13 @@ internal sealed class DanmakuVantomDeathMerge(
             return soul;
         }
 
-        private static void PlaceVisual(DanmakuSoul soul, Rect2 target)
+        private static void PlaceVisual(DanmakuSoul soul, Rect2 target, float rotation = 0f)
         {
             var local = soul.GetVisibleHeartBoundsInNode();
+            soul.Node.PivotOffset = local.GetCenter();
             soul.Node.Scale = target.Size / local.Size;
-            soul.Node.Position = target.Position - local.Position * soul.Node.Scale;
+            soul.Node.Position = target.GetCenter() - local.GetCenter();
+            soul.Node.Rotation = rotation;
         }
     }
 }

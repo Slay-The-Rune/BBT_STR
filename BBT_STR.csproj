@@ -13,7 +13,6 @@
         <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
         <RootNamespace>BBT_STR</RootNamespace>
         <NoWarn>$(NoWarn);MSB3270</NoWarn>
-        <SteamStagingPath>$(MSBuildProjectDirectory)\..\..\steam_str\</SteamStagingPath>
         <RitsuLibDeployDir>$(ModsPath)STS2-RitsuLib</RitsuLibDeployDir>
     </PropertyGroup>
 
@@ -45,8 +44,10 @@
     </ItemGroup>
 
     <Target Name="CheckDependencyPaths">
-        <Error Text="Slay the Spire 2 data not found at path '$(Sts2DataDir)'. Edit Directory.Build.props Sts2Path." Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)')" />
+        <Error Text="Slay the Spire 2 assembly not found in '$(Sts2DataDir)'. Edit Directory.Build.props Sts2Path or pass Sts2Path to MSBuild." Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)/sts2.dll')" />
     </Target>
+
+    <Import Project="Sts2VersionValidation.targets" />
 
     <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent">
         <ItemGroup>
@@ -60,12 +61,13 @@
         <Copy SourceFiles="@(ModAudioFiles)"
               DestinationFiles="@(ModAudioFiles->'$(ModsPath)$(MSBuildProjectName)\audios\%(RecursiveDir)%(Filename)%(Extension)')" />
 
-        <Message Text="Copying .dll and mod_manifest.json to steam staging: $(SteamStagingPath)" Importance="high" />
-        <MakeDir Directories="$(SteamStagingPath)" />
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SteamStagingPath)" />
-        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" />
+        <Message Text="Copying unpackaged build output to $(SteamStagingPath)" Importance="high" Condition="'$(SteamStagingPath)' != ''" />
+        <MakeDir Directories="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
+        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
         <Copy SourceFiles="@(ModAudioFiles)"
-              DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')" />
+              DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')"
+              Condition="'$(SteamStagingPath)' != ''" />
     </Target>
 
     <ItemGroup>

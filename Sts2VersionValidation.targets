@@ -1,0 +1,63 @@
+<Project>
+    <UsingTask TaskName="ValidateSts2BuildVersion" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+        <ParameterGroup>
+            <GameAssembly ParameterType="System.String" Required="true" />
+            <ReleaseInfo ParameterType="System.String" Required="true" />
+            <ModManifest ParameterType="System.String" Required="true" />
+            <ExpectedVersion ParameterType="System.String" />
+        </ParameterGroup>
+        <Task>
+            <Using Namespace="System.Diagnostics" />
+            <Using Namespace="System.IO" />
+            <Using Namespace="System.Text.RegularExpressions" />
+            <Code Type="Fragment" Language="cs"><![CDATA[
+                if (!File.Exists(ReleaseInfo))
+                {
+                    Log.LogError("Game release_info.json not found at '{0}'. For a standalone reference assembly, pass Sts2ReleaseInfoPath.", ReleaseInfo);
+                    return false;
+                }
+
+                string release = File.ReadAllText(ReleaseInfo);
+                string manifest = File.ReadAllText(ModManifest);
+                string actual = Regex.Match(release, "\"version\"\\s*:\\s*\"v?([^\"]+)\"").Groups[1].Value;
+                string minimum = Regex.Match(manifest, "\"min_game_version\"\\s*:\\s*\"([^\"]+)\"").Groups[1].Value;
+                string commit = Regex.Match(release, "\"commit\"\\s*:\\s*\"([a-fA-F0-9]+)\"").Groups[1].Value;
+
+                if (!Version.TryParse(actual, out var actualVersion) || !Version.TryParse(minimum, out var minimumVersion))
+                {
+                    Log.LogError("Invalid game version in '{0}' or minimum version in '{1}'.", ReleaseInfo, ModManifest);
+                    return false;
+                }
+                if (actualVersion < minimumVersion)
+                {
+                    Log.LogError("Game assemblies are from {0}; this mod requires {1} or newer.", actual, minimum);
+                    return false;
+                }
+                if (!string.IsNullOrEmpty(ExpectedVersion) && actual != ExpectedVersion)
+                {
+                    Log.LogError("Game assembly version is {0}; this build requested exactly {1}.", actual, ExpectedVersion);
+                    return false;
+                }
+
+                string productVersion = FileVersionInfo.GetVersionInfo(GameAssembly).ProductVersion;
+                if (commit.Length < 7 || productVersion == null ||
+                    productVersion.IndexOf("+" + commit, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    Log.LogError("'{0}' does not match the commit in '{1}'. Use release metadata and assemblies from the same installation.", GameAssembly, ReleaseInfo);
+                    return false;
+                }
+                Log.LogMessage(MessageImportance.High, "Slay the Spire 2 references: {0} ({1}), mod minimum {2}.", actual, commit, minimum);
+            ]]></Code>
+        </Task>
+    </UsingTask>
+
+    <Target Name="CheckSts2Version" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="CheckDependencyPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+        <PropertyGroup>
+            <Sts2ReleaseInfoPath Condition="'$(Sts2ReleaseInfoPath)' == ''">$(Sts2DataDir)/../release_info.json</Sts2ReleaseInfoPath>
+        </PropertyGroup>
+        <ValidateSts2BuildVersion GameAssembly="$(Sts2DataDir)/sts2.dll"
+                                 ReleaseInfo="$(Sts2ReleaseInfoPath)"
+                                 ModManifest="$(MSBuildProjectDirectory)/mod_manifest.json"
+                                 ExpectedVersion="$(Sts2ExpectedVersion)" />
+    </Target>
+</Project>

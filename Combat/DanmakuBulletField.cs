@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using System.Runtime.CompilerServices;
 
 namespace BBT_STR.Combat;
 
@@ -32,16 +33,8 @@ internal sealed class DanmakuBulletField
 
     private DanmakuSoul? _soul;
 
-    private uint _nextSpawnIndex;
-
-    private readonly HashSet<(uint SpawnIndex, ulong PlayerNetId)> _pendingResolves = [];
-
-    private readonly Dictionary<uint, int> _pendingInvulnConsumeBySpawnIndex = [];
-
-    private readonly Dictionary<uint, int> _damageBySpawnIndex = [];
-    private readonly HashSet<uint> _woundOnHitIndices = [];
-
-    private readonly HashSet<(uint SpawnIndex, ulong PlayerNetId)> _resolvedHits = [];
+    private readonly Dictionary<DanmakuBulletKey, DanmakuBullet> _networkReplicas = [];
+    private readonly Dictionary<MonsterModel, DanmakuBulletNetworkState.Emission> _fallbackEmissions = [];
 
     private ulong _lastSignalTickMsec;
 
@@ -123,18 +116,19 @@ internal sealed class DanmakuBulletField
         _simulationLeaseCount++;
         if (_simulationLeaseCount == 1)
         {
-            _nextSpawnIndex = 0;
-            _damageBySpawnIndex.Clear();
-            _woundOnHitIndices.Clear();
-            _resolvedHits.Clear();
-            _pendingResolves.Clear();
-            _pendingInvulnConsumeBySpawnIndex.Clear();
             _simulationActive = true;
             SetFrameSignalConnected(true);
             DanmakuRubyRaiderBolts.Restore(this);
         }
 
         _attacker = attacker;
+        if (DanmakuBulletResolveAction.UsesActionQueue)
+        {
+            DanmakuBulletResolveAction.EnsureActionHook();
+            if (DanmakuBulletNetworkState.PatternEmission == null
+                && DanmakuBulletNetworkState.BeginEmission(attacker, -1, 0) is { } fallback)
+                _fallbackEmissions[attacker] = fallback;
+        }
         if (soul != null)
             _soul = soul;
 
@@ -178,11 +172,8 @@ internal sealed class DanmakuBulletField
 
         _attacker = null;
         _soul = null;
-        _pendingResolves.Clear();
-        _pendingInvulnConsumeBySpawnIndex.Clear();
-        _damageBySpawnIndex.Clear();
-        _woundOnHitIndices.Clear();
-        _resolvedHits.Clear();
+        _networkReplicas.Clear();
+        _fallbackEmissions.Clear();
         _grazeTargets.Clear();
 
         if (GodotObject.IsInstanceValid(Node))
@@ -205,6 +196,7 @@ internal sealed class DanmakuBulletField
         }
 
         _entries.Clear();
+        _networkReplicas.Clear();
         _grazeTargets.Clear();
         DanmakuSoulPushSolids.Clear();
     }
@@ -218,76 +210,42 @@ internal sealed class DanmakuBulletField
     internal void UnregisterGrazeTarget(DanmakuGrazeTarget target) =>
         _grazeTargets.Remove(target);
 
-    internal DanmakuBullet? Spawn(DanmakuBullet bullet, MonsterModel? damageSource = null)
+    internal DanmakuBullet? Spawn(
+        DanmakuBullet bullet, MonsterModel? damageSource = null,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
         if (!_simulationActive || !GodotObject.IsInstanceValid(Node))
             return null;
 
-        // 时停整段（Intro+Freedom）禁止新弹生成；已有弹由 PauseSimulation 停更。
+        var emission = DanmakuBulletNetworkState.PatternEmission;
+        bullet.DamageSource ??= damageSource ?? emission?.Source ?? _attacker;
+        if (DanmakuBulletResolveAction.UsesActionQueue && bullet.FogmogContact == null
+            && bullet.DamageSource is { } source && source.Creature.CombatState is { } combat)
+        {
+            var network = DanmakuBulletNetworkState.For(combat);
+            network.RememberSource(source);
+            emission ??= _fallbackEmissions.GetValueOrDefault(source);
+            bullet.NetworkKey ??= emission?.Next(file, line, bullet);
+            if (bullet.NetworkKey is { } key && network.IsConsumed(key))
+                bullet.Consumed = true;
+        }
+
+        // 先对这次发射尝试编号，使时停时跳过绘制的弹也占自己的序号。
         if (_simulationPaused || DanmakuTimeStopController.IsActive)
             return null;
 
-        bullet.DamageSource ??= damageSource ?? _attacker;
-        bullet.SpawnIndex = _nextSpawnIndex++;
-        _damageBySpawnIndex[bullet.SpawnIndex] = bullet.Damage;
-        if (bullet.TypeId == DanmakuKnightToothBullet.TypeId)
-            _woundOnHitIndices.Add(bullet.SpawnIndex);
+        if (bullet.Consumed)
+            return bullet;
+
         var bulletNode = DanmakuBulletVisual.Create(bullet);
         Node.AddChildSafely(bulletNode);
         _entries.Add((bullet, bulletNode));
+        if (bullet.NetworkKey is { } replicaKey)
+            _networkReplicas[replicaKey] = bullet;
         return bullet;
     }
 
-    internal DanmakuBullet? TryGetBySpawnIndex(uint spawnIndex)
-    {
-        foreach (var (data, _) in _entries)
-        {
-            if (data.SpawnIndex == spawnIndex)
-                return data;
-        }
-
-        return null;
-    }
-
-    internal bool TryGetDamageBySpawnIndex(uint spawnIndex, out int damage) =>
-        _damageBySpawnIndex.TryGetValue(spawnIndex, out damage);
-
-    internal bool GivesWoundOnHit(uint spawnIndex) => _woundOnHitIndices.Contains(spawnIndex);
-
-    internal bool HasResolvedHit(uint spawnIndex, ulong playerNetId) =>
-        _resolvedHits.Contains((spawnIndex, playerNetId));
-
-    internal void MarkResolvedHit(uint spawnIndex, ulong playerNetId) =>
-        _resolvedHits.Add((spawnIndex, playerNetId));
-
-    internal bool TryMarkPendingResolve(uint spawnIndex, ulong playerNetId) =>
-        _pendingResolves.Add((spawnIndex, playerNetId));
-
-    internal void CompletePendingResolve(uint spawnIndex, ulong playerNetId) =>
-        _pendingResolves.Remove((spawnIndex, playerNetId));
-
-    internal void NotifyResolveEnqueued(uint spawnIndex, bool applyDamage)
-    {
-        if (!applyDamage)
-            _pendingInvulnConsumeBySpawnIndex[spawnIndex] =
-                _pendingInvulnConsumeBySpawnIndex.GetValueOrDefault(spawnIndex) + 1;
-    }
-
-    internal void NotifyResolveCompleted(uint spawnIndex, bool applyDamage)
-    {
-        if (!applyDamage
-            && _pendingInvulnConsumeBySpawnIndex.TryGetValue(spawnIndex, out var count)
-            && count > 0)
-        {
-            if (count == 1)
-                _pendingInvulnConsumeBySpawnIndex.Remove(spawnIndex);
-            else
-                _pendingInvulnConsumeBySpawnIndex[spawnIndex] = count - 1;
-        }
-    }
-
-    internal bool HasPendingInvulnConsume(uint spawnIndex) =>
-        _pendingInvulnConsumeBySpawnIndex.GetValueOrDefault(spawnIndex) > 0;
+    internal DanmakuBullet? TryGetReplica(DanmakuBulletKey key) => _networkReplicas.GetValueOrDefault(key);
 
     private void OnProcessFrameSignal()
     {
@@ -1079,6 +1037,8 @@ internal sealed class DanmakuBulletField
         if ((uint)index < (uint)_entries.Count)
         {
             var data = _entries[index].Data;
+            if (data.NetworkKey is { } key)
+                _networkReplicas.Remove(key);
             DanmakuCubexLaserBullet.TryDispose(data);
         }
 

@@ -6,9 +6,12 @@ using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Equipments;
 
-/// <summary>火堆「探寻」：获得本局种子绑定的第二件六魂装备，本局仅一次。</summary>
+/// <summary>火堆「探寻」：获得本局种子绑定的第二件六魂装备，消耗后续火堆的探寻资格。</summary>
 public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
 {
+    private static readonly HashSet<Player> PendingSelections = new();
+    private readonly RunState? _offeredRun;
+    private readonly SoulEquipmentKind _kind;
     private readonly string _iconPath;
 
     public override string OptionId => "SEEK";
@@ -26,20 +29,52 @@ public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
     {
         _iconPath = SoulEquipmentKinds.ImagePath(SoulEquipmentKind.Blue);
         if (owner.RunState is RunState state
-            && SoulEquipmentRunState.TryGetRestKind(state, out var kind))
-            _iconPath = SoulEquipmentKinds.ImagePath(kind);
+            && SoulEquipmentRunState.ShouldOfferRest(state)
+            && SoulEquipmentRunState.TryGetRestKind(state, out _kind))
+        {
+            _offeredRun = state;
+            _iconPath = SoulEquipmentKinds.ImagePath(_kind);
+        }
     }
 
     public override async Task<bool> OnSelect()
     {
-        if (Owner.RunState is not RunState state)
+        // In co-op each player already has an option list for this rest site.
+        // A teammate's choice may reach different peers in a different order.
+        if (_offeredRun is not { } state
+            || !ReferenceEquals(Owner.RunState, state)
+            || SoulEquipmentRunState.PlayerHas(Owner, _kind)
+            || !PendingSelections.Add(Owner))
             return false;
 
-        if (!SoulEquipmentRunState.TryGetRestKind(state, out var kind))
-            return false;
+        try
+        {
+            var relic = (SoulEquipmentRelic)SoulEquipmentRunState.MutableRelic(_kind);
+            try
+            {
+                await RelicCmd.Obtain(relic, Owner);
+            }
+            catch (Exception ex)
+            {
+                MainFile.Logger.Error($"Seek relic grant interrupted: {ex}");
+                if (!WasGranted())
+                    return false;
 
-        SoulEquipmentRunState.MarkSeekUsed(state);
-        await RelicCmd.Obtain(SoulEquipmentRunState.MutableRelic(kind), Owner);
-        return true;
+                // The vanilla command inserts the relic before running its obtain callback.
+                SoulEquipmentRunState.OnObtained(relic);
+            }
+
+            if (!WasGranted())
+                return false;
+
+            SoulEquipmentRunState.MarkSeekUsed(state);
+            return true;
+
+            bool WasGranted() => Owner.Relics.Any(owned => ReferenceEquals(owned, relic));
+        }
+        finally
+        {
+            PendingSelections.Remove(Owner);
+        }
     }
 }

@@ -12,8 +12,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 多名存活弹幕怪的敌人回合：先各自播意图，再并行 <see cref="Creature.TakeTurn"/>，
-/// 使多份 <see cref="DanmakuPhase"/> 同框同时跑 pattern（如密林爬虫）。
+/// 弹幕战在清框后校验并结束敌人回合。多名弹幕怪可以在同框并行行动。
 /// </summary>
 internal static class DanmakuParallelEnemyTurn
 {
@@ -24,16 +23,6 @@ internal static class DanmakuParallelEnemyTurn
     private static readonly MethodInfo? CombatCtGetter =
         AccessTools.PropertyGetter(typeof(CombatManager), "CombatCt");
 
-    internal static bool ShouldParallelize(ICombatState? combatState)
-    {
-        if (combatState == null || !DanmakuCombatGate.IsDanmakuCombat(combatState))
-            return false;
-
-        var danmakuAlive = combatState.Enemies.Count(enemy =>
-            enemy.IsAlive && DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster));
-        return danmakuAlive >= 2;
-    }
-
     internal static async Task ExecuteAsync(
         CombatManager combatManager,
         object? turnState,
@@ -43,13 +32,21 @@ internal static class DanmakuParallelEnemyTurn
         if (state == null || !combatManager.IsInProgress)
             return;
 
+        var cancellationToken = turnState != null
+            && AccessTools.PropertyGetter(turnState.GetType(), "Ct")?.Invoke(turnState, null) is CancellationToken token
+            ? token
+            : default;
+        if (cancellationToken.IsCancellationRequested)
+            return;
         if (actionDuringEnemyTurn != null)
             await actionDuringEnemyTurn();
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return;
 
         DanmakuEnemyTurns.Clear();
         try
         {
-            await RunEnemiesAsync(combatManager, state, turnState);
+            await RunEnemiesAsync(combatManager, state, turnState, cancellationToken);
         }
         finally
         {
@@ -60,7 +57,8 @@ internal static class DanmakuParallelEnemyTurn
     private static async Task RunEnemiesAsync(
         CombatManager combatManager,
         ICombatState state,
-        object? turnState)
+        object? turnState,
+        CancellationToken cancellationToken)
     {
         var enemies = state.Enemies.ToList();
         var parallel = enemies
@@ -68,9 +66,7 @@ internal static class DanmakuParallelEnemyTurn
                 && enemy.IsAlive
                 && DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster))
             .ToList();
-        var sequential = enemies
-            .Where(enemy => state.ContainsCreature(enemy) && !parallel.Contains(enemy))
-            .ToList();
+        IEnumerable<Creature> sequential = enemies;
 
         if (parallel.Count >= 2)
         {
@@ -79,58 +75,71 @@ internal static class DanmakuParallelEnemyTurn
                 var node = NCombatRoom.Instance?.GetCreatureNode(enemy);
                 if (node != null)
                     await node.PerformIntent();
+                if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+                    return;
             }
 
             await Task.WhenAll(parallel.Select(static enemy => RunTrackedTurnAsync(enemy)));
 
-            if (!combatManager.IsInProgress)
+            if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
                 return;
 
             await combatManager.WaitForUnpause();
-            await combatManager.CheckWinCondition();
-            if (!combatManager.IsInProgress)
+            if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
                 return;
-        }
-        else
-        {
-            foreach (var enemy in parallel)
-            {
-                if (!await RunOneEnemyAsync(combatManager, state, enemy))
-                    return;
-            }
+            await combatManager.CheckWinCondition();
+            if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+                return;
+            sequential = enemies.Except(parallel);
         }
 
         foreach (var enemy in sequential)
         {
-            if (!await RunOneEnemyAsync(combatManager, state, enemy))
+            if (!await RunOneEnemyAsync(combatManager, state, enemy, cancellationToken))
                 return;
         }
 
+        if (!await DanmakuPhase.WaitUntilClearAsync(state, cancellationToken))
+            return;
+
+        await combatManager.WaitForUnpause();
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return;
+        await combatManager.CheckWinCondition();
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return;
+
         RunManager.Instance?.ChecksumTracker.GenerateChecksum("After enemy turn end", null);
-        await DanmakuPhase.WaitUntilClearAsync();
         await InvokeEndEnemyTurnAsync(combatManager, turnState);
     }
 
     private static async Task<bool> RunOneEnemyAsync(
         CombatManager combatManager,
         ICombatState state,
-        Creature enemy)
+        Creature enemy,
+        CancellationToken cancellationToken)
     {
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return false;
         if (!state.ContainsCreature(enemy))
             return true;
 
         var node = NCombatRoom.Instance?.GetCreatureNode(enemy);
         if (node != null)
             await node.PerformIntent();
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return false;
 
         await RunTrackedTurnAsync(enemy);
 
-        if (!combatManager.IsInProgress)
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
             return false;
 
         await combatManager.WaitForUnpause();
+        if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))
+            return false;
         await combatManager.CheckWinCondition();
-        return combatManager.IsInProgress;
+        return DanmakuPhase.IsCurrentCombat(state, cancellationToken);
     }
 
     private static async Task RunTrackedTurnAsync(Creature enemy)

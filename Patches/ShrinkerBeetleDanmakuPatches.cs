@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Patches;
 
@@ -38,6 +39,7 @@ internal static class ShrinkerBeetleDanmakuMoves
 
     private static async Task ShrinkMoveAsync(ShrinkerBeetle beetle, IReadOnlyList<Creature> targets)
     {
+        using var cast = DanmakuShrinkFractionSync.Begin(beetle.Creature);
         var entry = beetle.Id.Entry.ToLowerInvariant();
         SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_cast");
         await CreatureCmd.TriggerAnim(beetle.Creature, "Cast", 0.5f);
@@ -46,7 +48,8 @@ internal static class ShrinkerBeetleDanmakuMoves
         await DanmakuShrinkPowerScaling.ApplyShrinkPowerAsync(
             new ThrowingPlayerChoiceContext(),
             targets,
-            beetle.Creature);
+            beetle.Creature,
+            cast);
     }
 
     private static async Task OffenseMoveAsync(ShrinkerBeetle beetle, int damagePerBullet)
@@ -54,6 +57,12 @@ internal static class ShrinkerBeetleDanmakuMoves
         await CreatureCmd.TriggerAnim(beetle.Creature, "Attack", 0.25f);
         await DanmakuPatternResolver.RunForMoveAsync(beetle, OffenseDanmakuPatternId, damagePerBullet);
     }
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
+internal static class ShrinkCancelCastsOnCleanupPatch
+{
+    private static void Prefix() => DanmakuShrinkFractionSync.CancelCurrentCombat();
 }
 
 [HarmonyPatch(typeof(ShrinkerBeetle), "ShrinkMove")]

@@ -175,17 +175,16 @@ internal static class DanmakuSlitheringStrangler
         if (bullet.GraspingVinesRuntime is not { ConstrictOnHit: > 0 } runtime)
             return;
 
-        var source = bullet.DamageSource?.Creature;
-        if (source == null)
-            return;
-
-        TaskHelper.RunSafely(PowerCmd.Apply<ConstrictPower>(
-            new ThrowingPlayerChoiceContext(),
-            creature,
-            runtime.ConstrictOnHit,
-            source,
-            null));
+        TaskHelper.RunSafely(ApplyContactAsync(creature, bullet.DamageSource?.Creature, runtime.ConstrictOnHit));
     }
+
+    internal static Task ApplyContactAsync(Creature target, Creature? source, int amount) =>
+        source == null || target.IsDead ? Task.CompletedTask : PowerCmd.Apply<ConstrictPower>(
+            new ThrowingPlayerChoiceContext(),
+            target,
+            amount,
+            source,
+            null);
 
     internal static DanmakuVineSide SideFromPoint(Vector2 point, Rect2 bounds)
     {

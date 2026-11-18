@@ -1459,6 +1459,17 @@ internal sealed class DanmakuSoul
 
     private void TickInvulnerabilityFlash(ulong nowMsec) => ApplySoulModulate(nowMsec);
 
+    /// <summary>
+    /// 退场后不再逐帧刷新无敌闪烁。若刚好停在变暗帧，头顶小框里会一直发黑。
+    /// </summary>
+    internal void ClearHitFlashVisual()
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        Node.Modulate = Colors.White with { A = Node.Modulate.A };
+    }
+
     private void ApplySoulModulate(ulong nowMsec)
     {
         if (!GodotObject.IsInstanceValid(Node))

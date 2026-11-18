@@ -42,5 +42,9 @@ internal static class DanmakuDeathReturnToMainMenuPatch
 internal static class DanmakuDeathCleanUpPatch
 {
     [HarmonyPrefix]
-    private static void Prefix() => DanmakuDeathGraceController.ClearState();
+    private static void Prefix()
+    {
+        DanmakuDeathHandler.CancelPendingDecision();
+        DanmakuDeathGraceController.ClearState();
+    }
 }

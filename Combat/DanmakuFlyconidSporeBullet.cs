@@ -137,22 +137,18 @@ internal static class DanmakuFlyconidSporeBullet
         };
     }
 
-    internal static void OnHitPlayer(DanmakuBullet bullet, Creature target)
+    internal static void OnHitPlayer(DanmakuBullet bullet, Creature target) =>
+        TaskHelper.RunSafely(ApplySporeAsync(bullet.FlyconidSporeRuntime?.Kind, target, bullet.DamageSource?.Creature));
+
+    internal static Task ApplySporeAsync(DanmakuFlyconidSporeKind? kind, Creature target, Creature? source)
     {
-        if (target.IsDead)
-            return;
+        if (target.IsDead || source == null
+            || kind is not (DanmakuFlyconidSporeKind.Vulnerable or DanmakuFlyconidSporeKind.Frail))
+            return Task.CompletedTask;
 
-        var kind = bullet.FlyconidSporeRuntime?.Kind;
-        if (kind is not (DanmakuFlyconidSporeKind.Vulnerable or DanmakuFlyconidSporeKind.Frail))
-            return;
-
-        var source = bullet.DamageSource?.Creature;
-        if (source == null)
-            return;
-
-        TaskHelper.RunSafely(kind == DanmakuFlyconidSporeKind.Vulnerable
+        return kind == DanmakuFlyconidSporeKind.Vulnerable
             ? PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null)
-            : PowerCmd.Apply<FrailPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null));
+            : PowerCmd.Apply<FrailPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null);
     }
 }
 

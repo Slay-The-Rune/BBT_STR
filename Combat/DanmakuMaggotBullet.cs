@@ -109,14 +109,9 @@ internal static class DanmakuMaggotBullet
         field.Spawn(Create(pos, variant, size), enemy);
     }
 
-    internal static void OnHitPlayer(Creature target)
-    {
-        if (target.IsDead)
-            return;
-
-        TaskHelper.RunSafely(
-            CardPileCmd.AddToCombatAndPreview<Infection>(target, PileType.Discard, 1, null));
-    }
+    internal static Task ApplyInfectionAsync(Creature target) => target.IsDead
+        ? Task.CompletedTask
+        : CardPileCmd.AddToCombatAndPreview<Infection>(target, PileType.Discard, 1, null);
 }
 
 internal sealed class DanmakuMaggotRuntime

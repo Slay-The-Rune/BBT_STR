@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 
 namespace BBT_STR.Combat;
 
@@ -12,6 +13,8 @@ internal static class DanmakuPhase
 {
     private static int _activeCount;
 
+    private static int _runningMoves;
+
     private static int _hiding;
 
     private static TaskCompletionSource? _arenaReady;
@@ -22,7 +25,8 @@ internal static class DanmakuPhase
     internal static bool IsSettled =>
         Volatile.Read(ref _activeCount) == 0
         && Volatile.Read(ref _hiding) == 0
-        && !DanmakuArenaHost.IsVisible;
+        && !DanmakuArenaHost.IsVisible
+        && DanmakuArenaHost.Arena?.BulletField.IsSimulationActive != true;
 
     /// <summary>这个 Move 还在跑，而且是唯一占用战斗框的。它的 finally 返回后就会播离场。</summary>
     internal static bool WillHideArenaAfterThisMove => Volatile.Read(ref _activeCount) == 1;
@@ -35,6 +39,7 @@ internal static class DanmakuPhase
 
         using (DanmakuShortcutSuppression.Begin())
         {
+            Interlocked.Increment(ref _runningMoves);
             var becameOuter = Interlocked.Increment(ref _activeCount) == 1;
             if (becameOuter)
                 _arenaReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -71,6 +76,7 @@ internal static class DanmakuPhase
             }
             finally
             {
+                Interlocked.Decrement(ref _runningMoves);
                 await ExitIfLastAsync();
             }
         }
@@ -87,19 +93,50 @@ internal static class DanmakuPhase
     /// <summary>
     /// 等到战斗框、弹幕和灵魂都离场。敌人回合可以先把招式交回去，
     /// 但玩家发牌必须等这一场真正收完，避免手牌已经发完框还在。
-    /// 死亡演出或死亡选择开着的时候不计超时，选多久都等。
+    /// 只给收尾计时。超时时先清残弹，仍无法收尾时中止当前结算。
     /// </summary>
-    internal static async Task WaitUntilClearAsync()
+    internal static async Task<bool> WaitUntilClearAsync(ICombatState? combat, CancellationToken cancellationToken = default)
     {
-        const float timeoutSeconds = 12f;
+        const float lingerTimeoutSeconds = 12f;
+        const float recoveryTimeoutSeconds = 3f;
+        var recovered = false;
         var elapsed = 0f;
-        while (!IsSettled && elapsed < timeoutSeconds)
+        while (IsCurrentCombat(combat, cancellationToken))
         {
-            var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
-            if (!DanmakuDeathPresentationGate.IsBlocking && !DanmakuDeathHandler.IsAwaitingAllDeathDecision)
-                elapsed += delta;
+            var blockingDeath = DanmakuDeathPresentationGate.IsBlocking || DanmakuDeathHandler.IsAwaitingAllDeathDecision;
+            if (IsSettled && !blockingDeath && !DanmakuBulletNetworkState.HasPending(combat))
+                return true;
+
+            var delta = await DanmakuFrameWait.NextClampedProcessDeltaAsync();
+            if (!IsCurrentCombat(combat, cancellationToken))
+                return false;
+            if (Volatile.Read(ref _runningMoves) > 0
+                || blockingDeath || DanmakuDeathPresentationGate.IsBlocking || DanmakuDeathHandler.IsAwaitingAllDeathDecision
+                || DanmakuTimeStopController.IsActive || DanmakuBlueSoulGameplay.IsDashFreezeActive)
+                continue;
+            if (IsSettled && !DanmakuBulletNetworkState.HasPending(combat))
+                return true;
+
+            elapsed += delta;
+            if (elapsed < (recovered ? recoveryTimeoutSeconds : lingerTimeoutSeconds))
+                continue;
+            if (recovered)
+                throw new TimeoutException("弹幕清场或命中结算超时，已停止当前回合结算。");
+
+            MainFile.Logger.Warn("弹幕收尾超时，正在清理残留弹体。");
+            DanmakuArenaHost.Arena?.BulletField.ForceEndSimulation();
+            if (!IsActive)
+                DanmakuArenaHost.Hide();
+            elapsed = 0f;
+            recovered = true;
         }
+        return false;
     }
+
+    internal static bool IsCurrentCombat(ICombatState? combat, CancellationToken cancellationToken = default) =>
+        !cancellationToken.IsCancellationRequested && combat != null
+        && CombatManager.Instance is { IsInProgress: true } manager
+        && ReferenceEquals(manager.DebugOnlyGetState(), combat);
 
     /// <summary>
     /// 先跑弹幕，等框、弹、灵魂都离场后再做原版结算（加力量、加格挡）。
@@ -107,9 +144,10 @@ internal static class DanmakuPhase
     /// </summary>
     internal static async Task RunThenSettleAsync(Func<Task> moveBody, Func<Task> settle)
     {
+        var combat = CombatManager.Instance?.DebugOnlyGetState();
         await RunAsync(moveBody);
-        await WaitUntilClearAsync();
-        await settle();
+        if (await WaitUntilClearAsync(combat))
+            await settle();
     }
 
     private static async Task ExitIfLastAsync()

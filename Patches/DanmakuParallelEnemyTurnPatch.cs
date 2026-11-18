@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Combat;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// 多名弹幕怪同场时并行执行敌人回合 TakeTurn，使多份弹幕同框同时进行。
+/// 弹幕战在清框后校验敌人回合，支持多名弹幕怪同框行动。
 /// </summary>
 [HarmonyPatch(typeof(CombatManager), "ExecuteEnemyTurn")]
 internal static class DanmakuParallelEnemyTurnPatch
@@ -16,7 +16,7 @@ internal static class DanmakuParallelEnemyTurnPatch
     [HarmonyPrefix]
     private static bool Prefix(CombatManager __instance, object[] __args, ref Task __result)
     {
-        if (!DanmakuParallelEnemyTurn.ShouldParallelize(__instance.DebugOnlyGetState()))
+        if (!DanmakuCombatGate.IsDanmakuCombat(__instance.DebugOnlyGetState()))
             return true;
 
         object? turnState = null;
@@ -46,7 +46,8 @@ internal static class DanmakuArenaClearsBeforePlayerTurnPatch
     [HarmonyPrefix]
     private static bool Prefix(CombatManager __instance, object[] __args, ref Task __result)
     {
-        if (Volatile.Read(ref _reentry) > 0)
+        if (Volatile.Read(ref _reentry) > 0
+            || (DanmakuPhase.IsSettled && !DanmakuBulletNetworkState.HasPending(__instance.DebugOnlyGetState())))
             return true;
 
         __result = RunAsync(__instance, __args);
@@ -55,7 +56,9 @@ internal static class DanmakuArenaClearsBeforePlayerTurnPatch
 
     private static async Task RunAsync(CombatManager instance, object[] args)
     {
-        await DanmakuPhase.WaitUntilClearAsync();
+        if (!await DanmakuPhase.WaitUntilClearAsync(instance.DebugOnlyGetState()))
+            return;
+
         Interlocked.Increment(ref _reentry);
         try
         {

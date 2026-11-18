@@ -24,7 +24,7 @@ internal sealed class DanmakuFogmogResolveGameAction(
     };
 }
 
-/// <summary>新载荷仅用于雾菇；既有敌人的 DanmakuBulletResolveNetAction 格式保持不变。</summary>
+/// <summary>仅用于雾菇的独立命中与弹场结束载荷。</summary>
 internal struct DanmakuFogmogResolveNetAction : INetAction, IPacketSerializable
 {
     internal uint SourceId;
