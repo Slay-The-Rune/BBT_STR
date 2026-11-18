@@ -62,6 +62,8 @@ internal sealed class DanmakuBulletField
 
     internal bool HasActiveBullets => _entries.Count > 0;
 
+    internal bool IsSimulationActive => _simulationActive;
+
     internal bool AnyUnconsumed(Func<DanmakuBullet, bool> match)
     {
         foreach (var (data, _) in _entries)

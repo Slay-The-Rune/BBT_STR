@@ -218,3 +218,18 @@ internal static class VantomPrepareStrengthenPatch
         DanmakuStrengthenCounter.Increment();
     }
 }
+
+[HarmonyPatch(typeof(Vantom), nameof(Vantom.AfterDeath))]
+internal static class VantomDeathMergePatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Vantom __instance, Creature creature, bool wasRemovalPrevented, ref Task __result)
+    {
+        if (wasRemovalPrevented || creature != __instance.Creature || !creature.IsDead)
+            return;
+
+        var merge = DanmakuArenaHost.Arena?.VantomDeathMerge;
+        if (merge?.Boss == creature)
+            __result = Task.WhenAll(__result, merge.PlayAsync());
+    }
+}

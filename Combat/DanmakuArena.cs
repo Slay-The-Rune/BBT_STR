@@ -128,6 +128,8 @@ internal sealed partial class DanmakuArena
 
     internal DanmakuBulletField BulletField => _bulletField;
 
+    internal DanmakuVantomDeathMerge? VantomDeathMerge { get; set; }
+
     /// <summary>
     /// 弹幕逻辑坐标系：原点在可玩区左上，尺寸同 <see cref="Interior"/>。
     /// 坐标可小于 0 或大于 Size，表示战斗框（可玩区）外；渲染不裁剪。

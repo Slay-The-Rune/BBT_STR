@@ -215,7 +215,7 @@ internal static class DanmakuArenaHost
 
     internal static Task HideWithSoulDisappearAsync()
     {
-        if (_arena == null)
+        if (_arena == null || !_arenaWantedVisible)
         {
             Hide();
             return Task.CompletedTask;
@@ -232,7 +232,7 @@ internal static class DanmakuArenaHost
 
     internal static Task HideWithSoulDisappearAndAwaitAsync()
     {
-        if (_arena == null)
+        if (_arena == null || !_arenaWantedVisible)
         {
             Hide();
             return Task.CompletedTask;
