@@ -1,8 +1,10 @@
-using BBT_STR.Monsters;
-using MegaCrit.Sts2.Core.Combat;
+﻿using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
@@ -10,13 +12,10 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 弹幕碰撞 Resolve：单机即时执行；多人本地检测后入 action 队列，全员幂等消弹 / 判伤。
-/// 协作清弹：无敌者吃弹入队后，全员在 Resolve 时同步 <see cref="DanmakuBullet.Consumed"/>。
-/// </summary>
+/// <summary>通用弹幕命中。联机结算使用提交时的快照，并按战斗、招式、弹体和玩家去重。</summary>
 internal static class DanmakuBulletResolveAction
 {
-    private static bool _actionHooked;
+    private static ActionQueueSet? _boundQueue;
 
     internal static bool UsesActionQueue =>
         RunManager.Instance?.NetService.Type.IsMultiplayer() == true;
@@ -24,13 +23,11 @@ internal static class DanmakuBulletResolveAction
     internal static void Register()
     {
         CombatManager.Instance!.CombatEnded += OnCombatEnded;
+        CombatManager.Instance.CombatSetUp += OnCombatSetUp;
     }
 
     internal static void TryResolveHit(
-        DanmakuBullet bullet,
-        ulong playerNetId,
-        Creature target,
-        MonsterModel attacker)
+        DanmakuBullet bullet, ulong playerNetId, Creature target, MonsterModel attacker)
     {
         if (bullet.FogmogContact is { } fogmog)
         {
@@ -38,275 +35,124 @@ internal static class DanmakuBulletResolveAction
             return;
         }
 
-        if (target.IsDead)
+        if (target.IsDead || bullet.HitPlayerNetIds.Contains(playerNetId))
             return;
-
-        if (bullet.HitPlayerNetIds.Contains(playerNetId))
-            return;
-
-        BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
 
         if (UsesActionQueue)
         {
-            RequestEnqueue(bullet, playerNetId, target);
+            RequestEnqueue(bullet, playerNetId, target, attacker);
             return;
         }
 
+        BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
         ApplyImmediate(bullet, playerNetId, target, attacker);
     }
 
-    internal static void RequestEnqueue(DanmakuBullet bullet, ulong playerNetId, Creature target)
+    private static void RequestEnqueue(DanmakuBullet bullet, ulong playerNetId, Creature target, MonsterModel attacker)
     {
+        if (RunManager.Instance is not { NetService.IsConnected: true } run
+            || target.Player is not { } player || player.NetId != playerNetId || !LocalContext.IsMe(player)
+            || target.CombatState is not { } combat)
+            return;
+
+        if (bullet.NetworkKey is not { } key || attacker.Creature.CombatId is not uint attackerId)
+        {
+            bullet.HitPlayerNetIds.Add(playerNetId);
+            MainFile.Logger.Warn($"弹幕 {bullet.TypeId} 缺少联机弹体或攻击者编号。");
+            return;
+        }
+
         EnsureActionHook();
-
-        var field = DanmakuArenaHost.Arena?.BulletField;
-        if (field == null)
+        var network = DanmakuBulletNetworkState.For(combat);
+        var applyDamage = bullet.Damage > 0 && !DanmakuInvulnerability.IsInvulnerable(target);
+        var round = combat.RoundNumber;
+        if (!network.TryRequest(key, round, playerNetId, applyDamage))
             return;
 
-        if (!field.TryMarkPendingResolve(bullet.SpawnIndex, playerNetId))
-        {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:RequestEnqueue",
-                "pending resolve duplicate",
-                new
-                {
-                    spawnIndex = bullet.SpawnIndex,
-                    playerNetId,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    enemyBlock = TryGetDanmakuEnemyBlock(),
-                },
-                "C");
-            #endregion
-            return;
-        }
-
-        var player = target.Player;
-        if (player == null)
-        {
-            field.CompletePendingResolve(bullet.SpawnIndex, playerNetId);
-            return;
-        }
-
-        var applyDamage = bullet.Damage > 0
-            && !DanmakuInvulnerability.IsInvulnerable(target);
-
-        // 队友已无敌吃弹入队：本地不再排队扣血，等待全员同步消弹。
-        if (applyDamage && field.HasPendingInvulnConsume(bullet.SpawnIndex))
-        {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:RequestEnqueue",
-                "skipped enqueue due to pending invuln consume",
-                new
-                {
-                    spawnIndex = bullet.SpawnIndex,
-                    playerNetId,
-                    applyDamage,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    enemyBlock = TryGetDanmakuEnemyBlock(),
-                },
-                "A");
-            #endregion
-            field.CompletePendingResolve(bullet.SpawnIndex, playerNetId);
-            return;
-        }
-
-        // 多人：入队即上无敌，避免同帧多弹各自 snapshot applyDamage=true。
-        if (applyDamage)
-            DanmakuInvulnerability.BeginAfterHit(target);
-
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuBulletResolveAction.cs:RequestEnqueue",
-            "enqueue resolve",
-            new
-            {
-                spawnIndex = bullet.SpawnIndex,
-                playerNetId,
-                applyDamage,
-                invuln = DanmakuInvulnerability.IsInvulnerable(target),
-                bulletConsumed = bullet.Consumed,
-                netRole = RunManager.Instance?.NetService.Type.ToString(),
-                enemyBlock = TryGetDanmakuEnemyBlock(),
-            },
-            "A");
-        #endregion
-
-        RunManager.Instance!.ActionQueueSynchronizer.RequestEnqueue(
-            new DanmakuBulletResolveGameAction(player, bullet.SpawnIndex, playerNetId, applyDamage));
-    }
-
-    internal static async Task ApplyAsync(uint spawnIndex, ulong hitterNetId, bool applyDamage)
-    {
-        var enemyBlockBefore = TryGetDanmakuEnemyBlock();
-        var field = DanmakuArenaHost.Arena?.BulletField;
-        field?.CompletePendingResolve(spawnIndex, hitterNetId);
-
-        var bullet = field?.TryGetBySpawnIndex(spawnIndex);
-        if (field?.HasResolvedHit(spawnIndex, hitterNetId) == true
-            || bullet?.HitPlayerNetIds.Contains(hitterNetId) == true)
-        {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:ApplyAsync",
-                "early return duplicate hit",
-                new
-                {
-                    spawnIndex,
-                    hitterNetId,
-                    applyDamage,
-                    hasResolvedHit = field?.HasResolvedHit(spawnIndex, hitterNetId),
-                    hitPlayerIds = bullet?.HitPlayerNetIds.Count,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    enemyBlockBefore,
-                    enemyBlockAfter = TryGetDanmakuEnemyBlock(),
-                },
-                "C");
-            #endregion
-            field?.NotifyResolveCompleted(spawnIndex, applyDamage);
-            return;
-        }
-
-        var creature = TryGetCreature(hitterNetId);
-        if (creature == null)
-        {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:ApplyAsync",
-                "early return creature missing",
-                new { spawnIndex, hitterNetId, applyDamage, netRole = RunManager.Instance?.NetService.Type.ToString() },
-                "D");
-            #endregion
-            field?.NotifyResolveCompleted(spawnIndex, applyDamage);
-            return;
-        }
-
-        var damage = bullet?.Damage ?? 0;
-        if (damage <= 0 && field != null && field.TryGetDamageBySpawnIndex(spawnIndex, out var storedDamage))
-            damage = storedDamage;
-
-        var alreadyConsumed = bullet?.Consumed ?? false;
-        var indestructible = bullet?.Indestructible ?? false;
-        var persistOnHit = bullet != null && DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet);
-
-        if (bullet != null && bullet.HitPlayerNetIds.Add(hitterNetId) && !alreadyConsumed)
-            DanmakuRubyRaiderBullets.OnSoulHit(bullet, hitterNetId);
-
-        field?.MarkResolvedHit(spawnIndex, hitterNetId);
-
-        if (bullet != null && !indestructible && !persistOnHit && !alreadyConsumed)
-            bullet.Consumed = true;
+        network.RememberSource(attacker);
+        var hit = new DanmakuBulletResolveNetAction(
+            key, round, attackerId, bullet.Damage, bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0,
+            DanmakuBulletResolveNetAction.EffectFor(bullet), applyDamage,
+            !bullet.Indestructible && !DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet));
 
         try
         {
-            if (bullet?.TypeId == DanmakuMaggotBullet.TypeId)
-            {
-                if (!alreadyConsumed && !creature.IsDead)
-                    DanmakuMaggotBullet.OnHitPlayer(creature);
-
-                return;
-            }
-
-            if (bullet?.TypeId == DanmakuSlimeGoopBullet.TypeId)
-            {
-                if (DanmakuSlimeGoopBullet.IsStatus(bullet))
-                {
-                    if (!alreadyConsumed && !creature.IsDead)
-                        DanmakuSlimeGoopBullet.OnHitPlayer(bullet, creature);
-
-                    return;
-                }
-            }
-
-            if (bullet?.TypeId == DanmakuFlyconidSporeBullet.TypeId)
-            {
-                if (!alreadyConsumed && !creature.IsDead)
-                    DanmakuFlyconidSporeBullet.OnHitPlayer(bullet, creature);
-
-                if (damage <= 0)
-                    return;
-            }
-
-            DanmakuSlitheringStrangler.TryApplyContact(bullet, creature, alreadyConsumed);
-
-            if (!applyDamage || alreadyConsumed || creature.IsDead || damage <= 0)
-            {
-                #region agent log
-                DanmakuSyncDebugLog.Write(
-                    "DanmakuBulletResolveAction.cs:ApplyAsync",
-                    "skip damage",
-                    new
-                    {
-                        spawnIndex,
-                        hitterNetId,
-                        applyDamage,
-                        alreadyConsumed,
-                        creatureDead = creature.IsDead,
-                        damage,
-                        netRole = RunManager.Instance?.NetService.Type.ToString(),
-                        enemyBlockBefore,
-                        enemyBlockAfter = TryGetDanmakuEnemyBlock(),
-                    },
-                    "B");
-                #endregion
-                return;
-            }
-
-            var attacker = bullet?.DamageSource ?? TryResolveAttacker();
-            if (attacker == null)
-                return;
-
-            if (bullet?.TypeId == DanmakuAcidGoopBullet.TypeId)
-                DanmakuAcidGoopBullet.OnHitPlayer(hitterNetId);
-
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:ApplyAsync",
-                "before damage",
-                new
-                {
-                    spawnIndex,
-                    hitterNetId,
-                    applyDamage,
-                    damage,
-                    targetHp = creature.CurrentHp,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    enemyBlockBefore,
-                },
-                "D");
-            #endregion
-
-            var hit = await DanmakuBulletHit.TryApplyHitAsync(
-                creature,
-                attacker,
-                damage,
-                trustNetworkApplyDamage: UsesActionQueue);
-            if (hit && field?.GivesWoundOnHit(spawnIndex) == true)
-                DanmakuKnightToothBullet.GiveWoundOnHit(creature);
-
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuBulletResolveAction.cs:ApplyAsync",
-                "after damage",
-                new
-                {
-                    spawnIndex,
-                    hitterNetId,
-                    applyDamage,
-                    targetHp = creature.CurrentHp,
-                    targetDead = creature.IsDead,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    enemyBlockBefore,
-                    enemyBlockAfter = TryGetDanmakuEnemyBlock(),
-                },
-                "D");
-            #endregion
+            if (applyDamage)
+                DanmakuInvulnerability.BeginAfterHit(target);
+            run.ActionQueueSynchronizer.RequestEnqueue(new DanmakuBulletResolveGameAction(player, hit));
+            BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
         }
-        finally
+        catch
         {
-            field?.NotifyResolveCompleted(spawnIndex, applyDamage);
+            network.ClearRequest(key, round, playerNetId);
+            throw;
         }
+    }
+
+    internal static async Task ApplyAsync(ICombatState combat, Player owner, DanmakuBulletResolveNetAction hit)
+    {
+        if (hit.Round < hit.Bullet.Cast.Round || hit.Damage < 0 || hit.Constrict < 0
+            || !Enum.IsDefined(hit.Effect))
+            return;
+
+        var network = DanmakuBulletNetworkState.For(combat);
+        var target = owner.Creature;
+        if (!network.TryApply(hit.Bullet, hit.Round, owner.NetId, hit.Consumes))
+            return;
+
+        var replica = DanmakuArenaHost.Arena?.BulletField.TryGetReplica(hit.Bullet);
+        if (replica != null && replica.DamageSource?.Creature.CombatId == hit.Attacker
+            && DanmakuBulletResolveNetAction.EffectFor(replica) == hit.Effect)
+        {
+            if (combat.RoundNumber == hit.Round)
+            {
+                replica.HitPlayerNetIds.Add(owner.NetId);
+                DanmakuRubyRaiderBullets.OnSoulHit(replica, owner.NetId);
+                if (hit.ApplyDamage && hit.Effect == DanmakuHitEffect.Acid)
+                    DanmakuAcidGoopBullet.OnHitPlayer(owner.NetId);
+            }
+
+            if (hit.Consumes)
+                replica.Consumed = true;
+        }
+
+        if (target.IsDead)
+            return;
+
+        if (hit.Effect == DanmakuHitEffect.Infection)
+        {
+            await DanmakuMaggotBullet.ApplyInfectionAsync(target);
+            return;
+        }
+        if (hit.Effect == DanmakuHitEffect.Slime)
+        {
+            await DanmakuSlimeGoopBullet.ApplySlimedAsync(target);
+            return;
+        }
+
+        var attacker = network.FindSource(combat, hit.Attacker);
+        if (hit.Effect is DanmakuHitEffect.Frail or DanmakuHitEffect.Vulnerable)
+        {
+            var kind = hit.Effect == DanmakuHitEffect.Frail
+                ? DanmakuFlyconidSporeKind.Frail
+                : DanmakuFlyconidSporeKind.Vulnerable;
+            await DanmakuFlyconidSporeBullet.ApplySporeAsync(kind, target, attacker?.Creature);
+        }
+        if (hit.Constrict > 0)
+            await DanmakuSlitheringStrangler.ApplyContactAsync(target, attacker?.Creature, hit.Constrict);
+        if (!hit.ApplyDamage || hit.Damage <= 0)
+            return;
+
+        if (attacker == null)
+        {
+            MainFile.Logger.Error($"联机弹幕命中缺少攻击者 {hit.Attacker}，弹体 {hit.Bullet}。");
+            return;
+        }
+
+        var damaged = await DanmakuBulletHit.TryApplyHitAsync(
+            target, attacker, hit.Damage, trustNetworkApplyDamage: true);
+        if (damaged && hit.Effect == DanmakuHitEffect.Wound)
+            await DanmakuKnightToothBullet.ApplyWoundAsync(target);
     }
 
     private static void ApplyImmediate(
@@ -324,7 +170,7 @@ internal static class DanmakuBulletResolveAction
 
         if (bullet.TypeId == DanmakuMaggotBullet.TypeId)
         {
-            DanmakuMaggotBullet.OnHitPlayer(target);
+            TaskHelper.RunSafely(DanmakuMaggotBullet.ApplyInfectionAsync(target));
             return;
         }
 
@@ -332,7 +178,7 @@ internal static class DanmakuBulletResolveAction
         {
             if (DanmakuSlimeGoopBullet.IsStatus(bullet))
             {
-                DanmakuSlimeGoopBullet.OnHitPlayer(bullet, target);
+                TaskHelper.RunSafely(DanmakuSlimeGoopBullet.ApplySlimedAsync(target));
                 return;
             }
         }
@@ -369,67 +215,45 @@ internal static class DanmakuBulletResolveAction
                 ignoreInvulnerability: true));
     }
 
-    private static void EnsureActionHook()
+    internal static void EnsureActionHook()
     {
-        if (_actionHooked)
+        var queue = RunManager.Instance?.ActionQueueSet;
+        if (ReferenceEquals(queue, _boundQueue))
             return;
 
-        var run = RunManager.Instance;
-        var actionQueueSet = run?.ActionQueueSet;
-
-        if (actionQueueSet == null)
-            return;
-
-        actionQueueSet.ActionEnqueued += OnActionEnqueued;
-        _actionHooked = true;
+        ClearQueueBinding();
+        if (queue != null)
+        {
+            queue.ActionEnqueued += OnActionEnqueued;
+            _boundQueue = queue;
+        }
     }
 
     private static void OnActionEnqueued(GameAction action)
     {
-        if (action is not DanmakuBulletResolveGameAction resolve)
+        if (action is DanmakuBulletResolveGameAction resolve)
+            resolve.TrackAccepted();
+    }
+
+    private static void OnCombatSetUp(ICombatState combat)
+    {
+        if (!UsesActionQueue)
             return;
 
-        DanmakuArenaHost.Arena?.BulletField.NotifyResolveEnqueued(resolve.SpawnIndex, resolve.ApplyDamage);
+        EnsureActionHook();
+        DanmakuBulletNetworkState.For(combat);
     }
 
-    private static void OnCombatEnded(CombatRoom _) => UnhookActionQueue();
-
-    private static void UnhookActionQueue()
+    private static void OnCombatEnded(CombatRoom room)
     {
-        if (!_actionHooked)
-            return;
-
-        var actionQueueSet = RunManager.Instance?.ActionQueueSet;
-        if (actionQueueSet != null)
-            actionQueueSet.ActionEnqueued -= OnActionEnqueued;
-
-        _actionHooked = false;
+        DanmakuBulletNetworkState.EndCombat(room.CombatState);
+        ClearQueueBinding();
     }
 
-    private static Creature? TryGetCreature(ulong playerNetId)
+    internal static void ClearQueueBinding()
     {
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        return combatState?.Players.FirstOrDefault(p => p.NetId == playerNetId)?.Creature;
-    }
-
-    private static MonsterModel? TryResolveAttacker()
-    {
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        if (combatState == null)
-            return null;
-
-        foreach (var enemy in combatState.HittableEnemies)
-        {
-            if (DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster))
-                return enemy.Monster;
-        }
-
-        return null;
-    }
-
-    private static decimal TryGetDanmakuEnemyBlock()
-    {
-        var attacker = TryResolveAttacker();
-        return attacker?.Creature.Block ?? -1m;
+        if (_boundQueue != null)
+            _boundQueue.ActionEnqueued -= OnActionEnqueued;
+        _boundQueue = null;
     }
 }

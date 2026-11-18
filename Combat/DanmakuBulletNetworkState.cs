@@ -1,0 +1,186 @@
+using System.Runtime.CompilerServices;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace BBT_STR.Combat;
+
+internal record struct DanmakuBulletCastKey(
+    RunLocation Location, int Round, uint Caster, int Pattern, int Difficulty, uint Sequence) : IPacketSerializable
+{
+    public readonly void Serialize(PacketWriter writer)
+    {
+        writer.Write(Location);
+        writer.WriteInt(Round);
+        writer.WriteUInt(Caster, 32);
+        writer.WriteInt(Pattern);
+        writer.WriteInt(Difficulty);
+        writer.WriteUInt(Sequence, 32);
+    }
+
+    public void Deserialize(PacketReader reader) => this = new(
+        reader.Read<RunLocation>(), reader.ReadInt(), reader.ReadUInt(32),
+        reader.ReadInt(), reader.ReadInt(), reader.ReadUInt(32));
+}
+
+internal record struct DanmakuBulletKey(
+    DanmakuBulletCastKey Cast, ulong Stream, uint Ordinal, byte Child = 0, uint Restoration = 0) : IPacketSerializable
+{
+    public readonly void Serialize(PacketWriter writer)
+    {
+        writer.Write(Cast);
+        writer.WriteULong(Stream, 64);
+        writer.WriteUInt(Ordinal, 32);
+        writer.WriteByte(Child);
+        writer.WriteUInt(Restoration, 32);
+    }
+
+    public void Deserialize(PacketReader reader) => this = new(
+        reader.Read<DanmakuBulletCastKey>(), reader.ReadULong(64), reader.ReadUInt(32),
+        reader.ReadByte(), reader.ReadUInt(32));
+}
+
+/// <summary>战斗内的弹幕身份与命中账本。弹体渲染可替换，已经接受的命中跨清框保留。</summary>
+internal sealed class DanmakuBulletNetworkState
+{
+    private static readonly ConditionalWeakTable<ICombatState, DanmakuBulletNetworkState> ByCombat = new();
+    private static readonly AsyncLocal<Emission?> CurrentEmission = new();
+
+    private readonly Dictionary<(int Round, uint Caster, int Pattern, int Difficulty), uint> _castSequences = [];
+    private readonly Dictionary<uint, MonsterModel> _sources = [];
+    private readonly HashSet<DanmakuBulletKey> _consumed = [];
+    private readonly HashSet<(DanmakuBulletKey Bullet, int Round, ulong Player)> _applied = [];
+
+    private readonly HashSet<(DanmakuBulletKey Bullet, int Round, ulong Player)> _requested = [];
+    private readonly Dictionary<DanmakuBulletKey, int> _safeConsumes = [];
+    private int _accepted;
+
+    private DanmakuBulletNetworkState(ICombatState combat)
+    {
+        foreach (var enemy in combat.Enemies)
+            if (enemy.Monster is { } monster)
+                RememberSource(monster);
+    }
+
+    internal static DanmakuBulletNetworkState For(ICombatState combat) =>
+        ByCombat.GetValue(combat, static state => new DanmakuBulletNetworkState(state));
+
+    internal static bool HasPending(ICombatState? combat) => combat != null
+        && ByCombat.TryGetValue(combat, out var state) && (state._requested.Count > 0 || state._accepted > 0);
+
+    internal static void EndCombat(ICombatState? combat)
+    {
+        if (combat != null)
+            ByCombat.Remove(combat);
+    }
+
+    internal static async Task RunPatternAsync(
+        MonsterModel monster, int pattern, int difficulty, int damage, DanmakuPatternRunner runner)
+    {
+        var previous = CurrentEmission.Value;
+        CurrentEmission.Value = BeginEmission(monster, pattern, difficulty);
+        try
+        {
+            await runner(monster, damage);
+        }
+        finally
+        {
+            CurrentEmission.Value = previous;
+        }
+    }
+
+    internal static Emission? PatternEmission => CurrentEmission.Value;
+
+    internal static Emission? BeginEmission(MonsterModel monster, int pattern, int difficulty)
+    {
+        if (monster.Creature.CombatState is not { } combat || monster.Creature.CombatId is not uint caster
+            || RunManager.Instance?.DebugOnlyGetState()?.RunLocation is not { } location)
+            return null;
+
+        var state = For(combat);
+        state._sources[caster] = monster;
+        var key = (combat.RoundNumber, caster, pattern, difficulty);
+        var sequence = state._castSequences.GetValueOrDefault(key);
+        state._castSequences[key] = sequence + 1;
+        return new Emission(monster, new DanmakuBulletCastKey(location, key.RoundNumber, caster, pattern, difficulty, sequence));
+    }
+
+    internal void RememberSource(MonsterModel monster)
+    {
+        if (monster.Creature.CombatId is uint id)
+            _sources[id] = monster;
+    }
+
+    internal MonsterModel? FindSource(ICombatState combat, uint id) =>
+        _sources.GetValueOrDefault(id)
+        ?? combat.Enemies.FirstOrDefault(enemy => enemy.CombatId == id)?.Monster;
+
+    internal bool IsConsumed(DanmakuBulletKey bullet) => _consumed.Contains(bullet);
+
+    internal bool WasApplied(DanmakuBulletKey bullet, int round, ulong player) =>
+        _applied.Contains((bullet, round, player));
+
+    internal bool TryApply(DanmakuBulletKey bullet, int round, ulong player, bool consumes)
+    {
+        if (IsConsumed(bullet) || !_applied.Add((bullet, round, player)))
+            return false;
+        if (consumes)
+            _consumed.Add(bullet);
+        return true;
+    }
+
+    internal bool TryRequest(DanmakuBulletKey bullet, int round, ulong player, bool applyDamage) =>
+        !IsConsumed(bullet) && !WasApplied(bullet, round, player)
+        && (!applyDamage || !_safeConsumes.ContainsKey(bullet))
+        && _requested.Add((bullet, round, player));
+
+    internal void ClearRequest(DanmakuBulletKey bullet, int round, ulong player) =>
+        _requested.Remove((bullet, round, player));
+
+    internal void Accept(DanmakuBulletKey bullet, bool safeConsume)
+    {
+        _accepted++;
+        if (safeConsume)
+            _safeConsumes[bullet] = _safeConsumes.GetValueOrDefault(bullet) + 1;
+    }
+
+    internal void Finish(DanmakuBulletKey bullet, bool safeConsume)
+    {
+        _accepted--;
+        if (!safeConsume)
+            return;
+
+        var count = _safeConsumes.GetValueOrDefault(bullet);
+        if (count <= 1)
+            _safeConsumes.Remove(bullet);
+        else
+            _safeConsumes[bullet] = count - 1;
+    }
+
+    internal sealed class Emission(MonsterModel source, DanmakuBulletCastKey cast)
+    {
+        private readonly Dictionary<ulong, uint> _ordinals = [];
+        internal MonsterModel Source { get; } = source;
+
+        internal DanmakuBulletKey Next(string file, int line, DanmakuBullet bullet)
+        {
+            // 各客户端可在不同帧调用同一发射点。按发射点和弹种独立编号。
+            // 自定义稳定哈希，因为 .NET 的字符串哈希按进程随机化。
+            const ulong offset = 14695981039346656037UL;
+            const ulong prime = 1099511628211UL;
+            var stream = offset;
+            var fileStart = Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\')) + 1;
+            foreach (var character in file.AsSpan(fileStart))
+                stream = unchecked((stream ^ character) * prime);
+            stream = unchecked((stream ^ (uint)line) * prime);
+            foreach (var character in bullet.TypeId)
+                stream = unchecked((stream ^ character) * prime);
+            stream = unchecked((stream ^ (bullet.DamageSource?.Creature.CombatId ?? 0)) * prime);
+            stream = unchecked((stream ^ (byte)DanmakuBulletResolveNetAction.EffectFor(bullet)) * prime);
+            var ordinal = _ordinals.GetValueOrDefault(stream);
+            _ordinals[stream] = ordinal + 1;
+            return new DanmakuBulletKey(cast, stream, ordinal);
+        }
+    }
+}

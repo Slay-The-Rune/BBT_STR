@@ -1,5 +1,7 @@
 {
   "BBT_STR_EVENT_MOSS_ROOM.title": "这是一个布满苔藓的房间",
+  "BBT_STR_EVENT_MOSS_ROOM.save_failed.title": "保存失败",
+  "BBT_STR_EVENT_MOSS_ROOM.save_failed.body": "当前跑局仍在进行。请重试「保存并退出」。",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.description": "墙角的苔藓。",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.title": "食用",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.description": "恢复[green]{Heal}[/green]生命。",

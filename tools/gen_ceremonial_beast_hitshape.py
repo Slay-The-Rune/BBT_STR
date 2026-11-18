@@ -1,9 +1,30 @@
 # 生成 Combat/Patterns/DanmakuCeremonialBeastHitShape.cs：仪式兽横冲直撞的碰撞形状。
 # 读原版 animations/monsters/ceremonial_beast 的 .skel（Spine 4.2 二进制）、.atlas、.png。
 # 网格附件和区域贴图按贴图透明度切开，只留不透明部分；光晕/影子/特效/冲刺目标不算。可选参数：检查图输出路径。
-# 路径是本机 D:\modding\workspace 布局，换机器改 base 和输出路径。依赖 Pillow。
-import struct,json,os
-d=open(r"D:\modding\workspace\somethingmaybeuseful\sts2\animations\monsters\ceremonial_beast\ceremonial_beast.skel","rb").read()
+# 依赖 Pillow。用 --help 查看素材目录、C# 输出及可选预览参数。
+import argparse
+import math
+import struct
+from pathlib import Path
+
+parser = argparse.ArgumentParser(description="Generate the ceremonial beast hit shape.")
+parser.add_argument("--source-dir", type=Path, required=True, help="Directory containing ceremonial_beast.skel, .atlas and .png")
+parser.add_argument("--output", type=Path, required=True, help="Generated C# file")
+parser.add_argument("--preview", type=Path, help="Optional PNG preview")
+args = parser.parse_args()
+source = args.source_dir.resolve()
+inputs = [source / f"ceremonial_beast.{suffix}" for suffix in ("skel", "atlas", "png")]
+for path in inputs:
+    if not path.is_file():
+        parser.error(f"missing input: {path}")
+outputs = [path.resolve() for path in (args.output, args.preview) if path is not None]
+if set(inputs) & set(outputs) or len(outputs) != len(set(outputs)):
+    parser.error("the input, C# output and preview must be distinct files")
+
+from PIL import Image, ImageDraw
+
+skeleton_path, atlas_path, image_path = inputs
+d = skeleton_path.read_bytes()
 p=0
 def rb():
     global p; v=d[p]; p+=1; return v
@@ -134,21 +155,19 @@ for i in range(sc):
     si=vi()
     for ii in range(vi()):
         an=rref(); rattach(si,an)
-import math, sys
-from PIL import Image, ImageDraw
-base=r"D:\modding\workspace\somethingmaybeuseful\sts2\animations\monsters\ceremonial_beast"
 # 贴图上的判定格：C 个图集像素一格，格里不透明（alpha>ALPHA）的像素占到 FILL 才算实心。
 # 图集 scale 0.32、鹿缩放约 0.39，一格图集像素约 1.2 屏幕像素。
 C=2; ALPHA=64; FILL=0.5
 regions={}; cur=None
-for line in open(base+r"\ceremonial_beast.atlas",encoding="utf8"):
+for line in atlas_path.read_text(encoding="utf8").splitlines():
     line=line.rstrip("\n")
     if not line.strip(): continue
     if ":" not in line:
         cur=line.strip(); regions[cur]={}
     elif cur:
         k,v=line.split(":",1); regions[cur][k.strip()]=[s.strip() for s in v.split(",")]
-img=Image.open(base+r"\ceremonial_beast.png").convert("RGBA")
+with Image.open(image_path) as source_image:
+    img = source_image.convert("RGBA")
 PW,PH=img.size
 alpha=img.getchannel("A").load()
 GW=(PW+C-1)//C; GH=(PH+C-1)//C
@@ -291,7 +310,9 @@ for i0,i1,i2 in src:
     dr.polygon([((sv[i][0]+ox)*S,(sv[i][1]+oy)*S) for i in (i0,i1,i2)],outline=(190,190,190))
 for k in range(0,len(ptris),3):
     dr.polygon([((pp[i][0]+ox)*S,(pp[i][1]+oy)*S) for i in ptris[k:k+3]],fill=(230,40,90))
-if len(sys.argv)>1: im.save(sys.argv[1]); print("preview",sys.argv[1])
+if args.preview:
+    im.save(args.preview)
+    print("preview", args.preview)
 # emit C#
 starts=[0]; ib=[]; xyw=[]
 for inf in verts:
@@ -315,5 +336,5 @@ cs.append("    /// <summary>判定块顶点所在的源三角形。</summary>\n 
 cs.append("    /// <summary>判定块顶点在源三角形里的重心坐标 (b1, b2)，b0 = 1 - b1 - b2。</summary>\n    internal static readonly float[] PieceBary =\n    [\n"+chunk([fl(v,"%.4f") for k in pv for v in (k[1],k[2])],24)+"\n    ];\n")
 cs.append("    /// <summary>判定三角形，三个一组，指向判定块顶点。</summary>\n    internal static readonly int[] Triangles =\n    [\n"+chunk([str(v) for v in ptris],36)+"\n    ];\n}\n")
 out="\n".join(cs)
-open(r"D:\modding\workspace\BBT_STR\Combat\Patterns\DanmakuCeremonialBeastHitShape.cs","w",encoding="utf8",newline="\n").write(out)
-print("written", len(out))
+args.output.write_text(out, encoding="utf8", newline="\n")
+print("written", args.output, len(out))

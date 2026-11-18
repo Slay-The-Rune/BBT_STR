@@ -1,50 +1,56 @@
-﻿using System.Threading.Tasks;
+﻿using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-/// <summary>多人弹幕碰撞 Resolve：全员幂等消弹 / 判伤。</summary>
-internal sealed class DanmakuBulletResolveGameAction : GameAction
+internal sealed class DanmakuBulletResolveGameAction(Player owner, DanmakuBulletResolveNetAction hit) : GameAction
 {
-    private readonly Player _owner;
+    private readonly ICombatState? _combat = owner.Creature.CombatState;
+    private DanmakuBulletNetworkState? _tracked;
 
-    private readonly uint _spawnIndex;
+    public override ulong OwnerId => owner.NetId;
+    public override GameActionType ActionType => GameActionType.Combat;
+    public override INetAction ToNetAction() => hit;
 
-    private readonly ulong _hitterNetId;
+    private bool IsCurrent => _combat != null
+        && CombatManager.Instance is { IsInProgress: true } manager
+        && ReferenceEquals(manager.DebugOnlyGetState(), _combat)
+        && RunManager.Instance?.DebugOnlyGetState()?.RunLocation == hit.Bullet.Cast.Location;
 
-    private readonly bool _applyDamage;
-
-    internal uint SpawnIndex => _spawnIndex;
-
-    internal ulong HitterNetId => _hitterNetId;
-
-    internal bool ApplyDamage => _applyDamage;
-
-    internal DanmakuBulletResolveGameAction(Player owner, uint spawnIndex, ulong hitterNetId, bool applyDamage)
+    internal void TrackAccepted()
     {
-        _owner = owner;
-        _spawnIndex = spawnIndex;
-        _hitterNetId = hitterNetId;
-        _applyDamage = applyDamage;
+        if (IsCurrent && _tracked == null)
+        {
+            _tracked = DanmakuBulletNetworkState.For(_combat!);
+            _tracked.Accept(hit.Bullet, hit.SafeConsume);
+        }
     }
 
-    public override ulong OwnerId => _owner.NetId;
-
-    public override GameActionType ActionType => GameActionType.Combat;
-
-    protected override Task ExecuteAction() =>
-        DanmakuBulletResolveAction.ApplyAsync(_spawnIndex, _hitterNetId, _applyDamage);
-
-    public override INetAction ToNetAction() => new DanmakuBulletResolveNetAction
+    protected override async Task ExecuteAction()
     {
-        SpawnIndex = _spawnIndex,
-        HitterNetId = _hitterNetId,
-        ApplyDamage = _applyDamage,
-    };
+        try
+        {
+            if (IsCurrent)
+                await DanmakuBulletResolveAction.ApplyAsync(_combat!, owner, hit);
+        }
+        finally
+        {
+            FinishTracking();
+        }
+    }
 
-    public override string ToString() =>
-        $"DanmakuBulletResolveGameAction(spawn={_spawnIndex}, hitter={_hitterNetId}, dmg={_applyDamage})";
+    protected override void CancelAction() => FinishTracking();
+
+    private void FinishTracking()
+    {
+        if (IsCurrent)
+            DanmakuBulletNetworkState.For(_combat!).ClearRequest(hit.Bullet, hit.Round, owner.NetId);
+
+        _tracked?.Finish(hit.Bullet, hit.SafeConsume);
+        _tracked = null;
+    }
 }

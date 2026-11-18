@@ -55,7 +55,7 @@ internal static class ByrdonisOnlySwoopPatch
     }
 }
 
-/// <summary>暂停菜单「保存并退出」时丢掉本场房间、钥匙和已收的蛋。苔藓房间的补丁会接管原按钮。</summary>
+/// <summary>暂停菜单「保存并退出」时丢掉本场房间、钥匙和已收的蛋。</summary>
 [HarmonyPatch(typeof(NPauseMenu), "OnSaveAndQuitButtonPressed")]
 internal static class ByrdonisSaveAndQuitClearsRoomPatch
 {

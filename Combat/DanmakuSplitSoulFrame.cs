@@ -35,10 +35,12 @@ internal sealed class DanmakuSplitSoulFrame
         parent.AddChild(Node);
     }
 
-    internal void SetRect(Rect2 rect, float borderWidth)
+    internal void SetRect(Rect2 rect, float borderWidth, float rotation = 0f)
     {
         Node.Position = rect.Position;
         Node.Size = rect.Size;
+        Node.PivotOffset = rect.Size * 0.5f;
+        Node.Rotation = rotation;
         _fill.Size = rect.Size;
 
         var width = rect.Size.X;

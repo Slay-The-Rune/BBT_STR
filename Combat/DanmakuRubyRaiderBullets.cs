@@ -1205,6 +1205,7 @@ internal static class DanmakuRubyRaiderBolts
         internal float Graze;
 
         internal MonsterModel? Source;
+        internal DanmakuBulletKey? NetworkKey;
 
         /// <summary>与发射时相同，指向 <c>ruby_raider_bolt.png</c>。</summary>
         internal string TexturePath = "";
@@ -1234,6 +1235,8 @@ internal static class DanmakuRubyRaiderBolts
                 record.Source,
                 record.TexturePath,
                 record.Pierce);
+            if (record.NetworkKey is { } key)
+                bullet.NetworkKey = key with { Restoration = key.Restoration + 1 };
             field.Spawn(bullet, record.Source);
         }
     }
@@ -1264,6 +1267,7 @@ internal static class DanmakuRubyRaiderBolts
                 Damage = bullet.Damage,
                 Graze = bullet.GrazePoints,
                 Source = bullet.DamageSource,
+                NetworkKey = bullet.NetworkKey,
                 TexturePath = DanmakuRubyRaiderBullets.BoltTexture(bullet.TexturePath),
                 Pierce = runtime.Pierce,
             });

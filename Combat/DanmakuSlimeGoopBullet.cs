@@ -229,19 +229,20 @@ internal static class DanmakuSlimeGoopBullet
             var dir = Vector2.FromAngle(spin + i * Mathf.Tau / SplitCount);
             var distance = Mathf.Lerp(48f, 74f, (float)rng.NextDouble());
             var target = DanmakuSlimeAim.ClampInside(bounds, rt.Center + dir * distance, pad);
-            field.Spawn(
-                Create(new DanmakuSlimeShot(
-                    rt.Center,
-                    target,
-                    SplitPieceFlightSeconds,
-                    SplitPieceGravity,
-                    scale,
-                    DanmakuSlimeGoopKind.Status,
-                    0,
-                    SplitNearSoul: false,
-                    rt.AimSoulNetId,
-                    rt.RestSeconds)),
-                parent.DamageSource);
+            var piece = Create(new DanmakuSlimeShot(
+                rt.Center,
+                target,
+                SplitPieceFlightSeconds,
+                SplitPieceGravity,
+                scale,
+                DanmakuSlimeGoopKind.Status,
+                0,
+                SplitNearSoul: false,
+                rt.AimSoulNetId,
+                rt.RestSeconds));
+            if (parent.NetworkKey is { } key)
+                piece.NetworkKey = key with { Child = (byte)(i + 1) };
+            field.Spawn(piece, parent.DamageSource);
         }
 
         DanmakuCombatSounds.PlaySlimeSplat(0.55f, 1.25f);
@@ -267,14 +268,9 @@ internal static class DanmakuSlimeGoopBullet
     internal static bool CanGreenBlock(DanmakuBullet bullet) =>
         bullet.SlimeGoopRuntime is { Landed: false };
 
-    internal static void OnHitPlayer(DanmakuBullet bullet, Creature target)
-    {
-        if (!IsStatus(bullet) || target.IsDead)
-            return;
-
-        TaskHelper.RunSafely(
-            CardPileCmd.AddToCombatAndPreview<Slimed>(target, PileType.Discard, 1, null));
-    }
+    internal static Task ApplySlimedAsync(Creature target) => target.IsDead
+        ? Task.CompletedTask
+        : CardPileCmd.AddToCombatAndPreview<Slimed>(target, PileType.Discard, 1, null);
 
     internal static Control CreateVisual(DanmakuBullet data)
     {

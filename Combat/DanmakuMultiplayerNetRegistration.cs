@@ -26,6 +26,9 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void EnsureHandlersRegistered()
     {
+        if (DanmakuBulletResolveAction.UsesActionQueue)
+            DanmakuBulletResolveAction.EnsureActionHook();
+
         DanmakuSoulPositionSync.EnsureNetHandlerRegistered();
         DanmakuDeathDecisionVoteSync.EnsureNetHandlersRegistered();
         DanmakuTimeStopController.EnsureNetHandlerRegistered();
@@ -36,6 +39,7 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void ClearHandlerBindings()
     {
+        DanmakuBulletResolveAction.ClearQueueBinding();
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();
         DanmakuTimeStopController.ClearNetHandlerBinding();

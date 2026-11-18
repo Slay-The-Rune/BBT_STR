@@ -1,13 +1,18 @@
+using System.Text.Json;
 using System.Threading.Tasks;
 using BBT_STR.Events;
+using Godot;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
+using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using MegaCrit.Sts2.Core.Odds;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -57,16 +62,61 @@ internal static class MossEggTreeEventSwapPatch
 [HarmonyPatch(typeof(NPauseMenu), "OnSaveAndQuitButtonPressed")]
 internal static class MossRoomSaveAndQuitPatch
 {
-    private static bool Prefix(NPauseMenu __instance, NButton _)
+    private static bool _saveInProgress;
+
+    private static bool Prefix(NPauseMenu __instance)
     {
-        TaskHelper.RunSafely(SaveAndCloseToMenuAsync(__instance));
+        var state = RunManager.Instance.DebugOnlyGetState();
+        if (state?.CurrentRoom is not EventRoom room || !MossRoomRunState.RequiresMossRoomSave(state, room))
+            return true;
+
+        if (!_saveInProgress)
+        {
+            _saveInProgress = true;
+            TaskHelper.RunSafely(SaveAndCloseToMenuAsync(__instance, state, room));
+        }
         return false;
     }
 
-    private static async Task SaveAndCloseToMenuAsync(NPauseMenu menu)
+    private static async Task SaveAndCloseToMenuAsync(NPauseMenu menu, RunState state, EventRoom room)
     {
-        await MossRoomRunState.TrySaveMossRoomBeforeQuitAsync();
-        await CloseToMenuAsync(menu);
+        try
+        {
+            var saved = await MossRoomRunState.TrySaveMossRoomBeforeQuitAsync(state, room);
+            if (!GodotObject.IsInstanceValid(menu)
+                || NCapstoneContainer.Instance?.CurrentCapstoneScreen is not NCapstoneSubmenuStack stack
+                || !ReferenceEquals(stack.Stack.Peek(), menu)
+                || !ActiveScreenContext.Instance.IsCurrent(stack)
+                || !MossRoomRunState.RequiresMossRoomSave(state, room))
+                return;
+
+            if (saved)
+            {
+                await CloseToMenuAsync(menu);
+            }
+            else if (NModalContainer.Instance is { OpenModal: null } modal)
+            {
+                var popup = CreateSaveFailedPopup();
+                if (popup != null)
+                    modal.Add(popup);
+            }
+        }
+        finally
+        {
+            _saveInProgress = false;
+        }
+    }
+
+    private static NErrorPopup? CreateSaveFailedPopup()
+    {
+        // These strings ship in the DLL even when the installed PCK predates this patch.
+        var language = LocManager.Instance?.Language == "zhs" ? "zhs" : "eng";
+        using var resource = typeof(MossRoomSaveAndQuitPatch).Assembly
+            .GetManifestResourceStream($"BBT_STR/localization/events.{language}.json")!;
+        using var strings = JsonDocument.Parse(resource);
+        var title = strings.RootElement.GetProperty("BBT_STR_EVENT_MOSS_ROOM.save_failed.title").GetString()!;
+        var body = strings.RootElement.GetProperty("BBT_STR_EVENT_MOSS_ROOM.save_failed.body").GetString()!;
+        return NErrorPopup.Create(title, body, showReportBugButton: false);
     }
 
     private static Task CloseToMenuAsync(NPauseMenu menu) =>

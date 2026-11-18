@@ -1,4 +1,3 @@
-using System.Text.Json;
 using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
@@ -19,7 +18,7 @@ internal static class DanmakuArenaHost
 {
     private static DanmakuArena? _arena;
 
-    private static bool _capstoneHooked;
+    private static NCapstoneContainer? _boundCapstone;
 
     private static bool _screenHooked;
 
@@ -130,7 +129,9 @@ internal static class DanmakuArenaHost
         if (_arena.BulletField != null && GodotObject.IsInstanceValid(_arena.BulletField.Node))
             _arena.BulletField.ForceEndSimulation();
 
-        if (!IsOverlayBlocking())
+        var blocking = IsOverlayBlocking();
+        _arena.SplitSouls?.SetOverlayBlocked(blocking);
+        if (!blocking)
         {
             if (prepareFrameAppear)
                 _arena.PrepareFrameAppearVisualState();
@@ -145,20 +146,8 @@ internal static class DanmakuArenaHost
         else
         {
             _hiddenForOverlay = true;
-            DanmakuBackgroundDarkener.Hide(immediate: true);
+            ApplyArenaVisible(false);
         }
-
-        // #region agent log
-        AgentDebugLog("DanmakuArenaHost.Show", "arena show", "A", new
-        {
-            runId = "post-fix",
-            nodeVisible = _arena.Node.Visible,
-            wantedVisible = _arenaWantedVisible,
-            blocking = IsOverlayBlocking(),
-            mapOpen = NMapScreen.Instance?.IsOpen == true,
-            capstoneInUse = NCapstoneContainer.Instance?.InUse == true,
-        });
-        // #endregion
     }
 
     internal static async Task ShowWithSoulAppearAsync()
@@ -401,6 +390,7 @@ internal static class DanmakuArenaHost
 
     internal static void Detach()
     {
+        BindCapstone(null);
         DanmakuBackgroundDarkener.Detach();
         if (_arena == null)
             return;
@@ -523,21 +513,20 @@ internal static class DanmakuArenaHost
 
     private static void EnsureOverlayHooks()
     {
-        EnsureCapstoneHook();
+        BindCapstone(NCapstoneContainer.Instance);
         EnsureScreenContextHook();
     }
 
-    private static void EnsureCapstoneHook()
+    private static void BindCapstone(NCapstoneContainer? capstone)
     {
-        if (_capstoneHooked)
+        if (ReferenceEquals(_boundCapstone, capstone))
             return;
 
-        var capstone = NCapstoneContainer.Instance;
-        if (capstone == null)
-            return;
-
-        capstone.Changed += OnCapstoneChanged;
-        _capstoneHooked = true;
+        if (GodotObject.IsInstanceValid(_boundCapstone))
+            _boundCapstone!.Changed -= OnCapstoneChanged;
+        _boundCapstone = capstone;
+        if (capstone != null)
+            capstone.Changed += OnCapstoneChanged;
     }
 
     private static void EnsureScreenContextHook()
@@ -549,29 +538,23 @@ internal static class DanmakuArenaHost
         _screenHooked = true;
     }
 
-    private static bool IsOverlayBlocking() =>
+    internal static bool IsOverlayBlocking() =>
         NCapstoneContainer.Instance?.InUse == true
         || NMapScreen.Instance?.IsOpen == true;
 
-    private static void SyncOverlayVisibility(string source)
+    private static void SyncOverlayVisibility()
     {
         if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
             return;
 
         var blocking = IsOverlayBlocking();
-        string branch;
-
+        _arena.SplitSouls?.SetOverlayBlocked(blocking);
         if (blocking)
         {
             if (_arenaWantedVisible && (_arena.Node.Visible || !_hiddenForOverlay))
             {
                 ApplyArenaVisible(false);
                 _hiddenForOverlay = true;
-                branch = "hide";
-            }
-            else
-            {
-                branch = "noop_blocked";
             }
         }
         else if (_hiddenForOverlay && _arenaWantedVisible)
@@ -580,33 +563,12 @@ internal static class DanmakuArenaHost
             ApplyArenaVisible(true);
             _arena.SetSoulsInputEnabled(true);
             _hiddenForOverlay = false;
-            branch = "restore";
         }
-        else
-        {
-            branch = "noop";
-        }
-
-        // #region agent log
-        AgentDebugLog("DanmakuArenaHost.SyncOverlayVisibility", "arena overlay sync", "A", new
-        {
-            runId = "post-fix",
-            source,
-            branch,
-            blocking,
-            mapOpen = NMapScreen.Instance?.IsOpen == true,
-            capstoneInUse = NCapstoneContainer.Instance?.InUse == true,
-            current = ActiveScreenContext.Instance.GetCurrentScreen()?.GetType().Name,
-            nodeVisible = _arena.Node.Visible,
-            wantedVisible = _arenaWantedVisible,
-            hiddenForOverlay = _hiddenForOverlay,
-        });
-        // #endregion
     }
 
-    private static void OnActiveScreenUpdated() => SyncOverlayVisibility("activeScreen");
+    private static void OnActiveScreenUpdated() => SyncOverlayVisibility();
 
-    private static void OnCapstoneChanged() => SyncOverlayVisibility("capstone");
+    private static void OnCapstoneChanged() => SyncOverlayVisibility();
 
     private static void ApplyArenaVisible(bool visible)
     {
@@ -637,27 +599,4 @@ internal static class DanmakuArenaHost
         DanmakuCombatPerformance.Reset();
         Detach();
     }
-
-    // #region agent log
-    private static void AgentDebugLog(string location, string message, string hypothesisId, object data)
-    {
-        try
-        {
-            var payload = new Dictionary<string, object?>
-            {
-                ["sessionId"] = "5e587f",
-                ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                ["location"] = location,
-                ["message"] = message,
-                ["hypothesisId"] = hypothesisId,
-                ["data"] = data,
-            };
-            File.AppendAllText(@"D:\modding\debug-5e587f.log", JsonSerializer.Serialize(payload) + "\n");
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-    // #endregion
 }

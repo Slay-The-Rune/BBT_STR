@@ -43,6 +43,8 @@ internal static class StrAchievementToastHost
         };
         _layer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         layer.AddChildSafely(_layer);
+        if (_phase == ToastPhase.Idle)
+            ShowNext();
     }
 
     internal static void Enqueue(StrAchievementDef def)

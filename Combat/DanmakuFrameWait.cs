@@ -29,6 +29,9 @@ internal static class DanmakuFrameWait
         return dt > MaxDeltaSeconds ? MaxDeltaSeconds : dt;
     }
 
+    internal static async Task<float> NextClampedProcessDeltaAsync() =>
+        Math.Min(await WaitOneProcessFrameAsync(), MaxDeltaSeconds);
+
     internal static async Task WaitSecondsAsync(float seconds)
     {
         if (seconds <= 0f)
