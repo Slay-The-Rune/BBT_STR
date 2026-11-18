@@ -63,7 +63,8 @@ internal static class DanmakuSoulColorOverride
     internal static void OnDanmakuPhaseEntering()
     {
         if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out var difficulty)
-            && patternId == DanmakuFogmogChargePattern.PatternId && difficulty == 0)
+            && (patternId == DanmakuSplitSoulTestPattern.PatternId
+                || (patternId == DanmakuFogmogChargePattern.PatternId && difficulty == 0)))
         {
             _active = DanmakuSoulColor.Red;
             return;
