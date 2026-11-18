@@ -64,6 +64,8 @@ internal sealed class DanmakuSoul
 
     internal Control Node { get; }
 
+    internal DanmakuSoul? RightHalf { get; private set; }
+
     private Rect2 _playableBounds;
 
     private Vector2? _circlePlayableCenter;
@@ -587,7 +589,9 @@ internal sealed class DanmakuSoul
     /// （含黑描边，随缩放和旋转），贴边时外缘停在可玩区内侧。
     /// </summary>
     internal Rect2 GetPlayableClampBoundsInNode() =>
-        DanmakuBlueSoulGameplay.IsActive ? GetMovementBoundsInNode() : GetVisibleHeartBoundsInNode();
+        !_horizontalHalf.HasValue && DanmakuBlueSoulGameplay.IsActive
+            ? GetMovementBoundsInNode()
+            : GetVisibleHeartBoundsInNode();
 
     /// <summary>夹紧包围的世界坐标。蓝魂是蔚蓝碰撞盒，其余颜色是整颗心。</summary>
     internal Rect2 GetPlayableClampWorldRect()
@@ -753,6 +757,7 @@ internal sealed class DanmakuSoul
     internal void SetDanmakuParticipation(bool participates)
     {
         _participatesInDanmaku = participates;
+        RightHalf?.SetDanmakuParticipation(participates);
 
         if (!participates)
             _grazeAppear.Reset();
@@ -763,6 +768,7 @@ internal sealed class DanmakuSoul
     internal void SetNetworkDisplayEnabled(bool enabled)
     {
         _networkDisplayEnabled = enabled;
+        RightHalf?.SetNetworkDisplayEnabled(enabled);
 
         if (!enabled)
             _hasNetworkTarget = false;
@@ -795,6 +801,7 @@ internal sealed class DanmakuSoul
             Node.Position = _networkDisplayPosition;
         }
 
+        RightHalf?.TickRemoteFrame(delta);
         TickInvulnerabilityFlash(Time.GetTicksMsec());
     }
 
@@ -883,6 +890,19 @@ internal sealed class DanmakuSoul
 
         _wholeSoulTexture = texture;
         ApplyHorizontalHalfTexture();
+        RightHalf?.ApplyExternalSoulTexture(texture);
+    }
+
+    internal void SetRightHalf(DanmakuSoul? right)
+    {
+        RightHalf = right;
+        if (right == null)
+            return;
+
+        right._boundPlayerNetId = _boundPlayerNetId;
+        right.SetDanmakuParticipation(ParticipatesInDanmaku);
+        right.SetSoulVisible(Node.Visible);
+        right.Node.Modulate = Node.Modulate;
     }
 
     /// <summary>沿中线裁成左 / 右半颗心；null 恢复整颗。半魂伤害判定宽度也减半。</summary>
@@ -1009,7 +1029,7 @@ internal sealed class DanmakuSoul
     internal Rect2 GetHitbox()
     {
         Rect2 local;
-        if (DanmakuBlueSoulGameplay.IsActive || _physicsDucking)
+        if (!_horizontalHalf.HasValue && (DanmakuBlueSoulGameplay.IsActive || _physicsDucking))
             local = GetHurtboxInNode();
         else
         {
@@ -1055,6 +1075,7 @@ internal sealed class DanmakuSoul
         {
             ApplySoulModulate(Time.GetTicksMsec());
             _grazeAppear.Reset();
+            RightHalf?.GrazeAppear.Reset();
         }
     }
 
@@ -1064,6 +1085,7 @@ internal sealed class DanmakuSoul
             return;
 
         Node.Visible = visible;
+        RightHalf?.SetSoulVisible(visible);
     }
 
     internal bool IsScriptHidden => _scriptHidden;
@@ -1386,7 +1408,9 @@ internal sealed class DanmakuSoul
         TickInvulnerabilityFlash(now);
         if (!DanmakuTimeStopController.IsActive)
         {
-            if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
+            if (RightHalf != null)
+                TickMovement(delta);
+            else if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
             {
                 // 拳头僵直期间不吃方向键。
             }
@@ -1411,6 +1435,11 @@ internal sealed class DanmakuSoul
         TickDuckVisual(delta);
         RecordCenterHistory(now);
         _grazeAppear.TickFade(delta);
+        if (RightHalf is { } right)
+        {
+            right.RecordCenterHistory(now);
+            right.GrazeAppear.TickFade(delta);
+        }
         DanmakuYellowSoulGameplay.Tick(this, delta);
         TryDebugSimulateBulletHit();
     }
@@ -1443,6 +1472,8 @@ internal sealed class DanmakuSoul
             baseColor = Colors.White;
 
         Node.Modulate = baseColor with { A = _scriptHidden ? 0f : baseColor.A * _displayOpacity };
+        if (RightHalf is { } right && GodotObject.IsInstanceValid(right.Node))
+            right.Node.Modulate = Node.Modulate;
     }
 
     private void TryDebugSimulateBulletHit()
@@ -1486,6 +1517,15 @@ internal sealed class DanmakuSoul
 
     private void TickMovement(double delta)
     {
+        if (RightHalf is { } right)
+        {
+            var axes = ReadMoveDirection();
+            var step = GetCurrentMoveSpeedPxPerSec() * (float)delta;
+            TranslateBy(Vector2.Right * axes.X * step);
+            right.TranslateBy(Vector2.Down * axes.Y * step);
+            return;
+        }
+
         if (DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta))
             return;
 

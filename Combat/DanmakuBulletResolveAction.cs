@@ -282,7 +282,7 @@ internal static class DanmakuBulletResolveAction
                 attacker,
                 damage,
                 trustNetworkApplyDamage: UsesActionQueue);
-            if (hit && bullet?.TypeId == DanmakuKnightToothBullet.TypeId)
+            if (hit && field?.GivesWoundOnHit(spawnIndex) == true)
                 DanmakuKnightToothBullet.GiveWoundOnHit(creature);
 
             #region agent log

@@ -62,6 +62,12 @@ internal static class DanmakuSoulColorOverride
     /// <summary>弹幕阶段开始：将 pending 移交为本次阶段生效颜色。</summary>
     internal static void OnDanmakuPhaseEntering()
     {
+        if (DanmakuArenaHost.Arena?.SplitSouls?.PersistsBetweenRounds == true)
+        {
+            _active = DanmakuSoulColor.Red;
+            return;
+        }
+
         if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out var difficulty)
             && (patternId == DanmakuSplitSoulTestPattern.PatternId
                 || (patternId == DanmakuFogmogChargePattern.PatternId && difficulty == 0)))

@@ -128,7 +128,7 @@ internal sealed partial class DanmakuArena
 
     internal DanmakuBulletField BulletField => _bulletField;
 
-    internal DanmakuVantomDeathMerge? VantomDeathMerge { get; set; }
+    internal DanmakuSplitSoulSession? SplitSouls { get; set; }
 
     /// <summary>
     /// 弹幕逻辑坐标系：原点在可玩区左上，尺寸同 <see cref="Interior"/>。
@@ -286,11 +286,7 @@ internal sealed partial class DanmakuArena
             if (aliveNetIds.Contains(netId))
                 continue;
 
-            var removed = _souls[netId];
-            _souls.Remove(netId);
-            removed.SetInputEnabled(false);
-            if (GodotObject.IsInstanceValid(removed.Node))
-                removed.Node.QueueFree();
+            RemoveSoul(netId);
         }
     }
 
@@ -306,6 +302,7 @@ internal sealed partial class DanmakuArena
         if (!_souls.Remove(playerNetId, out var soul))
             return;
 
+        SplitSouls?.RemovePlayer(soul);
         _bulletField?.DetachSoulIfMatches(soul);
 
         if (!GodotObject.IsInstanceValid(soul.Node))

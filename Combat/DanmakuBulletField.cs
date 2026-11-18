@@ -39,6 +39,7 @@ internal sealed class DanmakuBulletField
     private readonly Dictionary<uint, int> _pendingInvulnConsumeBySpawnIndex = [];
 
     private readonly Dictionary<uint, int> _damageBySpawnIndex = [];
+    private readonly HashSet<uint> _woundOnHitIndices = [];
 
     private readonly HashSet<(uint SpawnIndex, ulong PlayerNetId)> _resolvedHits = [];
 
@@ -124,6 +125,7 @@ internal sealed class DanmakuBulletField
         {
             _nextSpawnIndex = 0;
             _damageBySpawnIndex.Clear();
+            _woundOnHitIndices.Clear();
             _resolvedHits.Clear();
             _pendingResolves.Clear();
             _pendingInvulnConsumeBySpawnIndex.Clear();
@@ -179,6 +181,7 @@ internal sealed class DanmakuBulletField
         _pendingResolves.Clear();
         _pendingInvulnConsumeBySpawnIndex.Clear();
         _damageBySpawnIndex.Clear();
+        _woundOnHitIndices.Clear();
         _resolvedHits.Clear();
         _grazeTargets.Clear();
 
@@ -227,6 +230,8 @@ internal sealed class DanmakuBulletField
         bullet.DamageSource ??= damageSource ?? _attacker;
         bullet.SpawnIndex = _nextSpawnIndex++;
         _damageBySpawnIndex[bullet.SpawnIndex] = bullet.Damage;
+        if (bullet.TypeId == DanmakuKnightToothBullet.TypeId)
+            _woundOnHitIndices.Add(bullet.SpawnIndex);
         var bulletNode = DanmakuBulletVisual.Create(bullet);
         Node.AddChildSafely(bulletNode);
         _entries.Add((bullet, bulletNode));
@@ -246,6 +251,8 @@ internal sealed class DanmakuBulletField
 
     internal bool TryGetDamageBySpawnIndex(uint spawnIndex, out int damage) =>
         _damageBySpawnIndex.TryGetValue(spawnIndex, out damage);
+
+    internal bool GivesWoundOnHit(uint spawnIndex) => _woundOnHitIndices.Contains(spawnIndex);
 
     internal bool HasResolvedHit(uint spawnIndex, ulong playerNetId) =>
         _resolvedHits.Contains((spawnIndex, playerNetId));
@@ -711,7 +718,8 @@ internal sealed class DanmakuBulletField
         if (creature == null)
             return;
 
-        var soulHitbox = SoulRectInField();
+        var soulHitbox = SoulRectInField(_soul);
+        var rightHitbox = RightSoulRectInField();
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
@@ -725,40 +733,8 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanDealDamage(data))
                 continue;
 
-            if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
-            {
-                if (!DanmakuRotatingSlashBeamBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId)
-            {
-                if (!DanmakuMaggotSurgeBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
-            {
-                if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuSlimeTwigBullet.TypeId)
-            {
-                if (!DanmakuSlimeTwigBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
-            {
-                if (!DanmakuSlitheringStranglerBullets.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuInkletBallBullet.TypeId && DanmakuInkletRain.UsesPreciseHit(data))
-            {
-                if (!DanmakuInkletRain.Touches(data, soulHitbox))
-                    continue;
-            }
-            else if (!DanmakuBulletCollision.Intersects(data, soulHitbox))
-            {
+            if (!TouchesSoul(data, soulHitbox) && !(rightHitbox is Rect2 right && TouchesSoul(data, right)))
                 continue;
-            }
 
             var attacker = data.DamageSource ?? _attacker;
             if (attacker == null)
@@ -770,6 +746,17 @@ internal sealed class DanmakuBulletField
                 RemoveAt(i, bulletNode);
         }
     }
+
+    private static bool TouchesSoul(DanmakuBullet data, Rect2 hitbox) => data.TypeId switch
+    {
+        DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesSoul(data, hitbox),
+        DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, hitbox),
+        DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, hitbox),
+        DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesSoul(data, hitbox),
+        DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesSoul(data, hitbox),
+        DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, hitbox),
+        _ => DanmakuBulletCollision.Intersects(data, hitbox),
+    };
 
     private void TickShrinkContacts()
     {
@@ -833,42 +820,39 @@ internal sealed class DanmakuBulletField
         if (DanmakuInvulnerability.IsInvulnerable(netId, Time.GetTicksMsec()))
         {
             _soul.GrazeAppear.NotifyGrazing(false);
+            _soul.RightHalf?.GrazeAppear.NotifyGrazing(false);
             return;
         }
 
         var maskHitbox = DanmakuGraze.GetMaskHitbox(SoulRectInField());
+        var rightMask = RightSoulRectInField() is Rect2 rightHitbox
+            ? DanmakuGraze.GetMaskHitbox(rightHitbox)
+            : (Rect2?)null;
         var isGrazing = false;
+        var rightGrazing = false;
         var totalAwarded = 0f;
         var anyFirstGraze = false;
+        var rightFirstGraze = false;
 
         foreach (var (data, _) in _entries)
         {
             if (!DanmakuBulletParticipation.CanGraze(data))
                 continue;
 
-            var intersects = data.TypeId switch
-            {
-                DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, maskHitbox),
-                DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
-                DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
-                DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
-                DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesGraze(data, maskHitbox),
-                DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, maskHitbox),
-                DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.TouchesGraze(data, maskHitbox),
-                DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
-                _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
-            };
-
-            if (!intersects)
+            var touchesLeft = TouchesGraze(data, maskHitbox);
+            var touchesRight = rightMask is Rect2 mask && TouchesGraze(data, mask);
+            if (!touchesLeft && !touchesRight)
                 continue;
 
-            isGrazing = true;
+            isGrazing |= touchesLeft;
+            rightGrazing |= touchesRight;
 
             if (!data.HasEnteredGrazeMask)
             {
                 data.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(data.GrazePoints);
-                anyFirstGraze = true;
+                anyFirstGraze |= touchesLeft;
+                rightFirstGraze |= touchesRight;
                 DanmakuCombatSounds.PlayGraze();
             }
             else
@@ -910,7 +894,30 @@ internal sealed class DanmakuBulletField
 
         if (anyFirstGraze)
             _soul.GrazeAppear.NotifyFirstGrazeReward();
+
+        if (_soul.RightHalf is { } right)
+        {
+            right.GrazeAppear.NotifyGrazing(rightGrazing);
+            if (rightFirstGraze)
+                right.GrazeAppear.NotifyFirstGrazeReward();
+        }
     }
+
+    private static bool TouchesGraze(DanmakuBullet data, Rect2 mask) => data.TypeId switch
+    {
+        DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, mask),
+        DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, mask),
+        DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, mask),
+        DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, mask),
+        DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesGraze(data, mask),
+        DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, mask),
+        DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.TouchesGraze(data, mask),
+        DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, mask),
+        _ => DanmakuBulletCollision.Intersects(data, mask),
+    };
+
+    private Rect2? RightSoulRectInField() =>
+        _soul?.RightHalf is { } right && CanSoulParticipate(right) ? SoulRectInField(right) : null;
 
     /// <summary>
     /// Soul hitbox in bullet-field space. Same numbers as <see cref="DanmakuSoul.GetHitbox"/>
@@ -918,10 +925,12 @@ internal sealed class DanmakuBulletField
     /// can sit on another host; mapping through the canvas keeps graze and hits on the heart
     /// when FakeCam flips and the wide arena comes back.
     /// </summary>
-    private Rect2 SoulRectInField()
+    private Rect2 SoulRectInField() => SoulRectInField(_soul!);
+
+    private Rect2 SoulRectInField(DanmakuSoul soul)
     {
-        var local = _soul!.GetHitbox();
-        var soulParent = _soul.Node.GetParent() as CanvasItem;
+        var local = soul.GetHitbox();
+        var soulParent = soul.Node.GetParent() as CanvasItem;
         if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))
             return local;
 
