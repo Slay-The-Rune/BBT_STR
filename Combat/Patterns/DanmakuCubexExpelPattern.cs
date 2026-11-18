@@ -3,6 +3,8 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -52,7 +54,7 @@ internal static class DanmakuCubexExpelPattern
 
     private readonly record struct ShotCadence(float TrackSeconds, float HoldSeconds);
 
-    private static ShotCadence[] BuildCadences(bool mixCadence)
+    private static ShotCadence[] BuildCadences(MonsterModel enemy, bool mixCadence)
     {
         if (!mixCadence)
         {
@@ -62,8 +64,15 @@ internal static class DanmakuCubexExpelPattern
 
         var tracks = new[] { TrackFastSeconds, TrackSlowSeconds, TrackFastSeconds, TrackSlowSeconds, TrackFastSeconds };
         var holds = new[] { HoldSlowSeconds, HoldFastSeconds, HoldSlowSeconds, HoldFastSeconds, HoldSlowSeconds };
-        Shuffle(tracks);
-        Shuffle(holds);
+        var run = RunManager.Instance?.DebugOnlyGetState();
+        var seed = unchecked((run?.Rng.Seed ?? 0UL)
+            + (ulong)(run?.TotalFloor ?? 0) * 7919UL
+            + (ulong)enemy.CombatState.RoundNumber * 104729UL
+            + (enemy.Creature.CombatId ?? 0u)
+            + (DanmakuBulletNetworkState.PatternEmission?.Sequence ?? 0u) * 65537UL);
+        var rng = new Rng(seed, "bbt_str_cubex_expel_cadence");
+        Shuffle(tracks, rng);
+        Shuffle(holds, rng);
 
         var cadences = new ShotCadence[ShotCount];
         for (var i = 0; i < ShotCount; i++)
@@ -72,11 +81,11 @@ internal static class DanmakuCubexExpelPattern
         return cadences;
     }
 
-    private static void Shuffle(float[] values)
+    private static void Shuffle(float[] values, Rng rng)
     {
         for (var i = values.Length - 1; i > 0; i--)
         {
-            var j = Random.Shared.Next(i + 1);
+            var j = rng.NextInt(i + 1);
             (values[i], values[j]) = (values[j], values[i]);
         }
     }
@@ -111,7 +120,7 @@ internal static class DanmakuCubexExpelPattern
             var restField = new Vector2(bounds.End.X + RightOutsideMarginFieldPx, bounds.GetCenter().Y);
             await SlideLaserToFieldAsync(mover!, laserBone!, restField, ApproachSeconds);
 
-            var cadences = BuildCadences(mixCadence);
+            var cadences = BuildCadences(enemy, mixCadence);
             for (var shot = 0; shot < ShotCount; shot++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -155,7 +164,8 @@ internal static class DanmakuCubexExpelPattern
                     keepX,
                     offset,
                     holdPos,
-                    damagePerBullet);
+                    damagePerBullet,
+                    (uint)shot);
             }
         }
         finally
@@ -290,7 +300,8 @@ internal static class DanmakuCubexExpelPattern
         float keepX,
         Vector2 offset,
         Vector2 holdPos,
-        int damagePerBullet)
+        int damagePerBullet,
+        uint shot)
     {
         DanmakuCubexLaserBullet.HoldLaserExtended = true;
         DanmakuCubexLaserBullet.FlattenLaser(laserBone, pinTargetingBone: false);
@@ -304,7 +315,8 @@ internal static class DanmakuCubexExpelPattern
             return;
         }
 
-        var bullet = field.Spawn(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet), enemy);
+        var bullet = field.SpawnAt(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet),
+            enemy, "cubex.expel.beam", shot);
 
         try
         {

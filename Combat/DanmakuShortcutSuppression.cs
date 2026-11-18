@@ -9,11 +9,9 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuShortcutSuppression
 {
-    private static int _depth;
+    private static WeakReference<ICombatState>? _holdCombat;
 
     private static ulong _holdUntilMsec;
-
-    private const float EdgeHoldSeconds = 0.5f;
 
     private static readonly StringName[] BlockedActions =
     [
@@ -27,10 +25,16 @@ internal static class DanmakuShortcutSuppression
         MegaInput.viewDeckAndTabLeft,
     ];
 
-    internal static IDisposable Begin() => new Scope();
-
     internal static void HoldFor(float seconds)
     {
+        if (CombatManager.Instance?.DebugOnlyGetState() is not { } combat)
+            return;
+
+        if (!HoldsFor(combat))
+        {
+            _holdCombat = new(combat);
+            _holdUntilMsec = 0;
+        }
         var until = Time.GetTicksMsec() + (ulong)(Math.Max(0f, seconds) * 1000d);
         if (until > _holdUntilMsec)
             _holdUntilMsec = until;
@@ -38,12 +42,16 @@ internal static class DanmakuShortcutSuppression
 
     internal static bool ShouldSuppress()
     {
-        if (CombatManager.Instance?.IsInProgress != true)
+        if (CombatManager.Instance is not { IsInProgress: true } manager)
             return false;
 
         // 招式交回去以后框里还可能留着弹，框没收完之前方向键仍归灵魂。
-        return _depth > 0 || Time.GetTicksMsec() < _holdUntilMsec || !DanmakuPhase.IsSettled;
+        return (Time.GetTicksMsec() < _holdUntilMsec && HoldsFor(manager.DebugOnlyGetState()))
+            || !DanmakuPhase.IsSettled;
     }
+
+    private static bool HoldsFor(ICombatState? combat) =>
+        _holdCombat?.TryGetTarget(out var held) == true && ReferenceEquals(held, combat);
 
     internal static bool IsSoulMovementKey(Key key) =>
         key is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right
@@ -60,15 +68,4 @@ internal static class DanmakuShortcutSuppression
         return false;
     }
 
-    private sealed class Scope : IDisposable
-    {
-        public Scope() => _depth++;
-
-        public void Dispose()
-        {
-            _depth = Math.Max(0, _depth - 1);
-            if (_depth == 0)
-                HoldFor(EdgeHoldSeconds);
-        }
-    }
 }

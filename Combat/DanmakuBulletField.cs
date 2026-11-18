@@ -145,8 +145,6 @@ internal sealed class DanmakuBulletField
 
     internal void PauseSimulation() => _simulationPaused = true;
 
-    internal void ResumeSimulation() => _simulationPaused = false;
-
     internal void EndSimulation()
     {
         if (_simulationLeaseCount <= 0)
@@ -212,7 +210,14 @@ internal sealed class DanmakuBulletField
 
     internal DanmakuBullet? Spawn(
         DanmakuBullet bullet, MonsterModel? damageSource = null,
-        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        SpawnCore(bullet, damageSource, file, line, null);
+
+    internal DanmakuBullet? SpawnAt(DanmakuBullet bullet, MonsterModel source, string site, uint ordinal) =>
+        SpawnCore(bullet, source, "", 0, (site, ordinal));
+
+    private DanmakuBullet? SpawnCore(
+        DanmakuBullet bullet, MonsterModel? damageSource, string file, int line, (string Site, uint Ordinal)? planned)
     {
         if (!_simulationActive || !GodotObject.IsInstanceValid(Node))
             return null;
@@ -225,7 +230,9 @@ internal sealed class DanmakuBulletField
             var network = DanmakuBulletNetworkState.For(combat);
             network.RememberSource(source);
             emission ??= _fallbackEmissions.GetValueOrDefault(source);
-            bullet.NetworkKey ??= emission?.Next(file, line, bullet);
+            bullet.NetworkKey ??= planned is { } emissionPoint
+                ? emission?.At(emissionPoint.Site, emissionPoint.Ordinal, bullet)
+                : emission?.Next(file, line, bullet);
             if (bullet.NetworkKey is { } key && network.IsConsumed(key))
                 bullet.Consumed = true;
         }
@@ -267,6 +274,7 @@ internal sealed class DanmakuBulletField
 
         if (!_simulationActive
             || _simulationPaused
+            || DanmakuTimeStopController.IsActive
             || DanmakuDeathPresentationGate.IsBlocking
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
             return;

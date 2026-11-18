@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+    <ItemGroup>
+        <Compile Include="../../Combat/DanmakuEnemyTurns.cs" />
+        <Compile Include="../../Combat/DanmakuNetworkPhase.cs" />
+        <Compile Include="../../Combat/DanmakuParallelEnemyTurn.cs" />
+        <Compile Include="../../Combat/DanmakuPhase.cs" />
+        <Compile Include="../../Combat/DanmakuShrinkFractionSync.cs" />
+        <Compile Include="../../Combat/DanmakuShrinkReportMessage.cs" />
+        <Compile Include="../../Compatibility/EnemyTurnApi.cs" />
+    </ItemGroup>
+</Project>

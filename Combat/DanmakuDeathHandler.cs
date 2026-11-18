@@ -64,6 +64,7 @@ internal static class DanmakuDeathHandler
         DanmakuSoulDeathAnimation.PresentationMode mode)
     {
         var combatState = CombatManager.Instance?.DebugOnlyGetState();
+        var arena = DanmakuArenaHost.Arena;
         DanmakuSoul? ephemeralSoul = null;
         try
         {
@@ -72,7 +73,7 @@ internal static class DanmakuDeathHandler
             if (mode == DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen)
                 DanmakuDeathPresentationHost.ShowBlackScreen();
 
-            if (DanmakuArenaHost.Arena?.SplitSouls is { } split
+            if (arena?.SplitSouls is { } split
                 && split.TryGetPlayerHalves(playerNetId, out var left, out var right))
             {
                 split.HidePlayerFrames(playerNetId);
@@ -100,7 +101,9 @@ internal static class DanmakuDeathHandler
 
             // 碎裂结束后从 arena 字典移除并释放，避免 HideBlackScreen 清层后
             // DanmakuSoulVisibility 仍对已销毁 Control 调 SetVisible。
-            RemoveDeadSoul(playerNetId);
+            if (arena != null && ReferenceEquals(combatState, CombatManager.Instance?.DebugOnlyGetState())
+                && DanmakuArenaHost.IsAttachedArena(arena))
+                arena.RemoveSoul(playerNetId);
 
             if (mode == DanmakuSoulDeathAnimation.PresentationMode.FragmentOnly
                 || !IsAwaitingAllDeathDecision
@@ -286,9 +289,6 @@ internal static class DanmakuDeathHandler
             ? DanmakuSoulDeathAnimation.PresentationMode.FragmentOnly
             : DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen;
     }
-
-    private static void RemoveDeadSoul(ulong playerNetId) =>
-        DanmakuArenaHost.Arena?.RemoveSoul(playerNetId);
 
     private static void OnCombatEnded(CombatRoom room)
     {

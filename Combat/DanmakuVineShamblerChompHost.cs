@@ -282,7 +282,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
         KeptForExit = true;
         SettleFrameColors();
         ReleasePolygonClamp();
-        DanmakuArenaHost.RunAfterFrameHidden(FinishAfterExit);
+        _arena.FrameHidden += FinishAfterExit;
     }
 
     internal void Pump(float delta) => Tick(delta);
@@ -336,6 +336,7 @@ internal sealed class DanmakuVineShamblerChompHost : IDisposable
             return;
 
         _disposed = true;
+        _arena.FrameHidden -= FinishAfterExit;
         ClearGameplay();
         RestoreChrome();
         FreeVisuals();

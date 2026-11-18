@@ -45,9 +45,21 @@ internal sealed partial class DanmakuArena
         var elapsed = 0f;
         while (elapsed < TransitionStaggerSeconds)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await AwaitTransitionFrameAsync();
             elapsed += delta;
         }
+    }
+
+    private async Task<float> AwaitTransitionFrameAsync()
+    {
+        DanmakuPhase.ThrowIfWorkCancelled();
+        if (!DanmakuArenaHost.IsCurrentArena(this))
+            throw new OperationCanceledException();
+        var delta = await Node.AwaitProcessFrame();
+        DanmakuPhase.ThrowIfWorkCancelled();
+        if (!DanmakuArenaHost.IsCurrentArena(this))
+            throw new OperationCanceledException();
+        return delta;
     }
 
     internal async Task PlayFrameAppearAsync()
@@ -64,6 +76,19 @@ internal sealed partial class DanmakuArena
     private async Task PlayFrameTransitionAsync(bool isAppear)
     {
         _isFrameAnimating = true;
+        try
+        {
+            await AnimateFrameAsync(isAppear);
+        }
+        finally
+        {
+            ClearFrameAfterimages();
+            _isFrameAnimating = false;
+        }
+    }
+
+    private async Task AnimateFrameAsync(bool isAppear)
+    {
         ClearFrameAfterimages();
         _frameAfterimageSpawnCooldown = 0f;
 
@@ -71,7 +96,6 @@ internal sealed partial class DanmakuArena
         if (ghostParent == null)
         {
             ResetFrameVisualState();
-            _isFrameAnimating = false;
             return;
         }
 
@@ -81,7 +105,7 @@ internal sealed partial class DanmakuArena
         var elapsed = 0f;
         while (elapsed < FrameTransitionDurationSeconds)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await AwaitTransitionFrameAsync();
             elapsed += delta;
             var t = Mathf.Clamp(elapsed / FrameTransitionDurationSeconds, 0f, 1f);
             var eased = isAppear ? EaseOutCubic(t) : EaseInCubic(t);
@@ -116,11 +140,8 @@ internal sealed partial class DanmakuArena
         else
         {
             Node.Visible = false;
-            ClearFrameAfterimages();
             ResetFrameVisualState();
         }
-
-        _isFrameAnimating = false;
     }
 
     private void SpawnFrameAfterimage(Node parent)
@@ -239,7 +260,7 @@ internal sealed partial class DanmakuArena
     {
         while (_frameAfterimages.Count > 0)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await AwaitTransitionFrameAsync();
             TickFrameAfterimages(delta);
         }
     }

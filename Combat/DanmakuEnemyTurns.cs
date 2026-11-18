@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 
 namespace BBT_STR.Combat;
@@ -8,19 +10,27 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuEnemyTurns
 {
-    private static readonly HashSet<Creature> Active = [];
+    private static readonly ConditionalWeakTable<ICombatState, HashSet<Creature>> Active = new();
 
-    internal static void Clear() => Active.Clear();
+    internal static void Enter(ICombatState combat, Creature creature) =>
+        Active.GetOrCreateValue(combat).Add(creature);
 
-    internal static void Enter(Creature creature) => Active.Add(creature);
+    internal static void Leave(ICombatState combat, Creature creature)
+    {
+        if (Active.TryGetValue(combat, out var active))
+            active.Remove(creature);
+    }
 
-    internal static void Leave(Creature creature) => Active.Remove(creature);
-
-    internal static bool InProgress(Creature creature) => Active.Contains(creature);
+    internal static bool InProgress(Creature creature) =>
+        creature.CombatState is { } combat && Active.TryGetValue(combat, out var active)
+        && active.Contains(creature);
 
     internal static bool OthersInProgress(Creature self)
     {
-        foreach (var creature in Active)
+        if (self.CombatState is not { } combat || !Active.TryGetValue(combat, out var active))
+            return false;
+
+        foreach (var creature in active)
         {
             if (!ReferenceEquals(creature, self) && creature.IsAlive)
                 return true;

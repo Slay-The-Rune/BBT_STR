@@ -1,5 +1,7 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
+using BBT_STR.Compatibility;
 using BBT_STR.Events;
 using Godot;
 using HarmonyLib;
@@ -59,10 +61,12 @@ internal static class MossEggTreeEventSwapPatch
     }
 }
 
-[HarmonyPatch(typeof(NPauseMenu), "OnSaveAndQuitButtonPressed")]
+[HarmonyPatch]
 internal static class MossRoomSaveAndQuitPatch
 {
     private static bool _saveInProgress;
+    private static bool Prepare() => PauseMenuApi.SaveAndQuit != null && PauseMenuApi.CloseToMenu != null;
+    private static MethodBase TargetMethod() => PauseMenuApi.SaveAndQuit!;
 
     private static bool Prefix(NPauseMenu __instance)
     {
@@ -92,7 +96,7 @@ internal static class MossRoomSaveAndQuitPatch
 
             if (saved)
             {
-                await CloseToMenuAsync(menu);
+                await PauseMenuApi.CloseToMenuAsync(menu);
             }
             else if (NModalContainer.Instance is { OpenModal: null } modal)
             {
@@ -119,6 +123,4 @@ internal static class MossRoomSaveAndQuitPatch
         return NErrorPopup.Create(title, body, showReportBugButton: false);
     }
 
-    private static Task CloseToMenuAsync(NPauseMenu menu) =>
-        (Task)AccessTools.Method(typeof(NPauseMenu), "CloseToMenu").Invoke(menu, null)!;
 }

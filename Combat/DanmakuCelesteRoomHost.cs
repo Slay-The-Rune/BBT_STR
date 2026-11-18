@@ -20,7 +20,6 @@ internal sealed class DanmakuCelesteRoomHost
 
     private const float VoidSlopPx = 48f;
 
-    private const float SpawnMarginCeleste = 14f;
 
     private float _enterGrace = 0.5f;
 
@@ -643,8 +642,6 @@ internal sealed class DanmakuCelesteRoomHost
                 continue;
 
             var center = soul.GetTrailSampleCenter();
-            var local = center / _scale;
-            var world = _room.Origin + local;
             var outside = center.X < -ExitSlopPx
                           || center.Y < -ExitSlopPx
                           || center.X > _roomW + ExitSlopPx
@@ -652,13 +649,9 @@ internal sealed class DanmakuCelesteRoomHost
             if (!outside || _enterGrace > 0f)
                 continue;
 
-            var map = DanmakuCelesteSession.Map;
-            if (map != null && map.TryFindNeighbor(_room, world, 8f, out var next)
-                && next.Name != DanmakuCelesteSession.PreviousRoom)
+            var world = _room.Origin + center / _scale;
+            if (DanmakuCelesteSession.TryResolveExit(_room, world, out var next, out var nextLocal))
             {
-                var nextLocal = world - next.Origin;
-                nextLocal.X = Mathf.Clamp(nextLocal.X, SpawnMarginCeleste, next.Width - SpawnMarginCeleste);
-                nextLocal.Y = Mathf.Clamp(nextLocal.Y, SpawnMarginCeleste, next.Height - SpawnMarginCeleste);
                 DanmakuCelesteSession.RememberExit(netId, next.Name, nextLocal);
                 _exited.Add(netId);
                 continue;

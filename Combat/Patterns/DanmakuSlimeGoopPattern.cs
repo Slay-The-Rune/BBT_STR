@@ -348,23 +348,35 @@ internal static class DanmakuSlimeGoopPattern
         if (!IsFieldActive(field) || !field.AnyUnconsumed(bullet => OwnsGoop(enemy, bullet)))
             return false;
 
-        DanmakuPhase.RetainArena();
-        _ = TaskHelper.RunSafely(LingerThenReleaseAsync(field, enemy, timeoutSeconds));
+        if (DanmakuPhase.TryRetainArena() is not { } lease)
+            return false;
+
+        _ = TaskHelper.RunSafely(LingerThenReleaseAsync(field, enemy, timeoutSeconds, lease));
         return true;
     }
 
-    private static async Task LingerThenReleaseAsync(DanmakuBulletField field, MonsterModel enemy, float timeoutSeconds)
+    private static async Task LingerThenReleaseAsync(
+        DanmakuBulletField field, MonsterModel enemy, float timeoutSeconds, DanmakuPhase.ArenaLease lease)
     {
         try
         {
             await DrainOwnAsync(field, enemy, timeoutSeconds);
         }
+        catch (OperationCanceledException) when (lease.Token.IsCancellationRequested || !lease.IsCurrent)
+        {
+            // 已注销的阶段由取消路径统一清场。
+        }
         finally
         {
-            if (IsFieldActive(field))
-                field.EndSimulation();
-
-            await DanmakuPhase.ReleaseArenaAsync();
+            try
+            {
+                if (lease.IsCurrent && IsFieldActive(field))
+                    field.EndSimulation();
+            }
+            finally
+            {
+                await lease.ReleaseAsync();
+            }
         }
     }
 

@@ -118,7 +118,8 @@ internal static class DanmakuCubexRepeaterPattern
                     mover!,
                     laserBone!,
                     sweepDown,
-                    damagePerBullet);
+                    damagePerBullet,
+                    (uint)round);
             }
         }
         finally
@@ -263,7 +264,8 @@ internal static class DanmakuCubexRepeaterPattern
         Node2D visuals,
         Node2D laserBone,
         bool sweepDown,
-        int damagePerBullet)
+        int damagePerBullet,
+        uint round)
     {
         DanmakuCubexLaserBullet.FlattenLaser(laserBone, pinTargetingBone: false);
         await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
@@ -273,7 +275,8 @@ internal static class DanmakuCubexRepeaterPattern
         if (!IsFieldActive(field) || enemy.Creature.IsDead || !HasVisuals(visuals, laserBone))
             return;
 
-        var bullet = field.Spawn(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet), enemy);
+        var bullet = field.SpawnAt(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet),
+            enemy, "cubex.repeater.beam", round);
 
         try
         {

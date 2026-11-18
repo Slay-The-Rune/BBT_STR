@@ -96,8 +96,14 @@ internal static class DanmakuCombatPerformance
     private static async Task PlayFirstDanmakuIntroAsync(ICombatState combatState)
     {
         await DanmakuArenaHost.ShowWithSoulAppearAsync();
+        DanmakuPhase.ThrowIfWorkCancelled();
+        if (!DanmakuPhase.IsCurrentCombat(combatState))
+            return;
+
         await DanmakuTestPerformance.TryPlaySoulDemandLineAsync(combatState);
-        _introArenaReady = true;
+        DanmakuPhase.ThrowIfWorkCancelled();
+        if (DanmakuPhase.IsCurrentCombat(combatState))
+            _introArenaReady = true;
     }
 
     private static async Task PlayPlayerLineAndWaitAsync(Creature speaker, LocString line, VfxColor color)

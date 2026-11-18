@@ -1,0 +1,79 @@
+using System.Reflection;
+using BBT_STR.Combat.Celeste;
+using BBT_STR.Combat.Patterns;
+using Godot;
+
+var assertions = 0;
+void Check(bool condition, string description)
+{
+    if (!condition)
+        throw new InvalidOperationException(description);
+    assertions++;
+    Console.WriteLine("PASS " + description);
+}
+
+using var mapFile = Assembly.GetExecutingAssembly().GetManifestResourceStream("A.bin")!;
+var map = CelesteMap.FromRoot(CelesteBinaryPacker.Read(mapFile), "A.bin");
+var progress = new CelesteRoomProgress(map);
+var firstRoom = progress.Room;
+var other = map.Rooms.First(room => room.Name != firstRoom.Name);
+Check(firstRoom == (map.FindRoom("A") ?? map.FirstRoom()), "bundled map uses the original entry room");
+
+progress.Keys += 2;
+progress.MarkCollected(17);
+progress.MarkLockOpen(24);
+progress.RememberExit(100, other.Name, new Vector2(8, 16));
+progress.RememberExit(200, other.Name, new Vector2(12, 21));
+Check(progress.Room == other && progress.PreviousRoom == firstRoom.Name,
+    "another player following the same exit preserves the previous room");
+Check(progress.TryGetSpawnLocal(100, out var firstSpawn) && firstSpawn == new Vector2(8, 16)
+    && progress.TryGetSpawnLocal(200, out var secondSpawn) && secondSpawn == new Vector2(12, 21),
+    "each player gets their own destination spawn");
+
+progress.ClearSpawns();
+Check(!progress.TryGetSpawnLocal(100, out _) && !progress.TryGetSpawnLocal(200, out _)
+    && progress.IsCollected(17) && progress.IsLockOpen(24) && progress.Keys == 2,
+    "consuming spawn overrides preserves keys, banked eggs and opened locks");
+progress.EnterRoom("not a mapped room");
+progress.Keys -= 3;
+Check(progress.Room == other && progress.Keys == 0, "invalid room and negative keys do not corrupt progress");
+
+var next = new CelesteRoomProgress(map);
+Check(next.Room == firstRoom && next.PreviousRoom == "" && !next.IsCollected(17) && !next.IsLockOpen(24),
+    "fresh combat starts with an empty room inventory");
+var twoRooms = new CelesteRoomProgress(new CelesteMap { SourceName = "test", Rooms = [firstRoom, other] });
+Check(twoRooms.TryResolveExit(firstRoom, other.Origin + Vector2.One, out var destination, out var safeSpawn)
+    && destination == other && safeSpawn == new Vector2(14f, 14f),
+    "exit resolution chooses the neighbor and clamps the spawn away from its edge");
+twoRooms.RememberExit(100, other.Name, safeSpawn);
+Check(!twoRooms.TryResolveExit(other, firstRoom.Origin + Vector2.One, out _, out _),
+    "the previous room is excluded from exit resolution");
+
+var boneMatrix = new float[DanmakuCeremonialBeastHitShape.Bones.Length * 6];
+for (var i = 0; i < boneMatrix.Length; i += 6)
+{
+    boneMatrix[i] = 1f;
+    boneMatrix[i + 3] = 1f;
+}
+
+var sources = new Vector2[DanmakuCeremonialBeastHitShape.VertexStart.Length - 1];
+var vertices = new Vector2[DanmakuCeremonialBeastHitShape.PieceSource.Length];
+var bounds = DanmakuCeremonialBeastGeometry.Sample(Transform2D.Identity, boneMatrix, sources, vertices);
+Check(bounds.HasArea() && vertices.All(vertex => bounds.Grow(0.01f).HasPoint(vertex)),
+    "weighted geometry bounds contain every sampled vertex");
+var indices = DanmakuCeremonialBeastHitShape.Triangles;
+var center = (vertices[indices[0]] + vertices[indices[1]] + vertices[indices[2]]) / 3f;
+var hit = new Rect2(center - Vector2.One / 4f, Vector2.One / 2f);
+Check(DanmakuCeremonialBeastGeometry.Overlaps(vertices, hit, out var tested) && tested > 0,
+    "a point inside the first triangle overlaps the sampled mesh");
+var outside = new Rect2(bounds.End + Vector2.One, Vector2.One);
+Check(!DanmakuCeremonialBeastGeometry.Overlaps(vertices, outside, out tested) && tested == 0,
+    "a distant rectangle avoids every narrow-phase test");
+
+var offset = new Vector2(27f, -18f);
+var moved = DanmakuCeremonialBeastGeometry.Sample(
+    new Transform2D(0f, offset), boneMatrix, sources, vertices);
+Check(moved.Position.IsEqualApprox(bounds.Position + offset) && moved.Size.IsEqualApprox(bounds.Size)
+    && DanmakuCeremonialBeastGeometry.Overlaps(vertices, new Rect2(hit.Position + offset, hit.Size), out _),
+    "translation preserves the live shape and its collision result");
+Console.WriteLine($"Room and geometry regression passed {assertions} assertions.");

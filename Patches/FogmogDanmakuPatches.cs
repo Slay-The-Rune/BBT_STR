@@ -13,12 +13,16 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace BBT_STR.Patches;
 
-/// <summary>沿用跑局清理先例；放弃、返回菜单及再战前终止雾菇绑定／结算等待。</summary>
+/// <summary>放弃、返回菜单及再战前注销阶段和雾菇会话。</summary>
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
 internal static class FogmogCancelSessionsOnCleanupPatch
 {
     [HarmonyPrefix]
-    private static void Prefix() => DanmakuFogmogHitSession.CancelCurrentCombat();
+    private static void Prefix()
+    {
+        DanmakuPhase.CancelCurrentCombat();
+        DanmakuFogmogHitSession.CancelCurrentCombat();
+    }
 }
 
 /// <summary>原版雾菇的指定回合接入；仅意图伤害来自当前招式。</summary>

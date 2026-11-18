@@ -160,27 +160,44 @@ internal sealed class DanmakuBulletNetworkState
 
     internal sealed class Emission(MonsterModel source, DanmakuBulletCastKey cast)
     {
+        private const ulong Offset = 14695981039346656037UL;
+        private const ulong Prime = 1099511628211UL;
         private readonly Dictionary<ulong, uint> _ordinals = [];
         internal MonsterModel Source { get; } = source;
+        internal uint Sequence => cast.Sequence;
 
         internal DanmakuBulletKey Next(string file, int line, DanmakuBullet bullet)
         {
             // 各客户端可在不同帧调用同一发射点。按发射点和弹种独立编号。
-            // 自定义稳定哈希，因为 .NET 的字符串哈希按进程随机化。
-            const ulong offset = 14695981039346656037UL;
-            const ulong prime = 1099511628211UL;
-            var stream = offset;
             var fileStart = Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\')) + 1;
-            foreach (var character in file.AsSpan(fileStart))
-                stream = unchecked((stream ^ character) * prime);
-            stream = unchecked((stream ^ (uint)line) * prime);
-            foreach (var character in bullet.TypeId)
-                stream = unchecked((stream ^ character) * prime);
-            stream = unchecked((stream ^ (bullet.DamageSource?.Creature.CombatId ?? 0)) * prime);
-            stream = unchecked((stream ^ (byte)DanmakuBulletResolveNetAction.EffectFor(bullet)) * prime);
+            var origin = Mix(HashText(Offset, file.AsSpan(fileStart)), (uint)line);
+            var stream = HashBullet(origin, bullet);
             var ordinal = _ordinals.GetValueOrDefault(stream);
             _ordinals[stream] = ordinal + 1;
             return new DanmakuBulletKey(cast, stream, ordinal);
         }
+
+        /// <summary>发射点名称和计划里的编号属于联机身份，移动代码时保留。</summary>
+        internal DanmakuBulletKey At(string site, uint ordinal, DanmakuBullet bullet)
+        {
+            var origin = Mix(HashText(Offset, site), uint.MaxValue);
+            return new DanmakuBulletKey(cast, HashBullet(origin, bullet), ordinal);
+        }
+
+        private static ulong HashBullet(ulong origin, DanmakuBullet bullet)
+        {
+            var hash = HashText(origin, bullet.TypeId);
+            hash = Mix(hash, bullet.DamageSource?.Creature.CombatId ?? 0);
+            return Mix(hash, (byte)DanmakuBulletResolveNetAction.EffectFor(bullet));
+        }
+
+        private static ulong HashText(ulong hash, ReadOnlySpan<char> text)
+        {
+            foreach (var character in text)
+                hash = Mix(hash, character);
+            return hash;
+        }
+
+        private static ulong Mix(ulong hash, uint value) => unchecked((hash ^ value) * Prime);
     }
 }
