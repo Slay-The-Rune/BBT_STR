@@ -45,6 +45,7 @@ internal static class DanmakuDeathCleanUpPatch
     private static void Prefix()
     {
         DanmakuDeathHandler.CancelPendingDecision();
+        DanmakuMultiplayerNetRegistration.ClearHandlerBindings();
         DanmakuDeathGraceController.ClearState();
     }
 }
