@@ -10,5 +10,6 @@
         <Compile Include="../../Combat/DanmakuBulletResolveAction.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveGameAction.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveNetAction.cs" />
+        <Compile Include="../../Combat/DanmakuDeathSource.cs" />
     </ItemGroup>
 </Project>

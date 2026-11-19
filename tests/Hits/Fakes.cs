@@ -153,3 +153,10 @@ namespace BBT_STR.Combat {
         internal static Task ApplyContactAsync(Creature target, Creature? source, int amount) => Task.CompletedTask;
     }
 }
+
+namespace BBT_STR.Combat {
+    internal static class DanmakuDeathGraceController { internal static bool IsFinalizingVanillaLoss => false; }
+    internal static class DanmakuDeathPresentationGate { internal static bool IsBlocking => false; }
+    internal static class DanmakuDeathHandler { internal static bool IsAwaitingAllDeathDecision => false; }
+    internal static class DanmakuVanillaAudioGate { internal static bool IsDanmakuCombat() => true; }
+}

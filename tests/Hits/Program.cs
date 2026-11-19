@@ -144,3 +144,12 @@ Check(state.TryApply(boltKey, 2, 20, false) && state.TryApply(boltKey, 2, 10, fa
     && !state.TryApply(boltKey, 2, 20, false) && state.TryApply(boltKey with { Restoration = 3 }, 2, 20, false),
     "persistent shots stay per-player and restore with a distinct incarnation");
 
+DanmakuDeathSource.Register();
+var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
+manager.End();
+Check(!DanmakuDeathSource.IsApplyingDanmakuDamage, "combat ending clears its active damage");
+var newDamage = DanmakuDeathSource.BeginDanmakuDamage();
+DanmakuDeathSource.EndDanmakuDamage(oldDamage);
+Check(DanmakuDeathSource.ShouldSuppressVanillaGameOver(), "late damage completion leaves the next combat protected");
+DanmakuDeathSource.EndDanmakuDamage(newDamage);
+Check(!DanmakuDeathSource.ShouldSuppressVanillaGameOver(), "current damage completion releases game-over suppression");

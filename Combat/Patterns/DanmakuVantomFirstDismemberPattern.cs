@@ -101,7 +101,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         if (players is not { Length: > 0 })
             return;
 
-        DanmakuDeathSource.BeginDanmakuDamage();
+        var damageGeneration = DanmakuDeathSource.BeginDanmakuDamage();
         try
         {
             // 单次普通攻击结算，绕开躲弹／擦弹判定，仍让力量、虚弱、格挡等照常生效。
@@ -112,7 +112,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         }
         finally
         {
-            DanmakuDeathSource.EndDanmakuDamage();
+            DanmakuDeathSource.EndDanmakuDamage(damageGeneration);
         }
 
         await CardPileCmd.AddToCombatAndPreview<Wound>(

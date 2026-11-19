@@ -38,7 +38,7 @@ internal static class DanmakuShrinkerEaterPattern
         recorder.Begin(soul, arena.Interior, arenaCenter);
         field.RegisterGrazeTarget(eater.GrazeTarget);
         var hitBullet = field.Spawn(
-            DanmakuShrinkerEaterBullet.Create(eater.Node.Position, eater.GetHitbox().Size, damagePerBullet));
+            DanmakuShrinkerEaterBullet.Create(eater.Node.Position, eater.GetHitbox().Size, damagePerBullet), enemy);
 
         if (soul.BoundPlayerNetId is not ulong netId)
         {
