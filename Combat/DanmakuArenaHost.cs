@@ -1,9 +1,9 @@
-using System.Text.Json;
 using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
@@ -18,16 +18,17 @@ namespace BBT_STR.Combat;
 internal static class DanmakuArenaHost
 {
     private static DanmakuArena? _arena;
+    private static NCombatRoom? _room;
 
-    private static bool _capstoneHooked;
-
-    private static bool _screenHooked;
+    private static NCapstoneContainer? _capstone;
+    private static ActiveScreenContext? _screen;
 
     /// <summary>弹幕阶段是否希望战斗框可见（与覆盖层临时压制无关）。</summary>
     private static bool _arenaWantedVisible;
 
     /// <summary>因 Capstone / 地图等覆盖层打开而临时隐藏。</summary>
     private static bool _hiddenForOverlay;
+    private static bool _soulsReady;
 
     private static Vector2? _pendingOuterSize;
 
@@ -36,34 +37,28 @@ internal static class DanmakuArenaHost
     private static Vector2? _pendingLayoutOffset;
 
     /// <summary>离场动画把框藏起来、布局也复位之后再跑。大啃在这里才拆掉啃过的多边形。</summary>
-    private static Action? _afterFrameHidden;
-
     internal static void RunAfterFrameHidden(Action action)
     {
-        var prior = _afterFrameHidden;
-        _afterFrameHidden = prior == null
-            ? action
-            : () =>
-            {
-                prior();
-                action();
-            };
+        if (Arena is { } arena)
+            arena.AfterFrameHidden.Add(action);
+        else
+            action();
     }
 
-    private static void FlushAfterFrameHidden()
+    private static void FlushAfterFrameHidden(DanmakuArena arena)
     {
-        var action = _afterFrameHidden;
-        _afterFrameHidden = null;
-        if (action == null)
-            return;
-
-        try
+        var actions = arena.AfterFrameHidden.ToArray();
+        arena.AfterFrameHidden.Clear();
+        foreach (var action in actions)
         {
-            action();
-        }
-        catch (Exception ex)
-        {
-            GD.PrintErr($"[Arena] after-frame cleanup failed: {ex}");
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"[Arena] after-frame cleanup failed: {ex}");
+            }
         }
     }
 
@@ -86,23 +81,14 @@ internal static class DanmakuArenaHost
     }
 
     internal static DanmakuArena? Arena => GetValidArena();
+    internal static bool AreSoulsReady => _soulsReady && Arena != null;
 
-    /// <summary>房间卸载等会先销毁 Node，此时清掉陈旧引用，避免读 <c>Visible</c> 抛 ObjectDisposed。</summary>
-    private static DanmakuArena? GetValidArena()
-    {
-        if (_arena == null)
-            return null;
+    private static DanmakuArena? GetValidArena() =>
+        DanmakuPhase.CanUseCurrentArena && _arena is { } arena && Owns(arena) ? arena : null;
 
-        if (!GodotObject.IsInstanceValid(_arena.Node))
-        {
-            _arena = null;
-            _arenaWantedVisible = false;
-            _hiddenForOverlay = false;
-            return null;
-        }
-
-        return _arena;
-    }
+    private static bool Owns(DanmakuArena arena) =>
+        ReferenceEquals(_arena, arena) && _room != null && ReferenceEquals(_room, NCombatRoom.Instance)
+        && GodotObject.IsInstanceValid(arena.Node) && !arena.Node.IsQueuedForDeletion();
 
     internal static void ResetSouls()
     {
@@ -110,15 +96,16 @@ internal static class DanmakuArenaHost
             _arena.ResetSouls();
     }
 
-    internal static void Show(bool prepareFrameAppear = false, bool reveal = true)
+    private static DanmakuArena? Show(bool reveal)
     {
         EnsureOverlayHooks();
 
         if (!TryEnsureAttached())
-            return;
+            return null;
 
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
+        _soulsReady = false;
 
         ApplyOuterSizeForUpcomingPattern();
         _arena!.SyncLayoutToViewport();
@@ -128,9 +115,7 @@ internal static class DanmakuArenaHost
 
         if (!IsOverlayBlocking())
         {
-            if (prepareFrameAppear)
-                _arena.PrepareFrameAppearVisualState();
-
+            _arena.PrepareFrameAppearVisualState();
             if (reveal)
                 _arena.Node.Visible = true;
             _arena.PrepareSoulsHidden();
@@ -143,48 +128,57 @@ internal static class DanmakuArenaHost
             DanmakuBackgroundDarkener.Hide(immediate: true);
         }
 
-        // #region agent log
-        AgentDebugLog("DanmakuArenaHost.Show", "arena show", "A", new
-        {
-            runId = "post-fix",
-            nodeVisible = _arena.Node.Visible,
-            wantedVisible = _arenaWantedVisible,
-            blocking = IsOverlayBlocking(),
-            mapOpen = NMapScreen.Instance?.IsOpen == true,
-            capstoneInUse = NCapstoneContainer.Instance?.InUse == true,
-        });
-        // #endregion
+        return _arena;
     }
 
     internal static async Task ShowWithSoulAppearAsync()
     {
         var fillRoom = WantsCelesteRoomBeforeReveal();
-        Show(prepareFrameAppear: true, reveal: !fillRoom);
-        if (_arena == null)
+        var arena = Show(reveal: !fillRoom);
+        if (arena == null)
             return;
+
+        if (!arena.Node.IsInsideTree() && _room is { } room)
+            await room.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
+        if (!Owns(arena) || !arena.Node.IsInsideTree())
+            return;
+        arena.SyncLayoutToViewport();
 
         if (fillRoom && !IsOverlayBlocking())
         {
             DanmakuCelesteAssets.Preload();
-            _arena.BindSoulsToPlayers();
-            DanmakuCelesteRoomHost.TryCreate(_arena);
-            if (GodotObject.IsInstanceValid(_arena.Node))
-                _arena.Node.Visible = true;
+            arena.BindSoulsToPlayers();
+            DanmakuCelesteRoomHost.TryCreate(arena);
+            if (Owns(arena))
+                arena.Node.Visible = true;
         }
 
         if (!IsOverlayBlocking())
         {
-            var frameTask = _arena.PlayFrameAppearAsync();
-            await _arena.DelayTransitionStaggerAsync();
-            await Task.WhenAll(frameTask, _arena.PlaySoulAppearAsync());
+            var frameTask = arena.PlayFrameAppearAsync();
+            try
+            {
+                await arena.DelayTransitionStaggerAsync();
+                if (Owns(arena) && _arenaWantedVisible)
+                    await arena.PlaySoulAppearAsync(animate: !IsOverlayBlocking());
+            }
+            finally
+            {
+                await frameTask;
+            }
         }
         else
         {
-            await _arena.PlaySoulAppearAsync();
+            await arena.PlaySoulAppearAsync(animate: false);
         }
 
+        if (!Owns(arena) || !_arenaWantedVisible)
+            return;
+
+        _soulsReady = true;
+        DanmakuTimeStopController.OnArenaReady();
         if (!IsOverlayBlocking())
-            _arena.SetSoulsInputEnabled(true);
+            arena.SetSoulsInputEnabled(true);
     }
 
     /// <summary>蔚蓝地图回合：框转出来之前就把房间和出生点装好，避免先看到空心黑框。</summary>
@@ -197,50 +191,19 @@ internal static class DanmakuArenaHost
             && DanmakuCelesteMapPattern.IsMapPattern(patternId);
     }
 
-    internal static void Hide()
-    {
-        _arenaWantedVisible = false;
-        _hiddenForOverlay = false;
-
-        if (_arena == null)
-            return;
-
-        ApplyArenaVisible(false);
-        _arena.ResetFrameVisualState();
-        _arena.SetAllSoulsVisible(false);
-    }
-
     internal static Task HideWithSoulDisappearAsync()
     {
-        if (_arena == null)
-        {
-            Hide();
-            return Task.CompletedTask;
-        }
-
-        _arena.SetSoulsInputEnabled(false);
+        var arena = Arena;
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
-        DanmakuBackgroundDarkener.Hide();
-
-        _ = PlayDisappearVisualsAsync(_arena);
-        return Task.CompletedTask;
-    }
-
-    internal static Task HideWithSoulDisappearAndAwaitAsync()
-    {
-        if (_arena == null)
-        {
-            Hide();
+        _soulsReady = false;
+        if (arena == null)
             return Task.CompletedTask;
-        }
 
-        _arena.SetSoulsInputEnabled(false);
-        _arenaWantedVisible = false;
-        _hiddenForOverlay = false;
+        arena.SetSoulsInputEnabled(false);
         DanmakuBackgroundDarkener.Hide();
 
-        return PlayDisappearVisualsAsync(_arena);
+        return PlayDisappearVisualsAsync(arena);
     }
 
     private static async Task PlayDisappearVisualsAsync(DanmakuArena arena)
@@ -250,22 +213,31 @@ internal static class DanmakuArenaHost
             if (!IsOverlayBlocking())
             {
                 var soulTask = arena.PlaySoulDisappearAsync();
-                await arena.DelayTransitionStaggerAsync();
-                await Task.WhenAll(soulTask, arena.PlayFrameDisappearAsync());
+                try
+                {
+                    await arena.DelayTransitionStaggerAsync();
+                    if (Owns(arena))
+                        await arena.PlayFrameDisappearAsync();
+                }
+                finally
+                {
+                    await soulTask;
+                }
                 return;
             }
 
-            await arena.PlaySoulDisappearAsync();
+            arena.SetAllSoulsVisible(false);
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(arena.Node))
+            if (Owns(arena))
             {
+                arena.Node.Visible = false;
                 arena.ResetLayoutOffset();
                 arena.ResetOuterSize();
             }
 
-            FlushAfterFrameHidden();
+            FlushAfterFrameHidden(arena);
         }
     }
 
@@ -347,25 +319,43 @@ internal static class DanmakuArenaHost
 
     internal static void Detach()
     {
+        DanmakuPhase.Cancel();
+        DanmakuTimeStopController.ClearPhase();
         DanmakuBackgroundDarkener.Detach();
-        if (_arena == null)
+        ClearRequestedOuterSize();
+        ReleaseAttachment();
+    }
+
+    internal static void ForceHide(DanmakuArena arena)
+    {
+        if (ReferenceEquals(_arena, arena))
+            ReleaseAttachment();
+    }
+
+    private static void ReleaseAttachment()
+    {
+        if (GodotObject.IsInstanceValid(_room))
+            _room!.TreeExiting -= Detach;
+        _room = null;
+        _arenaWantedVisible = false;
+        _hiddenForOverlay = false;
+        _soulsReady = false;
+        if (_arena is not { } arena)
             return;
 
-        _arena.SetSoulsInputEnabled(false);
+        _arena = null;
+        arena.SetSoulsInputEnabled(false);
         DanmakuInvulnerability.Clear();
-        DanmakuSoulVisibility.End();
-
-        if (GodotObject.IsInstanceValid(_arena.Node))
+        arena.BulletField.ForceEndSimulation();
+        FlushAfterFrameHidden(arena);
+        arena.DiscardTransitionVisuals();
+        if (GodotObject.IsInstanceValid(arena.Node))
         {
-            DanmakuArenaShift.Reset(_arena);
-            _arena.ResetOuterSize();
-            _arena.ResetLayoutOffset();
-            _arena.Node.QueueFree();
+            DanmakuArenaShift.Reset(arena);
+            arena.Node.QueueFree();
         }
 
         DanmakuHitboxDebug.OnArenaDetached();
-        _arena = null;
-        ClearRequestedOuterSize();
     }
 
     private static bool TryEnsureAttached()
@@ -374,9 +364,12 @@ internal static class DanmakuArenaHost
         if (room == null)
             return false;
 
-        if (_arena != null && GodotObject.IsInstanceValid(_arena.Node))
+        if (_arena is { } arena && Owns(arena))
             return true;
 
+        ReleaseAttachment();
+        _room = room;
+        room.TreeExiting += Detach;
         _arena = DanmakuArena.Create();
         _arena.Node.Visible = false;
         // 必须 ≤0：绝对 Z>0 会画在 GlobalUi/TopBar（z=0）之上，框外弹幕会盖住顶栏。
@@ -397,84 +390,58 @@ internal static class DanmakuArenaHost
 
     private static void EnsureCapstoneHook()
     {
-        if (_capstoneHooked)
-            return;
-
         var capstone = NCapstoneContainer.Instance;
-        if (capstone == null)
+        if (ReferenceEquals(capstone, _capstone))
             return;
 
-        capstone.Changed += OnCapstoneChanged;
-        _capstoneHooked = true;
+        if (GodotObject.IsInstanceValid(_capstone))
+            _capstone!.Changed -= SyncOverlayVisibility;
+        _capstone = capstone;
+        if (_capstone != null)
+            _capstone.Changed += SyncOverlayVisibility;
     }
 
     private static void EnsureScreenContextHook()
     {
-        if (_screenHooked)
+        var screen = ActiveScreenContext.Instance;
+        if (ReferenceEquals(_screen, screen))
             return;
 
-        ActiveScreenContext.Instance.Updated += OnActiveScreenUpdated;
-        _screenHooked = true;
+        if (_screen != null)
+            _screen.Updated -= SyncOverlayVisibility;
+        _screen = screen;
+        _screen.Updated += SyncOverlayVisibility;
     }
 
-    private static bool IsOverlayBlocking() =>
+    internal static bool IsOverlayBlocking() =>
         NCapstoneContainer.Instance?.InUse == true
         || NMapScreen.Instance?.IsOpen == true;
 
-    private static void SyncOverlayVisibility(string source)
+    private static void SyncOverlayVisibility()
     {
-        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+        if (Arena is not { } arena)
             return;
 
-        var blocking = IsOverlayBlocking();
-        string branch;
-
-        if (blocking)
+        if (IsOverlayBlocking())
         {
-            if (_arenaWantedVisible && (_arena.Node.Visible || !_hiddenForOverlay))
+            if (arena.Node.Visible || (_arenaWantedVisible && !_hiddenForOverlay))
             {
                 ApplyArenaVisible(false);
-                _hiddenForOverlay = true;
-                branch = "hide";
+                _hiddenForOverlay = _arenaWantedVisible;
             }
-            else
-            {
-                branch = "noop_blocked";
-            }
+            arena.SetAllSoulsVisible(false);
         }
         else if (_hiddenForOverlay && _arenaWantedVisible)
         {
-            _arena.ResetFrameVisualState();
+            if (!arena.IsFrameAnimating)
+                arena.ResetFrameVisualState();
             ApplyArenaVisible(true);
-            _arena.SetSoulsInputEnabled(true);
+            DanmakuSoulVisibility.ApplyToArena(arena);
+            if (_soulsReady && !DanmakuDeathHandler.IsAwaitingAllDeathDecision)
+                arena.SetSoulsInputEnabled(true);
             _hiddenForOverlay = false;
-            branch = "restore";
         }
-        else
-        {
-            branch = "noop";
-        }
-
-        // #region agent log
-        AgentDebugLog("DanmakuArenaHost.SyncOverlayVisibility", "arena overlay sync", "A", new
-        {
-            runId = "post-fix",
-            source,
-            branch,
-            blocking,
-            mapOpen = NMapScreen.Instance?.IsOpen == true,
-            capstoneInUse = NCapstoneContainer.Instance?.InUse == true,
-            current = ActiveScreenContext.Instance.GetCurrentScreen()?.GetType().Name,
-            nodeVisible = _arena.Node.Visible,
-            wantedVisible = _arenaWantedVisible,
-            hiddenForOverlay = _hiddenForOverlay,
-        });
-        // #endregion
     }
-
-    private static void OnActiveScreenUpdated() => SyncOverlayVisibility("activeScreen");
-
-    private static void OnCapstoneChanged() => SyncOverlayVisibility("capstone");
 
     private static void ApplyArenaVisible(bool visible)
     {
@@ -502,30 +469,6 @@ internal static class DanmakuArenaHost
         if (DanmakuDeathHandler.IsAwaitingAllDeathDecision)
             return;
 
-        DanmakuCombatPerformance.Reset();
         Detach();
     }
-
-    // #region agent log
-    private static void AgentDebugLog(string location, string message, string hypothesisId, object data)
-    {
-        try
-        {
-            var payload = new Dictionary<string, object?>
-            {
-                ["sessionId"] = "5e587f",
-                ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                ["location"] = location,
-                ["message"] = message,
-                ["hypothesisId"] = hypothesisId,
-                ["data"] = data,
-            };
-            File.AppendAllText(@"D:\modding\debug-5e587f.log", JsonSerializer.Serialize(payload) + "\n");
-        }
-        catch
-        {
-            // ignore
-        }
-    }
-    // #endregion
 }

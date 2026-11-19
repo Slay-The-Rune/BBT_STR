@@ -675,16 +675,16 @@ internal static partial class ArchitectYellowCg
 
                 for (var i = 0; i < _slices.Count; i++)
                 {
-                    if (_slices[i].Left != null)
+                    if (_slices[i].Left is { } left)
                     {
                         var color = leftColor[i];
-                        _slices[i].Left.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
+                        left.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
                     }
 
-                    if (_slices[i].Right != null)
+                    if (_slices[i].Right is { } right)
                     {
                         var color = rightColor[i];
-                        _slices[i].Right.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
+                        right.Modulate = new Color(color.R, color.G, color.B, color.A * fade);
                     }
                 }
 

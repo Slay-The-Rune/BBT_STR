@@ -315,23 +315,15 @@ internal static class DanmakuInkletBallBullet
         DanmakuInkletRuntime runtime,
         Vector2 size,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        string emission,
+        DanmakuBullet? parent = null,
+        uint index = 0)
     {
-        var bullet = new DanmakuBullet
-        {
-            TypeId = TypeId,
-            Position = runtime.Center - size * 0.5f,
-            Velocity = Vector2.Zero,
-            VisualSize = size,
-            HitboxSize = size,
-            TexturePath = string.Empty,
-            GrazePoints = GrazePoints,
-            Indestructible = runtime.Kind != DanmakuInkletBallKind.Raindrop,
-            Damage = damage,
-            DamageSource = source,
-            InkletRuntime = runtime,
-        };
-        return field.Spawn(bullet, source);
+        var bullet = CreateBullet(runtime, size, damage, source);
+        return parent == null
+            ? field.Spawn(bullet, source, emission, index)
+            : field.SpawnChild(bullet, parent, emission, index);
     }
 
     internal static DanmakuBullet SpawnBilliard(
@@ -358,7 +350,7 @@ internal static class DanmakuInkletBallBullet
             Phase = falling ? DanmakuInkletBallPhase.Fall : DanmakuInkletBallPhase.Rest,
             Armed = false,
         };
-        return Spawn(field, runtime, size, damage, source);
+        return Spawn(field, runtime, size, damage, source, "inklet-billiard", (uint)number);
     }
 
     internal static DanmakuBullet SpawnBody(DanmakuBulletField field, float radius, int damage, MonsterModel source)
@@ -370,7 +362,7 @@ internal static class DanmakuInkletBallBullet
             Radius = radius,
             Armed = false,
         };
-        return Spawn(field, runtime, size, damage, source);
+        return Spawn(field, runtime, size, damage, source, "inklet-dive-body");
     }
 
     internal static void TickAll(DanmakuBulletField field, float delta)
@@ -725,9 +717,17 @@ internal static class DanmakuInkletBallBullet
         DanmakuInkletRuntime runtime,
         Vector2 size,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        string emission,
+        uint? index = null)
     {
-        var bullet = new DanmakuBullet
+        var bullet = CreateBullet(runtime, size, damage, source);
+        field.Spawn(bullet, source, emission, index);
+        return bullet;
+    }
+
+    private static DanmakuBullet CreateBullet(DanmakuInkletRuntime runtime, Vector2 size, int damage, MonsterModel source) =>
+        new()
         {
             TypeId = TypeId,
             Position = runtime.Center - size * 0.5f,
@@ -741,9 +741,6 @@ internal static class DanmakuInkletBallBullet
             DamageSource = source,
             InkletRuntime = runtime,
         };
-        field.Spawn(bullet, source);
-        return bullet;
-    }
 
     private static void TickBilliard(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
     {
@@ -901,7 +898,7 @@ internal static class DanmakuInkletBallBullet
                 Phase = DanmakuInkletBallPhase.Live,
                 Armed = true,
             };
-            var skid = Spawn(field, runtime, size, damage, source);
+            var skid = Spawn(field, runtime, size, damage, source, "inklet-wall-splash");
             ApplySkidHitbox(skid, runtime);
         }
     }

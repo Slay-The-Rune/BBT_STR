@@ -164,9 +164,13 @@ internal static class StrAchievementPauseMenuClosedPatch
     }
 }
 
-[HarmonyPatch(typeof(NPauseMenu), "CloseToMenu")]
+[HarmonyPatch]
 internal static class StrAchievementPauseMenuCloseToMenuPatch
 {
+    private static bool Prepare() => Sts2PrivateApi.ClosePauseMenu != null;
+
+    private static System.Reflection.MethodBase? TargetMethod() => Sts2PrivateApi.ClosePauseMenu;
+
     [HarmonyPrefix]
     private static void Prefix(NPauseMenu __instance)
     {

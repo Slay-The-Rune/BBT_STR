@@ -23,41 +23,16 @@ internal static class DanmakuCombatPerformance
 
     private const string PlayerTurn2HintMultiKey = "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti";
 
-    private static bool _introArenaReady;
-
     internal static bool IsActive(ICombatState? combatState) =>
         DanmakuCombatGate.IsDanmakuCombat(combatState);
 
-    internal static void Reset()
+    internal static async Task PlayFirstDanmakuIntroAsync()
     {
-        _introArenaReady = false;
-    }
-
-    /// <summary>首场入场演出已展开战斗框时，后续弹幕 Move 跳过重复入场动画。</summary>
-    internal static bool TryConsumeIntroArena()
-    {
-        if (!_introArenaReady)
-            return false;
-
-        _introArenaReady = false;
-        return true;
-    }
-
-    internal static void ClearIntroArena() => _introArenaReady = false;
-
-    /// <summary>
-    /// 本场第一次弹幕 Move：若入场尚未播过，在此展开战斗框。
-    /// </summary>
-    internal static async Task EnsureFirstDanmakuIntroAsync()
-    {
-        if (_introArenaReady)
-            return;
-
         var combatState = CombatManager.Instance?.DebugOnlyGetState();
         if (combatState == null || !IsActive(combatState))
             return;
 
-        await PlayFirstDanmakuIntroAsync(combatState);
+        await DanmakuTestPerformance.TryPlaySoulDemandLineAsync(combatState);
     }
 
     internal static async Task OnPlayerTurnStartedAsync(ICombatState combatState)
@@ -91,13 +66,6 @@ internal static class DanmakuCombatPerformance
             return true;
 
         return combatState.Players.Count(p => p.Creature is { IsDead: false }) > 1;
-    }
-
-    private static async Task PlayFirstDanmakuIntroAsync(ICombatState combatState)
-    {
-        await DanmakuArenaHost.ShowWithSoulAppearAsync();
-        await DanmakuTestPerformance.TryPlaySoulDemandLineAsync(combatState);
-        _introArenaReady = true;
     }
 
     private static async Task PlayPlayerLineAndWaitAsync(Creature speaker, LocString line, VfxColor color)

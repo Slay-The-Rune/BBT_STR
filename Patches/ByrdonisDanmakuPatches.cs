@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
@@ -8,7 +9,6 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
 
 namespace BBT_STR.Patches;
 
@@ -56,9 +56,13 @@ internal static class ByrdonisOnlySwoopPatch
 }
 
 /// <summary>暂停菜单「保存并退出」时丢掉本场房间、钥匙和已收的蛋。苔藓房间的补丁会接管原按钮。</summary>
-[HarmonyPatch(typeof(NPauseMenu), "OnSaveAndQuitButtonPressed")]
+[HarmonyPatch]
 internal static class ByrdonisSaveAndQuitClearsRoomPatch
 {
+    private static bool Prepare() => Sts2PrivateApi.SaveAndQuit != null;
+
+    private static MethodBase? TargetMethod() => Sts2PrivateApi.SaveAndQuit;
+
     private static void Prefix() => DanmakuCelesteSession.ClearIfInByrdonisCombat();
 }
 

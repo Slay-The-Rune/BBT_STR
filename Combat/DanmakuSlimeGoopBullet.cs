@@ -1,8 +1,8 @@
 using Godot;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Random;
@@ -304,19 +304,21 @@ internal static class DanmakuSlimeGoopBullet
     {
         var center = parent.Position + parent.VisualSize * 0.5f;
         var rng = parent.DamageSource?.Rng ?? Rng.Chaotic;
-        var spin = rng.NextFloat() * Mathf.Tau;
+        var synchronized = parent.NetworkId?.CreateRandom("slime-split-motion");
+        float NextFloat() => synchronized?.NextSingle() ?? rng.NextFloat();
+        var spin = NextFloat() * Mathf.Tau;
         var pad = new Vector2(18f, 18f);
         for (var i = 0; i < SplitCount; i++)
         {
             var dir = Vector2.FromAngle(spin + i * (Mathf.Tau / SplitCount));
-            var dist = Mathf.Lerp(MinSplitSlidePx, MaxSplitSlidePx, rng.NextFloat());
+            var dist = Mathf.Lerp(MinSplitSlidePx, MaxSplitSlidePx, NextFloat());
             var origin = ClampInside(bounds, center + dir * SplitSpawnGapPx, pad);
             var slideEnd = ClampInside(bounds, center + dir * dist, pad);
             var slideSeconds = Mathf.Clamp(
                 origin.DistanceTo(slideEnd) / SplitSlideSpeedPxPerSec,
                 MinSplitSlideSeconds,
                 MaxSplitSlideSeconds);
-            field.Spawn(CreateStatusPiece(origin, slideEnd, slideSeconds, frame: i), parent.DamageSource);
+            field.SpawnChild(CreateStatusPiece(origin, slideEnd, slideSeconds, frame: i), parent, "slime-status-piece", (uint)i);
         }
     }
 
@@ -356,7 +358,7 @@ internal static class DanmakuSlimeGoopBullet
             var land = ClampInside(bounds, rt.LandCenter + perp * sign * 52f, pad);
             var slideEnd = ClampInside(bounds, land + dir * 16f + perp * sign * 12f, pad);
             var flight = Mathf.Clamp(center.DistanceTo(land) / 460f, 0.12f, 0.34f);
-            field.Spawn(
+            field.SpawnChild(
                 CreateClump(
                     center,
                     land,
@@ -367,7 +369,7 @@ internal static class DanmakuSlimeGoopBullet
                     rt.UseTwigClump,
                     farSplitArmed: false,
                     rt.AimSoulNetId),
-                parent.DamageSource);
+                parent, "slime-far-split", (uint)i);
         }
     }
 
@@ -476,14 +478,9 @@ internal static class DanmakuSlimeGoopBullet
         node.Modulate = Colors.White with { A = ResolveAlpha(data) };
     }
 
-    internal static void OnHitPlayer(DanmakuBullet bullet, Creature target)
-    {
-        if (!IsStatus(bullet) || target.IsDead)
-            return;
-
-        TaskHelper.RunSafely(
-            CardPileCmd.AddToCombatAndPreview<Slimed>(target, PileType.Discard, 1, null));
-    }
+    internal static Task ApplySlimedAsync(Creature target) =>
+        target.IsDead ? Task.CompletedTask
+            : CardPileCmd.AddToCombatAndPreview<Slimed>(target, PileType.Discard, 1, null);
 
     internal static Texture2D? CreateAtlasTexture(int frame)
     {

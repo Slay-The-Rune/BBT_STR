@@ -45,7 +45,7 @@ internal sealed partial class DanmakuArena
         var elapsed = 0f;
         while (elapsed < TransitionStaggerSeconds)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await Node.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
             elapsed += delta;
         }
     }
@@ -81,7 +81,7 @@ internal sealed partial class DanmakuArena
         var elapsed = 0f;
         while (elapsed < FrameTransitionDurationSeconds)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await Node.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
             elapsed += delta;
             var t = Mathf.Clamp(elapsed / FrameTransitionDurationSeconds, 0f, 1f);
             var eased = isAppear ? EaseOutCubic(t) : EaseInCubic(t);
@@ -239,7 +239,7 @@ internal sealed partial class DanmakuArena
     {
         while (_frameAfterimages.Count > 0)
         {
-            var delta = await Node.AwaitProcessFrame();
+            var delta = await Node.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
             TickFrameAfterimages(delta);
         }
     }

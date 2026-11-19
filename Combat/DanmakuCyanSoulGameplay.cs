@@ -38,7 +38,7 @@ internal static class DanmakuCyanSoulGameplay
     }
 
     /// <summary>远端广播发动时停时同步耗尽本地次数与贴图。</summary>
-    internal static void NotifyRemoteTimeStopConsumed()
+    internal static void ConsumeTimeStop()
     {
         if (_charges <= 0)
             return;
@@ -132,12 +132,7 @@ internal static class DanmakuCyanSoulGameplay
         if (_charges <= 0)
             return;
 
-        _charges = 0;
-        UpdateHeartTexture(soul);
-        RefreshAllCyanTextures();
-
-        var center = soul.GetGlobalHitboxCenter();
-        DanmakuTimeStopController.TryBeginFromLocal(center, DanmakuTimeStopController.DefaultDurationSeconds);
+        DanmakuTimeStopController.RequestFromLocal(soul);
     }
 
     private static void TickMovement(DanmakuSoul soul, double delta)

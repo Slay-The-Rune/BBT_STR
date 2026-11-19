@@ -1,257 +1,230 @@
-﻿using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Context;
+using System.Diagnostics;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Random;
-using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 多人全员死亡决策投票：各端提交票、主机计票并广播结果（平票随机）。
-/// </summary>
+/// <summary>多人全灭后由主机按在线成员确认放弃。第一张有效票启动限时等待。</summary>
 internal static class DanmakuDeathDecisionVoteSync
 {
+    private static readonly TimeSpan VoteTimeout = TimeSpan.FromSeconds(20);
+
+    private sealed class Battle(ICombatState combat)
+    {
+        internal ICombatState State { get; } = combat;
+        internal DanmakuCombatId Id { get; } = DanmakuCombatId.From(combat);
+        internal CancellationTokenSource Cancellation { get; } = new();
+        internal HashSet<ulong> Votes { get; } = [];
+        internal bool PopupOpen { get; set; }
+        internal bool Finished { get; set; }
+        internal long? FirstVoteAt { get; set; }
+        internal bool WatchingVotes { get; set; }
+    }
+
     private static INetGameService? _registeredNetService;
-
-    private static bool _active;
-
-    private static IReadOnlyList<Player> _players = [];
-
-    private static readonly List<DanmakuDeathDecisionPopup.Choice?> _votes = [];
-
-    private static Rng? _tieBreakRng;
+    private static Battle? _battle;
 
     internal static event Action? VotesChanged;
-
     internal static event Action<DanmakuDeathDecisionPopup.Choice>? Resolved;
+    internal static event Action? Canceled;
 
-    internal static bool IsActive => _active;
+    internal static void Register() =>
+        CombatManager.Instance!.CombatEnded += _ =>
+        {
+            if (!DanmakuDeathHandler.IsAwaitingAllDeathDecision)
+                Reset();
+        };
 
-    internal static void Register()
+    internal static void EnsureNetHandlersRegistered()
     {
-        EnsureNetHandlersRegistered();
-        CombatManager.Instance!.CombatEnded += OnCombatEnded;
-    }
+        var service = RunManager.Instance?.NetService;
+        if (ReferenceEquals(service, _registeredNetService))
+            return;
+        ClearNetHandlerBinding();
 
-    private static void OnCombatEnded(CombatRoom _)
-    {
-        if (DanmakuDeathHandler.IsAwaitingAllDeathDecision)
+        if (service == null || !service.Type.IsMultiplayer())
             return;
 
-        Reset();
+        service.RegisterMessageHandler<DanmakuDeathDecisionVoteMessage>(OnVoteReceived);
+        service.RegisterMessageHandler<DanmakuDeathDecisionResolvedMessage>(OnResolvedReceived);
+        service.Disconnected += OnDisconnected;
+        _registeredNetService = service;
     }
 
-    internal static void EnsureNetHandlersRegistered() => TryRegisterNetHandlers(force: false);
-
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
-
-    internal static void Begin(IReadOnlyList<Player> players)
+    internal static void ClearNetHandlerBinding()
     {
-        if (!IsMultiplayer())
-            return;
+        if (_registeredNetService is { } service)
+        {
+            service.UnregisterMessageHandler<DanmakuDeathDecisionVoteMessage>(OnVoteReceived);
+            service.UnregisterMessageHandler<DanmakuDeathDecisionResolvedMessage>(OnResolvedReceived);
+            service.Disconnected -= OnDisconnected;
+            _registeredNetService = null;
+        }
+        CancelWait();
+    }
 
+    internal static void Begin(ICombatState state)
+    {
         EnsureNetHandlersRegistered();
-        _active = true;
-        _players = players;
-        _votes.Clear();
-        for (var i = 0; i < players.Count; i++)
-            _votes.Add(null);
+        if (_registeredNetService is not { IsConnected: true })
+        {
+            Canceled?.Invoke();
+            return;
+        }
 
-        var runState = RunManager.Instance?.DebugOnlyGetState();
-        var seed = runState?.Rng?.Seed ?? 0u;
-        _tieBreakRng = new Rng(seed, "DanmakuDeathDecisionVote");
+        var battle = EnsureBattle(state);
+        battle.PopupOpen = true;
+        if (battle.Finished)
+            Resolved?.Invoke(DanmakuDeathDecisionPopup.Choice.GiveUp);
+        else if (_registeredNetService is INetHostGameService host)
+            CheckHostVotes(battle, host);
     }
 
     internal static void Reset()
     {
-        _active = false;
-        _players = [];
-        _votes.Clear();
-        _tieBreakRng = null;
+        var battle = _battle;
+        _battle = null;
+        battle?.Cancellation.Cancel();
     }
 
-    internal static DanmakuDeathDecisionPopup.Choice? GetVote(Player player)
-    {
-        if (!_active)
-            return null;
+    internal static DanmakuDeathDecisionPopup.Choice? GetVote(Player player) =>
+        _battle?.Votes.Contains(player.NetId) == true ? DanmakuDeathDecisionPopup.Choice.GiveUp : null;
 
-        var slot = GetPlayerSlotIndex(player);
-        return slot < 0 || slot >= _votes.Count ? null : _votes[slot];
-    }
-
-    internal static IReadOnlyList<Player> GetPlayersForChoice(DanmakuDeathDecisionPopup.Choice choice)
-    {
-        if (!_active)
-            return [];
-
-        var result = new List<Player>();
-        for (var i = 0; i < _players.Count && i < _votes.Count; i++)
-        {
-            if (_votes[i] == choice)
-                result.Add(_players[i]);
-        }
-
-        return result;
-    }
+    internal static IReadOnlyList<Player> GetPlayersForChoice(DanmakuDeathDecisionPopup.Choice choice) =>
+        choice == DanmakuDeathDecisionPopup.Choice.GiveUp && _battle is { } battle
+            ? battle.State.Players.Where(p => battle.Votes.Contains(p.NetId)).ToArray()
+            : [];
 
     internal static void SubmitLocalVote(DanmakuDeathDecisionPopup.Choice choice)
     {
-        if (!_active || !IsMultiplayer())
+        if (choice != DanmakuDeathDecisionPopup.Choice.GiveUp || _battle is not { PopupOpen: true, Finished: false } battle
+            || _registeredNetService is not { IsConnected: true } service
+            || !RecordVote(battle, service.NetId))
             return;
 
-        if (choice == DanmakuDeathDecisionPopup.Choice.Retry)
-            return;
-
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        if (combatState == null)
-            return;
-
-        var localPlayer = LocalContext.GetMe(combatState);
-        if (localPlayer == null)
-            return;
-
-        ApplyVote(localPlayer, choice);
-
-        var netService = RunManager.Instance?.NetService;
-        if (netService is not { IsConnected: true })
-            return;
-
-        netService.SendMessage(new DanmakuDeathDecisionVoteMessage
-        {
-            Choice = EncodeChoice(choice),
-        });
-    }
-
-    private static void TryRegisterNetHandlers(bool force)
-    {
-        var netService = RunManager.Instance?.NetService;
-        if (netService == null)
-            return;
-
-        if (!force && ReferenceEquals(_registeredNetService, netService))
-            return;
-
-        netService.RegisterMessageHandler<DanmakuDeathDecisionVoteMessage>(OnVoteReceived);
-        netService.RegisterMessageHandler<DanmakuDeathDecisionResolvedMessage>(OnResolvedReceived);
-        _registeredNetService = netService;
-
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuDeathDecisionVoteSync.cs:TryRegisterNetHandlers",
-            "registered death vote handlers",
-            new { netRole = netService.Type.ToString(), netId = netService.NetId },
-            "F");
-        #endregion
+        service.SendMessage(new DanmakuDeathDecisionVoteMessage { Combat = battle.Id });
+        if (service is INetHostGameService host)
+            CheckHostVotes(battle, host);
     }
 
     private static void OnVoteReceived(DanmakuDeathDecisionVoteMessage message, ulong senderId)
     {
-        if (!_active)
+        if (!TryGetBattle(message.Combat, out var battle) || !RecordVote(battle, senderId))
             return;
 
-        var player = FindPlayer(senderId);
-        if (player == null)
-            return;
-
-        ApplyVote(player, DecodeChoice(message.Choice));
+        if (_registeredNetService is INetHostGameService host)
+            CheckHostVotes(battle, host);
     }
 
-    private static void OnResolvedReceived(DanmakuDeathDecisionResolvedMessage message, ulong _)
+    private static void OnResolvedReceived(DanmakuDeathDecisionResolvedMessage message, ulong senderId)
     {
-        if (!_active)
-            return;
-
-        FinishSession(DecodeChoice(message.Choice));
+        if (_registeredNetService is INetClientGameService client && client.NetClient?.HostNetId == senderId
+            && TryGetBattle(message.Combat, out var battle))
+            Finish(battle);
     }
 
-    private static void ApplyVote(Player player, DanmakuDeathDecisionPopup.Choice choice)
+    private static bool RecordVote(Battle battle, ulong playerId)
     {
-        if (choice == DanmakuDeathDecisionPopup.Choice.Retry)
-            return;
+        if (battle.Finished || !battle.State.Players.Any(p => p.NetId == playerId) || !battle.Votes.Add(playerId))
+            return false;
 
-        var slot = GetPlayerSlotIndex(player);
-        if (slot < 0 || slot >= _votes.Count)
-            return;
-
-        _votes[slot] = choice;
         VotesChanged?.Invoke();
-
-        var netService = RunManager.Instance?.NetService;
-        if (netService is not { Type: NetGameType.Host })
-            return;
-
-        if (!_votes.All(v => v.HasValue))
-            return;
-
-        ResolveOnHost();
+        return true;
     }
 
-    private static void ResolveOnHost()
+    private static void CheckHostVotes(Battle battle, INetHostGameService host)
     {
-        var netService = RunManager.Instance?.NetService;
-        if (netService is not { Type: NetGameType.Host })
+        if (!IsCurrent(battle) || battle.Finished || !host.IsConnected
+            || (!DanmakuDeathHandler.IsAwaitingAllDeathDecision && battle.State.Players.Any(p => !p.Creature.IsDead)))
             return;
 
-        var retryCount = _votes.Count(v => v == DanmakuDeathDecisionPopup.Choice.Retry);
-        var giveUpCount = _votes.Count - retryCount;
-        DanmakuDeathDecisionPopup.Choice result;
+        bool IsOnline(ulong player) => player == host.NetId || host.GetVersionInfoForPeer(player) != null;
+        if (battle.Votes.RemoveWhere(player => !IsOnline(player)) > 0)
+            VotesChanged?.Invoke();
 
-        if (retryCount > giveUpCount)
-            result = DanmakuDeathDecisionPopup.Choice.Retry;
-        else if (giveUpCount > retryCount)
-            result = DanmakuDeathDecisionPopup.Choice.GiveUp;
-        else
-            result = _tieBreakRng?.NextBool() == true
-                ? DanmakuDeathDecisionPopup.Choice.Retry
-                : DanmakuDeathDecisionPopup.Choice.GiveUp;
-
-        netService.SendMessage(new DanmakuDeathDecisionResolvedMessage
+        if (battle.Votes.Count == 0)
         {
-            Choice = EncodeChoice(result),
-        });
-        FinishSession(result);
-    }
-
-    private static void FinishSession(DanmakuDeathDecisionPopup.Choice choice)
-    {
-        if (!_active)
+            battle.FirstVoteAt = null;
             return;
-
-        _active = false;
-        Resolved?.Invoke(choice);
-    }
-
-    private static Player? FindPlayer(ulong netId)
-    {
-        foreach (var player in _players)
-        {
-            if (player.NetId == netId)
-                return player;
         }
 
-        return null;
+        battle.FirstVoteAt ??= Stopwatch.GetTimestamp();
+        if (battle.State.Players.All(p => !IsOnline(p.NetId) || battle.Votes.Contains(p.NetId))
+            || Stopwatch.GetElapsedTime(battle.FirstVoteAt.Value) >= VoteTimeout)
+        {
+            host.SendMessage(new DanmakuDeathDecisionResolvedMessage { Combat = battle.Id });
+            Finish(battle);
+        }
+        else if (!battle.WatchingVotes)
+        {
+            TaskHelper.RunSafely(WatchHostVotesAsync(battle, host));
+        }
     }
 
-    private static int GetPlayerSlotIndex(Player player)
+    private static async Task WatchHostVotesAsync(Battle battle, INetHostGameService host)
     {
-        for (var i = 0; i < _players.Count; i++)
+        battle.WatchingVotes = true;
+        try
         {
-            if (_players[i].NetId == player.NetId)
-                return i;
+            while (IsCurrent(battle) && !battle.Finished && battle.FirstVoteAt.HasValue)
+            {
+                await Task.Delay(250, battle.Cancellation.Token);
+                CheckHostVotes(battle, host);
+            }
+        }
+        finally
+        {
+            battle.WatchingVotes = false;
+        }
+    }
+
+    private static bool IsCurrent(Battle battle) =>
+        ReferenceEquals(_battle, battle) && ReferenceEquals(battle.State, CombatManager.Instance?.DebugOnlyGetState());
+
+    private static void Finish(Battle battle)
+    {
+        if (battle.Finished)
+            return;
+        battle.Finished = true;
+        if (battle.PopupOpen)
+            Resolved?.Invoke(DanmakuDeathDecisionPopup.Choice.GiveUp);
+    }
+
+    private static bool TryGetBattle(DanmakuCombatId id, out Battle battle)
+    {
+        var state = CombatManager.Instance?.DebugOnlyGetState();
+        if (state == null || DanmakuCombatId.From(state) != id || !DanmakuCombatGate.IsDanmakuCombat(state))
+        {
+            battle = null!;
+            return false;
         }
 
-        return -1;
+        battle = EnsureBattle(state);
+        return true;
     }
 
-    private static bool IsMultiplayer() =>
-        RunManager.Instance?.NetService.Type.IsMultiplayer() == true;
+    private static Battle EnsureBattle(ICombatState state)
+    {
+        if (!ReferenceEquals(_battle?.State, state))
+        {
+            Reset();
+            _battle = new Battle(state);
+        }
+        return _battle!;
+    }
 
-    private static byte EncodeChoice(DanmakuDeathDecisionPopup.Choice choice) =>
-        choice == DanmakuDeathDecisionPopup.Choice.Retry ? (byte)0 : (byte)1;
+    private static void OnDisconnected(NetErrorInfo _) => CancelWait();
 
-    private static DanmakuDeathDecisionPopup.Choice DecodeChoice(byte value) =>
-        value == 0 ? DanmakuDeathDecisionPopup.Choice.Retry : DanmakuDeathDecisionPopup.Choice.GiveUp;
+    private static void CancelWait()
+    {
+        var popupOpen = _battle?.PopupOpen == true;
+        Reset();
+        if (popupOpen)
+            Canceled?.Invoke();
+    }
 }

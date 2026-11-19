@@ -1,38 +1,20 @@
-﻿using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 
 namespace BBT_STR.Combat;
 
-/// <summary>弹幕碰撞 Resolve 的网络载荷。</summary>
 internal struct DanmakuBulletResolveNetAction : INetAction, IPacketSerializable
 {
-    internal const int SpawnIndexBits = 16;
+    internal DanmakuBulletHitSnapshot Hit;
 
-    internal uint SpawnIndex;
+    public readonly GameAction ToGameAction(Player player) => new DanmakuBulletResolveGameAction(player, Hit);
 
-    internal ulong HitterNetId;
+    public readonly void Serialize(PacketWriter writer) => writer.Write(Hit);
 
-    internal bool ApplyDamage;
-
-    public GameAction ToGameAction(Player player) =>
-        new DanmakuBulletResolveGameAction(player, SpawnIndex, HitterNetId, ApplyDamage);
-
-    public void Serialize(PacketWriter writer)
-    {
-        writer.WriteUInt(SpawnIndex, SpawnIndexBits);
-        writer.WriteULong(HitterNetId, 64);
-        writer.WriteBool(ApplyDamage);
-    }
-
-    public void Deserialize(PacketReader reader)
-    {
-        SpawnIndex = reader.ReadUInt(SpawnIndexBits);
-        HitterNetId = reader.ReadULong(64);
-        ApplyDamage = reader.ReadBool();
-    }
+    public void Deserialize(PacketReader reader) => Hit = reader.Read<DanmakuBulletHitSnapshot>();
 
     public override readonly string ToString() =>
-        $"DanmakuBulletResolve(spawn={SpawnIndex}, hitter={HitterNetId}, dmg={ApplyDamage})";
+        $"DanmakuBulletResolve({Hit.Bullet}, damage={Hit.Damage}, effect={Hit.Effect})";
 }

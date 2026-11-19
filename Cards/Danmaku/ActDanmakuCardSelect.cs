@@ -1,7 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using MegaCrit.Sts2.Core.Commands;
+using BBT_STR.Patches;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Debug;
@@ -45,9 +45,9 @@ internal static class ActDanmakuCardSelect
         {
             NPlayerHand.Instance?.CancelAllCardPlay();
 
-            if (CardSelectCmd.Selector != null)
+            if (Sts2PrivateApi.GetCardSelector(player) is { } selector)
             {
-                result = (await CardSelectCmd.Selector.GetSelectedCards(cards, 0, 1)).FirstOrDefault();
+                result = (await selector.GetSelectedCards(cards, 0, 1)).FirstOrDefault();
             }
             else
             {

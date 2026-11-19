@@ -1,5 +1,6 @@
 <Project Sdk="Godot.NET.Sdk/4.5.1" InitialTargets="CheckDependencyPaths">
     <Import Project=".\Sts2PathDiscovery.props" />
+    <Import Project=".\Sts2VersionValidation.targets" />
     <PropertyGroup>
         <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)\.nuget\packages\</NuGetPackageRoot>
         <GodotSharpDir>$(NuGetPackageRoot)godotsharp\4.5.1\lib\net8.0\</GodotSharpDir>
@@ -13,7 +14,7 @@
         <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
         <RootNamespace>BBT_STR</RootNamespace>
         <NoWarn>$(NoWarn);MSB3270</NoWarn>
-        <SteamStagingPath>$(MSBuildProjectDirectory)\..\..\steam_str\</SteamStagingPath>
+        <DeployModOnBuild Condition="'$(DeployModOnBuild)' == ''">true</DeployModOnBuild>
     </PropertyGroup>
 
     <ItemGroup Condition="Exists('$(GodotSharpDir)GodotSharp.dll')">
@@ -40,14 +41,15 @@
 
     <ItemGroup>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
-        <PackageReference Include="STS2.RitsuLib" Version="0.5.0" />
+        <PackageReference Include="STS2.RitsuLib" Version="0.6.11" />
     </ItemGroup>
 
     <Target Name="CheckDependencyPaths">
-        <Error Text="Slay the Spire 2 data not found at path '$(Sts2DataDir)'. Edit Directory.Build.props Sts2Path." Condition="'$(Sts2DataDir)' == '' or !Exists('$(Sts2DataDir)')" />
+        <Error Text="The game assemblies were not found at '$(Sts2DataDir)'. Set Sts2Path to a Slay the Spire 2 installation." Condition="!Exists('$(Sts2DataDir)/sts2.dll') or !Exists('$(Sts2DataDir)/0Harmony.dll')" />
+        <CallTarget Targets="ValidateSts2Reference" Condition="'$(ValidateSts2Version)' != 'false'" />
     </Target>
 
-    <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent">
+    <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent" Condition="'$(DeployModOnBuild)' == 'true'">
         <ItemGroup>
             <ModAudioFiles Include="$(MSBuildProjectDirectory)\BBT_STR\audios\**\*.*" />
         </ItemGroup>
@@ -59,13 +61,11 @@
         <Copy SourceFiles="@(ModAudioFiles)"
               DestinationFiles="@(ModAudioFiles->'$(ModsPath)$(MSBuildProjectName)\audios\%(RecursiveDir)%(Filename)%(Extension)')" />
 
-        <Message Text="Copying .dll and mod_manifest.json to steam staging: $(SteamStagingPath)" Importance="high" />
-        <MakeDir Directories="$(SteamStagingPath)" />
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SteamStagingPath)" />
-        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" />
-        <Copy SourceFiles="@(ModAudioFiles)"
-              DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')" />
     </Target>
+
+    <ItemGroup>
+        <Compile Remove="tests/**/*.cs;tools/**/*.cs" />
+    </ItemGroup>
 
     <ItemGroup>
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\zhs\*.json">

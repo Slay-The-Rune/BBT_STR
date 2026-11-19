@@ -32,8 +32,7 @@ internal sealed class DanmakuBullet
     /// <summary>命中伤害归属；多怪同框并行时按弹区分攻击者。</summary>
     internal MonsterModel? DamageSource { get; set; }
 
-    /// <summary>本 pattern 内单调递增序号，作多人消弹 / 伤害同步主键。</summary>
-    internal uint SpawnIndex { get; set; }
+    internal DanmakuBulletId? NetworkId { get; set; }
 
     internal bool Consumed { get; set; }
 

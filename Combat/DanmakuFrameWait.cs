@@ -41,10 +41,13 @@ internal static class DanmakuFrameWait
 
     private static async Task<float> WaitOneProcessFrameAsync()
     {
+        var cancellation = DanmakuPhase.MoveCancellation;
+        cancellation.ThrowIfCancellationRequested();
         if (Engine.GetMainLoop() is not SceneTree tree)
             return FallbackDelta;
 
         await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        cancellation.ThrowIfCancellationRequested();
         var root = tree.Root;
         if (root == null || !GodotObject.IsInstanceValid(root))
             return FallbackDelta;

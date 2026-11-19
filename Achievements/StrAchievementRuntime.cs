@@ -36,7 +36,7 @@ internal static class StrAchievementRuntime
             Layer = 128,
             ProcessMode = Node.ProcessModeEnum.Always,
         };
-        tree.Root.AddChild(layer);
+        tree.Root.CallDeferred(Node.MethodName.AddChild, layer);
         Instance = layer;
         StrAchievementToastHost.Attach(layer);
         ConnectProcessFrame();
@@ -44,7 +44,7 @@ internal static class StrAchievementRuntime
 
     private static void ConnectProcessFrame()
     {
-        var tree = Instance?.GetTree() ?? Engine.GetMainLoop() as SceneTree;
+        var tree = Instance?.GetTreeOrNull() ?? Engine.GetMainLoop() as SceneTree;
         if (tree == null)
             return;
 
@@ -55,7 +55,7 @@ internal static class StrAchievementRuntime
 
     private static void OnProcessFrame()
     {
-        if (Instance == null || !GodotObject.IsInstanceValid(Instance))
+        if (Instance == null || !GodotObject.IsInstanceValid(Instance) || !Instance.IsInsideTree())
             return;
 
         StrAchievementToastHost.Tick(Instance.GetProcessDeltaTime());

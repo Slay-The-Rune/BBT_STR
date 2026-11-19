@@ -12,6 +12,8 @@
   "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.title": "Leave",
   "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.description": "",
   "BBT_STR_EVENT_MOSS_ROOM.pages.DONE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.saveFailed.title": "Save failed",
+  "BBT_STR_EVENT_MOSS_ROOM.saveFailed.description": "Your run is still open. Try Save and Quit again.",
 
   "BBT_STR_EVENT_MOSS_EGG_TREE.title": "There Is a Tree Here",
   "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.description": "Well, there is a man here. He wants to offer you something.",

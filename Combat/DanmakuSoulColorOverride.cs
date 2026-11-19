@@ -51,7 +51,11 @@ internal static class DanmakuSoulColorOverride
 
     internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
 
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
+    internal static void ClearNetHandlerBinding()
+    {
+        _registeredNetService?.UnregisterMessageHandler<DanmakuSoulColorPendingMessage>(OnPendingMessage);
+        _registeredNetService = null;
+    }
 
     internal static void TrySet(DanmakuSoulColor color)
     {
@@ -142,6 +146,7 @@ internal static class DanmakuSoulColorOverride
         if (!force && ReferenceEquals(_registeredNetService, netService))
             return;
 
+        ClearNetHandlerBinding();
         netService.RegisterMessageHandler<DanmakuSoulColorPendingMessage>(OnPendingMessage);
         _registeredNetService = netService;
     }
