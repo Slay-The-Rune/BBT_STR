@@ -12,8 +12,9 @@
         <PathMap>$(AppOutputBase)=.\</PathMap>
         <GodotDisabledSourceGenerators>GodotPluginsInitializer</GodotDisabledSourceGenerators>
         <RootNamespace>BBT_STR</RootNamespace>
+        <DeployModOnBuild Condition="'$(DeployModOnBuild)' == ''">true</DeployModOnBuild>
         <NoWarn>$(NoWarn);MSB3270</NoWarn>
-        <RitsuLibDeployDir>$(ModsPath)STS2-RitsuLib</RitsuLibDeployDir>
+        <RitsuLibDeployDir Condition="'$(DeployModOnBuild)' == 'true'">$(ModsPath)STS2-RitsuLib</RitsuLibDeployDir>
     </PropertyGroup>
 
     <ItemGroup Condition="Exists('$(GodotSharpDir)GodotSharp.dll')">
@@ -49,7 +50,7 @@
 
     <Import Project="Sts2VersionValidation.targets" />
 
-    <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent">
+    <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent" Condition="'$(DeployModOnBuild)' == 'true'">
         <ItemGroup>
             <ModAudioFiles Include="$(MSBuildProjectDirectory)\BBT_STR\audios\**\*.*" />
         </ItemGroup>

@@ -29,7 +29,7 @@ internal static class DanmakuBulletHit
             DanmakuInvulnerability.BeginAfterHit(target);
 
         // FromMonster() 会锁定全体对手；弹幕为单玩家命中，走 CreatureCmd.Damage。
-        DanmakuDeathSource.BeginDanmakuDamage();
+        var damageGeneration = DanmakuDeathSource.BeginDanmakuDamage();
         try
         {
             await CreatureCmd.Damage(
@@ -43,7 +43,7 @@ internal static class DanmakuBulletHit
         }
         finally
         {
-            DanmakuDeathSource.EndDanmakuDamage();
+            DanmakuDeathSource.EndDanmakuDamage(damageGeneration);
         }
 
         // 致死演出由 CreatureCmd.KillWithoutCheckingWinCondition 统一触发。

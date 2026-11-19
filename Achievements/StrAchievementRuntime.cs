@@ -50,7 +50,7 @@ internal static class StrAchievementRuntime
 
     private static void OnProcessFrame()
     {
-        if (Instance == null || !GodotObject.IsInstanceValid(Instance))
+        if (Instance == null || !GodotObject.IsInstanceValid(Instance) || !Instance.IsInsideTree())
             return;
 
         StrAchievementToastHost.Tick(Instance.GetProcessDeltaTime());
