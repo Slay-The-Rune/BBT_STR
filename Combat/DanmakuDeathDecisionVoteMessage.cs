@@ -4,10 +4,10 @@ using MegaCrit.Sts2.Core.Multiplayer.Transport;
 
 namespace BBT_STR.Combat;
 
-/// <summary>多人全员死亡：玩家对再战 / 放弃的投票。</summary>
+/// <summary>多人全员死亡：本场战斗的放弃票。</summary>
 internal struct DanmakuDeathDecisionVoteMessage : INetMessage, IPacketSerializable
 {
-    internal byte Choice;
+    internal DanmakuCombatId Combat;
 
     public readonly bool ShouldBroadcast => true;
 
@@ -17,7 +17,7 @@ internal struct DanmakuDeathDecisionVoteMessage : INetMessage, IPacketSerializab
 
     public readonly LogLevel LogLevel => LogLevel.Debug;
 
-    public readonly void Serialize(PacketWriter writer) => writer.WriteByte(Choice);
+    public readonly void Serialize(PacketWriter writer) => writer.Write(Combat);
 
-    public void Deserialize(PacketReader reader) => Choice = reader.ReadByte();
+    public void Deserialize(PacketReader reader) => Combat = reader.Read<DanmakuCombatId>();
 }

@@ -254,7 +254,9 @@ internal sealed partial class DanmakuArena
     /// <summary>判定点过渡动画的父节点：使用不旋转的战斗场景，避免随战斗框旋转。</summary>
     internal Control GetSoulTransitionParent() => Node.GetParent() as Control ?? Node;
 
-    internal async Task PlaySoulAppearAsync()
+    internal List<Action> AfterFrameHidden { get; } = [];
+
+    internal async Task PlaySoulAppearAsync(bool animate)
     {
         BindSoulsToPlayers();
         DanmakuGreenSoulTurn.OnArenaSoulsReady();
@@ -283,7 +285,7 @@ internal sealed partial class DanmakuArena
             }
 
             var startGlobal = TryGetSoulAnchorGlobal(soul);
-            if (startGlobal == null)
+            if (!animate || startGlobal == null)
             {
                 soul.FinishAppearInInterior(_interior);
                 soul.SetSoulVisible(true);
@@ -296,7 +298,6 @@ internal sealed partial class DanmakuArena
 
         if (appearTasks.Count > 0)
         {
-            await transitionParent.AwaitProcessFrame();
             await Task.WhenAll(appearTasks);
         }
 
@@ -342,6 +343,10 @@ internal sealed partial class DanmakuArena
     private async Task PlaySoulAppearFromAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 startGlobal)
     {
         await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal);
+        DanmakuPhase.MoveCancellation.ThrowIfCancellationRequested();
+        if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
+            return;
+
         soul.FinishAppearInInterior(_interior);
         soul.SetSoulVisible(true);
     }
@@ -353,10 +358,18 @@ internal sealed partial class DanmakuArena
             endGlobal,
             () => _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex));
 
+        DanmakuPhase.MoveCancellation.ThrowIfCancellationRequested();
         if (!GodotObject.IsInstanceValid(soul.Node))
             return;
 
         soul.ReturnToInteriorHidden(_interior);
+    }
+
+    internal void DiscardTransitionVisuals()
+    {
+        ClearFrameAfterimages();
+        foreach (var soul in _souls.Values)
+            soul.DiscardTransitionVisuals();
     }
 
     internal Rect2 GetPlayableBounds() =>

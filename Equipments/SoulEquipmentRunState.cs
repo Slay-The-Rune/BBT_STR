@@ -1,6 +1,8 @@
+using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.RelicPools;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib;
 using STS2RitsuLib.RunData;
@@ -14,6 +16,9 @@ internal static class SoulEquipmentRunState
     internal const int MaxCollected = 3;
 
     private static RunSavedData<SoulEquipmentRunDataDto>? _data;
+    private static readonly ConditionalWeakTable<RestSiteRoom, RestOffer> RestOffers = new();
+
+    private sealed record RestOffer(bool Enabled);
 
     internal static void Register()
     {
@@ -61,7 +66,12 @@ internal static class SoulEquipmentRunState
             && !IsCollected(state, kind);
     }
 
-    internal static bool ShouldOfferRest(RunState state)
+    internal static bool ShouldOfferRest(RunState state) =>
+        state.CurrentRoom is RestSiteRoom room
+            ? RestOffers.GetValue(room, _ => new RestOffer(CanOfferRest(state))).Enabled
+            : CanOfferRest(state);
+
+    private static bool CanOfferRest(RunState state)
     {
         EnsureSequence(state);
         var dto = Get(state);

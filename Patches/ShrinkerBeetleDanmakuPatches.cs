@@ -38,6 +38,7 @@ internal static class ShrinkerBeetleDanmakuMoves
 
     private static async Task ShrinkMoveAsync(ShrinkerBeetle beetle, IReadOnlyList<Creature> targets)
     {
+        var cast = DanmakuShrinkFractionSync.BeginCast(beetle.Creature);
         var entry = beetle.Id.Entry.ToLowerInvariant();
         SfxCmd.Play($"event:/sfx/enemy/enemy_attacks/{entry}/{entry}_cast");
         await CreatureCmd.TriggerAnim(beetle.Creature, "Cast", 0.5f);
@@ -46,7 +47,8 @@ internal static class ShrinkerBeetleDanmakuMoves
         await DanmakuShrinkPowerScaling.ApplyShrinkPowerAsync(
             new ThrowingPlayerChoiceContext(),
             targets,
-            beetle.Creature);
+            beetle.Creature,
+            cast);
     }
 
     private static async Task OffenseMoveAsync(ShrinkerBeetle beetle, int damagePerBullet)

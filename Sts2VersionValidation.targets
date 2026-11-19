@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Sts2ReleaseInfoPath Condition="'$(Sts2ReleaseInfoPath)' == '' and '$(IsOSX)' == 'true' and !Exists('$(Sts2DataDir)/../release_info.json')">$(Sts2Path)/SlayTheSpire2.app/Contents/MacOS/release_info.json</Sts2ReleaseInfoPath>
+    <Sts2ReleaseInfoPath Condition="'$(Sts2ReleaseInfoPath)' == ''">$(Sts2DataDir)/../release_info.json</Sts2ReleaseInfoPath>
+    <Sts2ValidationHost Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</Sts2ValidationHost>
+    <Sts2ValidationHost Condition="'$(Sts2ValidationHost)' == ''">dotnet</Sts2ValidationHost>
+  </PropertyGroup>
+
+  <Target Name="ValidateSts2Reference">
+    <Error Condition="!Exists('$(Sts2ReleaseInfoPath)')"
+           Text="Game release_info.json was not found at '$(Sts2ReleaseInfoPath)'. Set Sts2Path or Sts2ReleaseInfoPath to the matching game installation." />
+    <Exec Command="&quot;$(Sts2ValidationHost)&quot; run --project &quot;$(MSBuildProjectDirectory)/tools/CheckSts2Reference/CheckSts2Reference.csproj&quot; --no-launch-profile -- &quot;$(Sts2DataDir)/sts2.dll&quot; &quot;$(Sts2ReleaseInfoPath)&quot; &quot;$(MSBuildProjectDirectory)/mod_manifest.json&quot; &quot;$(ExpectedSts2Version)&quot;" />
+  </Target>
+</Project>

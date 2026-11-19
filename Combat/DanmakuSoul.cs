@@ -991,7 +991,7 @@ internal sealed class DanmakuSoul
     {
         _isTransitioning = true;
         SetInputEnabled(false);
-        SetSoulVisible(true);
+        SetSoulVisible(!DanmakuArenaHost.IsOverlayBlocking());
         ClearAfterimages();
 
         ReparentForTransition(animationParent, startGlobal);
@@ -1001,7 +1001,10 @@ internal sealed class DanmakuSoul
         var elapsed = 0f;
         while (elapsed < TransitionDurationSeconds)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await animationParent.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
+            if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+                return;
+            SetSoulVisible(!DanmakuArenaHost.IsOverlayBlocking());
             elapsed += delta;
             var t = EaseOutCubic(Mathf.Clamp(elapsed / TransitionDurationSeconds, 0f, 1f));
             var targetGlobal = startGlobal.Lerp(endGlobalProvider(), t);
@@ -1020,11 +1023,18 @@ internal sealed class DanmakuSoul
         SetGlobalHitboxCenter(endGlobalProvider());
         while (_afterimages.Count > 0)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await animationParent.AwaitProcessFrame(DanmakuPhase.MoveCancellation);
             TickAfterimages(delta);
         }
 
         _isTransitioning = false;
+    }
+
+    internal void DiscardTransitionVisuals()
+    {
+        ClearAfterimages();
+        if (GodotObject.IsInstanceValid(Node))
+            Node.QueueFree();
     }
 
     private void ReparentForTransition(Control newParent, Vector2 globalHitboxCenter)

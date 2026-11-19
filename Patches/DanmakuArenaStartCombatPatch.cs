@@ -34,7 +34,6 @@ internal static class DanmakuArenaStartCombatPatch
         DanmakuCombatGate.NoteDanmakuCombatStarted();
         BBT_STR.Achievements.StrAchievementTracker.OnDanmakuCombatStarted();
         DanmakuTensionPoints.Reset();
-        DanmakuCombatPerformance.Reset();
         DanmakuTutorialState.OnDanmakuCombatStarted();
         await DanmakuTutorialState.EnsureActPowerAsync(combatState);
     }

@@ -1,9 +1,8 @@
 using System.Linq;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using BBT_STR.Monsters;
-using HarmonyLib;
+using BBT_STR.Patches;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -17,13 +16,6 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuParallelEnemyTurn
 {
-    private static readonly MethodInfo EndEnemyTurnMethod =
-        AccessTools.DeclaredMethod(typeof(CombatManager), "EndEnemyTurn")
-        ?? throw new InvalidOperationException("CombatManager.EndEnemyTurn not found.");
-
-    private static readonly MethodInfo? CombatCtGetter =
-        AccessTools.PropertyGetter(typeof(CombatManager), "CombatCt");
-
     internal static bool ShouldParallelize(ICombatState? combatState)
     {
         if (combatState == null || !DanmakuCombatGate.IsDanmakuCombat(combatState))
@@ -37,14 +29,18 @@ internal static class DanmakuParallelEnemyTurn
     internal static async Task ExecuteAsync(
         CombatManager combatManager,
         object? turnState,
-        Func<Task>? actionDuringEnemyTurn)
+        Func<Task>? actionDuringEnemyTurn,
+        CancellationToken cancellation)
     {
         var state = combatManager.DebugOnlyGetState();
-        if (state == null || !combatManager.IsInProgress)
+        if (state == null || !CanContinue(combatManager, state, cancellation))
             return;
 
         if (actionDuringEnemyTurn != null)
-            await actionDuringEnemyTurn();
+            await actionDuringEnemyTurn().WaitAsync(cancellation);
+
+        if (!CanContinue(combatManager, state, cancellation))
+            return;
 
         var enemies = state.Enemies.ToList();
         var parallel = enemies
@@ -63,41 +59,49 @@ internal static class DanmakuParallelEnemyTurn
                 var node = NCombatRoom.Instance?.GetCreatureNode(enemy);
                 if (node != null)
                     await node.PerformIntent();
+                if (!CanContinue(combatManager, state, cancellation))
+                    return;
             }
 
-            await Task.WhenAll(parallel.Select(static enemy => enemy.TakeTurn()));
+            await Task.WhenAll(parallel.Select(static enemy => enemy.TakeTurn())).WaitAsync(cancellation);
 
-            if (!combatManager.IsInProgress)
+            if (!CanContinue(combatManager, state, cancellation))
                 return;
 
             await combatManager.WaitForUnpause();
+            if (!CanContinue(combatManager, state, cancellation))
+                return;
             await combatManager.CheckWinCondition();
-            if (!combatManager.IsInProgress)
+            if (!CanContinue(combatManager, state, cancellation))
                 return;
         }
         else
         {
             foreach (var enemy in parallel)
             {
-                if (!await RunOneEnemyAsync(combatManager, state, enemy))
+                if (!await RunOneEnemyAsync(combatManager, state, enemy, cancellation))
                     return;
             }
         }
 
         foreach (var enemy in sequential)
         {
-            if (!await RunOneEnemyAsync(combatManager, state, enemy))
+            if (!await RunOneEnemyAsync(combatManager, state, enemy, cancellation))
                 return;
         }
 
+        if (!CanContinue(combatManager, state, cancellation))
+            return;
+
         RunManager.Instance?.ChecksumTracker.GenerateChecksum("After enemy turn end", null);
-        await InvokeEndEnemyTurnAsync(combatManager, turnState);
+        await Sts2PrivateApi.EndEnemyTurnAsync(combatManager, turnState, cancellation);
     }
 
     private static async Task<bool> RunOneEnemyAsync(
         CombatManager combatManager,
         ICombatState state,
-        Creature enemy)
+        Creature enemy,
+        CancellationToken cancellation)
     {
         if (!state.ContainsCreature(enemy))
             return true;
@@ -105,47 +109,24 @@ internal static class DanmakuParallelEnemyTurn
         var node = NCombatRoom.Instance?.GetCreatureNode(enemy);
         if (node != null)
             await node.PerformIntent();
+        if (!CanContinue(combatManager, state, cancellation))
+            return false;
 
-        await enemy.TakeTurn();
+        await enemy.TakeTurn().WaitAsync(cancellation);
 
-        if (!combatManager.IsInProgress)
+        if (!CanContinue(combatManager, state, cancellation))
             return false;
 
         await combatManager.WaitForUnpause();
+        if (!CanContinue(combatManager, state, cancellation))
+            return false;
         await combatManager.CheckWinCondition();
-        return combatManager.IsInProgress;
+        return CanContinue(combatManager, state, cancellation);
     }
 
-    private static Task InvokeEndEnemyTurnAsync(CombatManager combatManager, object? turnState)
+    private static bool CanContinue(CombatManager manager, ICombatState state, CancellationToken cancellation)
     {
-        var parameters = EndEnemyTurnMethod.GetParameters();
-        object?[] args;
-        if (parameters.Length == 0)
-        {
-            args = [];
-        }
-        else if (parameters.Length == 1)
-        {
-            var parameterType = parameters[0].ParameterType;
-            if (parameterType.Name == "CombatTurnState")
-            {
-                args = [turnState];
-            }
-            else
-            {
-                object? combatCt = null;
-                if (CombatCtGetter != null)
-                    combatCt = CombatCtGetter.Invoke(combatManager, null);
-
-                args = [combatCt];
-            }
-        }
-        else
-        {
-            throw new InvalidOperationException(
-                $"Unexpected EndEnemyTurn signature with {parameters.Length} parameters.");
-        }
-
-        return (Task)EndEnemyTurnMethod.Invoke(combatManager, args)!;
+        cancellation.ThrowIfCancellationRequested();
+        return manager.IsInProgress && ReferenceEquals(manager.DebugOnlyGetState(), state);
     }
 }

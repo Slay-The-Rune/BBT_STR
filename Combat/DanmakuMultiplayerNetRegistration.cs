@@ -1,3 +1,4 @@
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib;
 using STS2RitsuLib.Data;
@@ -26,6 +27,7 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void EnsureHandlersRegistered()
     {
+        DanmakuBulletResolveAction.EnsureActionHook();
         DanmakuSoulPositionSync.EnsureNetHandlerRegistered();
         DanmakuDeathDecisionVoteSync.EnsureNetHandlersRegistered();
         DanmakuTimeStopController.EnsureNetHandlerRegistered();
@@ -36,11 +38,22 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void ClearHandlerBindings()
     {
+        DanmakuBulletResolveAction.UnhookActionQueue();
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();
         DanmakuTimeStopController.ClearNetHandlerBinding();
         DanmakuShrinkFractionSync.ClearNetHandlerBinding();
         DanmakuSoulColorOverride.ClearNetHandlerBinding();
         DanmakuGreenSoulGameplay.ClearNetHandlerBinding();
+    }
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
+internal static class DanmakuRunCleanupPatch
+{
+    private static void Prefix()
+    {
+        DanmakuDeathHandler.CancelForRunExit();
+        DanmakuMultiplayerNetRegistration.ClearHandlerBindings();
     }
 }

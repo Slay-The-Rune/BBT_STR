@@ -1,9 +1,7 @@
-using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
-using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using Godot;
@@ -39,11 +37,13 @@ internal static class DanmakuShrinkPowerScaling
     internal static async Task ApplyShrinkPowerAsync(
         PlayerChoiceContext choiceContext,
         IReadOnlyList<Creature> targets,
-        Creature applier)
+        Creature applier,
+        DanmakuCastId? cast = null)
     {
         if (DanmakuBulletResolveAction.UsesActionQueue)
         {
-            await DanmakuShrinkFractionSync.CollectAndApplyAsync(targets);
+            if (cast is { } id)
+                await DanmakuShrinkFractionSync.CollectAndApplyAsync(id, targets, applier);
             return;
         }
 
@@ -57,7 +57,7 @@ internal static class DanmakuShrinkPowerScaling
         }
     }
 
-    internal static async Task ApplyFromNetworkAsync(Player owner, uint shrinkHundredths)
+    internal static async Task ApplyFromNetworkAsync(Player owner, uint shrinkHundredths, Creature? applier = null)
     {
         var fraction = Mathf.Clamp(shrinkHundredths / 100f, 0f, DanmakuSoul.MaxArenaShrinkFraction);
         var target = owner.Creature;
@@ -67,7 +67,7 @@ internal static class DanmakuShrinkPowerScaling
         await ApplyPowerToTargetAsync(
             new ThrowingPlayerChoiceContext(),
             target,
-            TryResolveShrinkerApplier(),
+            applier,
             fraction);
     }
 
@@ -89,21 +89,6 @@ internal static class DanmakuShrinkPowerScaling
     {
         var clamped = Mathf.Clamp(fraction, 0f, DanmakuSoul.MaxArenaShrinkFraction);
         return (uint)Mathf.RoundToInt(clamped * 100f);
-    }
-
-    private static Creature? TryResolveShrinkerApplier()
-    {
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        if (combatState == null)
-            return null;
-
-        foreach (var enemy in combatState.HittableEnemies)
-        {
-            if (enemy.Monster is ShrinkerBeetle)
-                return enemy;
-        }
-
-        return null;
     }
 
     private static void ApplyCreatureScale(Creature target, float shrinkFraction)

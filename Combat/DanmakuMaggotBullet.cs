@@ -2,7 +2,6 @@ using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 
@@ -109,14 +108,9 @@ internal static class DanmakuMaggotBullet
         field.Spawn(Create(pos, variant, size), enemy);
     }
 
-    internal static void OnHitPlayer(Creature target)
-    {
-        if (target.IsDead)
-            return;
-
-        TaskHelper.RunSafely(
-            CardPileCmd.AddToCombatAndPreview<Infection>(target, PileType.Discard, 1, null));
-    }
+    internal static Task ApplyInfectionAsync(Creature target) =>
+        target.IsDead ? Task.CompletedTask
+            : CardPileCmd.AddToCombatAndPreview<Infection>(target, PileType.Discard, 1, null);
 }
 
 internal sealed class DanmakuMaggotRuntime

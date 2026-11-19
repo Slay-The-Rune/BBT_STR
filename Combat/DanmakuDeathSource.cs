@@ -11,6 +11,7 @@ internal static class DanmakuDeathSource
     private static bool _combatEndedHooked;
 
     private static int _activeDanmakuDamageDepth;
+    private static uint _damageGeneration;
 
     internal static void Register()
     {
@@ -21,15 +22,23 @@ internal static class DanmakuDeathSource
         _combatEndedHooked = true;
     }
 
-    internal static void Clear() => _activeDanmakuDamageDepth = 0;
+    internal static void Clear()
+    {
+        _damageGeneration++;
+        _activeDanmakuDamageDepth = 0;
+    }
 
     internal static bool IsApplyingDanmakuDamage => _activeDanmakuDamageDepth > 0;
 
-    internal static void BeginDanmakuDamage() => _activeDanmakuDamageDepth++;
-
-    internal static void EndDanmakuDamage()
+    internal static uint BeginDanmakuDamage()
     {
-        if (_activeDanmakuDamageDepth > 0)
+        _activeDanmakuDamageDepth++;
+        return _damageGeneration;
+    }
+
+    internal static void EndDanmakuDamage(uint generation)
+    {
+        if (generation == _damageGeneration && _activeDanmakuDamageDepth > 0)
             _activeDanmakuDamageDepth--;
     }
 

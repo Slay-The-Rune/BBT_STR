@@ -3,6 +3,7 @@ using BBT_STR.Achievements;
 using BBT_STR.Combat;
 using BBT_STR.Equipments;
 using BBT_STR.Events;
+using BBT_STR.Patches;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
@@ -71,6 +72,7 @@ public partial class MainFile : Node
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 
+        Sts2PrivateApi.CheckCompatibility();
         new Harmony(ModId).PatchAll(assembly);
 
         DanmakuCombatMusic.Register();

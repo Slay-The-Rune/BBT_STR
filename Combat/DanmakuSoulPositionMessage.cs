@@ -7,13 +7,10 @@ namespace BBT_STR.Combat;
 /// <summary>弹幕阶段 soul 位置轻量广播（仅展示，不参与碰撞）。</summary>
 internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
 {
-    internal const int PositionBits = 12;
-
-    internal const float PositionMaxPx = 400f;
-
-    internal ushort PositionTenthsX;
-
-    internal ushort PositionTenthsY;
+    internal DanmakuPhaseId Phase;
+    internal uint Sequence;
+    internal float PositionX;
+    internal float PositionY;
 
     internal uint ShrinkHundredths;
 
@@ -27,15 +24,38 @@ internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
 
     public readonly void Serialize(PacketWriter writer)
     {
-        writer.WriteUShort(PositionTenthsX, PositionBits);
-        writer.WriteUShort(PositionTenthsY, PositionBits);
-        writer.WriteUInt(ShrinkHundredths, DanmakuShrinkApplyNetAction.HundredthsBits);
+        writer.Write(Phase);
+        writer.WriteUInt(Sequence);
+        writer.WriteFloat(PositionX);
+        writer.WriteFloat(PositionY);
+        writer.WriteUInt(ShrinkHundredths, DanmakuShrinkReportMessage.HundredthsBits);
     }
 
     public void Deserialize(PacketReader reader)
     {
-        PositionTenthsX = reader.ReadUShort(PositionBits);
-        PositionTenthsY = reader.ReadUShort(PositionBits);
-        ShrinkHundredths = reader.ReadUInt(DanmakuShrinkApplyNetAction.HundredthsBits);
+        Phase = reader.Read<DanmakuPhaseId>();
+        Sequence = reader.ReadUInt();
+        PositionX = reader.ReadFloat();
+        PositionY = reader.ReadFloat();
+        ShrinkHundredths = reader.ReadUInt(DanmakuShrinkReportMessage.HundredthsBits);
+    }
+}
+
+internal struct DanmakuSoulPositionSendWindow
+{
+    private const ulong IntervalMsec = 50;
+
+    private ulong _nextMsec;
+    private uint _sequence;
+
+    internal bool TryStart(ulong now, out uint sequence)
+    {
+        sequence = _sequence;
+        if (now < _nextMsec)
+            return false;
+
+        _nextMsec = now + IntervalMsec;
+        sequence = ++_sequence;
+        return true;
     }
 }

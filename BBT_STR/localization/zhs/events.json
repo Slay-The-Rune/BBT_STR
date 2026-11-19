@@ -12,6 +12,8 @@
   "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.title": "离开",
   "BBT_STR_EVENT_MOSS_ROOM.pages.AFTER_RESTRAIN.options.LEAVE.description": "",
   "BBT_STR_EVENT_MOSS_ROOM.pages.DONE.description": "",
+  "BBT_STR_EVENT_MOSS_ROOM.saveFailed.title": "保存失败",
+  "BBT_STR_EVENT_MOSS_ROOM.saveFailed.description": "当前跑局仍然打开。请重试「保存并退出」。",
 
   "BBT_STR_EVENT_MOSS_EGG_TREE.title": "这里有一棵树",
   "BBT_STR_EVENT_MOSS_EGG_TREE.pages.INITIAL.description": "好吧，这里有一个男人。他想给你点什么东西。",

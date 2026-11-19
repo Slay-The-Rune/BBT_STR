@@ -1,3 +1,4 @@
+using BBT_STR.Patches;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib.Data;
 
@@ -232,7 +233,7 @@ internal static class StrAchievementService
         try
         {
             var run = RunManager.Instance?.DebugOnlyGetState();
-            return run != null && run.GameMode.AreAchievementsAndEpochsLocked();
+            return run != null && Sts2PrivateApi.IsAchievementLocked(run);
         }
         catch
         {

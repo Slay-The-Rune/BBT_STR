@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../Sts2PathDiscovery.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Combat/DanmakuCombatSession.cs" Link="Combat/DanmakuCombatSession.cs" />
+    <Compile Include="../../Combat/DanmakuBulletNetworkState.cs" Link="Combat/DanmakuBulletNetworkState.cs" />
+    <Compile Include="../../Combat/DanmakuBulletHitSnapshot.cs" Link="Combat/DanmakuBulletHitSnapshot.cs" />
+    <Compile Include="../../Combat/DanmakuSoulPositionMessage.cs" Link="Combat/DanmakuSoulPositionMessage.cs" />
+    <Compile Include="../../Combat/DanmakuDeathDecisionVoteMessage.cs" Link="Combat/DanmakuDeathDecisionVoteMessage.cs" />
+    <Compile Include="../../Combat/DanmakuDeathDecisionResolvedMessage.cs" Link="Combat/DanmakuDeathDecisionResolvedMessage.cs" />
+    <Compile Include="../../Combat/DanmakuShrinkReportMessage.cs" Link="Combat/DanmakuShrinkReportMessage.cs" />
+    <Compile Include="../../Combat/DanmakuTimeStopBeginMessage.cs" Link="Combat/DanmakuTimeStopBeginMessage.cs" />
+    <Reference Include="sts2">
+      <HintPath>$(Sts2DataDir)/sts2.dll</HintPath>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2DataDir)/GodotSharp.dll</HintPath>
+    </Reference>
+    <Reference Include="Sentry.Godot" Condition="Exists('$(Sts2DataDir)/Sentry.Godot.dll')">
+      <HintPath>$(Sts2DataDir)/Sentry.Godot.dll</HintPath>
+    </Reference>
+    <Reference Include="Sentry" Condition="Exists('$(Sts2DataDir)/Sentry.dll')">
+      <HintPath>$(Sts2DataDir)/Sentry.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

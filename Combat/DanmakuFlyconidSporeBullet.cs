@@ -2,7 +2,6 @@ using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Powers;
 
 namespace BBT_STR.Combat;
@@ -137,22 +136,19 @@ internal static class DanmakuFlyconidSporeBullet
         };
     }
 
-    internal static void OnHitPlayer(DanmakuBullet bullet, Creature target)
+    internal static Task ApplyStatusAsync(DanmakuFlyconidSporeKind kind, Creature target, Creature? source)
     {
-        if (target.IsDead)
-            return;
+        if (target.IsDead || source == null)
+            return Task.CompletedTask;
 
-        var kind = bullet.FlyconidSporeRuntime?.Kind;
-        if (kind is not (DanmakuFlyconidSporeKind.Vulnerable or DanmakuFlyconidSporeKind.Frail))
-            return;
-
-        var source = bullet.DamageSource?.Creature;
-        if (source == null)
-            return;
-
-        TaskHelper.RunSafely(kind == DanmakuFlyconidSporeKind.Vulnerable
-            ? PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null)
-            : PowerCmd.Apply<FrailPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null));
+        return kind switch
+        {
+            DanmakuFlyconidSporeKind.Vulnerable =>
+                PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null),
+            DanmakuFlyconidSporeKind.Frail =>
+                PowerCmd.Apply<FrailPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null),
+            _ => Task.CompletedTask,
+        };
     }
 }
 

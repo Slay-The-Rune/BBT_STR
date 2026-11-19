@@ -122,7 +122,11 @@ internal static class DanmakuGreenSoulGameplay
 
     internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
 
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
+    internal static void ClearNetHandlerBinding()
+    {
+        _registeredNetService?.UnregisterMessageHandler<DanmakuGreenShieldMessage>(OnShieldMessage);
+        _registeredNetService = null;
+    }
 
     internal static void Reset()
     {
@@ -581,6 +585,7 @@ internal static class DanmakuGreenSoulGameplay
         if (!force && ReferenceEquals(_registeredNetService, netService))
             return;
 
+        ClearNetHandlerBinding();
         netService.RegisterMessageHandler<DanmakuGreenShieldMessage>(OnShieldMessage);
         _registeredNetService = netService;
     }

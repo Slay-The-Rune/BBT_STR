@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -42,29 +43,56 @@ internal static class MossRoomRunState
     internal static void ClearAwaitingChoice(RunState state) =>
         SetAwaitingChoice(state, awaiting: false);
 
-    /// <summary>
-    /// 保存并退出前异步写跑局存档（须在主线程 await，不可在 CleanUp 中同步阻塞）。
-    /// </summary>
-    internal static async Task TrySaveMossRoomBeforeQuitAsync()
+    internal static bool TryGetSaveAndQuitContext(out RunState state, out EventRoom room)
     {
         var runManager = RunManager.Instance;
-        if (!runManager.ShouldSave)
-            return;
+        state = runManager.DebugOnlyGetState()!;
+        room = null!;
 
-        var state = runManager.DebugOnlyGetState();
-        if (state is null || !IsAwaitingMossRoomChoice(runManager, state))
-            return;
+        if (!runManager.ShouldSave || runManager.NetService.Type is not (NetGameType.Singleplayer or NetGameType.Host)
+            || state?.CurrentRoom is not EventRoom currentRoom || !IsAwaitingMossRoomChoice(runManager, state))
+            return false;
 
-        if (state.CurrentRoom is not EventRoom eventRoom)
-            return;
+        room = currentRoom;
+        return true;
+    }
 
+    /// <summary>原版 SaveRun 会记录并吞掉写盘异常。Saved 在文件写入后才触发。</summary>
+    internal static async Task<bool> TrySaveMossRoomBeforeQuitAsync(RunState state, EventRoom room)
+    {
+        var saveManager = SaveManager.Instance;
+        var saved = false;
+        var attempted = false;
+        var wasUnlocked = false;
+        void OnSaved() => saved = true;
         try
         {
-            await SaveManager.Instance.SaveRun(eventRoom);
+            if (saveManager.CurrentRunSaveTask is { } pending)
+                await pending;
+
+            if (!TryGetSaveAndQuitContext(out var current, out var currentRoom)
+                || !ReferenceEquals(state, current) || !ReferenceEquals(room, currentRoom))
+                return false;
+
+            wasUnlocked = Get(state).EggTreeUnlocked;
+            attempted = true;
+            saveManager.Saved += OnSaved;
+            await saveManager.SaveRun(room);
+            if (!saved)
+                MainFile.Logger.Warn("Moss room save-and-quit did not confirm a run save.");
+
+            return saved;
         }
         catch (System.Exception ex)
         {
             MainFile.Logger.Error($"Moss room save-and-quit persistence failed: {ex}");
+            return saved;
+        }
+        finally
+        {
+            saveManager.Saved -= OnSaved;
+            if (attempted && !saved && ReferenceEquals(state, RunManager.Instance.DebugOnlyGetState()))
+                _data!.Modify(state, dto => dto.EggTreeUnlocked = wasUnlocked);
         }
     }
 

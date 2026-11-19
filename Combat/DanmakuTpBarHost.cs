@@ -277,7 +277,6 @@ internal static class DanmakuTpBarHost
         if (!DanmakuCombatGate.WasDanmakuCombat(room))
             return;
 
-        DanmakuCombatPerformance.Reset();
         Detach();
     }
 }

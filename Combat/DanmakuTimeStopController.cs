@@ -1,35 +1,12 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Multiplayer.Serialization;
-using MegaCrit.Sts2.Core.Multiplayer.Transport;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
-
-/// <summary>时停网络广播：任一端触发后全体进入同一段冻结。</summary>
-internal struct DanmakuTimeStopBeginMessage : INetMessage, IPacketSerializable
-{
-    internal float DurationSeconds;
-
-    public readonly bool ShouldBroadcast => true;
-
-    public readonly bool ShouldBuffer => false;
-
-    public readonly NetTransferMode Mode => NetTransferMode.Reliable;
-
-    public readonly LogLevel LogLevel => LogLevel.Debug;
-
-    public readonly void Serialize(PacketWriter writer) =>
-        writer.WriteFloat(DurationSeconds);
-
-    public void Deserialize(PacketReader reader) =>
-        DurationSeconds = reader.ReadFloat();
-}
 
 /// <summary>
 /// 时停两段：
@@ -53,10 +30,16 @@ internal static class DanmakuTimeStopController
 
     private static Phase _phase;
     private static bool _treeWasPaused;
+    private static bool _fieldWasPaused;
     private static float _freedomRemaining;
     private static ulong _lastTickMsec;
     private static Callable? _processFrameCallable;
     private static INetGameService? _registeredNetService;
+    private static SceneTree? _pausedTree;
+    private static DanmakuArena? _arena;
+    private static DanmakuPhaseId? _activeId;
+    private static DanmakuTimeStopBeginMessage? _pendingStart;
+    private static readonly Dictionary<Control, Node.ProcessModeEnum> OriginalProcessModes = [];
 
     internal static bool IsActive => _phase != Phase.None;
 
@@ -65,76 +48,171 @@ internal static class DanmakuTimeStopController
 
     internal static void Register()
     {
-        CombatManager.Instance!.CombatEnded += _ => ForceEnd();
+        CombatManager.Instance!.CombatEnded += _ => ClearPhase();
         EnsureNetHandlerRegistered();
     }
 
-    internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
-
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
-
-    internal static bool TryBeginFromLocal(Vector2 centerGlobal, float freedomSeconds = DefaultDurationSeconds)
+    internal static void EnsureNetHandlerRegistered()
     {
-        if (IsActive)
+        var service = RunManager.Instance?.NetService;
+        if (ReferenceEquals(service, _registeredNetService))
+            return;
+
+        ClearNetHandlerBinding();
+        if (service == null || !service.Type.IsMultiplayer())
+            return;
+
+        service.RegisterMessageHandler<DanmakuTimeStopBeginMessage>(OnBeginMessage);
+        service.Disconnected += OnDisconnected;
+        _registeredNetService = service;
+    }
+
+    internal static void ClearNetHandlerBinding()
+    {
+        if (_registeredNetService is { } service)
+        {
+            service.UnregisterMessageHandler<DanmakuTimeStopBeginMessage>(OnBeginMessage);
+            service.Disconnected -= OnDisconnected;
+            _registeredNetService = null;
+        }
+        ClearPhase();
+    }
+
+    internal static void RequestFromLocal(DanmakuSoul soul)
+    {
+        if (DanmakuPhase.CurrentId is not { } phase || !soul.IsBoundToLocalPlayer()
+            || soul.BoundPlayerNetId is not ulong netId || !CanActivate(phase, netId))
+            return;
+
+        var message = new DanmakuTimeStopBeginMessage { PhaseId = phase, Activator = netId };
+        if (RunManager.Instance?.NetService.Type.IsMultiplayer() != true)
+        {
+            BeginAccepted(message, soul.GetGlobalHitboxCenter());
+            return;
+        }
+
+        EnsureNetHandlerRegistered();
+        if (_registeredNetService is not { IsConnected: true } service || service.NetId != netId)
+            return;
+
+        if (service.Type == NetGameType.Host)
+            AcceptAsHost(service, message);
+        else if (service.Type == NetGameType.Client)
+            service.SendMessage(message);
+    }
+
+    private static void OnBeginMessage(DanmakuTimeStopBeginMessage message, ulong senderId)
+    {
+        if (_registeredNetService is not { IsConnected: true } service)
+            return;
+
+        var fromHost = service is INetClientGameService client && client.NetClient?.HostNetId == senderId;
+        var fromPlayer = service.Type == NetGameType.Host && senderId == message.Activator;
+        if ((fromHost || fromPlayer) && DanmakuPhase.CanReceive(message.PhaseId)
+            && CombatManager.Instance?.DebugOnlyGetState()?.Players.Any(p => p.NetId == message.Activator && !p.Creature.IsDead) == true
+            && _pendingStart?.PhaseId != message.PhaseId)
+        {
+            _pendingStart = message;
+            OnArenaReady();
+        }
+    }
+
+    internal static void OnArenaReady()
+    {
+        if (_pendingStart is not { } message)
+            return;
+
+        if (!DanmakuPhase.CanReceive(message.PhaseId))
+        {
+            _pendingStart = null;
+            return;
+        }
+
+        if (CanActivate(message.PhaseId, message.Activator))
+        {
+            _pendingStart = null;
+            if (_registeredNetService is { Type: NetGameType.Host } host)
+                AcceptAsHost(host, message);
+            else
+                BeginAccepted(message);
+        }
+    }
+
+    private static void AcceptAsHost(INetGameService service, DanmakuTimeStopBeginMessage message)
+    {
+        if (!CanActivate(message.PhaseId, message.Activator))
+            return;
+
+        BeginAccepted(message);
+        service.SendMessage(message);
+    }
+
+    private static bool CanActivate(DanmakuPhaseId phase, ulong netId)
+    {
+        if (IsActive || DanmakuPhase.CurrentId != phase || !DanmakuCyanSoulGameplay.IsActive
+            || DanmakuCyanSoulGameplay.Charges <= 0 || DanmakuDeathHandler.IsAwaitingAllDeathDecision)
             return false;
 
-        if (IsMultiplayer())
-        {
-            EnsureNetHandlerRegistered();
-            RunManager.Instance?.NetService.SendMessage(
-                new DanmakuTimeStopBeginMessage { DurationSeconds = freedomSeconds });
-        }
-
-        BeginInternal(centerGlobal, freedomSeconds);
-        return true;
+        var combat = CombatManager.Instance?.DebugOnlyGetState();
+        return combat?.Players.Any(p => p.NetId == netId && !p.Creature.IsDead) == true
+            && DanmakuArenaHost.AreSoulsReady && Engine.GetMainLoop() is SceneTree;
     }
 
-    private static void OnBeginMessage(DanmakuTimeStopBeginMessage message, ulong _)
+    private static void BeginAccepted(DanmakuTimeStopBeginMessage message, Vector2? centerOverride = null)
     {
-        if (IsActive)
+        if (DanmakuArenaHost.Arena is not { } arena || Engine.GetMainLoop() is not SceneTree tree)
             return;
 
-        DanmakuCyanSoulGameplay.NotifyRemoteTimeStopConsumed();
-        var center = DanmakuArenaHost.Arena?.LocalSoul?.GetGlobalHitboxCenter()
-                     ?? (NGame.Instance?.GetViewportRect().Size * 0.5f ?? new Vector2(960f, 540f));
-        BeginInternal(center, message.DurationSeconds > 0f ? message.DurationSeconds : DefaultDurationSeconds);
-    }
-
-    private static void BeginInternal(Vector2 centerGlobal, float freedomSeconds)
-    {
-        if (IsActive)
-            return;
-
+        var centerGlobal = centerOverride ?? arena.LocalSoul?.GetGlobalHitboxCenter()
+            ?? (NGame.Instance?.GetViewportRect().Size * 0.5f ?? new Vector2(960f, 540f));
+        _arena = arena;
+        _pausedTree = tree;
+        _activeId = message.PhaseId;
         _phase = Phase.Intro;
-        _freedomRemaining = Mathf.Max(0.35f, freedomSeconds);
+        _freedomRemaining = DefaultDurationSeconds;
         _lastTickMsec = 0;
-
-        DanmakuArenaHost.Arena?.BulletField.PauseSimulation();
-        DanmakuTimeStopSounds.PlayTimeStop();
-        DanmakuTimeStopFx.BeginIntro(centerGlobal);
-        DanmakuCyanSoulGameplay.BeginTimeStopIntroGhosts();
-
-        RaiseSoulsProcessMode(always: true);
-        SetFrameSignalConnected(true);
-
-        var tree = Engine.GetMainLoop() as SceneTree;
-        if (tree != null)
+        _treeWasPaused = tree.Paused;
+        _fieldWasPaused = arena.BulletField.IsSimulationPaused;
+        try
         {
-            _treeWasPaused = tree.Paused;
+            arena.BulletField.PauseSimulation();
+            DanmakuTimeStopSounds.PlayTimeStop();
+            DanmakuTimeStopFx.BeginIntro(centerGlobal);
+            DanmakuCyanSoulGameplay.BeginTimeStopIntroGhosts();
+
+            foreach (var soul in arena.Souls)
+            {
+                if (!GodotObject.IsInstanceValid(soul.Node))
+                    continue;
+
+                OriginalProcessModes[soul.Node] = soul.Node.ProcessMode;
+                soul.Node.ProcessMode = Node.ProcessModeEnum.Always;
+            }
+
+            _processFrameCallable ??= Callable.From(OnProcessFrameSignal);
+            tree.Connect(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value);
             tree.Paused = true;
+            DanmakuCyanSoulGameplay.ConsumeTimeStop();
         }
+        catch
+        {
+            EndInternal();
+            throw;
+        }
+    }
+
+    private static void OnDisconnected(NetErrorInfo _) => ClearPhase();
+
+    internal static void ClearPhase()
+    {
+        _pendingStart = null;
+        ForceEnd();
     }
 
     internal static void ForceEnd()
     {
-        if (!IsActive)
-        {
-            SetFrameSignalConnected(false);
-            DanmakuTimeStopFx.End();
-            return;
-        }
-
-        EndInternal();
+        if (IsActive)
+            EndInternal();
     }
 
     private static void EnterFreedom()
@@ -154,15 +232,26 @@ internal static class DanmakuTimeStopController
 
         _phase = Phase.None;
         _freedomRemaining = 0f;
-        SetFrameSignalConnected(false);
+        _activeId = null;
         DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
 
-        var tree = Engine.GetMainLoop() as SceneTree;
-        if (tree != null)
+        if (_pausedTree is { } tree && GodotObject.IsInstanceValid(tree))
+        {
+            if (_processFrameCallable is { } callback && tree.IsConnected(SceneTree.SignalName.ProcessFrame, callback))
+                tree.Disconnect(SceneTree.SignalName.ProcessFrame, callback);
             tree.Paused = _treeWasPaused;
+        }
+        _pausedTree = null;
 
-        RaiseSoulsProcessMode(always: false);
-        DanmakuArenaHost.Arena?.BulletField.ResumeSimulation();
+        foreach (var (node, mode) in OriginalProcessModes)
+        {
+            if (GodotObject.IsInstanceValid(node))
+                node.ProcessMode = mode;
+        }
+        OriginalProcessModes.Clear();
+        if (!_fieldWasPaused && !DanmakuDeathHandler.IsAwaitingAllDeathDecision)
+            _arena?.BulletField.ResumeSimulation();
+        _arena = null;
         DanmakuTimeStopFx.End();
     }
 
@@ -170,6 +259,13 @@ internal static class DanmakuTimeStopController
     {
         if (!IsActive)
             return;
+
+        if (_activeId is not { } id || !DanmakuPhase.OwnsPhase(id)
+            || !ReferenceEquals(_arena, DanmakuArenaHost.Arena))
+        {
+            EndInternal();
+            return;
+        }
 
         var now = Time.GetTicksMsec();
         var delta = _lastTickMsec == 0
@@ -188,8 +284,6 @@ internal static class DanmakuTimeStopController
             return;
         }
 
-        DanmakuSoulPositionSync.TickWhileTimeStopped(delta);
-
         _freedomRemaining -= (float)delta;
         if (_freedomRemaining <= 0f)
             EndInternal();
@@ -197,13 +291,14 @@ internal static class DanmakuTimeStopController
 
     private static void TickSoulsDuringTimeStop(double delta)
     {
-        var arena = DanmakuArenaHost.Arena;
+        var arena = _arena;
         if (arena == null)
             return;
 
         foreach (var soul in arena.Souls)
         {
-            if (!soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer())
+            if (!soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer()
+                || !GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
             if (DanmakuGreenSoulGameplay.IsActive)
@@ -217,52 +312,4 @@ internal static class DanmakuTimeStopController
         }
     }
 
-    private static void SetFrameSignalConnected(bool connected)
-    {
-        var tree = Engine.GetMainLoop() as SceneTree;
-        if (tree == null)
-            return;
-
-        _processFrameCallable ??= Callable.From(OnProcessFrameSignal);
-
-        if (connected)
-        {
-            if (!tree.IsConnected(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value))
-                tree.Connect(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value);
-            return;
-        }
-
-        if (tree.IsConnected(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value))
-            tree.Disconnect(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value);
-    }
-
-    private static void RaiseSoulsProcessMode(bool always)
-    {
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
-            return;
-
-        var mode = always ? Node.ProcessModeEnum.Always : Node.ProcessModeEnum.Inherit;
-        foreach (var soul in arena.Souls)
-        {
-            if (GodotObject.IsInstanceValid(soul.Node))
-                soul.Node.ProcessMode = mode;
-        }
-    }
-
-    private static bool IsMultiplayer() =>
-        RunManager.Instance?.NetService.Type.IsMultiplayer() == true;
-
-    private static void TryRegisterNetHandler(bool force)
-    {
-        var netService = RunManager.Instance?.NetService;
-        if (netService == null)
-            return;
-
-        if (!force && ReferenceEquals(_registeredNetService, netService))
-            return;
-
-        netService.RegisterMessageHandler<DanmakuTimeStopBeginMessage>(OnBeginMessage);
-        _registeredNetService = netService;
-    }
 }

@@ -101,36 +101,44 @@ internal sealed class DanmakuDeathDecisionPopup
         Callable.From(popup.SyncLayout).CallDeferred();
         popup.PlayRevealAnimation();
 
+        var choiceTask = popup.WaitForChoiceAsync();
         if (popup._multiplayerMode)
         {
             var combatState = CombatManager.Instance?.DebugOnlyGetState();
             if (combatState != null)
             {
-                DanmakuDeathDecisionVoteSync.Begin(combatState.Players);
                 DanmakuDeathDecisionVoteSync.VotesChanged += popup.OnVotesChanged;
                 DanmakuDeathDecisionVoteSync.Resolved += popup.OnVoteResolved;
+                DanmakuDeathDecisionVoteSync.Canceled += popup.CancelChoice;
+                DanmakuDeathDecisionVoteSync.Begin(combatState);
                 popup.RefreshVoteIcons();
+            }
+            else
+            {
+                popup.CancelChoice();
             }
         }
 
-        var choiceTask = popup.WaitForChoiceAsync();
         _ = TaskHelper.RunSafely(popup.PollHoverUntilChoiceAsync(choiceTask));
         return await choiceTask;
     }
 
     internal static void Dismiss()
     {
-        if (_activePopup == null || !GodotObject.IsInstanceValid(_activePopup.Node))
+        if (_activePopup is not { } popup)
             return;
 
-        _activePopup.UnhookVoteSync();
-        _activePopup.Node.QueueFree();
         _activePopup = null;
+        popup.UnhookVoteSync();
+        popup.CancelChoice();
+        if (GodotObject.IsInstanceValid(popup.Node))
+            popup.Node.QueueFree();
     }
 
     private void OnTreeExiting()
     {
         UnhookVoteSync();
+        CancelChoice();
         if (_activePopup == this)
             _activePopup = null;
     }
@@ -139,18 +147,17 @@ internal sealed class DanmakuDeathDecisionPopup
     {
         DanmakuDeathDecisionVoteSync.VotesChanged -= OnVotesChanged;
         DanmakuDeathDecisionVoteSync.Resolved -= OnVoteResolved;
-        DanmakuDeathDecisionVoteSync.Reset();
+        DanmakuDeathDecisionVoteSync.Canceled -= CancelChoice;
     }
 
     private void OnVotesChanged() => RefreshVoteIcons();
 
     private void OnVoteResolved(Choice choice) => ResolveChoice(choice);
 
-    private Task<Choice> WaitForChoiceAsync()
-    {
-        _choiceTcs = new TaskCompletionSource<Choice>();
-        return _choiceTcs.Task;
-    }
+    private void CancelChoice() => _choiceTcs?.TrySetCanceled();
+
+    private Task<Choice> WaitForChoiceAsync() =>
+        (_choiceTcs ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
     private void BuildUi()
     {
@@ -211,21 +218,6 @@ internal sealed class DanmakuDeathDecisionPopup
         SyncLayout();
         UpdateLocalSelectionHighlight();
 
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuDeathDecisionPopup.cs:RefreshVoteIcons",
-            "vote icons refreshed",
-            new
-            {
-                voteSyncActive = DanmakuDeathDecisionVoteSync.IsActive,
-                retryCount = retryVoters.Count,
-                giveUpCount = giveUpVoters.Count,
-                retryIconSizes = _retryButton.DescribeVoteIconSizes(),
-                giveUpIconSizes = _giveUpButton.DescribeVoteIconSizes(),
-                netRole = RunManager.Instance?.NetService.Type.ToString(),
-            },
-            "I");
-        #endregion
     }
 
     private void UpdateLocalSelectionHighlight()
@@ -526,15 +518,6 @@ internal sealed class DanmakuDeathDecisionPopup
 
             for (var i = 0; i < voters.Count; i++)
                 _voteIcons[i].Texture = DanmakuDeathDecisionCharacterIcons.TryLoad(voters[i]);
-        }
-
-        internal string DescribeVoteIconSizes()
-        {
-            if (_voteIcons.Count == 0)
-                return "none";
-
-            var first = _voteIcons[0];
-            return $"{_voteIcons.Count}@{first.Size.X:F0}x{first.Size.Y:F0},tex={first.Texture != null}";
         }
 
         internal void SetSelected(bool selected)
