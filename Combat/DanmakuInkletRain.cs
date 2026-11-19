@@ -1,6 +1,7 @@
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
@@ -15,6 +16,8 @@ internal sealed class DanmakuInkletRainState
     internal int Timer { get; set; }
 
     internal int Count { get; set; }
+    internal uint DropIndex { get; set; }
+    internal Random DropRandom { get; set; } = Random.Shared;
 
     internal int Siner { get; set; }
 
@@ -155,7 +158,6 @@ internal static class DanmakuInkletRain
         Clear();
         var state = new DanmakuInkletRainState
         {
-            Side = Random.Shared.Next(2) == 0 ? -1 : 1,
             XStart = center.X,
             YStart = center.Y,
         };
@@ -167,12 +169,16 @@ internal static class DanmakuInkletRain
             Armed = true,
             Rain = state,
         };
-        var ball = DanmakuInkletBallBullet.TrySpawn(field, runtime, new Vector2(BallSpriteWidth, BallSpriteWidth), damage, source);
+        var ball = DanmakuInkletBallBullet.TrySpawn(
+            field, runtime, new Vector2(BallSpriteWidth, BallSpriteWidth), damage, source, "inklet.rain.ball");
         if (ball == null)
         {
             FreeNode(afterglow);
             return false;
         }
+        var runSeed = RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL;
+        state.DropRandom = ball.NetworkKey?.CreateRandom("inklet.rain.drops", runSeed) ?? Random.Shared;
+        state.Side = state.DropRandom.Next(2) == 0 ? -1 : 1;
 
         _afterglow = afterglow != null && GodotObject.IsInstanceValid(afterglow) ? afterglow : null;
         _introAge = 0f;
@@ -549,23 +555,25 @@ internal static class DanmakuInkletRain
         if (ball.DamageSource is not { } source)
             return;
 
+        var runSeed = RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL;
+        var rng = ball.NetworkKey?.CreateRandom("inklet.rain.burst", runSeed) ?? Random.Shared;
         var size = new Vector2(ScaledBulletDiameter, ScaledBulletDiameter);
         for (var i = 0; i < BurstCount; i++)
         {
-            var angle = i * Mathf.Tau / BurstCount + (Random.Shared.NextSingle() - 0.5f) * 0.42f;
-            var speed = BurstSpeedMin + Random.Shared.NextSingle() * BurstSpeedSpread;
+            var angle = i * Mathf.Tau / BurstCount + (rng.NextSingle() - 0.5f) * 0.42f;
+            var speed = BurstSpeedMin + rng.NextSingle() * BurstSpeedSpread;
             var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
             var runtime = new DanmakuInkletRuntime
             {
                 Kind = DanmakuInkletBallKind.Splinter,
-                Center = center + direction * (10f + Random.Shared.NextSingle() * 8f),
+                Center = center + direction * (10f + rng.NextSingle() * 8f),
                 Velocity = direction * speed,
                 Radius = ScaledHitRadius,
                 Number = i,
                 Armed = true,
                 Rain = new DanmakuInkletRainState { Alpha = 1f },
             };
-            DanmakuInkletBallBullet.TrySpawn(field, runtime, size, ball.Damage, source);
+            DanmakuInkletBallBullet.TrySpawn(field, runtime, size, ball.Damage, source, "inklet.rain.burst", (uint)i, ball);
         }
     }
 
@@ -675,10 +683,10 @@ internal static class DanmakuInkletRain
     private static void SpawnDrop(DanmakuBulletField field, DanmakuBullet ball, DanmakuInkletRainState state)
     {
         var heart = HeartAngle(BallCenter(ball), HeartCenter());
-        var angle = (float)Random.Shared.Next(360);
+        var angle = (float)state.DropRandom.Next(360);
         var aimed = state.Count is 4 or 5;
         if (state.Count == 4)
-            angle = heart + ((float)Random.Shared.NextDouble() * 60f - 30f);
+            angle = heart + ((float)state.DropRandom.NextDouble() * 60f - 30f);
         if (state.Count == 5)
         {
             angle = heart;
@@ -687,6 +695,7 @@ internal static class DanmakuInkletRain
 
         var dist = aimed ? SpawnDistance : DropSpawnDistance(BallCenter(ball), angle);
         var origin = BallCenter(ball) + LengthDir(dist, angle);
+        var ordinal = state.DropIndex++;
         if (ball.DamageSource is { } source)
         {
             var runtime = new DanmakuInkletRuntime
@@ -708,7 +717,10 @@ internal static class DanmakuInkletRain
                 runtime,
                 new Vector2(ScaledBulletDiameter, ScaledBulletDiameter),
                 ball.Damage,
-                source);
+                source,
+                "inklet.rain.drop",
+                ordinal,
+                ball);
             if (drop != null)
                 ApplyRoundHitbox(drop, origin, ScaledHitRadius);
         }

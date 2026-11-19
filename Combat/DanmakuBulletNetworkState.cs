@@ -27,6 +27,36 @@ internal record struct DanmakuBulletCastKey(
 internal record struct DanmakuBulletKey(
     DanmakuBulletCastKey Cast, ulong Stream, uint Ordinal, byte Child = 0, uint Restoration = 0) : IPacketSerializable
 {
+    private const ulong HashPrime = 1099511628211UL;
+
+    internal readonly DanmakuBulletKey ForChild(string site, uint ordinal)
+    {
+        // A child keeps its parent's cast and remains identifiable if its siblings never spawn.
+        var parent = Mix(Mix(Stream, Ordinal), Child);
+        return new(Cast, HashText(parent, site), ordinal, Restoration: Restoration);
+    }
+
+    internal readonly Random CreateRandom(string purpose, ulong runSeed)
+    {
+        var hash = HashText(Stream ^ runSeed, purpose);
+        hash = Mix(hash, (uint)Cast.Round);
+        hash = Mix(hash, Cast.Caster);
+        hash = Mix(hash, (uint)Cast.Pattern);
+        hash = Mix(hash, (uint)Cast.Difficulty);
+        hash = Mix(hash, Cast.Sequence);
+        hash = Mix(Mix(Mix(hash, Ordinal), Child), Restoration);
+        return new Random(unchecked((int)(hash ^ (hash >> 32))));
+    }
+
+    internal static ulong HashText(ulong hash, ReadOnlySpan<char> text)
+    {
+        foreach (var character in text)
+            hash = Mix(hash, character);
+        return hash;
+    }
+
+    internal static ulong Mix(ulong hash, uint value) => unchecked((hash ^ value) * HashPrime);
+
     public readonly void Serialize(PacketWriter writer)
     {
         writer.Write(Cast);
@@ -75,14 +105,17 @@ internal sealed class DanmakuBulletNetworkState
             ByCombat.Remove(combat);
     }
 
-    internal static async Task RunPatternAsync(
-        MonsterModel monster, int pattern, int difficulty, int damage, DanmakuPatternRunner runner)
+    internal static Task RunPatternAsync(
+        MonsterModel monster, int pattern, int difficulty, int damage, DanmakuPatternRunner runner) =>
+        RunWithEmissionAsync(BeginEmission(monster, pattern, difficulty), () => runner(monster, damage));
+
+    internal static async Task RunWithEmissionAsync(Emission? emission, Func<Task> run)
     {
         var previous = CurrentEmission.Value;
-        CurrentEmission.Value = BeginEmission(monster, pattern, difficulty);
+        CurrentEmission.Value = emission;
         try
         {
-            await runner(monster, damage);
+            await run();
         }
         finally
         {
@@ -161,16 +194,18 @@ internal sealed class DanmakuBulletNetworkState
     internal sealed class Emission(MonsterModel source, DanmakuBulletCastKey cast)
     {
         private const ulong Offset = 14695981039346656037UL;
-        private const ulong Prime = 1099511628211UL;
         private readonly Dictionary<ulong, uint> _ordinals = [];
         internal MonsterModel Source { get; } = source;
         internal uint Sequence => cast.Sequence;
+
+        internal Random CreateRandom(string purpose, ulong runSeed) =>
+            new DanmakuBulletKey(cast, Offset, 0).CreateRandom(purpose, runSeed);
 
         internal DanmakuBulletKey Next(string file, int line, DanmakuBullet bullet)
         {
             // 各客户端可在不同帧调用同一发射点。按发射点和弹种独立编号。
             var fileStart = Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\')) + 1;
-            var origin = Mix(HashText(Offset, file.AsSpan(fileStart)), (uint)line);
+            var origin = DanmakuBulletKey.Mix(DanmakuBulletKey.HashText(Offset, file.AsSpan(fileStart)), (uint)line);
             var stream = HashBullet(origin, bullet);
             var ordinal = _ordinals.GetValueOrDefault(stream);
             _ordinals[stream] = ordinal + 1;
@@ -180,24 +215,15 @@ internal sealed class DanmakuBulletNetworkState
         /// <summary>发射点名称和计划里的编号属于联机身份，移动代码时保留。</summary>
         internal DanmakuBulletKey At(string site, uint ordinal, DanmakuBullet bullet)
         {
-            var origin = Mix(HashText(Offset, site), uint.MaxValue);
+            var origin = DanmakuBulletKey.Mix(DanmakuBulletKey.HashText(Offset, site), uint.MaxValue);
             return new DanmakuBulletKey(cast, HashBullet(origin, bullet), ordinal);
         }
 
         private static ulong HashBullet(ulong origin, DanmakuBullet bullet)
         {
-            var hash = HashText(origin, bullet.TypeId);
-            hash = Mix(hash, bullet.DamageSource?.Creature.CombatId ?? 0);
-            return Mix(hash, (byte)DanmakuBulletResolveNetAction.EffectFor(bullet));
+            var hash = DanmakuBulletKey.HashText(origin, bullet.TypeId);
+            hash = DanmakuBulletKey.Mix(hash, bullet.DamageSource?.Creature.CombatId ?? 0);
+            return DanmakuBulletKey.Mix(hash, (byte)DanmakuBulletResolveNetAction.EffectFor(bullet));
         }
-
-        private static ulong HashText(ulong hash, ReadOnlySpan<char> text)
-        {
-            foreach (var character in text)
-                hash = Mix(hash, character);
-            return hash;
-        }
-
-        private static ulong Mix(ulong hash, uint value) => unchecked((hash ^ value) * Prime);
     }
 }

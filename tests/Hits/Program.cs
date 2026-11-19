@@ -53,6 +53,24 @@ Check(lScope1.At("knife.grid.horizontal", 1, lbullet) != lScope1.At("knife.grid.
     && lScope2.At("cubex.expel.beam", 0, new() { DamageSource = l2 }) != plannedFirst,
     "explicit sites and independent casters do not alias");
 
+var rainball = lScope1.At("inklet.rain.ball", 0, lbullet);
+var remoteRainball = rScope1.At("inklet.rain.ball", 0, rbullet);
+var remoteLateDrop = remoteRainball.ForChild("inklet.rain.drop", 12);
+var firstDrop = rainball.ForChild("inklet.rain.drop", 0);
+Check(rainball.ForChild("inklet.rain.drop", 12) == remoteLateDrop
+    && remoteLateDrop != firstDrop
+    && firstDrop != rainball.ForChild("inklet.rain.burst", 0)
+    && firstDrop != (rainball with { Ordinal = 1 }).ForChild("inklet.rain.drop", 0),
+    "Inklet children match out of order and distinguish both emission site and parent");
+var rainRandom = rainball.CreateRandom("inklet.rain.drops", 42);
+var remoteRainRandom = remoteRainball.CreateRandom("inklet.rain.drops", 42);
+_ = remoteRainball.CreateRandom("inklet.rain.burst", 42).Next();
+Check(Enumerable.Range(0, 12).All(_ => rainRandom.Next() == remoteRainRandom.Next()),
+    "Inklet rain uses a shared random stream independent of burst draws");
+Check(rainball.CreateRandom("inklet.rain.drops", 42).Next()
+    != rainball.CreateRandom("inklet.rain.drops", 43).Next(),
+    "Inklet motion uses the run seed");
+
 var scopeHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var running = DanmakuBulletNetworkState.RunPatternAsync(l1, 78, 0, 1, async (_, _) =>
 {

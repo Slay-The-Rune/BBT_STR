@@ -2,6 +2,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -52,7 +53,7 @@ internal static class DanmakuInkletPattern
                     run.Participants.RemoveAt(i);
             }
 
-            run.Participants.Add(new Fighter(enemy, damagePerBullet));
+            run.Participants.Add(new Fighter(enemy, damagePerBullet, DanmakuBulletNetworkState.PatternEmission));
         }
 
         return leader ? LeadAsync(run) : run.Done.Task;
@@ -123,6 +124,13 @@ internal static class DanmakuInkletPattern
         var actors = DanmakuInkletActor.CaptureAlive();
         var alive = CountAlive();
         var striker = PickStriker(fighters, actors);
+        await DanmakuBulletNetworkState.RunWithEmissionAsync(striker.Emission,
+            () => RunAttackAsync(arena, actors, fighters, striker, alive));
+    }
+
+    private static async Task RunAttackAsync(
+        DanmakuArena arena, List<DanmakuInkletActor> actors, IReadOnlyList<Fighter> fighters, Fighter striker, int alive)
+    {
         var field = arena.BulletField;
         var simulating = false;
         try
@@ -553,13 +561,14 @@ internal static class DanmakuInkletPattern
     {
         var balls = new List<DanmakuBullet>(snaps.Length);
         var cueKept = false;
+        var rng = MotionRandom("inklet.billiard.respawn");
         foreach (var snap in snaps)
         {
             if (snap.Sunk && !snap.Cue)
                 continue;
 
             var center = snap.Cue && snap.Sunk
-                ? CueRespawnSpot(bounds, head, radius, snaps)
+                ? CueRespawnSpot(bounds, head, radius, snaps, rng)
                 : ClampOnFelt(snap.Center, bounds, radius);
             if (snap.Cue)
                 cueKept = true;
@@ -578,7 +587,7 @@ internal static class DanmakuInkletPattern
 
         if (!cueKept)
         {
-            var spot = CueRespawnSpot(bounds, head, radius, snaps);
+            var spot = CueRespawnSpot(bounds, head, radius, snaps, rng);
             balls.Add(DanmakuInkletBallBullet.SpawnBilliard(
                 field,
                 spot,
@@ -631,7 +640,8 @@ internal static class DanmakuInkletPattern
         Rect2 bounds,
         Vector2 head,
         float radius,
-        DanmakuInkletBilliardMemory.BallSnap[] snaps)
+        DanmakuInkletBilliardMemory.BallSnap[] snaps,
+        Random rng)
     {
         var margin = Mathf.Max(radius * 2.6f, 28f);
         var minX = bounds.Position.X + margin;
@@ -649,8 +659,8 @@ internal static class DanmakuInkletPattern
         for (var attempt = 0; attempt < 14; attempt++)
         {
             var spot = new Vector2(
-                minX + spanX * (0.08f + Random.Shared.NextSingle() * 0.78f),
-                minY + spanY * (0.10f + Random.Shared.NextSingle() * 0.80f));
+                minX + spanX * (0.08f + rng.NextSingle() * 0.78f),
+                minY + spanY * (0.10f + rng.NextSingle() * 0.80f));
             var gap = CueClearance(spot, snaps, bounds);
             if (gap > bestGap)
             {
@@ -892,7 +902,7 @@ internal static class DanmakuInkletPattern
 
     private static DivePlan BuildDivePlan(Rect2 bounds, Vector2 home)
     {
-        var rng = Random.Shared;
+        var rng = MotionRandom("inklet.dive.plan");
         var fromLeft = rng.Next(2) == 0;
         var degrees = Mathf.RadToDeg(DiveAngleRadians) + (rng.NextSingle() * 16f - 8f);
         var angle = Mathf.DegToRad(degrees);
@@ -1132,8 +1142,10 @@ internal static class DanmakuInkletPattern
         var hurtLeft = 0f;
         var resumeIdle = false;
         var time = 0f;
-        foreach (var leg in plan.Legs)
+        var skidRandom = MotionRandom("inklet.dive.skid.speed");
+        for (var legIndex = 0; legIndex < plan.Legs.Length; legIndex++)
         {
+            var leg = plan.Legs[legIndex];
             var span = leg.To - leg.From;
             var length = span.Length();
             if (length < 0.5f)
@@ -1164,7 +1176,7 @@ internal static class DanmakuInkletPattern
                     actor.PlayHurt();
                     hurtLeft = 0.28f;
                     resumeIdle = true;
-                    DanmakuInkletBallBullet.SpawnSkids(field, leg.To - dir * 10f, -dir, damage, source);
+                    DanmakuInkletBallBullet.SpawnSkids(field, leg.To - dir * 10f, -dir, damage, source, (uint)legIndex, skidRandom);
                 }
 
                 var prevHurt = hurtLeft;
@@ -1469,7 +1481,8 @@ internal static class DanmakuInkletPattern
         {
             var candidate = fighters[i];
             var x = ActorX(actors, candidate.Monster);
-            if (candidate.Damage > best.Damage || (candidate.Damage == best.Damage && x < bestX))
+            if (candidate.Damage > best.Damage || (candidate.Damage == best.Damage
+                && (x < bestX || (x == bestX && candidate.Monster.Creature.CombatId < best.Monster.Creature.CombatId))))
             {
                 best = candidate;
                 bestX = x;
@@ -1477,6 +1490,14 @@ internal static class DanmakuInkletPattern
         }
 
         return best;
+    }
+
+    private static Random MotionRandom(string purpose)
+    {
+        if (!DanmakuBulletResolveAction.UsesActionQueue || DanmakuBulletNetworkState.PatternEmission is not { } emission)
+            return Random.Shared;
+
+        return emission.CreateRandom(purpose, RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL);
     }
 
     private static DanmakuInkletActor? PickDonor(
@@ -1585,7 +1606,8 @@ internal static class DanmakuInkletPattern
         internal TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private readonly record struct Fighter(MonsterModel Monster, int Damage);
+    private readonly record struct Fighter(
+        MonsterModel Monster, int Damage, DanmakuBulletNetworkState.Emission? Emission);
 
     private readonly record struct AimShot(bool Ok, Vector2 Striker, Vector2 Direction, Vector2 Cue);
 
