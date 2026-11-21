@@ -156,6 +156,9 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE complete$' $guestPlayer
         $healthPattern = '^BBT_SMOKE \w+ play \d+ health '
         $checksumPattern = '^BBT_SMOKE checksum '
+        if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
+            throw "The beast scenario did not execute a queued collision. See $hostLog"
+        }
         foreach ($pattern in @($healthPattern, $checksumPattern)) {
             $hostRows = @(Select-String -LiteralPath $hostLog -Pattern $pattern | ForEach-Object Line)
             $guestRows = @(Select-String -LiteralPath $guestLog -Pattern $pattern | ForEach-Object Line)
