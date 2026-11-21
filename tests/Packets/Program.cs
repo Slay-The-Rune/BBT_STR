@@ -1,0 +1,78 @@
+using System.Reflection;
+using BBT_STR;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Runs;
+
+var mod = typeof(MainFile).Assembly;
+var firstRoom = new RunLocation(1, new MapCoord(3, 7), 2);
+var nextRoom = new RunLocation(1, new MapCoord(3, 7), 3);
+var phase = Construct("DanmakuNetworkPhaseId", firstRoom, 3, 70_000u);
+var nextPhase = Construct("DanmakuNetworkPhaseId", nextRoom, 4, 71_000u);
+
+CheckPacket("wide and negative soul coordinates", WithFields("DanmakuSoulPositionMessage",
+    ("Phase", phase), ("Sequence", uint.MaxValue - 1), ("PositionX", 7679.25f),
+    ("PositionY", -12.125f), ("ShrinkHundredths", 77u)));
+CheckPacket("distinct position axes beyond the old coordinate ceiling", WithFields("DanmakuSoulPositionMessage",
+    ("Phase", nextPhase), ("Sequence", 0u), ("PositionX", 409.75f),
+    ("PositionY", 880.5f), ("ShrinkHundredths", 0u)));
+CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
+    ("Phase", phase), ("Confirmed", false)));
+CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",
+    ("Phase", nextPhase), ("Confirmed", true)));
+
+var cast = Construct("DanmakuBulletCastKey", firstRoom, 3, 70_002u, 41, 1, 70_003u);
+var bolt = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u, (byte)5, 70_005u);
+var effect = Enum.Parse(Find("DanmakuHitEffect"), "Wound");
+CheckPacket("late hit with full-width bullet identity and restoration count",
+    Construct("DanmakuBulletResolveNetAction", bolt, 4, 70_002u, 11, 2, effect, true, false));
+
+var shrinkCast = Construct("DanmakuShrinkCastId", nextRoom, 4, 71_002u, 71_003u);
+CheckPacket("shrink report", Construct("DanmakuShrinkReportMessage", shrinkCast, 46u));
+var entries = Array.CreateInstance(Find("DanmakuShrinkResultEntry"), 2);
+entries.SetValue(Construct("DanmakuShrinkResultEntry", (1UL << 48) + 100, 0u), 0);
+entries.SetValue(Construct("DanmakuShrinkResultEntry", (1UL << 48) + 200, 77u), 1);
+CheckPacket("ordered shrink results with 64-bit player IDs and zero defaults",
+    Construct("DanmakuShrinkResultMessage", shrinkCast, entries));
+
+Type Find(string name) => mod.GetType("BBT_STR.Combat." + name, throwOnError: true)!;
+
+object Construct(string name, params object[] arguments) =>
+    Activator.CreateInstance(Find(name), arguments)!;
+
+object WithFields(string name, params (string Name, object Value)[] values)
+{
+    var packet = Construct(name);
+    foreach (var (field, value) in values)
+        packet.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(packet, value);
+    return packet;
+}
+
+static void CheckPacket(string scenario, object outgoing)
+{
+    const byte trailer = 0xA5;
+    var writer = new PacketWriter();
+    ((IPacketSerializable)outgoing).Serialize(writer);
+    writer.WriteByte(trailer);
+    var reader = new PacketReader();
+    reader.Reset(writer.Buffer);
+    var type = outgoing.GetType();
+    var incoming = (IPacketSerializable)Activator.CreateInstance(type)!;
+    incoming.Deserialize(reader);
+
+    foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+    {
+        var expected = field.GetValue(outgoing);
+        var actual = field.GetValue(incoming);
+        var matches = expected is Array array
+            ? actual is Array other && array.Cast<object>().SequenceEqual(other.Cast<object>())
+            : Equals(expected, actual);
+        if (!matches)
+            throw new InvalidOperationException($"{scenario}: {field.Name} changed after round trip.");
+    }
+
+    if (reader.ReadByte() != trailer || reader.BitPosition != writer.BitPosition)
+        throw new InvalidOperationException($"{scenario}: the reader did not end at the next field.");
+
+    Console.WriteLine("PASS " + scenario);
+}
