@@ -73,30 +73,21 @@ internal static class DanmakuDeathHandler
             if (mode == DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen)
                 DanmakuDeathPresentationHost.ShowBlackScreen();
 
-            if (arena?.SplitSouls is { } split
-                && split.TryGetPlayerHalves(playerNetId, out var left, out var right))
+            var resolved = ResolveSoulForPresentation(target, mode);
+            ephemeralSoul = resolved.EphemeralSoul;
+            var soul = resolved.Soul;
+            if (soul != null && GodotObject.IsInstanceValid(soul.Node))
             {
-                split.HidePlayerFrames(playerNetId);
-                await DanmakuSoulDeathAnimation.PlaySplitAsync(left, right, target.Player, mode);
+                soul.SetDanmakuParticipation(false);
+                await DanmakuSoulDeathAnimation.PlayAsync(
+                    soul,
+                    target.Player,
+                    mode,
+                    resolved.ShatterCenterGlobal);
             }
             else
             {
-                var resolved = ResolveSoulForPresentation(target, mode);
-                ephemeralSoul = resolved.EphemeralSoul;
-                var soul = resolved.Soul;
-                if (soul != null && GodotObject.IsInstanceValid(soul.Node))
-                {
-                    soul.SetDanmakuParticipation(false);
-                    await DanmakuSoulDeathAnimation.PlayAsync(
-                        soul,
-                        target.Player,
-                        mode,
-                        resolved.ShatterCenterGlobal);
-                }
-                else
-                {
-                    MainFile.Logger.Warn($"DanmakuDeathHandler: soul missing for player {playerNetId}");
-                }
+                MainFile.Logger.Warn($"DanmakuDeathHandler: soul missing for player {playerNetId}");
             }
 
             // 碎裂结束后从 arena 字典移除并释放，避免 HideBlackScreen 清层后
