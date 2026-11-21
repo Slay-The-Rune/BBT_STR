@@ -1,0 +1,12 @@
+{
+  "id": "BBT_LiveCombatProbe",
+  "name": "BBT Live Combat Probe",
+  "author": "BBT_STR",
+  "description": "Regression harness for an isolated localhost run.",
+  "version": "1.0.0",
+  "has_dll": true,
+  "has_pck": false,
+  "affects_gameplay": false,
+  "dependencies": [{ "id": "BBT_STR", "min_version": "1.0.4" }],
+  "min_game_version": "0.113.0"
+}

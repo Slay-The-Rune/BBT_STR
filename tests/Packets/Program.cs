@@ -5,6 +5,9 @@ using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 
 var mod = typeof(MainFile).Assembly;
+CheckInstalledApi("EnemyTurnApi", "Current");
+CheckInstalledApi("PauseMenuApi", "SaveAndQuit");
+CheckInstalledApi("PauseMenuApi", "CloseToMenu");
 var firstRoom = new RunLocation(1, new MapCoord(3, 7), 2);
 var nextRoom = new RunLocation(1, new MapCoord(3, 7), 3);
 var phase = Construct("DanmakuNetworkPhaseId", firstRoom, 3, 70_000u);
@@ -36,6 +39,14 @@ CheckPacket("ordered shrink results with 64-bit player IDs and zero defaults",
     Construct("DanmakuShrinkResultMessage", shrinkCast, entries));
 
 Type Find(string name) => mod.GetType("BBT_STR.Combat." + name, throwOnError: true)!;
+
+void CheckInstalledApi(string adapter, string member)
+{
+    var type = mod.GetType("BBT_STR.Compatibility." + adapter, throwOnError: true)!;
+    if (type.GetProperty(member, BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null) == null)
+        throw new InvalidOperationException($"Installed game API did not bind: {adapter}.{member}");
+    Console.WriteLine($"PASS installed game API {adapter}.{member}");
+}
 
 object Construct(string name, params object[] arguments) =>
     Activator.CreateInstance(Find(name), arguments)!;

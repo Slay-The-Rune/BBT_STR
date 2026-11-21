@@ -66,7 +66,7 @@ internal static class DanmakuSlitheringStranglerLashPattern
         PartnerRide? ride)
     {
         var tail = DanmakuSlitheringStranglerBullets.CreateTail(bounds, damage);
-        if (field.Spawn(tail, enemy) == null)
+        if (field.SpawnAt(tail, enemy, "strangler.lash.tail", 0) == null)
             return;
 
         var shots = ride == null ? null : JaxfruitHangShots.TryCreate(ride.Partner);
@@ -158,6 +158,8 @@ internal static class DanmakuSlitheringStranglerLashPattern
 
         private readonly MonsterModel _owner;
         private readonly int _damage;
+        private readonly Random _rng = DanmakuPatternRandom.Create("strangler.lash.orb");
+        private uint _shotIndex;
         private float _wait = FirstShotDelaySeconds;
 
         private JaxfruitHangShots(MonsterModel owner, int damage)
@@ -180,8 +182,10 @@ internal static class DanmakuSlitheringStranglerLashPattern
             if (_wait > 0f)
                 return;
 
-            var rng = Random.Shared;
-            _wait = Mathf.Lerp(MinGapSeconds, MaxGapSeconds, (float)rng.NextDouble());
+            _wait = Mathf.Lerp(MinGapSeconds, MaxGapSeconds, (float)_rng.NextDouble());
+            var index = _shotIndex++;
+            var spread = Mathf.DegToRad(((float)_rng.NextDouble() * 2f - 1f) * SpreadDegrees);
+            var speed = Mathf.Lerp(MinSpeed, MaxSpeed, (float)_rng.NextDouble());
             var soul = DanmakuSlitheringStrangler.PickChaseSoul();
             if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
                 return;
@@ -190,10 +194,8 @@ internal static class DanmakuSlitheringStranglerLashPattern
             if (toward.LengthSquared() < 1f)
                 toward = Vector2.Down;
 
-            var spread = Mathf.DegToRad(((float)rng.NextDouble() * 2f - 1f) * SpreadDegrees);
-            var speed = Mathf.Lerp(MinSpeed, MaxSpeed, (float)rng.NextDouble());
             var velocity = toward.Normalized().Rotated(spread) * speed;
-            field.Spawn(DanmakuJaxEnergyBallBullet.CreateShot(from, velocity, _damage), _owner);
+            field.SpawnAt(DanmakuJaxEnergyBallBullet.CreateShot(from, velocity, _damage), _owner, "strangler.lash.orb", index);
         }
     }
 

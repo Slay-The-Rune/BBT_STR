@@ -133,6 +133,8 @@ internal static class DanmakuPhrogInfectPattern
     private static async Task DropMaggotsAsync(DanmakuBulletField field, Rect2 bounds, MonsterModel enemy)
     {
         var variant = 0;
+        uint ordinal = 0;
+        var rng = DanmakuPatternRandom.Create("phrog.infect.spawns");
         foreach (var count in MaggotWaves)
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -141,7 +143,7 @@ internal static class DanmakuPhrogInfectPattern
 
             for (var i = 0; i < count; i++)
             {
-                SpawnMaggot(field, bounds, enemy, variant);
+                DanmakuMaggotBullet.SpawnFallingFromTop(field, bounds, enemy, variant, rng, ordinal++);
                 variant = 1 - variant;
             }
 
@@ -166,9 +168,6 @@ internal static class DanmakuPhrogInfectPattern
             drain += await DanmakuFrameWait.NextDeltaAsync();
         }
     }
-
-    private static void SpawnMaggot(DanmakuBulletField field, Rect2 bounds, MonsterModel enemy, int variant) =>
-        DanmakuMaggotBullet.SpawnFallingFromTop(field, bounds, enemy, variant);
 
     private static PerchState? CapturePerch(MonsterModel enemy)
     {

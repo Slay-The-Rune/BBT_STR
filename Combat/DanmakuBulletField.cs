@@ -5,7 +5,6 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using System.Runtime.CompilerServices;
 
 namespace BBT_STR.Combat;
 
@@ -208,16 +207,14 @@ internal sealed class DanmakuBulletField
     internal void UnregisterGrazeTarget(DanmakuGrazeTarget target) =>
         _grazeTargets.Remove(target);
 
-    internal DanmakuBullet? Spawn(
-        DanmakuBullet bullet, MonsterModel? damageSource = null,
-        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
-        SpawnCore(bullet, damageSource, file, line, null);
+    internal DanmakuBullet? Spawn(DanmakuBullet bullet, MonsterModel? damageSource, string site) =>
+        SpawnCore(bullet, damageSource, site, null);
 
     internal DanmakuBullet? SpawnAt(DanmakuBullet bullet, MonsterModel source, string site, uint ordinal) =>
-        SpawnCore(bullet, source, "", 0, (site, ordinal));
+        SpawnCore(bullet, source, site, ordinal);
 
     private DanmakuBullet? SpawnCore(
-        DanmakuBullet bullet, MonsterModel? damageSource, string file, int line, (string Site, uint Ordinal)? planned)
+        DanmakuBullet bullet, MonsterModel? damageSource, string site, uint? ordinal)
     {
         if (!_simulationActive || !GodotObject.IsInstanceValid(Node))
             return null;
@@ -230,9 +227,9 @@ internal sealed class DanmakuBulletField
             var network = DanmakuBulletNetworkState.For(combat);
             network.RememberSource(source);
             emission ??= _fallbackEmissions.GetValueOrDefault(source);
-            bullet.NetworkKey ??= planned is { } emissionPoint
-                ? emission?.At(emissionPoint.Site, emissionPoint.Ordinal, bullet)
-                : emission?.Next(file, line, bullet);
+            bullet.NetworkKey ??= ordinal is uint planned
+                ? emission?.At(site, planned, bullet)
+                : emission?.Next(site, bullet);
             if (bullet.NetworkKey is { } key && network.IsConsumed(key))
                 bullet.Consumed = true;
         }

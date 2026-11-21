@@ -25,13 +25,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private float _whiteAlpha;
 
     /// <summary>可冲撞物件用的同一层蓝雾材质（钟等）。每次新建，调用方自己持有。</summary>
-    internal static ShaderMaterial CreateDashableFogMaterial()
-    {
-        var material = new ShaderMaterial { Shader = SharedFogShader() };
-        material.SetShaderParameter("fog_color", BoxFogBlue);
-        material.SetShaderParameter("fog_alpha", BoxFogAlpha);
-        return material;
-    }
+    internal static ShaderMaterial CreateDashableFogMaterial() => DanmakuCeremonialBeastFog.CreateBlueMaterial();
 
     /// <summary>
     /// 这一招鹿站在框外，冲不到（id=63/64）。不按距离上蓝雾，已经上了就卸掉。<see cref="Restore"/> 之后照旧。
@@ -39,8 +33,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
     internal void SuppressNearSoulFog()
     {
         UntrackNearSoulFog();
-        if (_boxFog && IsValid)
-            ClearFog();
+        if (_fog.IsBlue && IsValid)
+            _fog.Clear();
     }
 
     private void TrackNearSoulFog()
@@ -113,8 +107,8 @@ internal sealed partial class DanmakuCeremonialBeastRig
 
         if (near)
             ApplyBlueFog();
-        else if (_boxFog)
-            ClearFog();
+        else if (_fog.IsBlue)
+            _fog.Clear();
     }
 
     private bool TryNearFogRect(out Rect2 rect)

@@ -242,7 +242,7 @@ internal static class DanmakuSlimeGoopBullet
                 rt.RestSeconds));
             if (parent.NetworkKey is { } key)
                 piece.NetworkKey = key with { Child = (byte)(i + 1) };
-            field.Spawn(piece, parent.DamageSource);
+            field.Spawn(piece, parent.DamageSource, "slime.split.piece");
         }
 
         DanmakuCombatSounds.PlaySlimeSplat(0.55f, 1.25f);

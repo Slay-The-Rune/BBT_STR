@@ -1031,7 +1031,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     i,
                     PixelScale,
                     damage);
-                if (field.Spawn(bullet, _enemy) != null)
+                if (field.Spawn(bullet, _enemy, "beast.plow-clones.star") != null)
                 {
                     spawned++;
                     perAnchor[ai]++;

@@ -119,7 +119,7 @@ internal static partial class DanmakuSlimeTacklePattern
             if (visuals != null && GodotObject.IsInstanceValid(visuals))
             {
                 AttachVisualsToArenaInterior(visuals, arena.Interior);
-                bodyHitbox = field.Spawn(DanmakuSlimeTackleBullet.Create(damagePerBullet, visuals), enemy);
+                bodyHitbox = field.SpawnAt(DanmakuSlimeTackleBullet.Create(damagePerBullet, visuals), enemy, "slime.tackle.body", 0);
                 if (bodyHitbox != null)
                     DanmakuSlimeTackleBullet.TickMotion(bodyHitbox);
             }

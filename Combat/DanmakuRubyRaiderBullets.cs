@@ -1237,7 +1237,7 @@ internal static class DanmakuRubyRaiderBolts
                 record.Pierce);
             if (record.NetworkKey is { } key)
                 bullet.NetworkKey = key with { Restoration = key.Restoration + 1 };
-            field.Spawn(bullet, record.Source);
+            field.Spawn(bullet, record.Source, "ruby.restored.bolt");
         }
     }
 

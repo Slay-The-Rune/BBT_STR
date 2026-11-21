@@ -36,6 +36,7 @@ internal static class DanmakuSlitheringStranglerThwackPattern
             DanmakuSlitheringStrangler.PlayAttack(enemy, "Attack");
             var damage = Math.Max(0, damagePerBullet);
             var margin = DanmakuSlitheringStranglerPiston.HitHalfHeight + 6f;
+            var rng = DanmakuPatternRandom.Create("strangler.thwack.lane");
             for (var group = 0; group < GroupCount; group++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -44,11 +45,12 @@ internal static class DanmakuSlitheringStranglerThwackPattern
 
                 var soulY = LockedSoulY(bounds, margin);
                 var otherY = OtherLaneY(bounds, soulY, margin);
-                var leftOnSoul = Random.Shared.Next(2) == 0;
+                var leftOnSoul = rng.Next(2) == 0;
                 var left = DanmakuSlitheringStranglerPiston.Create(bounds, fromLeft: true, leftOnSoul ? soulY : otherY, damage);
                 var right = DanmakuSlitheringStranglerPiston.Create(bounds, fromLeft: false, leftOnSoul ? otherY : soulY, damage);
                 DanmakuCombatSounds.PlayAlert();
-                if (field.Spawn(left, enemy) == null || field.Spawn(right, enemy) == null)
+                if (field.SpawnAt(left, enemy, "strangler.thwack.left", (uint)group) == null
+                    || field.SpawnAt(right, enemy, "strangler.thwack.right", (uint)group) == null)
                     return;
 
                 await WaitUntilGoneAsync(field, left, right, DanmakuSlitheringStranglerPiston.TotalSeconds + 0.5f);

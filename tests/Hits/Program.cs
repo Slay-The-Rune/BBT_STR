@@ -35,20 +35,23 @@ var rScope2 = DanmakuBulletNetworkState.BeginEmission(r2, 22, 1)!;
 var rScope1 = DanmakuBulletNetworkState.BeginEmission(r1, 22, 1)!;
 var lbullet = new DanmakuBullet { DamageSource = l1, Damage = 8 };
 var rbullet = new DanmakuBullet { DamageSource = r1, Damage = 8 };
-var key = lScope1.Next("X:/mod/Cubex.cs", 55, lbullet);
-var otherKey = lScope2.Next("X:/mod/Cubex.cs", 55, new() { DamageSource = l2 });
-var remoteOther = rScope2.Next(@"Y:\copy\Cubex.cs", 55, new() { DamageSource = r2 });
-var remoteKey = rScope1.Next(@"Y:\copy\Cubex.cs", 55, rbullet);
-Check(key == remoteKey && otherKey == remoteOther && otherKey != key, "emission IDs survive peer-local interleaving and different install paths");
-Check(lScope1.Next("Cubex.cs", 55, lbullet).Ordinal == 1 && lScope1.Next("Cubex.cs", 60, lbullet).Ordinal == 0, "separate spawn sites use independent ordinals");
-Check(DanmakuBulletNetworkState.BeginEmission(l1, 22, 1)!.Next("Cubex.cs", 55, lbullet).Cast.Sequence == 1, "repeated pattern gets a separate sequence");
+var key = lScope1.Next("test.stream", lbullet);
+var otherKey = lScope2.Next("test.stream", new() { DamageSource = l2 });
+var remoteOther = rScope2.Next("test.stream", new() { DamageSource = r2 });
+var remoteKey = rScope1.Next("test.stream", rbullet);
+Check(key == remoteKey && otherKey == remoteOther && otherKey != key, "named emission IDs survive peer-local interleaving");
+Check(lScope1.Next("test.stream", lbullet).Ordinal == 1 && lScope1.Next("test.other", lbullet).Ordinal == 0,
+    "separate spawn sites use independent ordinals");
+Check(DanmakuBulletNetworkState.BeginEmission(l1, 22, 1)!.Next("test.stream", lbullet).Cast.Sequence == 1,
+    "repeated pattern gets a separate sequence");
+Check(key != lScope1.At("test.stream", 0, lbullet), "sequential and planned emissions have different streams");
 
 var plannedFirst = lScope1.At("cubex.expel.beam", 0, lbullet);
 var plannedThird = rScope1.At("cubex.expel.beam", 2, rbullet);
-_ = lScope1.Next("MovedAndEdited.cs", 300, lbullet);
+_ = lScope1.Next("unrelated.emission", lbullet);
 Check(lScope1.At("cubex.expel.beam", 2, lbullet) == plannedThird
     && rScope1.At("cubex.expel.beam", 0, rbullet) == plannedFirst
-    && plannedFirst != plannedThird, "planned shots match despite moved code, missing shots and reversed arrival");
+    && plannedFirst != plannedThird, "planned shots match despite missing shots and reversed arrival");
 Check(lScope1.At("knife.grid.horizontal", 1, lbullet) != lScope1.At("knife.grid.vertical", 1, lbullet)
     && lScope2.At("cubex.expel.beam", 0, new() { DamageSource = l2 }) != plannedFirst,
     "explicit sites and independent casters do not alias");

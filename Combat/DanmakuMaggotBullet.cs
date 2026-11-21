@@ -92,7 +92,9 @@ internal static class DanmakuMaggotBullet
         DanmakuBulletField field,
         Rect2 bounds,
         MonsterModel enemy,
-        int variant)
+        int variant,
+        Random rng,
+        uint ordinal)
     {
         var size = ResolveVisualSize(variant);
         var inset = DanmakuPhrogInfectionHost.RingThicknessFieldPx + 4f;
@@ -104,9 +106,9 @@ internal static class DanmakuMaggotBullet
             maxX = bounds.End.X - size.X;
         }
 
-        var x = minX + (float)Random.Shared.NextDouble() * Mathf.Max(1f, maxX - minX);
+        var x = minX + (float)rng.NextDouble() * Mathf.Max(1f, maxX - minX);
         var pos = new Vector2(x, bounds.Position.Y - size.Y);
-        field.Spawn(Create(pos, variant, size), enemy);
+        field.SpawnAt(Create(pos, variant, size), enemy, "phrog.falling.maggot", ordinal);
     }
 
     internal static Task ApplyInfectionAsync(Creature target) => target.IsDead

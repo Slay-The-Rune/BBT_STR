@@ -485,7 +485,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             }));
 
             var rng = new RandomNumberGenerator();
-            rng.Randomize();
+            DanmakuPatternRandom.Initialize(rng, "beast.cry.block-order");
             for (var i = blocks.Count - 1; i > 0; i--)
             {
                 var j = rng.RandiRange(0, i);
@@ -1012,7 +1012,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 loopPeriod,
                 loopOffset,
                 pathSpeedScale,
-                bobPhase));
+                bobPhase), _enemy, "beast.cry.path-star");
         }
 
         /// <summary>

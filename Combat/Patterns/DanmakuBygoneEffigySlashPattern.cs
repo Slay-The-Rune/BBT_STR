@@ -425,7 +425,7 @@ internal static class DanmakuBygoneEffigySlashPattern
             slashDirPositive,
             damagePerBullet,
             visual);
-        field.Spawn(bullet, enemy);
+        field.Spawn(bullet, enemy, "effigy.slash.beam");
         fx.SpawnSlashParticles(aim, directionDegrees, rng);
     }
 

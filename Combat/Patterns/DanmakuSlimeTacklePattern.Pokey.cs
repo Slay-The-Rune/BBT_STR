@@ -88,8 +88,8 @@ internal static partial class DanmakuSlimeTacklePattern
             if (!hanging)
                 AttachVisualsToArenaInterior(visuals, arena.Interior);
             if (!hanging)
-                body = field.Spawn(DanmakuSlimeTackleBullet.Create(damage, visuals), enemy);
-            twig = field.Spawn(DanmakuSlimeTwigBullet.Create(damage), enemy);
+                body = field.SpawnAt(DanmakuSlimeTackleBullet.Create(damage, visuals), enemy, "slime.pokey.body", 0);
+            twig = field.SpawnAt(DanmakuSlimeTwigBullet.Create(damage), enemy, "slime.pokey.twig", 0);
             if (spine != null)
                 spine.BeforeWorld = () => ApplyPoke(spine, poke);
 

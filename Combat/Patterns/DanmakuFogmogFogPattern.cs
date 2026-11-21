@@ -529,7 +529,7 @@ internal static class DanmakuFogmogFogPattern
                 Indestructible = false,
                 GrazePoints = 0f,
                 FogmogContact = _contact,
-            }, run.Enemy);
+            }, run.Enemy, "fogmog.fog.body");
         }
 
         internal void Abandon()

@@ -197,7 +197,12 @@ using (var turnCancellation = new CancellationTokenSource())
     await legacy.EndTurnAsync(legacyManager, null);
     Check(legacy.GetCancellation(legacyManager, null) == legacyManager.RootToken
         && legacyManager.EndedWith == legacyManager.RootToken,
-        "legacy end signature gets its own combat cancellation token");
+        "legacy end signature keeps its token despite unrelated overloads");
+    var noArgumentManager = new LegacyNoArgCombat();
+    var noArgument = EnemyTurnApi.Bind(typeof(LegacyNoArgCombat))!;
+    await noArgument.EndTurnAsync(noArgumentManager, null);
+    Check(noArgumentManager.Ended && noArgument.GetCancellation(noArgumentManager, null) == noArgumentManager.RootToken,
+        "legacy no-argument end still observes the combat cancellation token");
     Check(EnemyTurnApi.Bind(typeof(UnsupportedCombat)) == null, "unsupported private signatures are rejected at binding");
 
     turnCancellation.Cancel();
@@ -217,9 +222,26 @@ internal sealed class LegacyCombat
     internal CancellationToken EndedWith { get; private set; }
 
     private Task ExecuteEnemyTurn(Func<Task>? action) => action?.Invoke() ?? Task.CompletedTask;
+    private Task ExecuteEnemyTurn(string other) => Task.CompletedTask;
+    private Task EndEnemyTurn(string other) => Task.CompletedTask;
     private Task EndEnemyTurn(CancellationToken cancellation)
     {
         EndedWith = cancellation;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class LegacyNoArgCombat
+{
+    private readonly CancellationTokenSource _cancellation = new();
+    internal CancellationToken RootToken => _cancellation.Token;
+    internal bool Ended { get; private set; }
+    private CancellationToken CombatCt => RootToken;
+    private Task ExecuteEnemyTurn() => Task.CompletedTask;
+
+    private Task EndEnemyTurn()
+    {
+        Ended = true;
         return Task.CompletedTask;
     }
 }
