@@ -28,7 +28,7 @@ powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -St
 pwsh -NoProfile -File ./tests/run-live.ps1 -Sts2Path '<游戏安装目录>' -ModPck '<BBT_STR.pck>' -RitsuLibPath '<STS2-RitsuLib 安装目录>' -WorkDirectory '<新的输出目录>'
 ~~~
 
-- 默认 `Combat` 场景覆盖构装体、史莱姆、红宝石劫掠者、缩小甲虫、飞菇和全灭投票。两端在同一份游戏副本上运行，用各自独立的测试存档。脚本比较每轮玩家血量和原版校验值。
+- 默认 `Combat` 场景覆盖方柱构装体、史莱姆、红宝石劫掠者、缩小甲虫、飞蝇菌子和全灭投票。两端在同一份游戏副本上运行，用各自独立的测试存档。脚本比较每轮玩家血量和原版校验值。
 - `-Scenario Disconnect` 在构装体弹幕中结束客机进程，等待主机完成当前轮并发下一轮手牌。
 - `-Scenario Reconnect` 在断线后用同一 LAN 玩家 ID 重新进房，检查双方能否继续下一轮。
 - `-Scenario Beast -Windowed` 运行仪式兽战斗并记录弹幕阶段的帧时间。默认无窗口模式也会检查 Godot 节点的雾材质、父节点和绘制层级恢复。
