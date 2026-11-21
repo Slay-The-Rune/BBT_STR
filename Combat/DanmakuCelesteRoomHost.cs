@@ -452,38 +452,11 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void PlaceClearOfSolids(DanmakuSoul soul)
     {
-        var bounds = soul.GetMovementBoundsInNode();
-        if (IsSpawnFree(soul.Node.Position, bounds))
-            return;
-
-        var origin = soul.Node.Position;
-        for (var ring = 1; ring <= 8; ring++)
-        {
-            for (var dy = -ring; dy <= ring; dy++)
-            {
-                for (var dx = -ring; dx <= ring; dx++)
-                {
-                    if (Math.Abs(dx) != ring && Math.Abs(dy) != ring)
-                        continue;
-
-                    var pos = origin + new Vector2(dx, dy) * (_tile * 0.5f);
-                    if (!IsSpawnFree(pos, bounds))
-                        continue;
-
-                    soul.Node.Position = pos;
-                    return;
-                }
-            }
-        }
-    }
-
-    private bool IsSpawnFree(Vector2 nodePos, Rect2 bounds)
-    {
-        var world = new Rect2(nodePos + bounds.Position, bounds.Size);
-        if (world.Position.X < 2f || world.End.X > _roomW - 2f || world.Position.Y < 2f || world.End.Y > _roomH - 2f)
-            return false;
-
-        return !DanmakuParkourSolids.IntersectsMovement(nodePos, bounds);
+        var relocation = CelesteSpawnPlacement.FindRelocation(
+            soul.Node.Position, soul.GetMovementBoundsInNode(), new Vector2(_roomW, _roomH),
+            _tile, DanmakuParkourSolids.IntersectsMovement);
+        if (relocation is { } position)
+            soul.Node.Position = position;
     }
 
     private void RespawnInRoom(DanmakuSoul soul)

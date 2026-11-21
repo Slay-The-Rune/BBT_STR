@@ -49,6 +49,21 @@ twoRooms.RememberExit(100, other.Name, safeSpawn);
 Check(!twoRooms.TryResolveExit(other, firstRoom.Origin + Vector2.One, out _, out _),
     "the previous room is excluded from exit resolution");
 
+var movement = new Rect2(-2, -3, 4, 6);
+var roomSize = new Vector2(48, 32);
+var origin = new Vector2(20, 16);
+Check(CelesteSpawnPlacement.FindRelocation(origin, movement, roomSize, 8f, static (_, _) => false) == null,
+    "a free spawn stays in place");
+Check(CelesteSpawnPlacement.FindRelocation(origin, movement, roomSize, 8f,
+        (position, rect) => rect == movement && position == origin) == new Vector2(16, 12),
+    "a blocked spawn uses the first free half-tile in the nearest ring");
+Check(CelesteSpawnPlacement.FindRelocation(new Vector2(0, 1), movement, roomSize, 8f,
+        static (_, _) => false) == new Vector2(4, 5),
+    "exit spawn stays inside the room margin with its full movement rectangle");
+Check(CelesteSpawnPlacement.FindRelocation(origin, movement, roomSize, 2f,
+        (position, _) => position != origin + new Vector2(9, 0)) == null,
+    "a clear point beyond eight half-tiles does not relocate a blocked spawn");
+
 var boneMatrix = new float[DanmakuCeremonialBeastHitShape.Bones.Length * 6];
 for (var i = 0; i < boneMatrix.Length; i += 6)
 {
