@@ -40,8 +40,11 @@ Copy-Item -LiteralPath (Join-Path $build 'BBT_STR.dll') -Destination $mod
 Copy-Item -LiteralPath (Join-Path $build 'BBT_LiveCombatProbe.dll') -Destination $probe
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Live/mod_manifest.json') -Destination $probe
 
-$artifacts = @('mods/BBT_STR/BBT_STR.dll', 'mods/BBT_STR/BBT_STR.pck', 'mods/BBT_LiveCombatProbe/BBT_LiveCombatProbe.dll',
-    'data_sts2_windows_x86_64/sts2.dll')
+$artifacts = @('mods/BBT_STR/BBT_STR.dll', 'mods/BBT_STR/BBT_STR.pck', 'mods/BBT_STR/mod_manifest.json',
+    'mods/BBT_LiveCombatProbe/BBT_LiveCombatProbe.dll', 'data_sts2_windows_x86_64/sts2.dll')
+$artifacts += Get-ChildItem -LiteralPath (Join-Path $game 'mods/STS2-RitsuLib') -File -Recurse |
+    Where-Object { $_.Name -eq 'mod_manifest.json' -or $_.Extension -in @('.dll', '.pck') } |
+    ForEach-Object { [IO.Path]::GetRelativePath($game, $_.FullName).Replace('\', '/') }
 $metadata = [ordered]@{
     Source = git -C $repo rev-parse HEAD
     TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
@@ -106,6 +109,9 @@ function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Proc
     while ([DateTime]::UtcNow -lt $deadline) {
         if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
             throw "Regression failure in $log"
+        }
+        if ($log -eq $rejoinedLog -and (Has-Line $log '(?i)disconnected.*RunInProgress')) {
+            throw "The game rejected rejoining the active run (RunInProgress). See $log"
         }
         if (Has-Line $log $pattern) { return }
         if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }
