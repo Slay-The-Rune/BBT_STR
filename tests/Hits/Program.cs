@@ -165,6 +165,24 @@ Check(state.TryApply(boltKey, 2, 20, false) && state.TryApply(boltKey, 2, 10, fa
     && !state.TryApply(boltKey, 2, 20, false) && state.TryApply(boltKey with { Restoration = 3 }, 2, 20, false),
     "persistent shots stay per-player and restore with a distinct incarnation");
 
+var priorActions = queue.Count;
+var otherPlayer = new Player(10, new Creature { CombatState = remote });
+otherPlayer.Creature.Player = otherPlayer;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 61, 0, 12, async (attacker, damage) =>
+{
+    await DanmakuBulletResolveAction.ResolveContactAsync(otherPlayer.Creature, attacker, damage, "beast.plow.contact", 0);
+    await DanmakuBulletResolveAction.ResolveContactAsync(target, attacker, damage, "beast.plow.contact", 0);
+    await DanmakuBulletResolveAction.ResolveContactAsync(target, attacker, damage, "beast.plow.contact", 0);
+});
+Check(queue.Count == priorActions + 1 && DanmakuBulletHit.Damage.Count == 2 && DanmakuBulletNetworkState.HasPending(remote),
+    "plow contact queues only the local player's collision and holds settlement");
+var contact = queue[^1];
+await contact.ExecuteForTest();
+await contact.ToNetAction().ToGameAction(player).ExecuteForTest();
+Check(DanmakuBulletHit.Damage.Count == 3 && DanmakuBulletHit.Damage[^1] == (target, r1, 12)
+    && !DanmakuBulletNetworkState.HasPending(remote),
+    "plow contact deals captured damage once through the common queue without a replica");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

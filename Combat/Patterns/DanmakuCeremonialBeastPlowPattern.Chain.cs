@@ -708,7 +708,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             // 接触当帧就收步。弹回和缓回都接着这段；留在 plow 里，根位移被清掉，看起来就是退回去原地跑步。
             // 成功路径是 PlowHit，不走这里。InterruptCharge / 心的击退只动橙魂，不清这下触发。
             PlayFailBrake();
-            _hits.Add(DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _failDamage));
+            _hits.Add(DanmakuBulletResolveAction.ResolveContactAsync(
+                _player, _enemy, _failDamage, "beast.chain.contact", (uint)_chargeIndex));
             BeginSoulKick();
             _phase = Phase.Recover;
             _phaseTime = 0f;
