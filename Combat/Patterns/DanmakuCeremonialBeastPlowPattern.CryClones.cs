@@ -84,8 +84,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private float _cryLastStarAt = -1f;
 
-        private int _cryStarSerial;
-
         private bool _cryHold;
 
         private void TickCryIntro()
@@ -436,12 +434,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             var spawned = 0;
             for (var i = 0; i < locals.Length; i++)
             {
+                var serial = (_cryCharges - 1) * CryStarsPerExit + i;
                 var bullet = DanmakuCeremonialBeastDeathStarBullet.CreateImmediateSeek(
                     locals[i],
-                    _cryStarSerial++,
+                    serial,
                     PixelScale,
                     damage);
-                if (field.Spawn(bullet, _enemy, "beast.cry-clones.star") != null)
+                if (field.SpawnAt(bullet, _enemy, "beast.cry-clones.star", (uint)serial) != null)
                     spawned++;
             }
 

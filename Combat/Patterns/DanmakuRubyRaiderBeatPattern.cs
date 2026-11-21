@@ -2,6 +2,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -31,7 +32,8 @@ internal static class DanmakuRubyRaiderBeatPattern
     private static Task RunAsync(MonsterModel enemy, int damagePerBullet, bool allowFromAbove) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
-            var rng = DanmakuPatternRandom.Create("ruby.beat");
+            var rng = DanmakuBulletNetworkState.PatternEmission?.CreateRandom(
+                "ruby.beat", RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL) ?? Random.Shared;
             var current = -1;
             try
             {

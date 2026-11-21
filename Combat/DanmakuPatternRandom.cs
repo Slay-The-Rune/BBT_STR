@@ -16,7 +16,12 @@ internal static class DanmakuPatternRandom
             rng.Randomize();
     }
 
-    private static Random? CreateForCast(string purpose) =>
-        DanmakuBulletNetworkState.PatternEmission?.CreateRandom(
+    private static Random? CreateForCast(string purpose)
+    {
+        if (!DanmakuBulletResolveAction.UsesActionQueue)
+            return null;
+
+        return DanmakuBulletNetworkState.PatternEmission?.CreateRandom(
             purpose, RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL);
+    }
 }
