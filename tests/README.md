@@ -14,4 +14,10 @@ powershell -NoProfile -File ./tests/run.ps1
 - `Seek` 检查营地探寻奖励、失败重试、重复领取和联机发放。
 - `Room` 检查蔚蓝房间进度和仪式兽采样后的碰撞。
 
+传入游戏安装目录时，同一入口还会用原版序列化器跑位置、时停、命中和缩小的往返检查，并构建用于检查的模组 DLL。
+
+```powershell
+powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>'
+```
+
 房间节点、画面表现、实际网络传输和游戏存档集成需要在游戏中验证。
