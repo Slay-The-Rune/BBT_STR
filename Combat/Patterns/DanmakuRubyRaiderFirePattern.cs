@@ -87,7 +87,7 @@ internal static class DanmakuRubyRaiderFirePattern
                     arena.CurrentFrameThickness,
                     arena.CurrentFrameColor,
                     damagePerBullet);
-                if (field.Spawn(bolt, enemy) == null)
+                if (field.SpawnAt(bolt, enemy, "ruby.fire.bolt", (uint)round) == null)
                     return;
 
                 if (!await DanmakuRubyRaiderSession.WaitWhile(

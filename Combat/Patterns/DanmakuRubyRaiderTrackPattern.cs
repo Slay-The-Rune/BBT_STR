@@ -48,7 +48,7 @@ internal static class DanmakuRubyRaiderTrackPattern
 
             var scale = bounds.Size.Y / DrBoxPx;
             var aim = DanmakuRubyRaiderAimBullet.Create(bounds, scale, stacks, weak);
-            if (field.Spawn(aim, enemy) == null)
+            if (field.SpawnAt(aim, enemy, "ruby.track.aim", 0) == null)
                 return;
 
             if (!await DanmakuRubyRaiderSession.Wait(enemy, field, SecondEyeDelaySeconds))
@@ -60,7 +60,7 @@ internal static class DanmakuRubyRaiderTrackPattern
                 stacks,
                 weak,
                 bounds.Size.Y * SecondEyeYOffsetFraction);
-            if (field.Spawn(second, enemy) == null)
+            if (field.SpawnAt(second, enemy, "ruby.track.aim", 1) == null)
                 return;
 
             var remain = DanmakuRubyRaiderPace.PatternSeconds - SpawnDelaySeconds - SecondEyeDelaySeconds;

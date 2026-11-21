@@ -57,7 +57,7 @@ internal static class DanmakuRubyRaiderHoundPattern
 
                     var soulCenter = DanmakuRubyRaiderSession.TrySoulCenter(arena) ?? bounds.GetCenter();
                     var claw = DanmakuRubyRaiderHoundBullet.Create(bounds, soulCenter, followSeconds, damagePerBullet);
-                    if (field.Spawn(claw, enemy) == null)
+                    if (field.SpawnAt(claw, enemy, "ruby.hound.claw", (uint)strikes) == null)
                         return;
 
                     var runtime = claw.HoundRuntime!;
