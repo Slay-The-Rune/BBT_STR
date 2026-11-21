@@ -75,7 +75,7 @@ internal static class DanmakuRubyRaiderSwingPattern
                 _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
                 DanmakuCombatSounds.PlayWideSlashLow();
                 var axe = DanmakuRubyRaiderBullets.CreateSwingAxe(spawn, scale, destroyX, damagePerBullet, origin);
-                if (field.Spawn(axe, enemy) == null)
+                if (field.SpawnAt(axe, enemy, "ruby.swing.axe", (uint)i) == null)
                     return;
 
                 thrown.Add(axe);

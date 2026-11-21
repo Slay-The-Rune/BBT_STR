@@ -72,13 +72,13 @@ internal static class DanmakuRubyRaiderKillshotPattern
                 if (!await DanmakuRubyRaiderSession.Wait(enemy, field, openDelay))
                     return;
 
-                if (!await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet))
+                if (!await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet, dashIndex: 0))
                     return;
 
                 if (!await WaitAndFade(enemy, field, actor, PierceHoldSeconds))
                     return;
 
-                if (await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet))
+                if (await DashOnce(arena, field, bounds, enemy, actor, damagePerBullet, dashIndex: 1))
                     actor.CarryPastHome(bounds);
 
                 await actor.SlideHome(SlideHomeSeconds, enemy, field);
@@ -97,7 +97,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
         Rect2 bounds,
         MonsterModel enemy,
         AssassinActor actor,
-        int damage)
+        int damage,
+        uint dashIndex)
     {
         var line = DanmakuTrajectoryWarning.LiveLine.TryShow(arena.Interior);
         var from = actor.CenterField(bounds);
@@ -154,7 +155,7 @@ internal static class DanmakuRubyRaiderKillshotPattern
 
         _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.08f));
         var bullet = DanmakuRubyRaiderBullets.CreateDash(from, direction.Angle(), damage);
-        if (field.Spawn(bullet, enemy) == null)
+        if (field.SpawnAt(bullet, enemy, "ruby.killshot.dash", dashIndex) == null)
             return false;
 
         var distance = from.DistanceTo(fore);

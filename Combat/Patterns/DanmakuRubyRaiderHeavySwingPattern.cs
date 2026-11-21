@@ -79,6 +79,6 @@ internal static class DanmakuRubyRaiderHeavySwingPattern
             fromLeft,
             strongShake,
             shakes);
-        return field.Spawn(axe, enemy);
+        return field.SpawnAt(axe, enemy, "ruby.heavy-swing.axe", fromLeft ? 0u : 1u);
     }
 }

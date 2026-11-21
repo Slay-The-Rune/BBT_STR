@@ -2,6 +2,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -22,8 +23,6 @@ internal static class DanmakuRubyRaiderBeatPattern
 
     private const float SoulBandWeightMultiplier = 2.5f;
 
-    private static readonly Random Rng = new();
-
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, allowFromAbove: false);
 
@@ -33,6 +32,8 @@ internal static class DanmakuRubyRaiderBeatPattern
     private static Task RunAsync(MonsterModel enemy, int damagePerBullet, bool allowFromAbove) =>
         DanmakuRubyRaiderSession.Run(enemy, async (arena, field, bounds) =>
         {
+            var rng = DanmakuBulletNetworkState.PatternEmission?.CreateRandom(
+                "ruby.beat", RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL) ?? Random.Shared;
             var current = -1;
             try
             {
@@ -41,8 +42,8 @@ internal static class DanmakuRubyRaiderBeatPattern
                     if (!DanmakuRubyRaiderSession.Alive(enemy, field))
                         return;
 
-                    var column = PickColumn(current, bounds, arena.LocalSoul);
-                    var fromAbove = allowFromAbove && Rng.Next(2) == 0;
+                    var column = PickColumn(current, bounds, arena.LocalSoul, rng);
+                    var fromAbove = allowFromAbove && rng.Next(2) == 0;
                     current = column;
                     _ = TaskHelper.RunSafely(CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0.12f));
                     var centerX = bounds.Position.X + bounds.Size.X / BandCount * (column + 0.5f);
@@ -53,7 +54,7 @@ internal static class DanmakuRubyRaiderBeatPattern
                         arena.CurrentFrameThickness,
                         arena.CurrentFrameColor,
                         damagePerBullet);
-                    if (field.Spawn(fist, enemy) == null)
+                    if (field.SpawnAt(fist, enemy, "ruby.beat.fist", (uint)i) == null)
                         return;
 
                     if (!await DanmakuRubyRaiderSession.WaitWhile(
@@ -77,7 +78,7 @@ internal static class DanmakuRubyRaiderBeatPattern
         });
 
     /// <summary>不连打同一列；灵魂所在列权重 ×2.5。与小啃兽选带相同。</summary>
-    private static int PickColumn(int current, Rect2 bounds, DanmakuSoul? soul)
+    private static int PickColumn(int current, Rect2 bounds, DanmakuSoul? soul, Random rng)
     {
         var soulBand = -1;
         if (soul != null && GodotObject.IsInstanceValid(soul.Node))
@@ -95,9 +96,9 @@ internal static class DanmakuRubyRaiderBeatPattern
         }
 
         if (total <= 0f)
-            return current < 0 ? Rng.Next(BandCount) : (current + 1) % BandCount;
+            return current < 0 ? rng.Next(BandCount) : (current + 1) % BandCount;
 
-        var roll = (float)Rng.NextDouble() * total;
+        var roll = (float)rng.NextDouble() * total;
         for (var i = 0; i < BandCount; i++)
         {
             roll -= weights[i];
