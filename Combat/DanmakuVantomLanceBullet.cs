@@ -55,8 +55,7 @@ internal static class DanmakuVantomLanceBullet
     internal static float ComputeSpearHeight(Rect2 bounds) =>
         bounds.Size.Y + TipOvershootPx + OffscreenPadPx + ExtraRootPx;
 
-    internal static DanmakuBullet Create(
-        Rect2 bounds, float lockedX, bool fromTop, int damage, Transform2D? placement = null)
+    internal static DanmakuBullet Create(Rect2 bounds, float lockedX, bool fromTop, int damage)
     {
         var height = ComputeSpearHeight(bounds);
         var visualSize = new Vector2(VisualWidthPx, height);
@@ -89,7 +88,6 @@ internal static class DanmakuVantomLanceBullet
                 StartY = startY,
                 StabbedY = stabbedY,
                 Playable = bounds,
-                Placement = placement ?? Transform2D.Identity,
             },
         };
     }
@@ -208,12 +206,6 @@ internal static class DanmakuVantomLanceBullet
         node.Position = data.Position;
 
         var rt = data.VantomLanceRuntime;
-        if (rt != null)
-        {
-            node.Rotation = rt.Placement.Rotation;
-            node.Position = rt.Placement * data.Position;
-        }
-
         var telegraph = rt != null && rt.Elapsed < TelegraphSeconds;
         var showSpear = !telegraph && rt != null;
 
@@ -261,8 +253,7 @@ internal static class DanmakuVantomLanceBullet
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
         var visualCenter = bullet.Position + bullet.VisualSize * 0.5f;
-        var hitbox = new Rect2(visualCenter - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
-        return bullet.VantomLanceRuntime is { } rt ? rt.Placement * hitbox : hitbox;
+        return new Rect2(visualCenter - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
     }
 
     private static void TryAttachClone(Control node, DanmakuBullet data)
@@ -785,8 +776,6 @@ internal sealed class DanmakuVantomLanceRuntime
     internal float StabbedY { get; init; }
 
     internal Rect2 Playable { get; init; }
-
-    internal Transform2D Placement { get; init; } = Transform2D.Identity;
 
     internal float Elapsed { get; set; }
 

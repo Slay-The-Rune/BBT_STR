@@ -684,8 +684,7 @@ internal sealed class DanmakuBulletField
         if (creature == null)
             return;
 
-        var soulHitbox = SoulRectInField(_soul);
-        var rightHitbox = RightSoulRectInField();
+        var soulHitbox = SoulRectInField();
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
@@ -699,7 +698,7 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanDealDamage(data))
                 continue;
 
-            if (!TouchesSoul(data, soulHitbox) && !(rightHitbox is Rect2 right && TouchesSoul(data, right)))
+            if (!TouchesSoul(data, soulHitbox))
                 continue;
 
             var attacker = data.DamageSource ?? _attacker;
@@ -786,39 +785,29 @@ internal sealed class DanmakuBulletField
         if (DanmakuInvulnerability.IsInvulnerable(netId, Time.GetTicksMsec()))
         {
             _soul.GrazeAppear.NotifyGrazing(false);
-            _soul.RightHalf?.GrazeAppear.NotifyGrazing(false);
             return;
         }
 
         var maskHitbox = DanmakuGraze.GetMaskHitbox(SoulRectInField());
-        var rightMask = RightSoulRectInField() is Rect2 rightHitbox
-            ? DanmakuGraze.GetMaskHitbox(rightHitbox)
-            : (Rect2?)null;
         var isGrazing = false;
-        var rightGrazing = false;
         var totalAwarded = 0f;
         var anyFirstGraze = false;
-        var rightFirstGraze = false;
 
         foreach (var (data, _) in _entries)
         {
             if (!DanmakuBulletParticipation.CanGraze(data))
                 continue;
 
-            var touchesLeft = TouchesGraze(data, maskHitbox);
-            var touchesRight = rightMask is Rect2 mask && TouchesGraze(data, mask);
-            if (!touchesLeft && !touchesRight)
+            if (!TouchesGraze(data, maskHitbox))
                 continue;
 
-            isGrazing |= touchesLeft;
-            rightGrazing |= touchesRight;
+            isGrazing = true;
 
             if (!data.HasEnteredGrazeMask)
             {
                 data.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(data.GrazePoints);
-                anyFirstGraze |= touchesLeft;
-                rightFirstGraze |= touchesRight;
+                anyFirstGraze = true;
                 DanmakuCombatSounds.PlayGraze();
             }
             else
@@ -860,13 +849,6 @@ internal sealed class DanmakuBulletField
 
         if (anyFirstGraze)
             _soul.GrazeAppear.NotifyFirstGrazeReward();
-
-        if (_soul.RightHalf is { } right)
-        {
-            right.GrazeAppear.NotifyGrazing(rightGrazing);
-            if (rightFirstGraze)
-                right.GrazeAppear.NotifyFirstGrazeReward();
-        }
     }
 
     private static bool TouchesGraze(DanmakuBullet data, Rect2 mask) => data.TypeId switch
@@ -882,21 +864,16 @@ internal sealed class DanmakuBulletField
         _ => DanmakuBulletCollision.Intersects(data, mask),
     };
 
-    private Rect2? RightSoulRectInField() =>
-        _soul?.RightHalf is { } right && CanSoulParticipate(right) ? SoulRectInField(right) : null;
-
     /// <summary>
     /// Soul hitbox in bullet-field space. Same numbers as <see cref="DanmakuSoul.GetHitbox"/>
     /// while the soul and the field share the interior. After Cry's close-up reparent the soul
     /// can sit on another host; mapping through the canvas keeps graze and hits on the heart
     /// when FakeCam flips and the wide arena comes back.
     /// </summary>
-    private Rect2 SoulRectInField() => SoulRectInField(_soul!);
-
-    private Rect2 SoulRectInField(DanmakuSoul soul)
+    private Rect2 SoulRectInField()
     {
-        var local = soul.GetHitbox();
-        var soulParent = soul.Node.GetParent() as CanvasItem;
+        var local = _soul!.GetHitbox();
+        var soulParent = _soul.Node.GetParent() as CanvasItem;
         if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))
             return local;
 

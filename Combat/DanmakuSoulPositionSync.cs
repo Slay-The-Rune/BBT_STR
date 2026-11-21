@@ -140,10 +140,7 @@ internal static class DanmakuSoulPositionSync
             || localSoul == null || !localSoul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(localSoul.Node))
             return;
 
-        // 分魂时保持左半 X 和右半 Y 的轴约定。
-        var position = localSoul.RightHalf is { } right
-            ? new Vector2(localSoul.Node.Position.X, right.Node.Position.Y)
-            : localSoul.Node.Position;
+        var position = localSoul.Node.Position;
         if (!position.IsFinite())
             return;
 
@@ -180,19 +177,7 @@ internal static class DanmakuSoulPositionSync
             return;
 
         phase.ReceivedPositionSequences[senderId] = message.Sequence;
-        if (soul.RightHalf is { } right)
-        {
-            var leftRange = soul.GetAllowedNodePositionRectFor(soul.GetPlayableClampBoundsInNode());
-            var rightRange = right.GetAllowedNodePositionRectFor(right.GetPlayableClampBoundsInNode());
-            soul.SetNetworkTargetPosition(new Vector2(
-                Mathf.Clamp(position.X, leftRange.Position.X, leftRange.End.X), soul.Node.Position.Y));
-            right.SetNetworkTargetPosition(new Vector2(
-                right.Node.Position.X, Mathf.Clamp(position.Y, rightRange.Position.Y, rightRange.End.Y)));
-        }
-        else
-        {
-            soul.SetNetworkTargetPosition(position);
-        }
+        soul.SetNetworkTargetPosition(position);
         soul.SetNetworkDisplayShrinkFraction(message.ShrinkHundredths / 100f);
     }
 

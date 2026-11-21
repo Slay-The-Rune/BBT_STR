@@ -52,24 +52,19 @@ internal static class DanmakuVantomInkBlotPattern
         field.BeginSimulation(enemy, arena.LocalSoul);
 
         DanmakuVantomInkCircleHost? circle = null;
-        var split = arena.SplitSouls;
         try
         {
-            if (split != null)
+            circle = new DanmakuVantomInkCircleHost(
+                arena,
+                bounds,
+                DanmakuVantomInkArena.CircleRadiusPx);
+            foreach (var soul in arena.Souls)
             {
-                SpawnInkDots(field, enemy, arena.LocalSoul, split.LeftBounds, layout, damagePerBullet);
-                SpawnInkDots(field, enemy, arena.LocalSoul?.RightHalf, split.RightBounds, layout, damagePerBullet);
+                if (GodotObject.IsInstanceValid(soul.Node))
+                    soul.ResetToCenter();
             }
-            else
-            {
-                circle = new DanmakuVantomInkCircleHost(arena, bounds, DanmakuVantomInkArena.CircleRadiusPx);
-                foreach (var soul in arena.Souls)
-                {
-                    if (GodotObject.IsInstanceValid(soul.Node))
-                        soul.ResetToCenter();
-                }
-                SpawnInkDots(field, enemy, arena.LocalSoul, bounds, layout, damagePerBullet);
-            }
+
+            SpawnInkDots(field, enemy, arena.LocalSoul, bounds, layout, damagePerBullet);
 
             await WaitSecondsBounded(ReactSeconds, field, enemy);
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
@@ -85,8 +80,7 @@ internal static class DanmakuVantomInkBlotPattern
                 return;
 
             PlaySlamImpact();
-            if (circle != null)
-                circle.ApplySlam(ComputeSlamDirection(circle, arena.LocalSoul));
+            circle.ApplySlam(ComputeSlamDirection(circle, arena.LocalSoul));
 
             var elapsed = 0f;
             while (elapsed < BounceSeconds)
@@ -96,15 +90,13 @@ internal static class DanmakuVantomInkBlotPattern
                     return;
 
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-                circle?.Tick(dt);
+                circle.Tick(dt);
                 elapsed += dt;
             }
         }
         finally
         {
             circle?.Dispose();
-            if (split?.DeathPlayback is { } playback)
-                await playback;
             if (IsFieldActive(field))
                 field.EndSimulation();
         }

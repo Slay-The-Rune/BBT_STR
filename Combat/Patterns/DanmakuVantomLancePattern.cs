@@ -60,14 +60,6 @@ internal static class DanmakuVantomLancePattern
         field.BeginSimulation(enemy, arena.LocalSoul);
         DanmakuInvulnerability.GrantSouls(arena.Souls, StartInvulnSeconds);
 
-        var split = arena.SplitSouls;
-        var lanes = split == null
-            ? new[] { new LanceLane(bounds, arena.LocalSoul, Transform2D.Identity) }
-            : new[]
-            {
-                new LanceLane(split.LeftBounds, arena.LocalSoul, Transform2D.Identity),
-                new LanceLane(split.RightBounds, arena.LocalSoul?.RightHalf, DanmakuSplitSoulSession.TurnAcross(split.RightBounds)),
-            };
         DanmakuSmashCutHost? smash = null;
         try
         {
@@ -93,28 +85,23 @@ internal static class DanmakuVantomLancePattern
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
 
+                var (lockedX, fromTop) = SnapshotAim(bounds, arena.LocalSoul);
                 SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
 
-                var stabs = new List<(LanceLane Lane, float X, bool FromTop)>(lanes.Length * 2);
-                foreach (var lane in lanes)
+                if (dualEqual)
                 {
-                    var (lockedX, fromTop) = SnapshotAim(lane);
-                    if (dualEqual)
-                    {
-                        var (leftX, rightX) = DualWaveXs(lane.Bounds, i);
-                        stabs.Add((lane, leftX, fromTop));
-                        stabs.Add((lane, rightX, !fromTop));
-                    }
-                    else
-                    {
-                        stabs.Add((lane, lockedX, fromTop));
-                    }
+                    var (leftX, rightX) = DualWaveXs(bounds, i);
+                    field.Spawn(
+                        DanmakuVantomLanceBullet.Create(bounds, leftX, fromTop, damagePerBullet),
+                        enemy);
+                    field.Spawn(
+                        DanmakuVantomLanceBullet.Create(bounds, rightX, !fromTop, damagePerBullet),
+                        enemy);
                 }
-
-                foreach (var (lane, x, fromTop) in stabs)
+                else
                 {
                     field.Spawn(
-                        DanmakuVantomLanceBullet.Create(lane.Bounds, x, fromTop, damagePerBullet, lane.Placement),
+                        DanmakuVantomLanceBullet.Create(bounds, lockedX, fromTop, damagePerBullet),
                         enemy);
                 }
 
@@ -129,8 +116,16 @@ internal static class DanmakuVantomLancePattern
                 PlayStabImpact();
                 if (dropTrailInk)
                 {
-                    foreach (var (lane, x, fromTop) in stabs)
-                        SpawnTrailInk(field, enemy, lane, x, fromTop, dualEqual ? DualDotsPerLance : 4);
+                    if (dualEqual)
+                    {
+                        var (leftX, rightX) = DualWaveXs(bounds, i);
+                        SpawnTrailInk(field, enemy, bounds, leftX, fromTop, TrailInkDamage, arena.LocalSoul, DualDotsPerLance);
+                        SpawnTrailInk(field, enemy, bounds, rightX, !fromTop, TrailInkDamage, arena.LocalSoul, DualDotsPerLance);
+                    }
+                    else
+                    {
+                        SpawnTrailInk(field, enemy, bounds, lockedX, fromTop, TrailInkDamage, arena.LocalSoul);
+                    }
                 }
 
                 await WaitTicking(
@@ -154,8 +149,6 @@ internal static class DanmakuVantomLancePattern
         finally
         {
             smash?.Dispose();
-            if (split?.DeathPlayback is { } playback)
-                await playback;
             if (IsFieldActive(field))
                 field.EndSimulation();
         }
@@ -164,25 +157,26 @@ internal static class DanmakuVantomLancePattern
     private static void SpawnTrailInk(
         DanmakuBulletField field,
         MonsterModel enemy,
-        LanceLane lane,
+        Rect2 bounds,
         float lockedX,
         bool fromTop,
-        int dotCount)
+        int damage,
+        DanmakuSoul? soul,
+        int dotCount = 4)
     {
-        var points = DanmakuVantomInkDotBullet.LanceTrailSlots(lane.Bounds, lockedX, dotCount);
-        var extendDirection = fromTop ? lane.Placement.Y : -lane.Placement.Y;
+        var points = DanmakuVantomInkDotBullet.LanceTrailSlots(bounds, lockedX, dotCount);
+        var extendDown = fromTop;
         for (var i = 0; i < points.Count; i++)
         {
             var splashIndex = fromTop ? i : points.Count - 1 - i;
             field.Spawn(
                 DanmakuVantomInkDotBullet.CreateLanceTrail(
-                    lane.Placement * points[i],
+                    points[i],
                     i,
-                    TrailInkDamage,
-                    fromTop,
+                    damage,
+                    extendDown,
                     splashIndex,
-                    lane.Soul,
-                    extendDirection),
+                    soul),
                 enemy);
         }
     }
@@ -202,17 +196,15 @@ internal static class DanmakuVantomLancePattern
         return bounds.Position.X + bounds.Size.X * t;
     }
 
-    private static (float LockedX, bool FromTop) SnapshotAim(LanceLane lane)
+    private static (float LockedX, bool FromTop) SnapshotAim(Rect2 bounds, DanmakuSoul? soul)
     {
-        var center = lane.Bounds.GetCenter();
-        var soulCenter = lane.Soul is { } soul && GodotObject.IsInstanceValid(soul.Node)
-            ? lane.Placement.AffineInverse() * soul.GetHitbox().GetCenter()
+        var center = bounds.GetCenter();
+        var soulCenter = soul != null && GodotObject.IsInstanceValid(soul.Node)
+            ? soul.GetHitbox().GetCenter()
             : center;
         var inLowerHalf = soulCenter.Y >= center.Y;
         return (soulCenter.X, inLowerHalf);
     }
-
-    private readonly record struct LanceLane(Rect2 Bounds, DanmakuSoul? Soul, Transform2D Placement);
 
     private static void PlayCutImpact()
     {
