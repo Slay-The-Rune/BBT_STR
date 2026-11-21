@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Disconnect', 'Reconnect', 'Beast')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Disconnect', 'Reconnect', 'Beast', 'Pause')][string] $Scenario = 'Combat',
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -79,6 +79,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     if ($Scenario -in @('Disconnect', 'Reconnect')) { $argsList += '--bbt-cut' }
     if ($Scenario -eq 'Reconnect') { $argsList += '--bbt-expect-reconnect' }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
+    if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($role -eq 'rejoined') { $argsList += '--bbt-reconnect' }
 
     $oldApp = $env:APPDATA
@@ -132,17 +133,23 @@ try {
     $logs = @($hostLog, $guestLog)
     if ($Scenario -in @('Disconnect', 'Reconnect')) {
         Wait-ForLine $hostLog '^BBT_SMOKE Cubex phase 1 enemy round' $hostPlayer
-        $guestPlayer.Kill()
+        if ($Scenario -eq 'Reconnect') {
+            Wait-ForLine $guestLog '^BBT_SMOKE guest disconnecting via ENet$' $guestPlayer
+            Wait-ForLine $hostLog 'Player 1000 disconnected from host' $hostPlayer
+        }
+        if (!$guestPlayer.HasExited) { $guestPlayer.Kill() }
         $guestPlayer.WaitForExit()
         Wait-ForLine $hostLog '^BBT_SMOKE host recovered player turn$' $hostPlayer
         if ($Scenario -eq 'Reconnect') {
-            Wait-ForLine $hostLog 'Player 1000 disconnected from host' $hostPlayer
             $rejoinedLog = Join-Path $work 'rejoined.log'
             $logs += $rejoinedLog
             $rejoinedPlayer = Start-Player 'rejoined' 'join' 100
             Wait-ForLine $rejoinedLog '^BBT_SMOKE Cubex play 4 health ' $rejoinedPlayer
         }
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+    }
+    elseif ($Scenario -eq 'Pause') {
+        Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
     }
     else {
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer

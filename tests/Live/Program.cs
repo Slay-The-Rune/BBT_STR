@@ -9,7 +9,11 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
+using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
@@ -53,6 +57,9 @@ public static class LiveCombatProbe
     private static bool _voted;
     private static bool _cut;
     private static bool _reconnect;
+    private static bool _expectReconnect;
+    private static bool _pause;
+    private static bool _quitRequested;
     private static bool _recordingChecksums;
     private static int _index;
     private static int _phases;
@@ -69,6 +76,8 @@ public static class LiveCombatProbe
         _popup = ModType("DanmakuDeathDecisionPopup").GetField("_activePopup", Static)!;
         _cut = CommandLineHelper.HasArg("bbt-cut");
         _reconnect = CommandLineHelper.HasArg("bbt-reconnect");
+        _expectReconnect = CommandLineHelper.HasArg("bbt-expect-reconnect");
+        _pause = CommandLineHelper.HasArg("bbt-pause");
         _suite = _cut ? [Cubex] : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         _tree.ProcessFrame += Tick;
     }
@@ -107,9 +116,31 @@ public static class LiveCombatProbe
             return;
         }
 
+        if (_quitRequested && NGame.Instance?.MainMenu != null)
+        {
+            GD.Print("BBT_SMOKE pause save and quit reached main menu");
+            Finish();
+            return;
+        }
+
         if (RunManager.Instance is not { IsInProgress: true } manager
             || manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } local)
             return;
+
+        if (_pause)
+        {
+            if (!_quitRequested && manager.NetService.Type == NetGameType.Host
+                && run.CurrentRoom != null && NRun.Instance?.GlobalUi.TopBar.Pause is { } pauseButton)
+            {
+                _quitRequested = true;
+                Invoke(pauseButton, "OnRelease");
+                if (NCapstoneContainer.Instance?.CurrentCapstoneScreen is not NCapstoneSubmenuStack stack
+                    || stack.Stack.Peek() is not NPauseMenu menu)
+                    throw new InvalidOperationException("Pause menu did not open");
+                Invoke(menu, "OnSaveAndQuitButtonPressed", menu.GetNode<NPauseMenuButton>("%ButtonContainer/SaveAndQuit"));
+            }
+            return;
+        }
 
         if (!_recordingChecksums)
         {
@@ -151,6 +182,13 @@ public static class LiveCombatProbe
         {
             ++_phases;
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
+            if (_expectReconnect && !_reconnect && manager.NetService.Type == NetGameType.Client)
+            {
+                GD.Print("BBT_SMOKE guest disconnecting via ENet");
+                Finish();
+                manager.NetService.Disconnect(NetError.Quit);
+                return;
+            }
         }
         _wasActive = active;
         if (active && encounter.CheckReplicas && !_sawReplicas && HasReplicas())
@@ -170,7 +208,7 @@ public static class LiveCombatProbe
         if (_cut && manager.NetService.Type == NetGameType.Host && _endedRound == 3)
         {
             GD.Print("BBT_SMOKE host recovered player turn");
-            if (!CommandLineHelper.HasArg("bbt-expect-reconnect"))
+            if (!_expectReconnect)
             {
                 Finish();
                 return;
