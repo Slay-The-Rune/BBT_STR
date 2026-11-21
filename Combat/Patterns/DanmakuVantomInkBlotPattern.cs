@@ -114,7 +114,7 @@ internal static class DanmakuVantomInkBlotPattern
         {
             var orbits = DanmakuVantomInkDotBullet.OrbitingRings(bounds);
             for (var i = 0; i < orbits.Count; i++)
-                field.Spawn(DanmakuVantomInkDotBullet.CreateOrbiting(orbits[i], i, damagePerBullet, aimSoul), enemy);
+                field.SpawnAt(DanmakuVantomInkDotBullet.CreateOrbiting(orbits[i], i, damagePerBullet, aimSoul), enemy, "vantom.ink.orbit", (uint)i);
             return;
         }
 
@@ -122,7 +122,7 @@ internal static class DanmakuVantomInkBlotPattern
             ? DanmakuVantomInkDotBullet.ConcentricRings(bounds)
             : DanmakuVantomInkDotBullet.SquareLattice(bounds, DanmakuVantomInkDotBullet.LatticeSideCount);
         for (var i = 0; i < points.Count; i++)
-            field.Spawn(DanmakuVantomInkDotBullet.Create(points[i], i, damagePerBullet, aimSoul), enemy);
+            field.SpawnAt(DanmakuVantomInkDotBullet.Create(points[i], i, damagePerBullet, aimSoul), enemy, "vantom.ink.dot", (uint)i);
     }
 
     private static Vector2 ComputeSlamDirection(DanmakuVantomInkCircleHost circle, DanmakuSoul? soul)

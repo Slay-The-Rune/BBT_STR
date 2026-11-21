@@ -206,7 +206,7 @@ internal static class DanmakuFuzzyWurmAcidPattern
             damagePerBullet,
             flightSeconds: ArcFlightSeconds,
             apexLiftPx: ArcApexLiftPx);
-        var spawned = field.Spawn(bullet, enemy);
+        var spawned = field.Spawn(bullet, enemy, "fuzzy-wurm.acid");
         MainFile.Logger.Info(
             $"FuzzyWurm acid volley spawn={(spawned != null)} mouth={(mouth.HasValue)} " +
             $"start=({start.X:0},{start.Y:0}) aim=({aim.X:0},{aim.Y:0}) " +

@@ -1,0 +1,319 @@
+using System.Reflection;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+
+[ModInitializer(nameof(Initialize))]
+public static class LiveCombatProbe
+{
+    private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
+    private const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
+
+    private sealed record Encounter(string Name, string Id, string Monster, int LastRound,
+        bool CheckReplicas = false, bool DeathVote = false);
+
+    private static readonly Encounter Cubex = new("Cubex", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 4);
+    private static readonly Encounter Beast = new("Beast", "CEREMONIAL_BEAST_BOSS", "CeremonialBeast", 3);
+    private static readonly Encounter[] CombatSuite =
+    [
+        Cubex,
+        new("Slimes", "SLIMES_NORMAL", "Slime", 4),
+        new("Ruby", "RUBY_RAIDERS_NORMAL", "RubyRaider", 4, CheckReplicas: true),
+        new("Shrinker", "SHRINKER_BEETLE_WEAK", "ShrinkerBeetle", 4, CheckReplicas: true),
+        new("Flyconid", "FLYCONID_NORMAL", "Flyconid", 4, CheckReplicas: true),
+        Cubex with { Name = "DeathVote", DeathVote = true },
+    ];
+
+    private static Encounter[] _suite = null!;
+    private static SceneTree _tree = null!;
+    private static Assembly _mod = null!;
+    private static PropertyInfo _active = null!;
+    private static PropertyInfo _arena = null!;
+    private static PropertyInfo _awaitingVote = null!;
+    private static FieldInfo _popup = null!;
+    private static readonly List<double> FrameTimes = [];
+    private static ICombatState? _previous;
+    private static ICombatState? _observed;
+    private static Task? _prepareHealth;
+    private static bool _ready;
+    private static bool _entered;
+    private static bool _presentationChecked;
+    private static bool _wasActive;
+    private static bool _sawReplicas;
+    private static bool _voted;
+    private static bool _cut;
+    private static bool _reconnect;
+    private static bool _recordingChecksums;
+    private static int _index;
+    private static int _phases;
+    private static int _endedRound;
+    private static ulong _previousFrame;
+
+    public static void Initialize()
+    {
+        _tree = (SceneTree)Engine.GetMainLoop();
+        _mod = AppDomain.CurrentDomain.GetAssemblies().Single(assembly => assembly.GetName().Name == "BBT_STR");
+        _active = ModType("DanmakuPhase").GetProperty("IsActive", Static)!;
+        _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;
+        _awaitingVote = ModType("DanmakuDeathHandler").GetProperty("IsAwaitingAllDeathDecision", Static)!;
+        _popup = ModType("DanmakuDeathDecisionPopup").GetField("_activePopup", Static)!;
+        _cut = CommandLineHelper.HasArg("bbt-cut");
+        _reconnect = CommandLineHelper.HasArg("bbt-reconnect");
+        _suite = _cut ? [Cubex] : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
+        _tree.ProcessFrame += Tick;
+    }
+
+    private static void Tick()
+    {
+        var now = Time.GetTicksUsec();
+        if (_wasActive && _previousFrame != 0)
+            FrameTimes.Add((now - _previousFrame) / 1000d);
+        _previousFrame = now;
+        try
+        {
+            Step();
+        }
+        catch (Exception error)
+        {
+            GD.PushError($"BBT_SMOKE failed {error}");
+            _tree.ProcessFrame -= Tick;
+        }
+    }
+
+    private static void Step()
+    {
+        if (!_presentationChecked)
+        {
+            CheckPresentation();
+            _presentationChecked = true;
+        }
+
+        if (!_ready && FindSelect(_tree.Root) is { Lobby: { Players.Count: 2 } lobby })
+        {
+            _ready = true;
+            SaveManager.Instance.MarkFtueAsComplete("combat_rules_ftue");
+            SaveManager.Instance.MarkFtueAsComplete("shuffle_ftue");
+            lobby.SetReady(true);
+            return;
+        }
+
+        if (RunManager.Instance is not { IsInProgress: true } manager
+            || manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } local)
+            return;
+
+        if (!_recordingChecksums)
+        {
+            _recordingChecksums = true;
+            manager.ChecksumTracker.ChecksumGenerated += RecordChecksum;
+        }
+
+        var encounter = _suite[_index];
+        if (!_entered && run.CurrentRoom != null && manager.NetService.Type == NetGameType.Host)
+        {
+            _entered = true;
+            manager.ActionQueueSynchronizer.RequestEnqueue(new ConsoleCmdGameAction(local,
+                $"fight {encounter.Id} 20261119", inCombat: _index > 0));
+            return;
+        }
+
+        if (encounter.DeathVote && HandleDeathVote())
+            return;
+
+        var combat = CombatManager.Instance;
+        if (combat is not { IsInProgress: true } || combat.DebugOnlyGetState() is not { } state
+            || local.PlayerCombatState == null || ReferenceEquals(state, _previous)
+            || !state.Enemies.Any(enemy => enemy.Monster?.GetType().Name.Contains(encounter.Monster) == true))
+            return;
+
+        if (!ReferenceEquals(_observed, state))
+        {
+            if (state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled)
+                return;
+            _observed = state;
+            _prepareHealth = _reconnect ? Task.CompletedTask : PrepareHealth(state, encounter.DeathVote);
+        }
+        if (!_prepareHealth!.IsCompleted)
+            return;
+        _prepareHealth.GetAwaiter().GetResult();
+
+        var active = (bool)_active.GetValue(null)!;
+        if (active && !_wasActive)
+        {
+            ++_phases;
+            GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
+        }
+        _wasActive = active;
+        if (active && encounter.CheckReplicas && !_sawReplicas && HasReplicas())
+        {
+            _sawReplicas = true;
+            GD.Print($"BBT_SMOKE {encounter.Name} network replicas");
+        }
+
+        if (active || state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled
+            || local.PlayerCombatState.TurnNumber <= _endedRound)
+            return;
+
+        _endedRound = local.PlayerCombatState.TurnNumber;
+        var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
+            .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
+        GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
+        if (_cut && manager.NetService.Type == NetGameType.Host && _endedRound == 3)
+        {
+            GD.Print("BBT_SMOKE host recovered player turn");
+            if (!CommandLineHelper.HasArg("bbt-expect-reconnect"))
+            {
+                Finish();
+                return;
+            }
+        }
+        if (_endedRound >= encounter.LastRound && !encounter.DeathVote)
+        {
+            CompleteEncounter(encounter, state);
+            return;
+        }
+        manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(local, _endedRound));
+    }
+
+    private static void CompleteEncounter(Encounter encounter, ICombatState state)
+    {
+        Check(_phases > 0, $"{encounter.Name} did not open a danmaku phase");
+        Check(!encounter.CheckReplicas || _sawReplicas, $"{encounter.Name} did not spawn network replicas");
+        var frames = FrameTimes.Order().ToArray();
+        var p95 = frames[(int)Math.Ceiling(frames.Length * 0.95) - 1];
+        GD.Print(FormattableString.Invariant($"BBT_SMOKE {encounter.Name} frames {frames.Length} p95 {p95:F2} ms"));
+        GD.Print($"BBT_SMOKE {encounter.Name} complete");
+        if (++_index == _suite.Length)
+        {
+            Finish();
+            return;
+        }
+        _previous = state;
+        _entered = _sawReplicas = _wasActive = false;
+        _endedRound = _phases = 0;
+        FrameTimes.Clear();
+    }
+
+    private static bool HasReplicas()
+    {
+        var arena = _arena.GetValue(null);
+        var field = arena?.GetType().GetProperty("BulletField", Instance)?.GetValue(arena);
+        return field?.GetType().GetField("_networkReplicas", Instance)?.GetValue(field)
+            is System.Collections.IDictionary { Count: > 0 };
+    }
+
+    private static bool HandleDeathVote()
+    {
+        var awaiting = (bool)_awaitingVote.GetValue(null)!;
+        if (_voted && !awaiting)
+        {
+            GD.Print("BBT_SMOKE all-death vote resolved");
+            Finish();
+            return true;
+        }
+        if (!_voted && awaiting && _popup.GetValue(null) is { } popup)
+        {
+            _voted = true;
+            GD.Print("BBT_SMOKE all-death popup opened");
+            Invoke(popup, "OnGiveUpPressed");
+        }
+        return awaiting;
+    }
+
+    private static async Task PrepareHealth(ICombatState state, bool deathVote)
+    {
+        foreach (var player in state.Players.OrderBy(player => player.NetId))
+        {
+            if (deathVote)
+                await CreatureCmd.SetMaxHp(player.Creature, 10);
+            else
+                await CreatureCmd.GainMaxHp(player.Creature, 300);
+        }
+    }
+
+    private static void CheckPresentation()
+    {
+        using var original = new CanvasItemMaterial();
+        var root = new Node2D();
+        _tree.Root.AddChild(root);
+        try
+        {
+            var sprite = new Sprite2D { Material = original, UseParentMaterial = true, ZIndex = 3 };
+            var removed = new Sprite2D();
+            root.AddChild(sprite);
+            root.AddChild(removed);
+            var layers = Activator.CreateInstance(ModType("Patterns.DanmakuCeremonialBeastLayers"), nonPublic: true)!;
+            var fog = Activator.CreateInstance(ModType("Patterns.DanmakuCeremonialBeastFog"), nonPublic: true)!;
+            Invoke(layers, "Remember", sprite);
+            Invoke(layers, "Remember", removed);
+            sprite.ZAsRelative = false;
+            sprite.ShowBehindParent = true;
+            sprite.ZIndex = 12;
+            Invoke(fog, "SetBlue", root, root);
+            var material = sprite.Material;
+            Check(material is ShaderMaterial && !sprite.UseParentMaterial, "blue fog did not take ownership");
+            var newParent = new Node2D();
+            root.AddChild(newParent);
+            sprite.Reparent(newParent);
+            removed.Free();
+            Invoke(fog, "SetWhite", root, root, 0.4f);
+            Check(sprite.Material == material && !(bool)fog.GetType().GetProperty("IsBlue", Instance)!.GetValue(fog)!,
+                "white fog did not reuse the blue material");
+            Invoke(fog, "Clear");
+            Invoke(fog, "Clear");
+            Invoke(layers, "Restore");
+            Invoke(layers, "Restore");
+            Check(sprite.Material == original && sprite.UseParentMaterial, "original material was not restored");
+            Check(sprite.GetParent() == newParent && sprite.ZIndex == 3 && sprite.ZAsRelative && !sprite.ShowBehindParent,
+                "reparented node did not retain its original drawing state");
+            GD.Print("BBT_SMOKE Godot fog and layer restore passed");
+        }
+        finally
+        {
+            root.Free();
+        }
+    }
+
+    private static Type ModType(string name) => _mod.GetType("BBT_STR.Combat." + name, throwOnError: true)!;
+
+    private static void Invoke(object instance, string method, params object[] args) =>
+        instance.GetType().GetMethod(method, Instance)!.Invoke(instance, args);
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    private static void Finish()
+    {
+        if (RunManager.Instance.ChecksumTracker != null)
+            RunManager.Instance.ChecksumTracker.ChecksumGenerated -= RecordChecksum;
+        GD.Print("BBT_SMOKE complete");
+        _tree.ProcessFrame -= Tick;
+    }
+
+    private static void RecordChecksum(NetChecksumData data, string context, NetFullCombatState state) =>
+        GD.Print($"BBT_SMOKE checksum {data.id} {data.checksum:X8} {context}");
+
+    private static NCharacterSelectScreen? FindSelect(Node node)
+    {
+        if (node is NCharacterSelectScreen { Visible: true } screen)
+            return screen;
+        foreach (var child in node.GetChildren())
+        {
+            if (FindSelect(child) is { } found)
+                return found;
+        }
+        return null;
+    }
+}

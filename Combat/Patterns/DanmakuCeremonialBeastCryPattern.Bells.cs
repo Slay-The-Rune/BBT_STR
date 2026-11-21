@@ -436,7 +436,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         private void SpawnRimStar(Vector2 center, int serial)
         {
-            _field.Spawn(DanmakuCeremonialBeastCryStarBullet.Create(
+            _field.SpawnAt(DanmakuCeremonialBeastCryStarBullet.Create(
                 DanmakuCeremonialBeastCryStarKind.Fixed,
                 center,
                 0f,
@@ -447,7 +447,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _damage,
                 _enemy,
                 followsWorld: false,
-                extentPx: RimStarExtentPx));
+                extentPx: RimStarExtentPx), _enemy, "beast.bells.rim-star", (uint)serial);
         }
 
         /// <summary>
@@ -457,7 +457,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         private void SpawnCenter(Rect2 bounds)
         {
             var rng = new RandomNumberGenerator();
-            rng.Randomize();
+            DanmakuPatternRandom.Initialize(rng, "beast.cry.bells-layout");
             var clockwise = rng.Randf() < 0.5f;
             switch (rng.RandiRange(0, 2))
             {
@@ -582,7 +582,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 loopOffset: loopOffset,
                 pathSpeedScale: pathSpeedScale,
                 followsWorld: false,
-                extentPx: extentPx));
+                extentPx: extentPx), _enemy, "beast.bells.path-star");
         }
     }
 }

@@ -185,7 +185,7 @@ internal static class DanmakuCeremonialBeastCrushPattern
             _rig = rig;
             _damage = damage;
             _hard = hard;
-            _rng.Randomize();
+            DanmakuPatternRandom.Initialize(_rng, "beast.crush.rubble");
             if (rig != null)
                 _perch = new DanmakuCeremonialBeastPerch(rig, arena);
         }
@@ -379,7 +379,7 @@ internal static class DanmakuCeremonialBeastCrushPattern
                 onFloor: OnRubbleFloor,
                 physicalPresentation: true,
                 angularVelocity: _rng.RandfRange(-6f, 6f));
-            _field.Spawn(bullet);
+            _field.Spawn(bullet, _enemy, "beast.crush.rubble");
             _rubbleFx?.EdgeBurst(new Vector2(x, bounds.Position.Y), ceiling: true, strength: 0.4f);
         }
 

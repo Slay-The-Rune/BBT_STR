@@ -35,23 +35,23 @@ internal static class DanmakuJaxEnergyOrbPattern
         var spawned = new List<DanmakuBullet>(2);
         try
         {
-            Track(spawned, field.Spawn(
+            Track(spawned, field.SpawnAt(
                 DanmakuJaxEnergyBallBullet.Create(
                     bounds,
                     DanmakuJaxEnergyBallBullet.StartLeftRadians,
                     clockwise: true,
                     damagePerBullet),
-                enemy));
+                enemy, "jax.orb", 0));
 
             if (dual)
             {
-                Track(spawned, field.Spawn(
+                Track(spawned, field.SpawnAt(
                     DanmakuJaxEnergyBallBullet.Create(
                         bounds,
                         DanmakuJaxEnergyBallBullet.StartRightRadians,
                         clockwise: false,
                         damagePerBullet),
-                    enemy));
+                    enemy, "jax.orb", 1));
             }
 
             var elapsed = 0f;

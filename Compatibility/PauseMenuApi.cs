@@ -15,8 +15,12 @@ internal static class PauseMenuApi
 
     private static MethodInfo? Find(string name, Type returnType, Type[] args)
     {
-        var method = typeof(NPauseMenu).GetMethod(name, Instance, null, args, null);
-        return method?.ReturnType == returnType ? method : null;
+        var matches = typeof(NPauseMenu).GetMethods(Instance)
+            .Where(method => method.Name == name && method.ReturnType == returnType
+                && !method.ContainsGenericParameters
+                && method.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(args))
+            .Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
     }
 
     internal static Task CloseToMenuAsync(NPauseMenu menu) =>

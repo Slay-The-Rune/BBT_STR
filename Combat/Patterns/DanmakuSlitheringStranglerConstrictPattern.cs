@@ -85,7 +85,7 @@ internal static class DanmakuSlitheringStranglerConstrictPattern
                     MaxReachPx,
                     lead: false);
                 DanmakuCombatSounds.PlayAlert();
-                if (field.Spawn(bullet, enemy) == null)
+                if (field.SpawnAt(bullet, enemy, "strangler.constrict.vine", (uint)i) == null)
                     break;
 
                 if (i + 1 < VineCount)
@@ -106,7 +106,7 @@ internal static class DanmakuSlitheringStranglerConstrictPattern
         var source = DanmakuVineShamblerGraspingVinesConstants.Slots;
         var slots = new DanmakuVineSpawnSlot[source.Length];
         Array.Copy(source, slots, source.Length);
-        var rng = Random.Shared;
+        var rng = DanmakuPatternRandom.Create("strangler.constrict.slots");
         for (var i = slots.Length - 1; i > 0; i--)
         {
             var j = rng.Next(i + 1);

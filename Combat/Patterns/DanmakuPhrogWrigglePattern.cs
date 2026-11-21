@@ -89,6 +89,7 @@ internal static class DanmakuPhrogWrigglePattern
                 waves = Math.Max(1, _participants) * WavesPerWriggler;
 
             var variant = 0;
+            var rng = DanmakuPatternRandom.Create("phrog.wriggle.spawns");
             for (var wave = 0; wave < waves; wave++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -97,7 +98,7 @@ internal static class DanmakuPhrogWrigglePattern
 
                 for (var i = 0; i < MaggotsPerWave; i++)
                 {
-                    DanmakuMaggotBullet.SpawnFallingFromTop(field, bounds, enemy, variant);
+                    DanmakuMaggotBullet.SpawnFallingFromTop(field, bounds, enemy, variant, rng, (uint)(wave * MaggotsPerWave + i));
                     variant = 1 - variant;
                 }
 

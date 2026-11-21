@@ -61,15 +61,16 @@ internal static class DanmakuPhrogLashPattern
             }
 
             var lastColumn = -1;
+            var rng = DanmakuPatternRandom.Create("phrog.lash");
             for (var surge = 0; surge < SurgeCount; surge++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     break;
 
-                var column = NextColumn(lastColumn);
+                var column = NextColumn(lastColumn, rng);
                 lastColumn = column;
-                await RunOneSurgeAsync(field, bounds, enemy, column);
+                await RunOneSurgeAsync(field, bounds, enemy, column, surge, rng);
             }
         }
         finally
@@ -84,7 +85,9 @@ internal static class DanmakuPhrogLashPattern
         DanmakuBulletField field,
         Rect2 bounds,
         MonsterModel enemy,
-        int column)
+        int column,
+        int surge,
+        Random rng)
     {
         var columnW = bounds.Size.X / ColumnCount;
         var colLeft = bounds.Position.X + column * columnW;
@@ -98,7 +101,7 @@ internal static class DanmakuPhrogLashPattern
         if (!IsFieldActive(field) || enemy.Creature.IsDead)
             return;
 
-        SpawnSurge(field, enemy, origin, topY, columnW);
+        SpawnSurge(field, enemy, origin, topY, columnW, surge, rng);
         await WaitSecondsAsync(field, RiseDurationSeconds);
 
         if (!IsFieldActive(field) || enemy.Creature.IsDead)
@@ -107,7 +110,7 @@ internal static class DanmakuPhrogLashPattern
         DropRisingSurge(field);
         DanmakuCombatSounds.PlayPhrogLandImpact();
         NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
-        SpawnBurstX(field, enemy, origin.X, topY);
+        SpawnBurstX(field, enemy, origin.X, topY, surge, rng);
 
         await WaitUntilSurgeFallenAsync(field);
         await WaitSecondsAsync(field, AfterFallGapSeconds);
@@ -118,24 +121,26 @@ internal static class DanmakuPhrogLashPattern
         MonsterModel enemy,
         Vector2 origin,
         float topY,
-        float columnW)
+        float columnW,
+        int surge,
+        Random rng)
     {
         var bowlRadius = columnW * 0.38f;
         var spawnOrigin = new Vector2(origin.X, origin.Y + 6f);
-        field.Spawn(
+        field.SpawnAt(
             DanmakuMaggotSurgeBullet.CreateVolume(
                 spawnOrigin,
                 topY,
                 bowlRadius,
                 RiseDurationSeconds),
-            enemy);
+            enemy, "phrog.lash.surge-volume", (uint)surge);
         for (var i = 0; i < SurgeMaggotCount; i++)
         {
             var variant = i % 2;
             var size = DanmakuMaggotSurgeBullet.ResolveVisualSize(variant);
-            var lateral = SampleLateral();
-            var delay = (float)Random.Shared.NextDouble() * SpawnStaggerSeconds;
-            field.Spawn(
+            var lateral = SampleLateral(rng);
+            var delay = (float)rng.NextDouble() * SpawnStaggerSeconds;
+            field.SpawnAt(
                 DanmakuMaggotSurgeBullet.Create(
                     spawnOrigin,
                     topY,
@@ -145,21 +150,23 @@ internal static class DanmakuPhrogLashPattern
                     bowlRadius,
                     variant,
                     size),
-                enemy);
+                enemy, "phrog.lash.surge-maggot", (uint)(surge * SurgeMaggotCount + i));
         }
     }
 
-    private static void SpawnBurstX(DanmakuBulletField field, MonsterModel enemy, float impactX, float topY)
+    private static void SpawnBurstX(
+        DanmakuBulletField field, MonsterModel enemy, float impactX, float topY, int surge, Random rng)
     {
         for (var i = 0; i < BurstXCount; i++)
         {
             var variant = i % 2;
             var size = DanmakuMaggotXBullet.ResolveVisualSize(variant);
             var spread = (i + 0.5f) / BurstXCount * 2f - 1f;
-            var speedX = spread * (110f + (float)Random.Shared.NextDouble() * 50f);
-            var speedY = 50f + (float)Random.Shared.NextDouble() * 90f;
+            var speedX = spread * (110f + (float)rng.NextDouble() * 50f);
+            var speedY = 50f + (float)rng.NextDouble() * 90f;
             var pos = new Vector2(impactX - size.X * 0.5f, topY);
-            field.Spawn(DanmakuMaggotXBullet.Create(pos, new Vector2(speedX, speedY), variant, size), enemy);
+            field.SpawnAt(DanmakuMaggotXBullet.Create(pos, new Vector2(speedX, speedY), variant, size), enemy, "phrog.lash.burst-maggot",
+                (uint)(surge * BurstXCount + i));
         }
     }
 
@@ -207,17 +214,17 @@ internal static class DanmakuPhrogLashPattern
     private static float CoverTopY(Rect2 bounds) =>
         bounds.End.Y - bounds.Size.Y / 3f;
 
-    private static int NextColumn(int lastColumn)
+    private static int NextColumn(int lastColumn, Random rng)
     {
         if (lastColumn < 0)
-            return Random.Shared.Next(ColumnCount);
+            return rng.Next(ColumnCount);
 
-        return (lastColumn + 1 + Random.Shared.Next(ColumnCount - 1)) % ColumnCount;
+        return (lastColumn + 1 + rng.Next(ColumnCount - 1)) % ColumnCount;
     }
 
-    private static float SampleLateral()
+    private static float SampleLateral(Random rng)
     {
-        var triangular = (float)(Random.Shared.NextDouble() + Random.Shared.NextDouble() - 1.0);
+        var triangular = (float)(rng.NextDouble() + rng.NextDouble() - 1.0);
         return Mathf.Clamp(triangular, -1f, 1f);
     }
 

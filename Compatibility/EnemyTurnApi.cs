@@ -10,6 +10,7 @@ internal sealed class EnemyTurnApi
     private readonly PropertyInfo? _turnCancellation;
     private readonly PropertyInfo? _combatCancellation;
     private readonly int _actionIndex;
+    private readonly bool _endTakesCancellation;
 
     internal static EnemyTurnApi? Current { get; } = Bind(typeof(CombatManager));
     internal MethodInfo Execute { get; }
@@ -23,47 +24,62 @@ internal sealed class EnemyTurnApi
         _turnCancellation = turnCancellation;
         _combatCancellation = combatCancellation;
         _actionIndex = actionIndex;
+        _endTakesCancellation = turnCancellation == null && end.GetParameters().Length == 1;
     }
 
     internal static EnemyTurnApi? Bind(Type manager)
     {
-        var methods = manager.GetMethods(Instance);
+        var methods = manager.GetMethods(Instance)
+            .Where(method => method.ReturnType == typeof(Task) && !method.ContainsGenericParameters).ToArray();
         var executes = methods.Where(method => method.Name == "ExecuteEnemyTurn").ToArray();
         var ends = methods.Where(method => method.Name == "EndEnemyTurn").ToArray();
-        if (executes.Length != 1 || ends.Length != 1)
-            return null;
+        EnemyTurnApi? binding = null;
+        foreach (var execute in executes)
+        {
+            var match = BindExecute(manager, execute, ends);
+            if (match == null)
+                continue;
 
-        var execute = executes[0];
-        var end = ends[0];
-        if (execute.ReturnType != typeof(Task) || end.ReturnType != typeof(Task))
-            return null;
+            if (binding != null)
+                return null;
 
+            binding = match;
+        }
+        return binding;
+    }
+
+    private static EnemyTurnApi? BindExecute(Type manager, MethodInfo execute, MethodInfo[] ends)
+    {
         var executeArgs = execute.GetParameters();
-        var endArgs = end.GetParameters();
-        if (executeArgs.Length == 2 && executeArgs[1].ParameterType == typeof(Func<Task>)
-            && endArgs.Length == 1 && endArgs[0].ParameterType == executeArgs[0].ParameterType)
+        if (executeArgs.Length == 2 && executeArgs[1].ParameterType == typeof(Func<Task>))
         {
             var turn = executeArgs[0].ParameterType;
-            var cancellation = turn.GetProperty("Ct", Instance);
-            if (turn.Name == "CombatTurnState" && cancellation?.PropertyType == typeof(CancellationToken)
-                && cancellation.GetMethod != null)
-                return new(execute, end, cancellation, null, 1);
+            var cancellation = FindToken(turn, "Ct");
+            var turnEnds = ends.Where(method => MatchesEnd(method, turn)).ToArray();
+            return turn.Name == "CombatTurnState" && cancellation != null && turnEnds.Length == 1
+                ? new(execute, turnEnds[0], cancellation, null, 1)
+                : null;
         }
 
         if (executeArgs.Length != 0
             && !(executeArgs.Length == 1 && executeArgs[0].ParameterType == typeof(Func<Task>)))
             return null;
 
-        var actionIndex = executeArgs.Length == 1 ? 0 : -1;
-        if (endArgs.Length == 0)
-            return new(execute, end, null, null, actionIndex);
-        if (endArgs.Length != 1 || endArgs[0].ParameterType != typeof(CancellationToken))
-            return null;
-
-        var combatCancellation = manager.GetProperty("CombatCt", Instance);
-        return combatCancellation?.PropertyType == typeof(CancellationToken) && combatCancellation.GetMethod != null
-            ? new(execute, end, null, combatCancellation, actionIndex)
+        var combatCancellation = FindToken(manager, "CombatCt");
+        var legacyEnds = ends.Where(method => method.GetParameters().Length == 0
+            || (combatCancellation != null && MatchesEnd(method, typeof(CancellationToken)))).ToArray();
+        return legacyEnds.Length == 1
+            ? new(execute, legacyEnds[0], null, combatCancellation, executeArgs.Length == 1 ? 0 : -1)
             : null;
+    }
+
+    private static bool MatchesEnd(MethodInfo method, Type type) =>
+        method.GetParameters() is [{ ParameterType: var parameter }] && parameter == type;
+
+    private static PropertyInfo? FindToken(Type type, string name)
+    {
+        var property = type.GetProperty(name, Instance);
+        return property?.PropertyType == typeof(CancellationToken) && property.GetMethod != null ? property : null;
     }
 
     internal object? GetTurnState(object[] args) => _turnCancellation == null ? null : args[0];
@@ -78,7 +94,7 @@ internal sealed class EnemyTurnApi
     internal Task EndTurnAsync(object manager, object? turnState)
     {
         object?[] args = _turnCancellation != null ? [turnState]
-            : _combatCancellation != null ? [GetCancellation(manager, turnState)]
+            : _endTakesCancellation ? [GetCancellation(manager, turnState)]
             : [];
         return (Task)End.Invoke(manager, args)!;
     }

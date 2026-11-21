@@ -92,7 +92,7 @@ internal static class DanmakuGreenSoulTestPattern
         var incoming = fromDir.LengthSquared() > 0.0001f ? fromDir.Normalized() : Vector2.Right;
         var travel = -incoming;
         var spawnCenter = center + incoming * radius;
-        field.Spawn(DanmakuGreenSpearBullet.Create(spawnCenter, travel, speed, damage), enemy);
+        field.Spawn(DanmakuGreenSpearBullet.Create(spawnCenter, travel, speed, damage), enemy, "test.green.spear");
         return Task.CompletedTask;
     }
 

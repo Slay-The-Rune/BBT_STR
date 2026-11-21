@@ -306,7 +306,7 @@ internal static class DanmakuSlimeGoopPattern
                 plan.Split,
                 soul?.BoundPlayerNetId,
                 plan.RestSeconds)),
-            enemy);
+            enemy, "slime.goop.clump");
     }
 
     /// <summary>原版子弹那根骨骼；读不到就用身体判定框靠灵魂一侧的上沿。</summary>

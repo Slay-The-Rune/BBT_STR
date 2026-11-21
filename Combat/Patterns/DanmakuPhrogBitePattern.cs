@@ -172,7 +172,7 @@ internal static class DanmakuPhrogBitePattern
                     right,
                     faceRight: upper,
                     damage),
-                enemy);
+                enemy, "phrog.bite.wriggler");
         }
     }
 

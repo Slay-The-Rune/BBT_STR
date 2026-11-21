@@ -218,7 +218,7 @@ internal static class DanmakuFogmogChargePattern
                 Indestructible = false,
                 GrazePoints = 0f,
                 FogmogContact = contact,
-            }, enemy);
+            }, enemy, "fogmog.charge.body");
 
             var stopped = origin;
             void MoveTo(Vector2 position)

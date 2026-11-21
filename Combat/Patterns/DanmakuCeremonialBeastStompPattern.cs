@@ -225,7 +225,7 @@ internal static class DanmakuCeremonialBeastStompPattern
             _rig = rig;
             _damage = damage;
             _hard = hard;
-            _rng.Randomize();
+            DanmakuPatternRandom.Initialize(_rng, "beast.stomp.rubble");
             if (rig != null)
                 _perch = new DanmakuCeremonialBeastPerch(rig, arena);
         }
@@ -478,7 +478,7 @@ internal static class DanmakuCeremonialBeastStompPattern
                 RockExtentPx * DanmakuCeremonialBeastRubbleBullet.HitboxScale,
                 RockPitchPx - ColumnHitboxGapPx);
             // 没生成出来的不算进列里，免得收尾一直等它。
-            if (_field.Spawn(bullet) == null)
+            if (_field.Spawn(bullet, _enemy, "beast.stomp.rubble") == null)
                 bullet.Consumed = true;
             return bullet;
         }

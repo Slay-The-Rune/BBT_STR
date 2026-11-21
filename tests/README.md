@@ -14,10 +14,27 @@ powershell -NoProfile -File ./tests/run.ps1
 - `Seek` 检查营地探寻奖励、失败重试、重复领取和联机发放。
 - `Room` 检查蔚蓝房间进度和仪式兽采样后的碰撞。
 
-传入游戏安装目录时，同一入口还会用原版序列化器跑位置、时停、命中和缩小的往返检查，并构建用于检查的模组 DLL。
+传入游戏目录时，同一入口还会核对敌人回合和暂停菜单接口，并用原版序列化器检查位置、时停、命中和缩小消息。可指定精确游戏版本。
 
 ```powershell
-powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>'
+powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -Sts2ExpectedVersion 0.113.1
 ```
 
-房间节点、画面表现、实际网络传输和游戏存档集成需要在游戏中验证。
+## Windows 游戏双端回归
+
+使用 PowerShell 7、完整游戏安装、对应源码导出的模组 PCK 和 RitsuLib 目录。输出目录须尚未创建，至少预留一份游戏所需的磁盘空间。原版 LAN 主机使用 UDP 33771，每次只运行一组。
+
+~~~powershell
+pwsh -NoProfile -File ./tests/run-live.ps1 -Sts2Path '<游戏安装目录>' -ModPck '<BBT_STR.pck>' -RitsuLibPath '<STS2-RitsuLib 安装目录>' -WorkDirectory '<新的输出目录>'
+~~~
+
+- 默认 `Combat` 场景覆盖构装体、史莱姆、红宝石劫掠者、缩小甲虫、飞菇和全灭投票。两端在同一份游戏副本上运行，用各自独立的测试存档。脚本比较每轮玩家血量和原版校验值。
+- `-Scenario Disconnect` 在构装体弹幕中结束客机进程，等待主机完成当前轮并发下一轮手牌。
+- `-Scenario Reconnect` 在断线后用同一 LAN 玩家 ID 重新进房，检查双方能否继续下一轮。
+- `-Scenario Beast -Windowed` 运行仪式兽战斗并记录弹幕阶段的帧时间。默认无窗口模式也会检查 Godot 节点的雾材质、父节点和绘制层级恢复。
+
+日志和 `build.json` 记录测试结果、游戏版本、源码提交及 DLL 和 PCK 的哈希。使用 `-Windowed` 可以检查画面。历史存档和其他模组的组合需要另行验收。
+
+## 联机版本
+
+1.0.4 更新了发射点和弹体编号。原版房间按影响玩法的模组版本核对双方，进同一房间的玩家须使用相同版本，验收时也须用同一份 DLL 和 PCK。

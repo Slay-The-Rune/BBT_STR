@@ -201,11 +201,10 @@ internal sealed class DanmakuBulletNetworkState
         internal Random CreateRandom(string purpose, ulong runSeed) =>
             new DanmakuBulletKey(cast, Offset, 0).CreateRandom(purpose, runSeed);
 
-        internal DanmakuBulletKey Next(string file, int line, DanmakuBullet bullet)
+        /// <summary>对连续发射流按尝试顺序编号。能预先确定弹号的招式应使用 At。</summary>
+        internal DanmakuBulletKey Next(string site, DanmakuBullet bullet)
         {
-            // 各客户端可在不同帧调用同一发射点。按发射点和弹种独立编号。
-            var fileStart = Math.Max(file.LastIndexOf('/'), file.LastIndexOf('\\')) + 1;
-            var origin = DanmakuBulletKey.Mix(DanmakuBulletKey.HashText(Offset, file.AsSpan(fileStart)), (uint)line);
+            var origin = DanmakuBulletKey.Mix(DanmakuBulletKey.HashText(Offset, site), 0u);
             var stream = HashBullet(origin, bullet);
             var ordinal = _ordinals.GetValueOrDefault(stream);
             _ordinals[stream] = ordinal + 1;

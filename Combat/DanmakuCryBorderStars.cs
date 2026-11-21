@@ -25,7 +25,7 @@ internal static class DanmakuCryBorderStars
                 extentPx: star.Diameter,
                 borderBottom: star.Bottom,
                 borderInset: star.Inset,
-                borderXFraction: star.X / Mathf.Max(1f, bounds.Size.X)));
+                borderXFraction: star.X / Mathf.Max(1f, bounds.Size.X)), enemy, "beast.border.star");
         }
     }
 

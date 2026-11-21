@@ -258,7 +258,7 @@ internal static class DanmakuMawlerStrikeOps
                     DanmakuMawlerCorridor.GetColumnRect(bounds, column),
                     damage,
                     flipHorizontal: column % 2 == 1),
-                enemy);
+                enemy, "mawler.strike.column");
         }
     }
 
