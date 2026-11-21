@@ -983,20 +983,21 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     anchors.Add(phantomBBehind);
             }
 
+            var rng = DanmakuPatternRandom.Create("beast.plow-clones.star-layout");
             var starCount = DanmakuCeremonialBeastDeathStarBullet.StarCount;
             var counts = new int[anchors.Count];
             if (anchors.Count == 3)
             {
                 // Each phantom rear [5,7]; remainder behind real (real gets 6..10 of 20).
-                counts[1] = (int)_rng.RandiRange(5, 7);
-                counts[2] = (int)_rng.RandiRange(5, 7);
+                counts[1] = rng.Next(5, 8);
+                counts[2] = rng.Next(5, 8);
                 if (counts[1] + counts[2] > 14)
                     counts[2] = 14 - counts[1];
                 counts[0] = starCount - counts[1] - counts[2];
             }
             else if (anchors.Count == 2)
             {
-                counts[1] = (int)_rng.RandiRange(7, 12);
+                counts[1] = rng.Next(7, 13);
                 if (counts[1] > starCount)
                     counts[1] = starCount;
                 counts[0] = starCount - counts[1];
@@ -1016,7 +1017,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             for (var i = starCount - 1; i > 0; i--)
             {
-                var j = (int)_rng.RandiRange(0, i);
+                var j = rng.Next(i + 1);
                 (assign[i], assign[j]) = (assign[j], assign[i]);
             }
 
@@ -1031,7 +1032,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     i,
                     PixelScale,
                     damage);
-                if (field.Spawn(bullet, _enemy, "beast.plow-clones.star") != null)
+                if (field.SpawnAt(bullet, _enemy, "beast.plow-clones.star", (uint)i) != null)
                 {
                     spawned++;
                     perAnchor[ai]++;
