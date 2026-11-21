@@ -62,29 +62,61 @@ internal static class DanmakuBulletResolveAction
             return;
         }
 
-        EnsureActionHook();
-        var network = DanmakuBulletNetworkState.For(combat);
         var applyDamage = bullet.Damage > 0 && !DanmakuInvulnerability.IsInvulnerable(target);
-        var round = combat.RoundNumber;
-        if (!network.TryRequest(key, round, playerNetId, applyDamage))
-            return;
-
-        network.RememberSource(attacker);
         var hit = new DanmakuBulletResolveNetAction(
-            key, round, attackerId, bullet.Damage, bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0,
+            key, combat.RoundNumber, attackerId, bullet.Damage, bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0,
             DanmakuBulletResolveNetAction.EffectFor(bullet), applyDamage,
             !bullet.Indestructible && !DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet));
+        if (TryEnqueue(run, combat, player, attacker, hit))
+            BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
+    }
+
+    /// <summary>没有弹体的几何碰撞使用同一结算队列，以施放和冲撞次数区分。</summary>
+    internal static Task ResolveContactAsync(Creature target, MonsterModel attacker, int damage, string site, uint ordinal)
+    {
+        if (!UsesActionQueue)
+            return DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage);
+
+        if (RunManager.Instance is not { NetService.IsConnected: true } run
+            || target.Player is not { } player || !LocalContext.IsMe(player)
+            || target.CombatState is not { } combat || target.IsDead || damage <= 0
+            || DanmakuInvulnerability.IsInvulnerable(target))
+            return Task.CompletedTask;
+
+        if (DanmakuBulletNetworkState.PatternEmission is not { } emission
+            || attacker.Creature.CombatId is not uint attackerId)
+        {
+            MainFile.Logger.Warn($"碰撞 {site} 缺少联机施放或攻击者编号。");
+            return Task.CompletedTask;
+        }
+
+        var hit = new DanmakuBulletResolveNetAction(
+            emission.Contact(site, ordinal), combat.RoundNumber, attackerId, damage, 0,
+            DanmakuHitEffect.None, ApplyDamage: true, Consumes: false);
+        TryEnqueue(run, combat, player, attacker, hit);
+        return Task.CompletedTask;
+    }
+
+    private static bool TryEnqueue(
+        RunManager run, ICombatState combat, Player player, MonsterModel attacker, DanmakuBulletResolveNetAction hit)
+    {
+        EnsureActionHook();
+        var network = DanmakuBulletNetworkState.For(combat);
+        if (!network.TryRequest(hit.Bullet, hit.Round, player.NetId, hit.ApplyDamage))
+            return false;
+
+        network.RememberSource(attacker);
 
         try
         {
-            if (applyDamage)
-                DanmakuInvulnerability.BeginAfterHit(target);
+            if (hit.ApplyDamage)
+                DanmakuInvulnerability.BeginAfterHit(player.Creature);
             run.ActionQueueSynchronizer.RequestEnqueue(new DanmakuBulletResolveGameAction(player, hit));
-            BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
+            return true;
         }
         catch
         {
-            network.ClearRequest(key, round, playerNetId);
+            network.ClearRequest(hit.Bullet, hit.Round, player.NetId);
             throw;
         }
     }

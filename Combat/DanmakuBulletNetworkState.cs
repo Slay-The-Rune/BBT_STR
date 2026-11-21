@@ -218,6 +218,9 @@ internal sealed class DanmakuBulletNetworkState
             return new DanmakuBulletKey(cast, HashBullet(origin, bullet), ordinal);
         }
 
+        internal DanmakuBulletKey Contact(string site, uint ordinal) =>
+            new(cast, DanmakuBulletKey.Mix(DanmakuBulletKey.HashText(Offset, site), 1u), ordinal);
+
         private static ulong HashBullet(ulong origin, DanmakuBullet bullet)
         {
             var hash = DanmakuBulletKey.HashText(origin, bullet.TypeId);

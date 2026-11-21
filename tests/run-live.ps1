@@ -111,8 +111,8 @@ function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Proc
         if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
             throw "Regression failure in $log"
         }
-        if ($log -eq $rejoinedLog -and (Has-Line $log '(?i)disconnected.*RunInProgress')) {
-            throw "The game rejected rejoining the active run (RunInProgress). See $log"
+        if ($log -eq $rejoinedLog -and (Has-Line $hostLog 'Player 1000 disconnected from host.*RunInProgress')) {
+            throw "The game rejected rejoining the active run (RunInProgress). See $hostLog and $log"
         }
         if (Has-Line $log $pattern) { return }
         if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }

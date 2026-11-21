@@ -928,7 +928,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             OpenRightEdge(false);
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
-            _hitTask = DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, _damage);
+            _hitTask = DanmakuBulletResolveAction.ResolveContactAsync(_player, _enemy, _damage, "beast.plow.contact", 0);
             BeginBrake(ChargeSpeedPx);
         }
 

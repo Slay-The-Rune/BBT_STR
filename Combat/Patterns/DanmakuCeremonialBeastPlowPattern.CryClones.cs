@@ -398,7 +398,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             _cryStruck = true;
             var damage = CryDamage();
-            _hits.Add(DanmakuBulletHit.TryApplyHitAsync(_player, _enemy, damage));
+            _hits.Add(DanmakuBulletResolveAction.ResolveContactAsync(
+                _player, _enemy, damage, "beast.cry-clones.contact", (uint)_cryCharges));
             Log($"cry touch phantom={CryIndex(_motion)} damage={damage} t={_time:0.00}");
         }
 
