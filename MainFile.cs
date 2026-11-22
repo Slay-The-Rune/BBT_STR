@@ -49,6 +49,8 @@ public partial class MainFile : Node
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "encounters", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "events", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "relics", replaceExisting: true);
+        RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "ancients", replaceExisting: true);
+        RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "enchantments", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "str_achievements", replaceExisting: true);
 
         using (RitsuLibFramework.BeginModDataRegistration(ModId))

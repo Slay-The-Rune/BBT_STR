@@ -220,6 +220,10 @@ internal static class DanmakuCombatSounds
 
     internal static void PlayGraze() => PlaySound(GrazePath);
 
+    internal static void PlayIceShock() => PlaySound(Path.Combine(ModAudiosDir, "sounds", "snd_icespell.ogg"));
+
+    internal static void PlayPetrify() => PlaySound(Path.Combine(ModAudiosDir, "sounds", "snd_petrify.wav"));
+
     /// <summary>绿魂盾挡住可消弹时播放 <c>bell.wav</c>。</summary>
     internal static void PlayGreenBlock() => PlaySound(GreenBlockPath);
 

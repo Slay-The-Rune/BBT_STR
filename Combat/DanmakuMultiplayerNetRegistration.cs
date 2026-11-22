@@ -1,3 +1,4 @@
+using BBT_STR.Relics;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib;
 using STS2RitsuLib.Data;
@@ -36,6 +37,7 @@ internal static class DanmakuMultiplayerNetRegistration
         DanmakuShrinkFractionSync.EnsureNetHandlerRegistered();
         DanmakuSoulColorOverride.EnsureNetHandlerRegistered();
         DanmakuGreenSoulGameplay.EnsureNetHandlerRegistered();
+        CdBagel.EnsureNetHandlerRegistered();
     }
 
     internal static void ClearHandlerBindings()
@@ -49,5 +51,6 @@ internal static class DanmakuMultiplayerNetRegistration
         DanmakuShrinkFractionSync.ClearNetHandlerBinding();
         DanmakuSoulColorOverride.ClearNetHandlerBinding();
         DanmakuGreenSoulGameplay.ClearNetHandlerBinding();
+        CdBagel.ClearNetHandlerBinding();
     }
 }

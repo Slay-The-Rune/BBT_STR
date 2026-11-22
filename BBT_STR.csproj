@@ -61,14 +61,6 @@
         <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(ModsPath)$(MSBuildProjectName)/" />
         <Copy SourceFiles="@(ModAudioFiles)"
               DestinationFiles="@(ModAudioFiles->'$(ModsPath)$(MSBuildProjectName)\audios\%(RecursiveDir)%(Filename)%(Extension)')" />
-
-        <Message Text="Copying unpackaged build output to $(SteamStagingPath)" Importance="high" Condition="'$(SteamStagingPath)' != ''" />
-        <MakeDir Directories="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
-        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
-        <Copy SourceFiles="$(MSBuildProjectDirectory)\mod_manifest.json" DestinationFolder="$(SteamStagingPath)" Condition="'$(SteamStagingPath)' != ''" />
-        <Copy SourceFiles="@(ModAudioFiles)"
-              DestinationFiles="@(ModAudioFiles->'$(SteamStagingPath)audios\%(RecursiveDir)%(Filename)%(Extension)')"
-              Condition="'$(SteamStagingPath)' != ''" />
     </Target>
 
     <ItemGroup>
