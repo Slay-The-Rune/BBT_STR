@@ -303,6 +303,7 @@ internal static class DanmakuCubexExpelPattern
         int damagePerBullet,
         uint shot)
     {
+        using var laserLayer = new DanmakuCubexLaserBullet.ForegroundLayer(laserBone);
         DanmakuCubexLaserBullet.HoldLaserExtended = true;
         DanmakuCubexLaserBullet.FlattenLaser(laserBone, pinTargetingBone: false);
         await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
@@ -315,11 +316,10 @@ internal static class DanmakuCubexExpelPattern
             return;
         }
 
-        var bullet = field.SpawnAt(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet),
-            enemy, "cubex.expel.beam", shot);
-
+        var bullet = DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet);
         try
         {
+            field.SpawnAt(bullet, enemy, "cubex.expel.beam", shot);
             var elapsed = 0f;
             while (elapsed < BeamSeconds)
             {
@@ -334,11 +334,8 @@ internal static class DanmakuCubexExpelPattern
         }
         finally
         {
-            if (bullet != null)
-            {
-                DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
-                bullet.Consumed = true;
-            }
+            DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
+            bullet.Consumed = true;
 
             DanmakuCubexLaserBullet.HoldLaserExtended = false;
             DanmakuCubexLaserBullet.RetractNow(laserBone);
