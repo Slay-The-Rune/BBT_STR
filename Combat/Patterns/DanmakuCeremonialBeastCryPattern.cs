@@ -267,7 +267,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
         var field = arena.BulletField;
         var rig = DanmakuCeremonialBeastRig.AdoptOrCreate(enemy);
         var run = new CryRun(arena, field, soul, enemy, rig, damage);
-        var began = false;
         try
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -276,16 +275,13 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
             run.Open();
             field.ConfigureBounds(arena.BulletCoordinateBounds);
-            field.BeginSimulation(enemy, soul);
-            began = true;
+            run.BeginSimulation();
             run.Spawn();
             await run.LoopAsync();
         }
         finally
         {
             run.Cleanup();
-            if (began && GodotObject.IsInstanceValid(field.Node))
-                field.EndSimulation();
         }
     }
 
@@ -301,6 +297,10 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
     private sealed class CryRun
     {
+        private readonly Func<bool> _canAccessArena = DanmakuPhase.CaptureArenaStateAccess();
+
+        private int? _fieldGeneration;
+
         private readonly DanmakuArena _arena;
 
         private readonly DanmakuBulletField _field;
@@ -389,6 +389,20 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             _enemy = enemy;
             _rig = rig;
             _damage = damage;
+        }
+
+        private bool OwnsLiveField => _fieldGeneration is int generation
+            && DanmakuArenaHost.IsAttachedArena(_arena)
+            && GodotObject.IsInstanceValid(_field.Node) && _field.IsSimulationLive(generation);
+
+        private bool CanRestoreSharedState => _canAccessArena()
+            && DanmakuArenaHost.IsAttachedArena(_arena)
+            && (_fieldGeneration == null || OwnsLiveField);
+
+        internal void BeginSimulation()
+        {
+            _fieldGeneration = _field.SimulationGeneration;
+            _field.BeginSimulation(_enemy, _soul);
         }
 
         internal bool Alive() =>
@@ -550,34 +564,63 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Cleanup()
         {
-            DanmakuPhase.TryUpdateArenaState(() =>
+            try
             {
-                DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
-                DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
-                DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
-                Face(0f);
-                ClearWaveNudges();
-                DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
-                DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
-                if (DanmakuOrangeSoulGameplay.IsActive)
-                    DanmakuOrangeSoulGameplay.InterruptCharge();
-            });
-            if (GodotObject.IsInstanceValid(_soul.Node))
-                _soul.GrazeAppear.SetHoldFrame(false);
+                if (CanRestoreSharedState)
+                {
+                    DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+                    DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+                    DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
+                    Face(0f);
+                    ClearWaveNudges();
+                    DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
+                    DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+                    if (DanmakuOrangeSoulGameplay.IsActive)
+                        DanmakuOrangeSoulGameplay.InterruptCharge();
+                    if (GodotObject.IsInstanceValid(_soul.Node))
+                        _soul.GrazeAppear.SetHoldFrame(false);
 
-            // 魂送不回去也要放回长条层级和灰杆。内底若被改过，这里恢复特写前的不透明黑。保证在 RestoreWideArena 里。
-            RestoreWideArena();
-            _slow?.Restore();
-            _slow = null;
-            if (_prompt != null)
+                    RestoreWideArena();
+                    _field.DestroyBulletsWhere(b => b.CryStarRuntime is { Kind: DanmakuCeremonialBeastCryStarKind.Border });
+                }
+            }
+            finally
             {
-                _prompt.Free();
+                // 旧阶段也须释放独占演出；宿主仍挂着共享魂时等魂离开再释放，不能连魂一起删除。
+                FreeCloseupHost();
+                _slow?.Restore();
+                _slow = null;
+                _prompt?.Free();
                 _prompt = null;
+                FreeDim();
+                _rig?.Restore();
+                if (OwnsLiveField)
+                    _field.EndSimulation();
+                _fieldGeneration = null;
+            }
+        }
+
+        private void FreeCloseupHost()
+        {
+            var host = _closeupHost;
+            if (host == null || !GodotObject.IsInstanceValid(host))
+                return;
+            _closeupHost = null;
+            _soulHome = null;
+            if (!GodotObject.IsInstanceValid(_soul.Node) || _soul.Node.GetParent() != host)
+            {
+                host.QueueFree();
+                return;
             }
 
-            _field.DestroyBulletsWhere(b => b.CryStarRuntime is { Kind: DanmakuCeremonialBeastCryStarKind.Border });
-            FreeDim();
-            _rig?.Restore();
+            void FreeAfterSoulLeaves()
+            {
+                if (GodotObject.IsInstanceValid(_soul.Node) && _soul.Node.GetParent() == host)
+                    return;
+                host.ChildOrderChanged -= FreeAfterSoulLeaves;
+                host.QueueFree();
+            }
+            host.ChildOrderChanged += FreeAfterSoulLeaves;
         }
 
         private readonly struct ClearBand

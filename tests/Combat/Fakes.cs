@@ -89,17 +89,17 @@ namespace MegaCrit.Sts2.Core.Entities.Players {
     }
 }
 namespace MegaCrit.Sts2.Core.Context {
-    internal static class LocalContext {
+    internal static partial class LocalContext {
         internal static bool IsMe(Player player) => player.NetId == RunManager.Instance?.NetService.NetId;
     }
 }
 namespace MegaCrit.Sts2.Core.Rooms { public sealed record CombatRoom(ICombatState? CombatState); }
 namespace MegaCrit.Sts2.Core.Nodes.Rooms {
-    public sealed class NCombatRoom {
-        public static NCombatRoom? Instance => null;
+    public sealed partial class NCombatRoom {
+        public static NCombatRoom? Instance { get; set; }
         public NCreature? GetCreatureNode(Creature creature) => null;
     }
-    public sealed class NCreature { public Task PerformIntent() => Task.CompletedTask; }
+    public sealed class NCreature : Godot.Control { public MegaCrit.Sts2.Core.Nodes.Visuals Visuals { get; } = new(); public Task PerformIntent() => Task.CompletedTask; }
 }
 namespace MegaCrit.Sts2.Core.Models.Monsters { public sealed class ShrinkerBeetle; }
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
@@ -164,7 +164,7 @@ namespace MegaCrit.Sts2.Core.Multiplayer.Serialization {
 }
 namespace BBT_STR {
     internal static class MainFile { internal static Logger Logger { get; } = new(); }
-    internal sealed class Logger { internal void Warn(string message) { } internal void Error(string message) { } }
+    internal sealed class Logger { internal void Info(string message) { } internal void Warn(string message) { } internal void Error(string message) { } }
 }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifySoulColorInUse() { } } }
 namespace BBT_STR.Relics {
@@ -180,7 +180,7 @@ namespace BBT_STR.Combat {
             combat.Enemies.Any(enemy => enemy.IsAlive && Monsters.DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster));
     }
     internal static class DanmakuShrinkApplyNetAction { internal const int HundredthsBits = 7; }
-    internal static class DanmakuBulletResolveAction { internal static bool UsesActionQueue => true; }
+    internal static partial class DanmakuBulletResolveAction { internal static bool UsesActionQueue => true; }
     internal static class DanmakuShrinkPowerScaling {
         internal const uint MaxHundredths = 60;
         internal static readonly List<(ulong Player, uint Fraction, uint? Source)> Applied = [];
@@ -216,7 +216,7 @@ namespace BBT_STR.Combat {
         internal static bool TryConsumeIntroArena() => false;
         internal static void ClearIntroArena() { }
     }
-    internal static class DanmakuArenaHost {
+    internal static partial class DanmakuArenaHost {
         internal static DanmakuArenaOpenConfig? AppliedLayout { get; set; }
         internal static bool IsVisible { get; set; }
         internal static DanmakuArena Scene { get; } = new();
@@ -247,7 +247,7 @@ namespace BBT_STR.Combat {
             IsVisible = false;
         }
     }
-    internal sealed class DanmakuArena {
+    internal sealed partial class DanmakuArena {
         internal Godot.Vector2 OuterSize { get; private set; }
         internal Godot.Vector2 Offset { get; private set; }
         internal bool OrangeFrame { get; private set; }
@@ -256,8 +256,8 @@ namespace BBT_STR.Combat {
         internal void ResetLayoutOffset() => Offset = default;
         internal void ClearFrameOverrides() { }
         internal void SetOrangeFrame(bool orange) => OrangeFrame = orange;
-        internal void SetOuterSize(Godot.Vector2 size, bool thin = false, bool tight = false)
-            { OuterSize = size; Thin = thin; Tight = tight; }
+        internal void SetOuterSize(Godot.Vector2 size, bool allowThinHeight = false, bool allowTight = false)
+            { OuterSize = size; Thin = allowThinHeight; Tight = allowTight; Node.Size = size; BulletField.ConfigureBounds(BulletCoordinateBounds); }
         internal void ApplyLayoutOffset(Godot.Vector2 offset) => Offset = offset;
         internal void ApplyVerticalOffset(float down) => Offset = new(0, Math.Clamp(down, -100, 100));
         internal Godot.Vector2 ComputeOrangeSoulOuterSize() => new(1920, 280);
@@ -265,16 +265,16 @@ namespace BBT_STR.Combat {
         internal Godot.Vector2 ComputeBlueSoulTestOuterSize() => new(1800, 800);
         internal Godot.Vector2 ComputeCelesteMapOuterSize() => new(960, 540);
         internal void ResetOuterSize() => SetOuterSize(new(320, 320));
-        internal FakeField BulletField { get; } = new();
-        internal List<FakeSoul> Souls { get; } = [];
+        internal DanmakuBulletField BulletField { get; } = new();
+        internal List<DanmakuSoul> Souls { get; } = [];
     }
-    internal sealed class FakeField {
+    internal sealed partial class DanmakuBulletField {
         internal int Cleared { get; private set; }
         internal bool IsSimulationActive { get; set; }
-        internal void ForceEndSimulation() { Cleared++; IsSimulationActive = false; }
+        internal void ForceEndSimulation() { Cleared++; IsSimulationActive = false; SimulationGeneration++; Leases = 0; Bullets.Clear(); }
     }
-    internal sealed class FakeSoul { internal void StampActiveSoulColor() { } internal void ClearStackedSpeedMultiplier() { } }
-    internal static class DanmakuFrameWait {
+    internal sealed partial class DanmakuSoul { internal void StampActiveSoulColor() { } internal void ClearStackedSpeedMultiplier() { } }
+    internal static partial class DanmakuFrameWait {
         internal static Action? OnFrame;
         internal static Func<Task<float>>? NextFrame;
         internal static Task<float> NextClampedProcessDeltaAsync()
@@ -283,7 +283,7 @@ namespace BBT_STR.Combat {
             return NextFrame?.Invoke() ?? Task.FromResult(0.05f);
         }
     }
-    internal static class DanmakuDeathPresentationGate { internal static bool IsBlocking { get; set; } }
+    internal static partial class DanmakuDeathPresentationGate { internal static bool IsBlocking { get; set; } }
     internal static class DanmakuDeathHandler { internal static bool IsAwaitingAllDeathDecision { get; set; } }
     internal static class DanmakuTimeStopController
     {
@@ -294,7 +294,7 @@ namespace BBT_STR.Combat {
         internal static Task WaitBeforeArenaExitAsync(ICombatState combat, CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
-    internal static class DanmakuOrangeSoulGameplay {
+    internal static partial class DanmakuOrangeSoulGameplay {
         internal static bool IsActive => DanmakuSoulColorOverride.Active == DanmakuSoulColor.Orange;
         internal static bool FreeFlight;
         internal static bool Dive;

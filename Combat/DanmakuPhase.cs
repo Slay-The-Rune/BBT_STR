@@ -40,6 +40,14 @@ internal static class DanmakuPhase
         return true;
     }
 
+    // 清理可能在另一个异步上下文迟到；捕获阶段身份，不能只认复用的节点地址。
+    internal static Func<bool> CaptureArenaStateAccess()
+    {
+        var phase = WorkPhase.Value;
+        return () => phase is { Closing: false } && ReferenceEquals(Current, phase)
+            && !phase.Token.IsCancellationRequested;
+    }
+
     internal static bool CanChangeLayout => WorkOwnsLayout.Value
         && WorkPhase.Value is { Closing: false } phase && !phase.Token.IsCancellationRequested
         && ReferenceEquals(Current, phase);

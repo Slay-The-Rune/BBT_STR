@@ -239,6 +239,7 @@ PhaseTestContext.Run(async () =>
 });
 
 PhaseTestContext.Run(() => PhaseScenarios.RunAsync(manager, Check));
+PhaseTestContext.Run(() => PatternScenarios.RunAsync(manager, Check));
 
 using (var turnCancellation = new CancellationTokenSource())
 {

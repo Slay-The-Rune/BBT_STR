@@ -541,6 +541,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// </summary>
         private void PrepareOpeningBox()
         {
+            if (!DanmakuPhase.CanChangeLayout)
+                return;
             _soul.ScriptedMotion = true;
             _ownsScriptedMotion = true;
             _soul.Node.Position = _soul.PlayableBounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
@@ -950,20 +952,26 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// <summary>闪耀走完那一刻：切橙魂、交出操作、出 Z 提示。心的位置不变。</summary>
         private void BecomeOrange()
         {
-            if (!DanmakuPhase.TryTransitionToOrange())
+            var transitioned = DanmakuPhase.TryTransitionToOrange();
+            // 加入者等开启者提供橙魂后完成自己的教学，不取得改框权限。
+            if (!transitioned && (!DanmakuPhase.CanAccessArena || !DanmakuOrangeSoulGameplay.IsActive))
                 return;
-            _soul.StampActiveSoulColor();
+            if (transitioned)
+                _soul.StampActiveSoulColor();
             if (_ownsScriptedMotion)
             {
                 _soul.ScriptedMotion = false;
                 _ownsScriptedMotion = false;
             }
 
-            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-            CenterOrangeInOpeningBox();
-            // 小框里不铺灰杆，框拉成扁框后再从右边滚进来。
-            if (_tutorial)
-                DanmakuOrangeSoulScroll.Alpha = 0f;
+            if (transitioned)
+            {
+                DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
+                CenterOrangeInOpeningBox();
+                // 小框里不铺灰杆，框拉成扁框后再从右边滚进来。
+                if (_tutorial)
+                    DanmakuOrangeSoulScroll.Alpha = 0f;
+            }
             _transform?.Free();
             _transform = null;
             _prompt = DanmakuZHoldPrompt.Create(_arena.GetSoulTransitionParent(), PromptZ);
@@ -1145,7 +1153,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// <summary>开局小框的右边：橙魂冲出去时 4 帧从中间往上下两端缩开；没撞开（被撞 / 擦过）再 4 帧合上。</summary>
         private void OpenRightEdge(bool open)
         {
-            if (!_tutorial || _gapOpening == open && _gapTime >= 0f)
+            if (!DanmakuPhase.CanChangeLayout || !_tutorial || _gapOpening == open && _gapTime >= 0f)
                 return;
 
             if (!open && _arena.RightEdgeOpen <= 0f)
