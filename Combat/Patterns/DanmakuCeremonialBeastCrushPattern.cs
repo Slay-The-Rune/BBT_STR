@@ -84,13 +84,18 @@ internal static class DanmakuCeremonialBeastCrushPattern
 
     private const string AttackSfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_attack";
 
-    /// <summary>开框前调用：打开俯冲锁高并请求封闭框。底边下方留空，灵魂才踹得动。框的尺寸和魂的出生点在出场动画里就要对。</summary>
-    internal static void PrepareOpening()
+    /// <summary>构造俯冲锁高与封闭框配置，由阶段在开场统一启用。底边下方留空，灵魂才踹得动。</summary>
+    internal static DanmakuArenaOpenConfig OpeningConfig()
     {
-        DanmakuOrangeSoulGameplay.BeginDive(DiveGapPx);
         var viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
         var offset = DanmakuArena.ComputeOffsetLeavingBottomGap(viewport, CrushOuterSize, BottomKickRoomPx);
-        DanmakuArenaHost.RequestOuterSize(CrushOuterSize, layoutOffset: offset);
+        return DanmakuArenaOpenConfig.Custom(CrushOuterSize, layoutOffset: offset) with
+        {
+            SoulColor = DanmakuSoulColor.Orange,
+            ClampVerticalOffset = true,
+            OrangeMode = DanmakuOrangeMode.Dive,
+            OrangeParameter = DiveGapPx
+        };
     }
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
@@ -200,24 +205,6 @@ internal static class DanmakuCeremonialBeastCrushPattern
 
         internal void Open()
         {
-            if (!DanmakuOrangeSoulGameplay.IsActive)
-            {
-                DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-                _soul.StampActiveSoulColor();
-            }
-
-            // dm 从别的招式借跑时开框前没有预备，这里补成同一个封闭框。
-            if (!DanmakuOrangeSoulGameplay.Dive)
-            {
-                DanmakuOrangeSoulGameplay.EndFreeFlight();
-                DanmakuOrangeSoulGameplay.BeginDive(DiveGapPx);
-                var viewport = _arena.Node.GetViewportRect().Size;
-                var offset = DanmakuArena.ComputeOffsetLeavingBottomGap(viewport, CrushOuterSize, BottomKickRoomPx);
-                DanmakuArenaHost.SetClosedOrangeFrame(CrushOuterSize, offset.Y);
-                _arena.SyncLayoutToViewport();
-                DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-            }
-
             _soul.ScriptedMotion = false;
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
@@ -321,9 +308,6 @@ internal static class DanmakuCeremonialBeastCrushPattern
 
         internal void Cleanup()
         {
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                DanmakuOrangeSoulGameplay.InterruptCharge();
-            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.SetInteriorClip(false);
             _field.RemoveByTypeId(DanmakuCeremonialBeastRubbleBullet.TypeId);

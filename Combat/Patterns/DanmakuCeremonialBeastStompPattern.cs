@@ -244,13 +244,6 @@ internal static class DanmakuCeremonialBeastStompPattern
 
         internal void Open()
         {
-            if (!DanmakuOrangeSoulGameplay.IsActive)
-            {
-                DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-                _soul.StampActiveSoulColor();
-            }
-
-            DanmakuArenaHost.ExpandToOrangeFrame();
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
             DanmakuOrangeSoulScroll.Restart();
             DanmakuOrangeSoulScroll.Alpha = 1f;
@@ -335,10 +328,6 @@ internal static class DanmakuCeremonialBeastStompPattern
 
         internal void Cleanup()
         {
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                DanmakuOrangeSoulGameplay.InterruptCharge();
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
-            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             if (GodotObject.IsInstanceValid(_arena.Node))
                 _arena.SetInteriorClip(false);
             _field.RemoveByTypeId(DanmakuCeremonialBeastRubbleBullet.TypeId);

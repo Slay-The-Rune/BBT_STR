@@ -6,6 +6,11 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="GodotSharp" Version="4.5.1" />
+        <Compile Include="../../Combat/DanmakuArenaOpenConfig.cs" />
+        <Compile Include="../../Combat/DanmakuArenaOpenLayout.cs" />
+        <Compile Include="../../Combat/DanmakuArenaOpenSetup.cs" />
+        <Compile Include="../../Combat/DanmakuSoulColor.cs" />
         <Compile Include="../../Combat/DanmakuEnemyTurns.cs" />
         <Compile Include="../../Combat/DanmakuNetworkPhase.cs" />
         <Compile Include="../../Combat/DanmakuParallelEnemyTurn.cs" />

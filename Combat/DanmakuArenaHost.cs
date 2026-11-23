@@ -1,4 +1,3 @@
-using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
@@ -29,14 +28,6 @@ internal static class DanmakuArenaHost
 
     /// <summary>因 Capstone / 地图等覆盖层打开而临时隐藏。</summary>
     private static bool _hiddenForOverlay;
-
-    private static Vector2? _pendingOuterSize;
-
-    private static bool _pendingAllowThinHeight;
-
-    private static bool _pendingAllowTight;
-
-    private static Vector2? _pendingLayoutOffset;
 
     internal static void Register()
     {
@@ -84,7 +75,7 @@ internal static class DanmakuArenaHost
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
 
-        ApplyOuterSizeForUpcomingPattern();
+        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default);
         _arena!.SyncLayoutToViewport();
         SyncArenaLayerForOrangeBox();
 
@@ -162,15 +153,8 @@ internal static class DanmakuArenaHost
         }
     }
 
-    /// <summary>蔚蓝地图回合：框转出来之前就把房间和出生点装好，避免先看到空心黑框。</summary>
-    private static bool WantsCelesteRoomBeforeReveal()
-    {
-        if (DanmakuCelesteMapPattern.InstantSpawn)
-            return true;
-
-        return DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _)
-            && DanmakuCelesteMapPattern.IsMapPattern(patternId);
-    }
+    private static bool WantsCelesteRoomBeforeReveal() =>
+        DanmakuPhase.WorkOpenConfig?.InstantCeleste == true;
 
     internal static void Hide()
     {
@@ -245,109 +229,13 @@ internal static class DanmakuArenaHost
         }
     }
 
-    /// <summary>开框前指定外框尺寸（蛮兽扁框等）；<see cref="Show"/> 时消费。</summary>
-    internal static void RequestOuterSize(
-        Vector2 size,
-        bool allowThinHeight = false,
-        Vector2? layoutOffset = null,
-        bool allowTight = false)
-    {
-        if (!DanmakuPhase.CanAccessArena)
-            return;
-
-        _pendingOuterSize = size;
-        _pendingAllowThinHeight = allowThinHeight;
-        _pendingLayoutOffset = layoutOffset;
-        _pendingAllowTight = allowTight;
-    }
-
-    internal static void ClearRequestedOuterSize()
-    {
-        _pendingOuterSize = null;
-        _pendingAllowThinHeight = false;
-        _pendingAllowTight = false;
-        _pendingLayoutOffset = null;
-    }
-
-    /// <summary>
-    /// 开框前按本次覆盖 pattern 调整尺寸（如 id=999 超大框）；否则恢复默认。
-    /// </summary>
-    private static void ApplyOuterSizeForUpcomingPattern()
+    /// <summary>只读取所属阶段已选定的配置，不再消费进程级尺寸或魂模式请求。</summary>
+    private static void ApplyOpenConfig(DanmakuArenaOpenConfig config)
     {
         if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
             return;
 
-        _arena.ResetLayoutOffset();
-        _arena.ClearFrameOverrides();
-        _arena.SetOrangeFrame(false);
-
-        // 自由飞行、俯冲锁高的橙魂用封闭框，尺寸由招式开框前请求（id=62 d=1、id=64）。
-        // 这一支以前丢掉 layoutOffset，敲钟框的下移从这里补上。
-        if (DanmakuOrangeSoulGameplay.IsActive && DanmakuOrangeSoulGameplay.ClosedFrame && _pendingOuterSize is Vector2 closed)
-        {
-            var down = _pendingLayoutOffset?.Y ?? 0f;
-            _arena.SetOuterSize(closed, _pendingAllowThinHeight, _pendingAllowTight);
-            if (!Mathf.IsZeroApprox(down))
-                _arena.ApplyVerticalOffset(down);
-            ClearRequestedOuterSize();
-            return;
-        }
-
-        if (DanmakuOrangeSoulGameplay.IsActive)
-        {
-            ClearRequestedOuterSize();
-            _arena.SetOrangeFrame(true);
-            _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
-            _arena.ApplyOrangeSoulDownOffset();
-            return;
-        }
-
-        if (DanmakuVantomInkArena.TryApplyPending(_arena))
-        {
-            ClearRequestedOuterSize();
-            return;
-        }
-
-        if (_pendingOuterSize is Vector2 pending)
-        {
-            var extra = _pendingLayoutOffset;
-            _arena.SetOuterSize(pending, _pendingAllowThinHeight, _pendingAllowTight);
-            if (extra is Vector2 offset && offset != Vector2.Zero)
-                _arena.ApplyLayoutOffset(offset);
-            ClearRequestedOuterSize();
-            return;
-        }
-
-        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _))
-        {
-            if (patternId == DanmakuBlueSoulTestPattern.PatternId)
-            {
-                _arena.SetOuterSize(_arena.ComputeBlueSoulTestOuterSize());
-                return;
-            }
-
-            if (DanmakuCelesteMapPattern.IsMapPattern(patternId))
-            {
-                _arena.SetOuterSize(_arena.ComputeCelesteMapOuterSize());
-                return;
-            }
-
-            if (patternId == DanmakuMawlerClawPattern.PatternId
-                || patternId == DanmakuMawlerRipPattern.PatternId
-                || patternId == DanmakuVineShamblerSwipePattern.PatternId)
-            {
-                _arena.SetOuterSize(_arena.ComputeMawlerCorridorOuterSize(), allowThinHeight: true);
-                return;
-            }
-
-            if (patternId == DanmakuVantomInkBlotPattern.PatternId)
-            {
-                DanmakuVantomInkArena.ApplyTo(_arena);
-                return;
-            }
-        }
-
-        _arena.ResetOuterSize();
+        DanmakuArenaOpenLayout.Apply(_arena, config);
     }
 
     internal static void Detach()
@@ -355,7 +243,6 @@ internal static class DanmakuArenaHost
         BindCapstone(null);
         DanmakuBackgroundDarkener.Detach();
         DetachArena();
-        ClearRequestedOuterSize();
     }
 
     private static void DetachArena()
@@ -412,31 +299,15 @@ internal static class DanmakuArenaHost
     /// </summary>
     internal static void ExpandToOrangeFrame()
     {
-        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
+        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node)
+            || !DanmakuPhase.TryTransitionToOrange())
             return;
 
-        ClearRequestedOuterSize();
         _arena.ResetLayoutOffset();
         _arena.ClearFrameOverrides();
         _arena.SetOrangeFrame(true);
         _arena.SetOuterSize(_arena.ComputeOrangeSoulOuterSize());
         _arena.ApplyOrangeSoulDownOffset();
-        SyncArenaLayerForOrangeBox();
-    }
-
-    /// <summary>橙魂自由飞行用的封闭框。开框前没请求到尺寸时（例如 <c>dm</c> 借别的招式跑）在招式里补一次。</summary>
-    internal static void SetClosedOrangeFrame(Vector2 outerSize, float downPx = 0f)
-    {
-        if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
-            return;
-
-        ClearRequestedOuterSize();
-        _arena.ResetLayoutOffset();
-        _arena.ClearFrameOverrides();
-        _arena.SetOrangeFrame(false);
-        _arena.SetOuterSize(outerSize);
-        if (!Mathf.IsZeroApprox(downPx))
-            _arena.ApplyVerticalOffset(downPx);
         SyncArenaLayerForOrangeBox();
     }
 

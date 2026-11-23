@@ -399,13 +399,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Open()
         {
-            if (!DanmakuOrangeSoulGameplay.IsActive)
-            {
-                DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-                _soul.StampActiveSoulColor();
-            }
-
-            DanmakuArenaHost.ExpandToOrangeFrame();
             DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
             DanmakuOrangeSoulScroll.Restart();
             DanmakuOrangeSoulScroll.Alpha = 1f;
@@ -557,17 +550,20 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Cleanup()
         {
-            DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
-            DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
-            DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
-            Face(0f);
-            ClearWaveNudges();
+            DanmakuPhase.TryUpdateArenaState(() =>
+            {
+                DanmakuOrangeSoulGameplay.ChargeInputLocked = false;
+                DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
+                DanmakuOrangeSoulGameplay.SetForwardSign(-1f);
+                Face(0f);
+                ClearWaveNudges();
+                DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
+                DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+                if (DanmakuOrangeSoulGameplay.IsActive)
+                    DanmakuOrangeSoulGameplay.InterruptCharge();
+            });
             if (GodotObject.IsInstanceValid(_soul.Node))
                 _soul.GrazeAppear.SetHoldFrame(false);
-            DanmakuOrangeSoulGameplay.SetCameraBaseDr(DanmakuOrangeSoulGameplay.CameraBaseDr);
-            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                DanmakuOrangeSoulGameplay.InterruptCharge();
 
             // 魂送不回去也要放回长条层级和灰杆。内底若被改过，这里恢复特写前的不透明黑。保证在 RestoreWideArena 里。
             RestoreWideArena();
@@ -1574,10 +1570,12 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 _stripLifted = false;
             }
 
-            if (!SoulStillOnCloseupHost())
-                DanmakuOrangeSoulScroll.SetPinnedHost(null);
-
-            DanmakuOrangeSoulScroll.SetGrayRodSuppressed(false);
+            DanmakuPhase.TryUpdateArenaState(() =>
+            {
+                if (!SoulStillOnCloseupHost())
+                    DanmakuOrangeSoulScroll.SetPinnedHost(null);
+                DanmakuOrangeSoulScroll.SetGrayRodSuppressed(false);
+            });
         }
 
         /// <summary>

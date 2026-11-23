@@ -62,14 +62,11 @@ internal static class SlimeDanmakuMoves
     /// <summary>只有史莱姆 Weak / Normal 加宽加高。飞蝇菌、蛇行扼杀者场上的史莱姆仍用默认方框。</summary>
     private static Task RunInEncounterBox(MonsterModel slime, Func<Task> body)
     {
-        if (slime.CombatState?.Encounter is SlimesWeak or SlimesNormal)
-        {
-            DanmakuArenaHost.RequestOuterSize(
-                DanmakuArena.SlimeEncounterOuterSize,
-                layoutOffset: DanmakuArena.SlimeEncounterLayoutOffset);
-        }
-
-        return DanmakuPhase.RunAsync(body);
+        var config = slime.CombatState?.Encounter is SlimesWeak or SlimesNormal
+            ? DanmakuArenaOpenConfig.Custom(DanmakuArena.SlimeEncounterOuterSize,
+                layoutOffset: DanmakuArena.SlimeEncounterLayoutOffset)
+            : DanmakuArenaOpenConfig.Default;
+        return DanmakuPhase.RunAsync(body, config);
     }
 
     private static Task TackleAsync(MonsterModel slime, int damagePerBullet) =>

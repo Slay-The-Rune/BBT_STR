@@ -99,8 +99,8 @@ internal static class CeremonialBeastDanmakuMoves
         var assigned = PlowDifficultyAt(ScheduleOf(beast).PlowRuns++);
         try
         {
-            PrepareOpening(beast, assigned);
-            await DanmakuPhase.RunAsync(() => RunAssigned(beast, PlowPatternId, assigned, PlowDamage));
+            var opening = PrepareOpening(beast, assigned);
+            await DanmakuPhase.RunAsync(() => RunAssigned(beast, PlowPatternId, assigned, PlowDamage), opening);
         }
         finally
         {
@@ -127,25 +127,25 @@ internal static class CeremonialBeastDanmakuMoves
     {
         var assigned = CycleDifficulty(CurrentCycle(beast), slot);
         var upcoming = ResolveUpcoming(patternId, assigned);
+        var opening = DanmakuArenaOpenConfig.Default;
         if (upcoming >= 0)
         {
-            if (patternId == CrushPatternId)
-                DanmakuCeremonialBeastCrushPattern.PrepareOpening();
+            opening = patternId == CrushPatternId
+                ? DanmakuCeremonialBeastCrushPattern.OpeningConfig()
+                : DanmakuArenaOpenSetup.Orange();
             DanmakuCeremonialBeastRig.Prelift(
                 beast,
                 DanmakuCeremonialBeastCryPattern.BeastDrawZ,
                 sustainAbove: true);
-            DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
         }
 
         try
         {
-            await DanmakuPhase.RunAsync(() => RunAssigned(beast, patternId, assigned, damage));
+            await DanmakuPhase.RunAsync(() => RunAssigned(beast, patternId, assigned, damage), opening);
         }
         finally
         {
             DanmakuCeremonialBeastRig.DiscardPending();
-            DanmakuOrangeSoulGameplay.EndDive();
         }
 
         if (patternId != CrushPatternId || beast.Creature.IsDead)
@@ -168,11 +168,10 @@ internal static class CeremonialBeastDanmakuMoves
     {
         var assigned = CycleDifficulty(ScheduleOf(beast).CryCycles++, 0);
         var upcoming = ResolveUpcoming(BeastCryPatternId, assigned);
-        if (upcoming == 1)
-        {
-            DanmakuCeremonialBeastCryPattern.PrepareBellOpening();
-        }
-        else
+        var opening = upcoming == 1
+            ? DanmakuCeremonialBeastCryPattern.BellOpeningConfig()
+            : DanmakuArenaOpenSetup.Orange();
+        if (upcoming != 1)
         {
             // 出场动画会先画不透明内底。鹿要在那之前就钉在框上面，而且一直钉着。
             DanmakuCeremonialBeastRig.Prelift(
@@ -181,16 +180,14 @@ internal static class CeremonialBeastDanmakuMoves
                 sustainAbove: true);
         }
 
-        DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
         try
         {
-            await DanmakuPhase.RunAsync(() => RunAssigned(beast, BeastCryPatternId, assigned, BeastCryStarDamage));
+            await DanmakuPhase.RunAsync(() => RunAssigned(beast, BeastCryPatternId, assigned, BeastCryStarDamage), opening);
         }
         finally
         {
             // Pattern AdoptOrCreate+Restore owns the lifted rig; discard only if pattern never claimed it.
             DanmakuCeremonialBeastRig.DiscardPending();
-            DanmakuOrangeSoulGameplay.EndFreeFlight();
         }
 
         if (beast.Creature.IsDead)
@@ -220,17 +217,15 @@ internal static class CeremonialBeastDanmakuMoves
         return DanmakuPatternResolver.ResolveRunner(patternId, effective)(beast, damage);
     }
 
-    private static void PrepareOpening(CeremonialBeast beast, int assigned)
+    private static DanmakuArenaOpenConfig PrepareOpening(CeremonialBeast beast, int assigned)
     {
         var difficulty = ResolveUpcoming(PlowPatternId, assigned);
         // 出场动画会先画出不透明内底。鹿要在那之前就在框上面。
         if (difficulty >= 0)
             DanmakuCeremonialBeastPlowPattern.PreliftBeast(beast, difficulty);
 
-        if (difficulty == 0)
-            DanmakuCeremonialBeastPlowPattern.RequestOpeningBox(beast.Creature);
-        else if (difficulty >= 1)
-            DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Orange);
+        return difficulty == 0 ? DanmakuCeremonialBeastPlowPattern.OpeningConfig()
+            : difficulty >= 1 ? DanmakuArenaOpenSetup.Orange() : DanmakuArenaOpenConfig.Default;
     }
 
     /// <summary>

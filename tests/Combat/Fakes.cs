@@ -188,19 +188,39 @@ namespace BBT_STR.Combat {
         internal static uint QuantizeHundredths(float fraction) => (uint)Math.Round(fraction * 100f);
         internal static Task ApplyFromNetworkAsync(Player owner, uint hundredths, Creature applier) { Applied.Add((owner.NetId, hundredths, applier.CombatId)); return Task.CompletedTask; }
     }
-    internal static class DanmakuDebugOverride { internal static void OnDanmakuPhaseEntering() { } }
-    internal static class DanmakuSoulColorOverride { internal static void OnDanmakuPhaseEntering() { } internal static void ClearActive() { } }
+    internal static class DanmakuDebugOverride {
+        internal static (int Id, int Difficulty)? Pending;
+        private static (int Id, int Difficulty)? _consumed;
+        internal static void OnDanmakuPhaseEntering() { _consumed = Pending; Pending = null; }
+        internal static bool TryPeekConsumed(out int id, out int difficulty) {
+            (id, difficulty) = _consumed ?? default;
+            return _consumed.HasValue;
+        }
+    }
+    internal static class DanmakuSoulColorOverride {
+        internal static DanmakuSoulColor? Active;
+        internal static void OnDanmakuPhaseEntering(DanmakuSoulColor? requestedColor = null) {
+            Active = requestedColor;
+            if (DanmakuDebugOverride.TryPeekConsumed(out var id, out _) && id == 28)
+                Active = DanmakuSoulColor.Green;
+        }
+        internal static bool TryGetActive(out DanmakuSoulColor color) { color = Active ?? default; return Active.HasValue; }
+        internal static void Activate(DanmakuSoulColor color) => Active = color;
+        internal static void ClearActive() => Active = null;
+    }
     internal static class DanmakuGreenSoulTurn { internal static void OnDanmakuPhaseEntering() { } internal static void OnPhaseExited() { } }
     internal static class DanmakuShortcutSuppression { internal static void HoldFor(float seconds) { } }
     internal static class DanmakuCombatPerformance {
-        internal static Task EnsureFirstDanmakuIntroAsync() => Task.CompletedTask;
+        internal static Func<Task>? OnIntro;
+        internal static Task EnsureFirstDanmakuIntroAsync() => OnIntro?.Invoke() ?? Task.CompletedTask;
         internal static bool TryConsumeIntroArena() => false;
         internal static void ClearIntroArena() { }
     }
     internal static class DanmakuArenaHost {
+        internal static DanmakuArenaOpenConfig? AppliedLayout { get; set; }
         internal static bool IsVisible { get; set; }
-        internal static FakeArena Scene { get; } = new();
-        internal static FakeArena? Arena => DanmakuPhase.CanAccessArena ? Scene : null;
+        internal static DanmakuArena Scene { get; } = new();
+        internal static DanmakuArena? Arena => DanmakuPhase.CanAccessArena ? Scene : null;
         internal static int ShowCount { get; private set; }
         internal static int HideCount { get; private set; }
         internal static Func<Task>? OnShow { get; set; }
@@ -208,6 +228,8 @@ namespace BBT_STR.Combat {
 
         internal static Task ShowWithSoulAppearAsync()
         {
+            AppliedLayout = DanmakuPhase.WorkOpenConfig;
+            DanmakuArenaOpenLayout.Apply(Scene, AppliedLayout!);
             ShowCount++;
             IsVisible = true;
             return OnShow?.Invoke() ?? Task.CompletedTask;
@@ -225,7 +247,24 @@ namespace BBT_STR.Combat {
             IsVisible = false;
         }
     }
-    internal sealed class FakeArena {
+    internal sealed class DanmakuArena {
+        internal Godot.Vector2 OuterSize { get; private set; }
+        internal Godot.Vector2 Offset { get; private set; }
+        internal bool OrangeFrame { get; private set; }
+        internal bool Thin { get; private set; }
+        internal bool Tight { get; private set; }
+        internal void ResetLayoutOffset() => Offset = default;
+        internal void ClearFrameOverrides() { }
+        internal void SetOrangeFrame(bool orange) => OrangeFrame = orange;
+        internal void SetOuterSize(Godot.Vector2 size, bool thin = false, bool tight = false)
+            { OuterSize = size; Thin = thin; Tight = tight; }
+        internal void ApplyLayoutOffset(Godot.Vector2 offset) => Offset = offset;
+        internal void ApplyVerticalOffset(float down) => Offset = new(0, Math.Clamp(down, -100, 100));
+        internal Godot.Vector2 ComputeOrangeSoulOuterSize() => new(1920, 280);
+        internal void ApplyOrangeSoulDownOffset() => Offset = new(0, 100);
+        internal Godot.Vector2 ComputeBlueSoulTestOuterSize() => new(1800, 800);
+        internal Godot.Vector2 ComputeCelesteMapOuterSize() => new(960, 540);
+        internal void ResetOuterSize() => SetOuterSize(new(320, 320));
         internal FakeField BulletField { get; } = new();
         internal List<FakeSoul> Souls { get; } = [];
     }
@@ -246,7 +285,6 @@ namespace BBT_STR.Combat {
     }
     internal static class DanmakuDeathPresentationGate { internal static bool IsBlocking { get; set; } }
     internal static class DanmakuDeathHandler { internal static bool IsAwaitingAllDeathDecision { get; set; } }
-    internal sealed class DanmakuArena;
     internal static class DanmakuTimeStopController
     {
         internal static bool IsActive => false;
@@ -256,7 +294,15 @@ namespace BBT_STR.Combat {
         internal static Task WaitBeforeArenaExitAsync(ICombatState combat, CancellationToken cancellationToken) =>
             Task.CompletedTask;
     }
-    internal static class DanmakuOrangeSoulGameplay { internal static bool IsActive => false; internal static void Reset() { } }
+    internal static class DanmakuOrangeSoulGameplay {
+        internal static bool IsActive => DanmakuSoulColorOverride.Active == DanmakuSoulColor.Orange;
+        internal static bool FreeFlight;
+        internal static bool Dive;
+        internal static float Parameter;
+        internal static void BeginFreeFlight(float parameter) { FreeFlight = true; Parameter = parameter; }
+        internal static void BeginDive(float parameter) { Dive = true; Parameter = parameter; }
+        internal static void Reset() { FreeFlight = false; Dive = false; Parameter = 0; }
+    }
     internal static class DanmakuBlueSoulGameplay { internal static bool IsDashFreezeActive => false; internal static void Reset() { } }
     internal static class DanmakuYellowSoulGameplay { internal static void Reset() { } }
     internal static class DanmakuCyanSoulGameplay { internal static void Reset() { } }
