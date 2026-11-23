@@ -2,9 +2,7 @@ using System.Reflection;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -65,8 +63,17 @@ namespace MegaCrit.Sts2.Core.Entities.Creatures {
         public Task TakeTurn() => Turn();
     }
 }
-namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulong NetId, Creature Creature); }
-namespace MegaCrit.Sts2.Core.Entities.Multiplayer { public enum NetError { StateDivergence } public struct NetErrorInfo; }
+namespace MegaCrit.Sts2.Core.Entities.Players {
+    public sealed record Player(ulong NetId, Creature Creature) {
+        internal BBT_STR.Relics.CdBagel? Bagel { get; set; }
+        public T? GetRelic<T>() where T : class => Bagel as T;
+    }
+}
+namespace MegaCrit.Sts2.Core.Context {
+    internal static class LocalContext {
+        internal static bool IsMe(Player player) => player.NetId == RunManager.Instance?.NetService.NetId;
+    }
+}
 namespace MegaCrit.Sts2.Core.Rooms { public sealed record CombatRoom(ICombatState? CombatState); }
 namespace MegaCrit.Sts2.Core.Nodes.Rooms {
     public sealed class NCombatRoom {
@@ -76,23 +83,14 @@ namespace MegaCrit.Sts2.Core.Nodes.Rooms {
     public sealed class NCreature { public Task PerformIntent() => Task.CompletedTask; }
 }
 namespace MegaCrit.Sts2.Core.Models.Monsters { public sealed class ShrinkerBeetle; }
-namespace MegaCrit.Sts2.Core.Multiplayer.Game.Lobby {
-    public sealed class RunLobby(params ulong[] ids) {
-        public HashSet<ulong> PlayerIds { get; } = [..ids];
-        public event Action<ulong>? RemotePlayerDisconnected;
-        public void Depart(ulong id) { PlayerIds.Remove(id); RemotePlayerDisconnected?.Invoke(id); }
-    }
-}
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
     public enum NetGameType { Host, Client, Singleplayer }
     public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => type != NetGameType.Singleplayer; }
     public interface INetGameService {
         NetGameType Type { get; } ulong NetId { get; } bool IsConnected { get; }
-        event Action<NetErrorInfo>? Disconnected;
         void RegisterMessageHandler<T>(Action<T, ulong> handler);
         void UnregisterMessageHandler<T>(Action<T, ulong> handler);
         void SendMessage<T>(T message) where T : INetMessage;
-        void Disconnect(NetError error);
     }
     public interface INetClientGameService : INetGameService { Peer? NetClient { get; } }
     public sealed record Peer(ulong HostNetId);
@@ -100,26 +98,23 @@ namespace MegaCrit.Sts2.Core.Multiplayer.Game {
         private readonly Dictionary<Type, Delegate> _handlers = [];
         public NetGameType Type => type;
         public ulong NetId => id;
-        public bool IsConnected { get; private set; } = true;
-        public event Action<NetErrorInfo>? Disconnected;
+        public bool IsConnected => true;
         public List<INetMessage> Sent { get; } = [];
         public void RegisterMessageHandler<T>(Action<T, ulong> handler) => _handlers.Add(typeof(T), handler);
         public void UnregisterMessageHandler<T>(Action<T, ulong> handler) => _handlers.Remove(typeof(T));
         public void SendMessage<T>(T message) where T : INetMessage => Sent.Add(message);
-        public void Disconnect(NetError error) { IsConnected = false; Disconnected?.Invoke(default); }
         public void Receive<T>(T message, ulong sender) { if (_handlers.TryGetValue(typeof(T), out var handler)) ((Action<T, ulong>)handler)(message, sender); }
     }
     public sealed class Client() : FakeNetwork(NetGameType.Client, 20), INetClientGameService { public Peer? NetClient => new(10); }
 }
 namespace MegaCrit.Sts2.Core.Runs {
     public readonly record struct RunLocation(int Id);
-    public sealed record RunState(RunLocation RunLocation);
-    public sealed class RunManager(INetGameService service, RunLobby lobby, RunLocation location) {
+    public sealed record RunState(RunLocation RunLocation) { public List<Player> Players { get; } = []; }
+    public sealed class RunManager(INetGameService service, RunLocation location) {
         private readonly RunState _state = new(location);
         public static RunManager? Instance { get; set; }
         public INetGameService NetService => service;
         public bool IsPaused { get; set; }
-        public RunLobby RunLobby => lobby;
         public FakeChecksums ChecksumTracker { get; } = new();
         public RunState DebugOnlyGetState() => _state;
     }
@@ -136,12 +131,16 @@ namespace MegaCrit.Sts2.Core.Multiplayer.Serialization {
         public void WriteUInt(uint value, int bits) => Write(value);
         public void WriteULong(ulong value, int bits) => Write(value);
         public void WriteInt(int value) => Write(value);
+        public void WriteBool(bool value) => Write(value);
+        public void WriteByte(byte value) => Write(value);
     }
     public sealed class PacketReader(Queue<object> buffer) {
         public T Read<T>() => (T)buffer.Dequeue();
         public uint ReadUInt(int bits) => Read<uint>();
         public ulong ReadULong(int bits) => Read<ulong>();
         public int ReadInt() => Read<int>();
+        public bool ReadBool() => Read<bool>();
+        public byte ReadByte() => Read<byte>();
     }
 }
 namespace BBT_STR {
@@ -149,6 +148,12 @@ namespace BBT_STR {
     internal sealed class Logger { internal void Warn(string message) { } internal void Error(string message) { } }
 }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifySoulColorInUse() { } } }
+namespace BBT_STR.Relics {
+    internal sealed class CdBagel {
+        internal int PayoutIndex { get; init; }
+        internal static int GoldFromMasterVolume() => 5;
+    }
+}
 namespace BBT_STR.Monsters { internal static class DanmakuMonsterKinds { internal static bool IsDanmakuMonster(object? model) => model != null; } }
 namespace BBT_STR.Combat {
     internal static class DanmakuShrinkApplyNetAction { internal const int HundredthsBits = 7; }

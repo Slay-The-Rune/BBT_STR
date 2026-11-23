@@ -14,7 +14,8 @@
         <RootNamespace>BBT_STR</RootNamespace>
         <DeployModOnBuild Condition="'$(DeployModOnBuild)' == ''">true</DeployModOnBuild>
         <NoWarn>$(NoWarn);MSB3270</NoWarn>
-        <RitsuLibDeployDir Condition="'$(DeployModOnBuild)' == 'true'">$(ModsPath)STS2-RitsuLib</RitsuLibDeployDir>
+        <!-- Preserve the game installation's RitsuLib. The compile-time package predates the minimum runtime version. -->
+        <RitsuLibAutoCopy>false</RitsuLibAutoCopy>
     </PropertyGroup>
 
     <ItemGroup Condition="Exists('$(GodotSharpDir)GodotSharp.dll')">
@@ -49,6 +50,10 @@
     </Target>
 
     <Import Project="Sts2VersionValidation.targets" />
+
+    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+        <Compile Remove="Combat/Patterns/DanmakuCeremonialBeastRig.FailDiag.cs" />
+    </ItemGroup>
 
     <Target Name="CopyModOutputsOnBuild" AfterTargets="PostBuildEvent" Condition="'$(DeployModOnBuild)' == 'true'">
         <ItemGroup>

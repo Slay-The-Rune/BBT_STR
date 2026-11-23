@@ -12,6 +12,8 @@
         <Compile Include="../../Combat/DanmakuPhase.cs" />
         <Compile Include="../../Combat/DanmakuShrinkFractionSync.cs" />
         <Compile Include="../../Combat/DanmakuShrinkReportMessage.cs" />
+        <Compile Include="../../Combat/DanmakuTurnSettlementSync.cs" />
         <Compile Include="../../Compatibility/EnemyTurnApi.cs" />
+        <Compile Include="../../Relics/CdBagelPayoutSync.cs" />
     </ItemGroup>
 </Project>

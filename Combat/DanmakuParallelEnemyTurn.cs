@@ -82,6 +82,8 @@ internal static class DanmakuParallelEnemyTurn
 
         if (!await DanmakuPhase.WaitUntilClearAsync(state, cancellationToken))
             return;
+        if (!await DanmakuTurnSettlementSync.WaitAsync(state, cancellationToken))
+            return;
 
         await combatManager.WaitForUnpause();
         if (!DanmakuPhase.IsCurrentCombat(state, cancellationToken))

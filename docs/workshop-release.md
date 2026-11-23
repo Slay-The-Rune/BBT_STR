@@ -2,6 +2,8 @@
 
 在 `workspace/BBT_STR` 中运行构建。DLL、清单和松散音频会部署到所选游戏的 `mods/BBT_STR`。构建会读取游戏目录的 `release_info.json`，核对程序集提交号和 `mod_manifest.json` 声明的最低版本。验证指定版本时传入 `Sts2ExpectedVersion`。
 
+在游戏目录中预先安装符合 `mod_manifest.json` 版本要求的 RitsuLib。
+
 ```powershell
 $game = 'D:/SteamLibrary/steamapps/common/Slay the Spire 2'
 dotnet build BBT_STR.csproj -c Release "-p:Sts2Path=$game"

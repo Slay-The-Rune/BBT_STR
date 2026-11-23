@@ -8,12 +8,14 @@ using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
 using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
@@ -55,10 +57,9 @@ public static class LiveCombatProbe
     private static bool _wasActive;
     private static bool _sawReplicas;
     private static bool _voted;
-    private static bool _cut;
-    private static bool _reconnect;
-    private static bool _expectReconnect;
     private static bool _pause;
+    private static bool _gold;
+    private static Task? _goldCheck;
     private static bool _quitRequested;
     private static bool _recordingChecksums;
     private static int _index;
@@ -74,11 +75,10 @@ public static class LiveCombatProbe
         _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;
         _awaitingVote = ModType("DanmakuDeathHandler").GetProperty("IsAwaitingAllDeathDecision", Static)!;
         _popup = ModType("DanmakuDeathDecisionPopup").GetField("_activePopup", Static)!;
-        _cut = CommandLineHelper.HasArg("bbt-cut");
-        _reconnect = CommandLineHelper.HasArg("bbt-reconnect");
-        _expectReconnect = CommandLineHelper.HasArg("bbt-expect-reconnect");
         _pause = CommandLineHelper.HasArg("bbt-pause");
-        _suite = _cut ? [Cubex] : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
+        _gold = CommandLineHelper.HasArg("bbt-gold");
+        _suite = _gold ? [Cubex]
+            : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         _tree.ProcessFrame += Tick;
     }
 
@@ -171,24 +171,28 @@ public static class LiveCombatProbe
             if (state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled)
                 return;
             _observed = state;
-            _prepareHealth = _reconnect ? Task.CompletedTask : PrepareHealth(state, encounter.DeathVote);
+            _prepareHealth = PrepareHealth(state, encounter.DeathVote);
         }
         if (!_prepareHealth!.IsCompleted)
             return;
         _prepareHealth.GetAwaiter().GetResult();
+
+        if (_gold && run.CurrentRoom is CombatRoom room)
+        {
+            _goldCheck ??= CheckGold(state, room, manager.NetService.Type);
+            if (_goldCheck.IsCompleted)
+            {
+                _goldCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
 
         var active = (bool)_active.GetValue(null)!;
         if (active && !_wasActive)
         {
             ++_phases;
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
-            if (_expectReconnect && !_reconnect && manager.NetService.Type == NetGameType.Client)
-            {
-                GD.Print("BBT_SMOKE guest disconnecting via ENet");
-                Finish();
-                manager.NetService.Disconnect(NetError.Quit);
-                return;
-            }
         }
         _wasActive = active;
         if (active && encounter.CheckReplicas && !_sawReplicas && HasReplicas())
@@ -205,15 +209,6 @@ public static class LiveCombatProbe
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
         GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
-        if (_cut && manager.NetService.Type == NetGameType.Host && _endedRound == 3)
-        {
-            GD.Print("BBT_SMOKE host recovered player turn");
-            if (!_expectReconnect)
-            {
-                Finish();
-                return;
-            }
-        }
         if (_endedRound >= encounter.LastRound && !encounter.DeathVote)
         {
             CompleteEncounter(encounter, state);
@@ -239,6 +234,20 @@ public static class LiveCombatProbe
         _entered = _sawReplicas = _wasActive = false;
         _endedRound = _phases = 0;
         FrameTimes.Clear();
+    }
+
+    private static async Task CheckGold(ICombatState state, CombatRoom room, NetGameType type)
+    {
+        var model = ModelDb.AllRelics.Single(relic => relic.GetType().FullName == "BBT_STR.Relics.CdBagel");
+        var owner = state.Players.Single(player => player.NetId == 1000);
+        var relic = await RelicCmd.Obtain(model.ToMutable(), owner);
+        var before = owner.Gold;
+        SaveManager.Instance.SettingsSave.VolumeMaster = type == NetGameType.Client ? 0.75f : 0.2f;
+        var first = relic.AfterCombatEnd(room);
+        var sameRoom = relic.AfterCombatEnd(room);
+        await Task.WhenAll(first, sameRoom);
+        Check(owner.Gold - before == 14, $"CD Bagel awarded {owner.Gold - before} instead of 14");
+        GD.Print("BBT_SMOKE CD Bagel awarded 14 once");
     }
 
     private static bool HasReplicas()

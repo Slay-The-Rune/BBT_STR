@@ -2,19 +2,17 @@
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-/// <summary>多人全员死亡投票。主机按当前在线成员计票，并在首票后设收尾期限。</summary>
+/// <summary>多人全员死亡投票。主机按战斗队伍计票，并在首票后设收尾期限。</summary>
 internal static class DanmakuDeathDecisionVoteSync
 {
     private const double VoteDeadlineSeconds = 20d;
 
     private static INetGameService? _registeredNetService;
-    private static RunLobby? _lobby;
     private static SceneTreeTimer? _deadline;
     private static IReadOnlyList<Player> _players = [];
     private static readonly HashSet<ulong> GiveUpVotes = [];
@@ -45,22 +43,10 @@ internal static class DanmakuDeathDecisionVoteSync
 
         EnsureNetHandlersRegistered();
         _players = players;
-        _lobby = run.RunLobby;
-        if (_lobby != null)
-        {
-            _lobby.RemotePlayerDisconnected += OnRemotePlayerDisconnected;
-            _lobby.LocalPlayerDisconnected += DanmakuDeathHandler.CancelPendingDecision;
-        }
     }
 
     internal static void Reset()
     {
-        if (_lobby != null)
-        {
-            _lobby.RemotePlayerDisconnected -= OnRemotePlayerDisconnected;
-            _lobby.LocalPlayerDisconnected -= DanmakuDeathHandler.CancelPendingDecision;
-        }
-        _lobby = null;
         StopDeadline();
         _players = [];
         GiveUpVotes.Clear();
@@ -102,7 +88,6 @@ internal static class DanmakuDeathDecisionVoteSync
         netService.RegisterMessageHandler<DanmakuDeathDecisionVoteMessage>(OnVoteReceived);
         netService.RegisterMessageHandler<DanmakuDeathDecisionResolvedMessage>(OnResolvedReceived);
         _registeredNetService = netService;
-
     }
 
     internal static void ClearNetHandlerBinding()
@@ -135,8 +120,6 @@ internal static class DanmakuDeathDecisionVoteSync
     {
         if (!IsActive || !_players.Any(player => player.NetId == playerId))
             return false;
-        if (_lobby != null && !_lobby.PlayerIds.Contains(playerId))
-            return false;
         if (!GiveUpVotes.Add(playerId))
             return false;
 
@@ -144,27 +127,12 @@ internal static class DanmakuDeathDecisionVoteSync
         return true;
     }
 
-    private static void OnRemotePlayerDisconnected(ulong playerId)
-    {
-        if (GiveUpVotes.Remove(playerId))
-            VotesChanged?.Invoke();
-        UpdateHostDecision();
-    }
-
     private static void UpdateHostDecision()
     {
         if (!IsActive || _registeredNetService is not { Type: NetGameType.Host, IsConnected: true } host)
             return;
 
-        if (GiveUpVotes.Count == 0)
-        {
-            StopDeadline();
-            return;
-        }
-
-        var onlinePlayers = _lobby?.PlayerIds.ToHashSet();
-        if (_players.All(player => GiveUpVotes.Contains(player.NetId)
-                || (onlinePlayers != null && !onlinePlayers.Contains(player.NetId))))
+        if (_players.All(player => GiveUpVotes.Contains(player.NetId)))
         {
             ResolveOnHost(host);
             return;
