@@ -49,6 +49,45 @@ twoRooms.RememberExit(100, other.Name, safeSpawn);
 Check(!twoRooms.TryResolveExit(other, firstRoom.Origin + Vector2.One, out _, out _),
     "the previous room is excluded from exit resolution");
 
+static CelesteRoom ExitTestRoom(string name, int x) => new()
+{
+    Name = name,
+    X = x,
+    Width = 64,
+    Height = 64,
+    Solids = new bool[8, 8],
+    Entities = [],
+    Triggers = [],
+};
+
+var exitFrom = ExitTestRoom("A", 0);
+var exitTo = ExitTestRoom("B", 64);
+var exitProgress = new CelesteRoomProgress(new CelesteMap { SourceName = "test", Rooms = [exitFrom, exitTo] });
+var roomExits = new CelesteRoomExitTracker(exitFrom, 2f);
+roomExits.Advance(0.25f);
+Check(roomExits.Check(100, new Vector2(137, 20), exitProgress) == CelesteRoomExitResult.None
+    && exitProgress.Room == exitFrom && !roomExits.HasExited(100),
+    "the entry grace period delays exit recording");
+roomExits.Advance(0.25f);
+Check(roomExits.Check(100, new Vector2(136, 20), exitProgress) == CelesteRoomExitResult.None,
+    "the exact eight-pixel margin remains inside the exit threshold");
+Check(roomExits.Check(100, new Vector2(137, 20), exitProgress) == CelesteRoomExitResult.NextRoom
+    && roomExits.HasExited(100) && !roomExits.HasExited(200)
+    && exitProgress.Room == exitTo && exitProgress.PreviousRoom == exitFrom.Name
+    && exitProgress.TryGetSpawnLocal(100, out var firstExit) && firstExit == new Vector2(14, 14),
+    "a valid exit records the player and the clamped spawn in map coordinates");
+Check(roomExits.Check(100, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.None
+    && exitProgress.TryGetSpawnLocal(100, out firstExit) && firstExit == new Vector2(14, 14),
+    "an exited player cannot overwrite their spawn");
+Check(roomExits.Check(200, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.NextRoom
+    && roomExits.HasExited(200) && exitProgress.PreviousRoom == exitFrom.Name
+    && exitProgress.TryGetSpawnLocal(200, out var secondExit) && secondExit == new Vector2(26, 28),
+    "another player gets their own spawn and a valid neighbor takes priority over the void");
+Check(roomExits.Check(300, new Vector2(-48, 20), exitProgress) == CelesteRoomExitResult.None
+    && roomExits.Check(300, new Vector2(-49, 20), exitProgress) == CelesteRoomExitResult.Void
+    && !roomExits.HasExited(300) && !exitProgress.TryGetSpawnLocal(300, out _),
+    "the void starts beyond forty-eight pixels and does not record a room exit");
+
 var movement = new Rect2(-2, -3, 4, 6);
 var roomSize = new Vector2(48, 32);
 var origin = new Vector2(20, 16);

@@ -16,13 +16,6 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal sealed class DanmakuCelesteRoomHost
 {
-    private const float ExitSlopPx = 8f;
-
-    private const float VoidSlopPx = 48f;
-
-
-    private float _enterGrace = 0.5f;
-
     private bool _cameraHasTarget;
 
     private bool _cameraDrivenBySoul;
@@ -55,15 +48,6 @@ internal sealed class DanmakuCelesteRoomHost
     /// <summary>圆刺在背景之上、图格之下。负 Z 会画到战斗框底色后面，整颗都会消失。</summary>
     private const int SpinnerZ = 1;
 
-    private const int TerrainZ = 2;
-
-    /// <summary>DR 战斗框内底：略偏绿，和纯黑虚空分开。</summary>
-    private static readonly Color TerrainFill = new("001c08");
-
-    private static readonly Color TerrainSeam = new("003b14");
-
-    private static readonly Color TerrainEdge = DanmakuArena.FrameGreen;
-
     private readonly Control _root;
 
     private readonly CelesteRoom _room;
@@ -75,6 +59,10 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly float _roomW;
 
     private readonly float _roomH;
+
+    private readonly CelesteRoomTerrain _terrain;
+
+    private readonly CelesteRoomExitTracker _exits;
 
     private readonly List<Rect2> _spikeHits = [];
 
@@ -106,8 +94,6 @@ internal sealed class DanmakuCelesteRoomHost
 
     private readonly List<Breakable> _breakables = [];
 
-    private readonly List<ExitGate> _exitGates = [];
-
     private readonly List<TrackSpinner> _tracks = [];
 
     private readonly List<BoosterBubble> _boosters = [];
@@ -117,12 +103,6 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly List<SeekerBarrierView> _barrierViews = [];
 
     private float _barrierTime;
-
-    private readonly HashSet<ulong> _exited = [];
-
-    private readonly HashSet<(int X, int Y)> _fakeTiles = [];
-
-    private readonly HashSet<(int X, int Y)> _exitTiles = [];
 
     private readonly List<Vector2> _edgeRun = [];
 
@@ -166,8 +146,6 @@ internal sealed class DanmakuCelesteRoomHost
 
     private bool _soulsInWorld;
 
-    private float EdgePx => Mathf.Max(3f, Mathf.Round(_tile * 0.18f));
-
     private float Unit => _scale / DanmakuBlueSoulGameplay.FeelScale;
 
     private DanmakuCelesteRoomHost(Control root, CelesteRoom room, float scale)
@@ -178,6 +156,8 @@ internal sealed class DanmakuCelesteRoomHost
         _tile = 8f * scale;
         _roomW = room.Width * scale;
         _roomH = room.Height * scale;
+        _terrain = new CelesteRoomTerrain(root, room, scale);
+        _exits = new CelesteRoomExitTracker(room, scale);
     }
 
     internal static DanmakuCelesteRoomHost? Active { get; private set; }
@@ -189,7 +169,7 @@ internal sealed class DanmakuCelesteRoomHost
             && Active._root.GetParent() == arena.Interior)
             return Active;
 
-        var sessionRoom = DanmakuCelesteSession.CurrentRoom;
+        var sessionRoom = DanmakuCelesteSession.CurrentProgress?.Room;
         if (sessionRoom == null || !GodotObject.IsInstanceValid(arena.Interior))
             return null;
 
@@ -209,7 +189,7 @@ internal sealed class DanmakuCelesteRoomHost
         DanmakuBlueSoulGameplay.IgnoreArenaBounds = true;
         host.Build();
         host.PlaceSouls(arena);
-        host.AwakeExitGates(arena);
+        host._terrain.AwakeExitGates(arena.LocalSoul);
         host.AttachSouls(arena);
         host.TickCamera(arena, 0f);
         Active = host;
@@ -241,7 +221,7 @@ internal sealed class DanmakuCelesteRoomHost
                 continue;
 
             any = true;
-            if (!_exited.Contains(player.NetId))
+            if (!_exits.HasExited(player.NetId))
                 return false;
         }
 
@@ -270,7 +250,7 @@ internal sealed class DanmakuCelesteRoomHost
         TickSprings(arena, dt);
         TickWallSprings(arena, dt);
         TickBreakables(arena, dt);
-        TickExitGates(arena, dt);
+        _terrain.TickExitGates(arena.LocalSoul, dt);
         TickSeekerBarriers(dt);
         TickTracks(dt);
         TickBoosters(arena, dt);
@@ -311,24 +291,7 @@ internal sealed class DanmakuCelesteRoomHost
     private void Build()
     {
         DanmakuParkourSolids.Clear();
-        _root.AddChildSafely(new ColorRect
-        {
-            Name = "RoomVoid",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = Vector2.Zero,
-            Size = new Vector2(_roomW, _roomH),
-            Color = Colors.Black,
-            ZIndex = -2,
-        });
-        foreach (var rect in CelesteMap.MeshSolids(_room.Solids, _tile))
-        {
-            DanmakuParkourSolids.Add(rect);
-            AddFill(rect, TerrainFill, "SolidFill");
-        }
-
-        IndexExitTiles();
-        AddSolidSilhouette(_room.Solids);
-        IndexFakeTiles();
+        _terrain.Build();
 
         foreach (var entity in _room.Entities)
             BuildEntity(entity);
@@ -343,7 +306,7 @@ internal sealed class DanmakuCelesteRoomHost
             case "jumpThru":
                 var jt = EntityRect(entity, fallbackH: 8f);
                 DanmakuParkourSolids.AddJumpThru(jt);
-                AddJumpThruVisual(jt);
+                _terrain.AddJumpThruVisual(jt);
                 break;
             case "spikesUp":
                 PlaceSpikeRow(DanmakuCelesteSpikeDir.Up, entity);
@@ -397,7 +360,7 @@ internal sealed class DanmakuCelesteRoomHost
                 AddBreakable(entity, rebound: false, permanent: true);
                 break;
             case "exitBlock":
-                AddExitGate(entity);
+                _terrain.AddExitGate(entity, EntityRect(entity));
                 break;
             case "trackSpinner":
                 AddTrackSpinner(entity);
@@ -605,36 +568,17 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void RecordExits(DanmakuArena arena, MonsterModel enemy, int damage, float dt)
     {
-        _enterGrace = Mathf.Max(0f, _enterGrace - dt);
+        _exits.Advance(dt);
         foreach (var soul in arena.Souls)
         {
             if (!soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong netId)
                 continue;
 
-            if (_exited.Contains(netId) || !GodotObject.IsInstanceValid(soul.Node))
+            if (!GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
             var center = soul.GetTrailSampleCenter();
-            var outside = center.X < -ExitSlopPx
-                          || center.Y < -ExitSlopPx
-                          || center.X > _roomW + ExitSlopPx
-                          || center.Y > _roomH + ExitSlopPx;
-            if (!outside || _enterGrace > 0f)
-                continue;
-
-            var world = _room.Origin + center / _scale;
-            if (DanmakuCelesteSession.TryResolveExit(_room, world, out var next, out var nextLocal))
-            {
-                DanmakuCelesteSession.RememberExit(netId, next.Name, nextLocal);
-                _exited.Add(netId);
-                continue;
-            }
-
-            var far = center.X < -VoidSlopPx
-                      || center.Y < -VoidSlopPx
-                      || center.X > _roomW + VoidSlopPx
-                      || center.Y > _roomH + VoidSlopPx;
-            if (!far)
+            if (_exits.Check(netId, center, DanmakuCelesteSession.CurrentProgress) != CelesteRoomExitResult.Void)
                 continue;
 
             ReleaseCarriedEggs();
@@ -1393,7 +1337,7 @@ internal sealed class DanmakuCelesteRoomHost
     private void AddBreakable(CelesteEntity entity, bool rebound, bool permanent)
     {
         var rect = EntityRect(entity, 8f, 8f);
-        var node = AddGrowtangle(rect, $"Break_{entity.Id}");
+        var node = _terrain.AddGrowtangle(rect, $"Break_{entity.Id}");
         DanmakuParkourSolids.SetDynamic(entity.Id, rect);
         _breakables.Add(new Breakable(entity.Id, node, rect, rebound, permanent));
     }
@@ -1436,194 +1380,6 @@ internal sealed class DanmakuCelesteRoomHost
             var away = body.GetCenter().X < block.Rect.GetCenter().X ? -1 : 1;
             DanmakuBlueSoulGameplay.Rebound(away);
         }
-    }
-
-    private void AddExitGate(CelesteEntity entity)
-    {
-        var rect = EntityRect(entity, 8f, 8f);
-        var node = new Control
-        {
-            Name = $"Exit_{entity.Id}",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            ZIndex = TerrainZ,
-        };
-        _root.AddChildSafely(node);
-        node.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Size = rect.Size,
-            Color = TerrainFill,
-        });
-
-        var tileX = Mathf.RoundToInt(entity.X / 8f);
-        var tileY = Mathf.RoundToInt(entity.Y / 8f);
-        var tilesW = Mathf.Max(1, Mathf.RoundToInt(rect.Size.X / _tile));
-        var tilesH = Mathf.Max(1, Mathf.RoundToInt(rect.Size.Y / _tile));
-        var gate = new ExitGate(entity.Id, node, rect);
-        AddExitEdges(node, tileX, tileY, tilesW, tilesH);
-        AddExitLips(gate, tileX, tileY, tilesW, tilesH);
-        DanmakuParkourSolids.SetDynamic(entity.Id, rect);
-        _exitGates.Add(gate);
-    }
-
-    /// <summary>
-    /// 朝空气的一侧保留绿边。贴着地形或另一块 Exit 的一侧只留 1 像素接缝，和实心图格内部一样。
-    /// 竖缝画在左块的右边，横缝画在上块的下边。
-    /// </summary>
-    private void AddExitEdges(Control node, int tileX, int tileY, int tilesW, int tilesH)
-    {
-        var t = _tile;
-        var b = EdgePx;
-        for (var x = 0; x < tilesW; x++)
-        {
-            if (!FilledTile(tileX + x, tileY - 1))
-                AddStrip(node, x * t, 0f, t, b);
-
-            if (!FilledTile(tileX + x, tileY + tilesH))
-                AddStrip(node, x * t, tilesH * t - b, t, b);
-            else
-                AddSeam(node, x * t, tilesH * t - 1f, t, 1f);
-        }
-
-        for (var y = 0; y < tilesH; y++)
-        {
-            if (!FilledTile(tileX - 1, tileY + y))
-                AddStrip(node, 0f, y * t, b, t);
-
-            if (!FilledTile(tileX + tilesW, tileY + y))
-                AddStrip(node, tilesW * t - b, y * t, b, t);
-            else
-                AddSeam(node, tilesW * t - 1f, y * t, 1f, t);
-        }
-    }
-
-    /// <summary>Exit 透明时，旁边的实心块补回自己的绿边；Exit 显示后这条边淡出。</summary>
-    private void AddExitLips(ExitGate gate, int tileX, int tileY, int tilesW, int tilesH)
-    {
-        var t = _tile;
-        var b = EdgePx;
-        var origin = gate.Rect.Position;
-        for (var x = 0; x < tilesW; x++)
-        {
-            if (SolidTile(tileX + x, tileY - 1))
-                gate.Lips.Add(AddLip(new Rect2(origin.X + x * t, origin.Y - b, t, b)));
-
-            if (SolidTile(tileX + x, tileY + tilesH))
-                gate.Lips.Add(AddLip(new Rect2(origin.X + x * t, origin.Y + tilesH * t, t, b)));
-        }
-
-        for (var y = 0; y < tilesH; y++)
-        {
-            if (SolidTile(tileX - 1, tileY + y))
-                gate.Lips.Add(AddLip(new Rect2(origin.X - b, origin.Y + y * t, b, t)));
-
-            if (SolidTile(tileX + tilesW, tileY + y))
-                gate.Lips.Add(AddLip(new Rect2(origin.X + tilesW * t, origin.Y + y * t, b, t)));
-        }
-    }
-
-    private ColorRect AddLip(Rect2 rect)
-    {
-        var lip = new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            Color = TerrainEdge,
-            Modulate = new Color(1f, 1f, 1f, 0f),
-            ZIndex = TerrainZ,
-        };
-        _root.AddChildSafely(lip);
-        return lip;
-    }
-
-    private bool SolidTile(int x, int y) => SolidAt(_room.Solids, x, y);
-
-    private bool FilledTile(int x, int y) => SolidTile(x, y) || _exitTiles.Contains((x, y));
-
-    private void IndexExitTiles()
-    {
-        foreach (var entity in _room.Entities)
-        {
-            if (entity.Name != "exitBlock")
-                continue;
-
-            var tileX = Mathf.RoundToInt(entity.X / 8f);
-            var tileY = Mathf.RoundToInt(entity.Y / 8f);
-            var tilesW = Mathf.Max(1, Mathf.RoundToInt((entity.Width > 0f ? entity.Width : 8f) / 8f));
-            var tilesH = Mathf.Max(1, Mathf.RoundToInt((entity.Height > 0f ? entity.Height : 8f) / 8f));
-            for (var y = 0; y < tilesH; y++)
-            {
-                for (var x = 0; x < tilesW; x++)
-                    _exitTiles.Add((tileX + x, tileY + y));
-            }
-        }
-    }
-
-    private void AwakeExitGates(DanmakuArena arena)
-    {
-        var soul = arena.LocalSoul;
-        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
-            return;
-
-        var body = soul.GetMovementWorldRect();
-        foreach (var gate in _exitGates)
-        {
-            if (!body.Intersects(gate.Rect))
-                continue;
-
-            gate.Solid = false;
-            gate.Alpha = 0f;
-            DanmakuParkourSolids.RemoveDynamic(gate.Id);
-            ApplyExitVisual(gate);
-        }
-    }
-
-    private void TickExitGates(DanmakuArena arena, float dt)
-    {
-        var soul = arena.LocalSoul;
-        var body = soul != null && GodotObject.IsInstanceValid(soul.Node)
-            ? soul.GetMovementWorldRect()
-            : default;
-        foreach (var gate in _exitGates)
-        {
-            if (!gate.Solid && (soul == null || !body.Intersects(gate.Rect)))
-            {
-                gate.Solid = true;
-                DanmakuParkourSolids.SetDynamic(gate.Id, gate.Rect);
-            }
-
-            if (!gate.Solid)
-            {
-                ApplyExitVisual(gate);
-                continue;
-            }
-
-            gate.Alpha = Mathf.MoveToward(gate.Alpha, 1f, dt);
-            ApplyExitVisual(gate);
-        }
-    }
-
-    private static void ApplyExitVisual(ExitGate gate)
-    {
-        var alpha = gate.Solid ? gate.Alpha : 0f;
-        gate.Node.Modulate = new Color(1f, 1f, 1f, alpha);
-        var lip = new Color(1f, 1f, 1f, 1f - alpha);
-        foreach (var edge in gate.Lips)
-            edge.Modulate = lip;
-    }
-
-    private static void AddSeam(Control parent, float x, float y, float w, float h)
-    {
-        parent.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = new Vector2(x, y),
-            Size = new Vector2(Mathf.Max(1f, w), Mathf.Max(1f, h)),
-            Color = TerrainSeam,
-        });
     }
 
     private void AddTrackSpinner(CelesteEntity entity)
@@ -2279,7 +2035,7 @@ internal sealed class DanmakuCelesteRoomHost
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = rect.Position,
             Size = rect.Size,
-            ZIndex = TerrainZ,
+            ZIndex = CelesteRoomTerrain.TerrainZ,
         };
         _root.AddChildSafely(node);
         var tiles = Mathf.Max(1, Mathf.RoundToInt(entity.Width / 8f));
@@ -2302,99 +2058,16 @@ internal sealed class DanmakuCelesteRoomHost
     private void AddFakeWall(CelesteEntity entity)
     {
         var rect = EntityRect(entity, 8f, 8f);
-        var node = new Control
-        {
-            Name = $"Fake_{entity.Id}",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            ZIndex = 20,
-        };
-        _root.AddChildSafely(node);
-        node.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Size = rect.Size,
-            Color = TerrainFill,
-        });
-        var tileX = Mathf.RoundToInt(entity.X / 8f);
-        var tileY = Mathf.RoundToInt(entity.Y / 8f);
-        var tilesW = Mathf.Max(1, Mathf.RoundToInt(rect.Size.X / _tile));
-        var tilesH = Mathf.Max(1, Mathf.RoundToInt(rect.Size.Y / _tile));
-        AddMaskedEdges(node, tileX, tileY, tilesW, tilesH);
+        var node = _terrain.AddFakeWallVisual(entity, rect);
         DanmakuParkourSolids.SetDynamic(entity.Id, rect);
         DanmakuParkourSolids.Seal(entity.Id, rect);
         _fakeWalls.Add(new FakeWall(entity.Id, node, rect));
     }
 
-    private void IndexFakeTiles()
-    {
-        foreach (var entity in _room.Entities)
-        {
-            if (entity.Name != "fakeWall")
-                continue;
-
-            var tileX = Mathf.RoundToInt(entity.X / 8f);
-            var tileY = Mathf.RoundToInt(entity.Y / 8f);
-            var tilesW = Mathf.Max(1, Mathf.RoundToInt((entity.Width > 0f ? entity.Width : 8f) / 8f));
-            var tilesH = Mathf.Max(1, Mathf.RoundToInt((entity.Height > 0f ? entity.Height : 8f) / 8f));
-            for (var y = 0; y < tilesH; y++)
-            {
-                for (var x = 0; x < tilesW; x++)
-                    _fakeTiles.Add((tileX + x, tileY + y));
-            }
-        }
-    }
-
-    private bool BlocksEdge(int x, int y) =>
-        SolidAt(_room.Solids, x, y) || _fakeTiles.Contains((x, y));
-
-    private void AddMaskedEdges(Control parent, int tileX, int tileY, int tilesW, int tilesH)
-    {
-        var t = _tile;
-        var b = EdgePx;
-        for (var x = 0; x < tilesW; x++)
-        {
-            if (!BlocksEdge(tileX + x, tileY - 1))
-                AddLocalFill(parent, new Rect2(x * t, 0f, t, b), TerrainEdge);
-            else
-                AddLocalFill(parent, new Rect2(x * t, 0f, t, 1f), TerrainSeam);
-
-            if (!BlocksEdge(tileX + x, tileY + tilesH))
-                AddLocalFill(parent, new Rect2(x * t, tilesH * t - b, t, b), TerrainEdge);
-            else
-                AddLocalFill(parent, new Rect2(x * t, tilesH * t - 1f, t, 1f), TerrainSeam);
-        }
-
-        for (var y = 0; y < tilesH; y++)
-        {
-            if (!BlocksEdge(tileX - 1, tileY + y))
-                AddLocalFill(parent, new Rect2(0f, y * t, b, t), TerrainEdge);
-            else
-                AddLocalFill(parent, new Rect2(0f, y * t, 1f, t), TerrainSeam);
-
-            if (!BlocksEdge(tileX + tilesW, tileY + y))
-                AddLocalFill(parent, new Rect2(tilesW * t - b, y * t, b, t), TerrainEdge);
-            else
-                AddLocalFill(parent, new Rect2(tilesW * t - 1f, y * t, 1f, t), TerrainSeam);
-        }
-    }
-
-    private static void AddLocalFill(Control parent, Rect2 rect, Color color)
-    {
-        parent.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            Color = color,
-        });
-    }
-
     private void AddFalling(CelesteEntity entity)
     {
         var rect = EntityRect(entity, 8f, 8f);
-        var node = AddGrowtangle(rect, $"Fall_{entity.Id}");
+        var node = _terrain.AddGrowtangle(rect, $"Fall_{entity.Id}");
         DanmakuParkourSolids.SetDynamic(entity.Id, rect);
         _falling.Add(new Falling(entity.Id, node, rect));
     }
@@ -2519,182 +2192,6 @@ internal sealed class DanmakuCelesteRoomHost
         foreach (var pad in _wallSprings)
             addRect(pad.Hit, _root, spring);
     }
-
-    private Control AddFill(Rect2 rect, Color color, string name)
-    {
-        var node = new ColorRect
-        {
-            Name = name,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            Color = color,
-            ZIndex = TerrainZ,
-        };
-        _root.AddChildSafely(node);
-        return node;
-    }
-
-    private void AddJumpThruVisual(Rect2 rect)
-    {
-        var lip = Mathf.Max(3f, _tile * 0.2f);
-        var bodyH = Mathf.Max(lip * 2.2f, _tile * 0.42f);
-        var body = new Rect2(rect.Position, new Vector2(rect.Size.X, bodyH));
-        AddFill(body, TerrainFill, "JumpThru");
-        AddFill(new Rect2(rect.Position, new Vector2(rect.Size.X, lip)), TerrainEdge, "JumpThruLip");
-    }
-
-    private Control AddGrowtangle(Rect2 rect, string name)
-    {
-        var holder = new Control
-        {
-            Name = name,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = rect.Position,
-            Size = rect.Size,
-            ZIndex = TerrainZ,
-        };
-        _root.AddChildSafely(holder);
-        var b = EdgePx;
-        holder.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Size = rect.Size,
-            Color = TerrainFill,
-        });
-        AddStrip(holder, 0f, 0f, rect.Size.X, b);
-        AddStrip(holder, 0f, rect.Size.Y - b, rect.Size.X, b);
-        AddStrip(holder, 0f, 0f, b, rect.Size.Y);
-        AddStrip(holder, rect.Size.X - b, 0f, b, rect.Size.Y);
-        return holder;
-    }
-
-    private static void AddStrip(Control parent, float x, float y, float w, float h)
-    {
-        parent.AddChildSafely(new ColorRect
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = new Vector2(x, y),
-            Size = new Vector2(Mathf.Max(1f, w), Mathf.Max(1f, h)),
-            Color = TerrainEdge,
-        });
-    }
-
-    private void AddSolidSilhouette(bool[,] solids)
-    {
-        var cols = solids.GetLength(0);
-        var rows = solids.GetLength(1);
-        var t = _tile;
-        var b = EdgePx;
-
-        for (var y = 0; y < rows; y++)
-        {
-            var x = 0;
-            while (x < cols)
-            {
-                if (!solids[x, y] || FilledAt(solids, x, y - 1))
-                {
-                    x++;
-                    continue;
-                }
-
-                var start = x;
-                while (x < cols && solids[x, y] && !FilledAt(solids, x, y - 1))
-                    x++;
-                AddFill(new Rect2(start * t, y * t, (x - start) * t, b), TerrainEdge, "EdgeU");
-            }
-
-            x = 0;
-            while (x < cols)
-            {
-                if (!solids[x, y] || FilledAt(solids, x, y + 1))
-                {
-                    x++;
-                    continue;
-                }
-
-                var start = x;
-                while (x < cols && solids[x, y] && !FilledAt(solids, x, y + 1))
-                    x++;
-                AddFill(new Rect2(start * t, (y + 1) * t - b, (x - start) * t, b), TerrainEdge, "EdgeD");
-            }
-
-            x = 0;
-            while (x < cols)
-            {
-                if (!solids[x, y] || !FilledAt(solids, x, y + 1))
-                {
-                    x++;
-                    continue;
-                }
-
-                var start = x;
-                while (x < cols && solids[x, y] && FilledAt(solids, x, y + 1))
-                    x++;
-                AddFill(new Rect2(start * t, (y + 1) * t - 1f, (x - start) * t, 1f), TerrainSeam, "SeamH");
-            }
-        }
-
-        for (var x = 0; x < cols; x++)
-        {
-            var y = 0;
-            while (y < rows)
-            {
-                if (!solids[x, y] || FilledAt(solids, x - 1, y))
-                {
-                    y++;
-                    continue;
-                }
-
-                var start = y;
-                while (y < rows && solids[x, y] && !FilledAt(solids, x - 1, y))
-                    y++;
-                AddFill(new Rect2(x * t, start * t, b, (y - start) * t), TerrainEdge, "EdgeL");
-            }
-
-            y = 0;
-            while (y < rows)
-            {
-                if (!solids[x, y] || FilledAt(solids, x + 1, y))
-                {
-                    y++;
-                    continue;
-                }
-
-                var start = y;
-                while (y < rows && solids[x, y] && !FilledAt(solids, x + 1, y))
-                    y++;
-                AddFill(new Rect2((x + 1) * t - b, start * t, b, (y - start) * t), TerrainEdge, "EdgeR");
-            }
-
-            y = 0;
-            while (y < rows)
-            {
-                if (!solids[x, y] || !FilledAt(solids, x + 1, y))
-                {
-                    y++;
-                    continue;
-                }
-
-                var start = y;
-                while (y < rows && solids[x, y] && FilledAt(solids, x + 1, y))
-                    y++;
-                AddFill(new Rect2((x + 1) * t - 1f, start * t, 1f, (y - start) * t), TerrainSeam, "SeamV");
-            }
-        }
-    }
-
-    private static bool SolidAt(bool[,] solids, int x, int y)
-    {
-        if (x < 0 || y < 0 || x >= solids.GetLength(0) || y >= solids.GetLength(1))
-            return false;
-
-        return solids[x, y];
-    }
-
-    /// <summary>实心图格，或 Exit block 占住的格子。贴在一起时按同一块地形收边。</summary>
-    private bool FilledAt(bool[,] solids, int x, int y) =>
-        SolidAt(solids, x, y) || _exitTiles.Contains((x, y));
 
     private void AddBar(Rect2 rect, Color color)
     {
@@ -2837,28 +2334,6 @@ internal sealed class DanmakuCelesteRoomHost
         internal bool Gone;
 
         internal float Respawn;
-    }
-
-    private sealed class ExitGate
-    {
-        internal ExitGate(int id, Control node, Rect2 rect)
-        {
-            Id = id;
-            Node = node;
-            Rect = rect;
-        }
-
-        internal int Id { get; }
-
-        internal Control Node { get; }
-
-        internal Rect2 Rect { get; }
-
-        internal bool Solid = true;
-
-        internal float Alpha = 1f;
-
-        internal List<ColorRect> Lips { get; } = [];
     }
 
     private SeekerBarrierView CreateSeekerBarrier(Rect2 rect)

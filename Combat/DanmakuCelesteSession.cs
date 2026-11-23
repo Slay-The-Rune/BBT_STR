@@ -37,7 +37,7 @@ internal static class DanmakuCelesteSession
 
     internal static bool HasMap => _progress != null;
 
-    internal static CelesteRoom? CurrentRoom => _progress?.Room;
+    internal static CelesteRoomProgress? CurrentProgress => _progress;
 
     internal static void Register()
     {
@@ -87,19 +87,6 @@ internal static class DanmakuCelesteSession
     }
 
     internal static void EnterRoom(string name) => _progress?.EnterRoom(name);
-
-    internal static void RememberExit(ulong netId, string nextRoom, Vector2 localCeleste) =>
-        _progress?.RememberExit(netId, nextRoom, localCeleste);
-
-    internal static bool TryResolveExit(CelesteRoom from, Vector2 world, out CelesteRoom next, out Vector2 local)
-    {
-        if (_progress != null)
-            return _progress.TryResolveExit(from, world, out next, out local);
-
-        next = null!;
-        local = default;
-        return false;
-    }
 
     internal static bool TryGetSpawnLocal(ulong netId, out Vector2 localCeleste)
     {
