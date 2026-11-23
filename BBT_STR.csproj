@@ -51,7 +51,7 @@
 
     <Import Project="Sts2VersionValidation.targets" />
 
-    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup Condition="'$(Configuration)' != 'Debug'">
         <Compile Remove="Combat/Patterns/DanmakuCeremonialBeastRig.FailDiag.cs" />
     </ItemGroup>
 

@@ -130,4 +130,5 @@ var moved = DanmakuCeremonialBeastGeometry.Sample(
 Check(moved.Position.IsEqualApprox(bounds.Position + offset) && moved.Size.IsEqualApprox(bounds.Size)
     && DanmakuCeremonialBeastGeometry.Overlaps(vertices, new Rect2(hit.Position + offset, hit.Size), out _),
     "translation preserves the live shape and its collision result");
-Console.WriteLine($"Room and geometry regression passed {assertions} assertions.");
+await BeastPlowSessionProbe.RunAsync(Check);
+Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

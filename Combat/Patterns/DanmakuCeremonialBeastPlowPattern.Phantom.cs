@@ -110,49 +110,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     internal static Task RunDifficulty4Async(MonsterModel enemy, int damagePerBullet) =>
         RunPhantomAsync(enemy, feintFinale: true, starDamage: damagePerBullet);
 
-    private static async Task RunPhantomAsync(
-        MonsterModel enemy,
-        bool feintFinale,
-        int starDamage,
-        bool cryClones = false)
-    {
-        var arena = DanmakuArenaHost.Arena;
-        var soul = arena?.LocalSoul;
-        if (arena == null || soul == null || !soul.ParticipatesInDanmaku)
-            return;
-
-        var player = FindPlayerCreature(soul);
-        var rig = DanmakuCeremonialBeastRig.AdoptOrCreate(enemy);
-        if (player == null || rig == null)
-        {
-            rig?.Restore();
-            Log($"phantom skip: player={player != null} rig={rig != null}");
-            await DanmakuFrameWait.WaitSecondsAsync(0.5f);
-            return;
-        }
-
-        try
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            // 假身在 Intro 咆哮缩半后再分裂出来，这里先传 null。
-            var run = new PhantomRun(
-                arena,
-                soul,
-                enemy,
-                player,
-                rig,
-                null,
-                ChainFailDamage,
-                feintFinale,
-                starDamage,
-                cryClones);
-            await run.RunAsync();
-        }
-        finally
-        {
-            rig.Restore();
-        }
-    }
+    private static Task RunPhantomAsync(
+        MonsterModel enemy, bool feintFinale, int starDamage, bool cryClones = false) =>
+        RunWithRigAsync(enemy, "phantom skip", (session, player) =>
+            new PhantomRun(session, enemy, player, ChainFailDamage, feintFinale, starDamage, cryClones).RunAsync());
 
     /// <summary>
     /// <c>d=3</c> 五连撞。开场框、黑滤镜、灰条都是进弹幕阶段时铺好的，这里不重做，也不放慢、不提示 Z。
@@ -186,6 +147,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private readonly DanmakuCeremonialBeastRig _real;
 
+        private readonly DanmakuCeremonialBeastPlowSession _session;
+
         private DanmakuCeremonialBeastRig? _phantom;
 
         /// <summary>d≥4 second phantom (upper-right of real; horizontal mirror of _phantom).</summary>
@@ -206,11 +169,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private readonly int[] _betweenFrames;
 
-        private readonly DanmakuCeremonialBeastHitFx _hitFx = new();
-
         private readonly RandomNumberGenerator _rng = new();
-
-        private readonly List<Task> _hits = [];
 
         private readonly float _flashEnd;
 
@@ -304,23 +263,20 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private float _kickTime = -1f;
 
         internal PhantomRun(
-            DanmakuArena arena,
-            DanmakuSoul soul,
+            DanmakuCeremonialBeastPlowSession session,
             MonsterModel enemy,
             Creature player,
-            DanmakuCeremonialBeastRig real,
-            DanmakuCeremonialBeastRig? phantom,
             int failDamage,
             bool feintFinale,
             int starDamage,
             bool cryClones = false)
         {
-            _arena = arena;
-            _soul = soul;
+            _session = session;
+            _arena = session.Arena;
+            _soul = session.Soul;
             _enemy = enemy;
             _player = player;
-            _real = real;
-            _phantom = phantom != null && phantom.IsValid ? phantom : null;
+            _real = session.Rig;
             _failDamage = failDamage;
             _feintFinale = feintFinale;
             _starDamage = starDamage;
@@ -336,7 +292,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             _sequence = feintFinale ? FeintSequence : PhantomSequence;
             _betweenFrames = feintFinale ? FeintBetweenFrames : PhantomBetweenFrames;
-            _motion = real;
+            _motion = _real;
             _rng.Randomize();
             _flashEnd = FlashEndSec();
             _firstMoveAt = FirstMoveSec();
@@ -399,7 +355,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (fast)
             {
                 _chargePaceFast = true;
-                _motion.SetSpineTimeScale(WindupAnimScale);
+                _session.SetSpineTimeScale(_motion, WindupAnimScale);
                 return;
             }
 
@@ -407,37 +363,24 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _chargePaceFast = false;
-            _motion.SetSpineTimeScale(1f);
+            _session.SetSpineTimeScale(_motion, 1f);
         }
 
         internal async Task RunAsync()
         {
-            var field = _arena.BulletField;
-            field.ConfigureBounds(_arena.BulletCoordinateBounds);
-            field.BeginSimulation(_enemy, _soul);
-            try
-            {
-                EnsureOrangeFrame();
-                _real.Lift(_cryClones ? DanmakuCeremonialBeastCryPattern.BeastDrawZ : BeastZ);
-                // 开场全身：咆哮变白缩半后再分裂假身，不提前半身。
-                _real.SetVisualScale(1f);
-                _real.SetFogAlpha(0f);
-                _real.SetTelegraphFlash(0f);
-                _real.SetGhostAlpha(1f);
-                // 缩小时保持灵魂默认高度：先对齐 Y，避免缩完再 AlignPair 瞬移上去。
-                AlignRealToSoulHeight();
-                PlaceAll();
-                Log($"phantom start intro feint={_feintFinale} failDamage={_failDamage} starDamage={_starDamage} restAlpha={PhantomRestAlpha:0.00} flashEnd={_flashEnd:0.00}s firstMove={_firstMoveAt:0.00}s");
-                await LoopAsync();
-                if (_hits.Count > 0)
-                    await Task.WhenAll(_hits);
-            }
-            finally
-            {
-                Cleanup();
-                if (IsFieldActive(field))
-                    field.EndSimulation();
-            }
+            _session.BeginSimulation();
+            EnsureOrangeFrame(_soul);
+            _real.Lift(_cryClones ? DanmakuCeremonialBeastCryPattern.BeastDrawZ : BeastZ);
+            // 开场全身：咆哮变白缩半后再分裂假身，不提前半身。
+            _real.SetVisualScale(1f);
+            _real.SetFogAlpha(0f);
+            _real.SetTelegraphFlash(0f);
+            _real.SetGhostAlpha(1f);
+            // 缩小时保持灵魂默认高度：先对齐 Y，避免缩完再 AlignPair 瞬移上去。
+            AlignRealToSoulHeight();
+            PlaceAll();
+            Log($"phantom start intro feint={_feintFinale} failDamage={_failDamage} starDamage={_starDamage} restAlpha={PhantomRestAlpha:0.00} flashEnd={_flashEnd:0.00}s firstMove={_firstMoveAt:0.00}s");
+            await LoopAsync();
         }
 
         private async Task LoopAsync()
@@ -492,7 +435,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
                 if (_phase != Phase.Intro)
                     PlaceAll();
-                _hitFx.Tick(dt);
+                _session.HitFx.Tick(dt);
             }
         }
 
@@ -548,8 +491,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
                 // EnsureHalfPhantom 可能按 Zero 偏移生成；记下目标间距，从叠位滑出去。
                 _introSplitSpawned = true;
-                // 反射不到字段时用局部：PhantomRun._phantom 是 readonly，构造时传入。
-                // 这里改用已有 _phantom 引用——若构造时为 null，需要替换。见下方 StartIntroCompanion。
                 StartIntroCompanion(spawned);
                 _introSplitSep = new Vector2(
                     _real.Bounds.Size.X * PhantomOffsetFrac.X,
@@ -617,8 +558,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (!_feintFinale || _phantomB != null)
                 return;
 
-            var spawned = _real.SpawnPhantom(Vector2.Zero);
-            if (spawned == null || !spawned.IsValid)
+            var spawned = _session.OwnClone(_real.SpawnPhantom(Vector2.Zero));
+            if (spawned == null)
             {
                 Log($"phantom B spawn failed");
                 return;
@@ -769,7 +710,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _jitter = Vector2.Zero;
-            DanmakuOrangeSoulGameplay.Hitstop = false;
+            _session.SetHitstop(false);
             ThawSpine();
             DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1.2f);
             if (_strong)
@@ -956,8 +897,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
             _feintStarsSpawned = true;
 
-            var field = _arena.BulletField;
-            if (!IsFieldActive(field))
+            if (!_session.IsCurrentSimulation)
                 return;
 
             // Real at feint stop, phantoms at home (PlaceAll). Charge/soul -X => behind = Bounds.End.X (+X).
@@ -1032,7 +972,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     i,
                     PixelScale,
                     damage);
-                if (field.SpawnAt(bullet, _enemy, "beast.plow-clones.star", (uint)i) != null)
+                if (_session.SpawnStar(bullet, "beast.plow-clones.star", (uint)i))
                 {
                     spawned++;
                     perAnchor[ai]++;
@@ -1253,13 +1193,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             FreezeSpine();
             DanmakuOrangeSoulSounds.PlayCue("snd_swing", 1f, 1f);
             if (NCombatRoom.Instance is { } room)
-                _hitFx.Play(room, point, _strong, FxZ);
+                _session.HitFx.Play(room, point, _strong, FxZ);
 
             NGame.Instance?.ScreenShake(_strong ? ShakeStrength.Medium : ShakeStrength.Weak, ShakeDuration.Short);
             _hitstopFrames = _strong ? StrongHitstopFrames : HitstopFrames;
             _jitterClock = 0f;
             _jitter = Vector2.Zero;
-            DanmakuOrangeSoulGameplay.Hitstop = true;
+            _session.SetHitstop(true);
             _phase = Phase.Hitstop;
             _phaseTime = 0f;
             Log($"phantom parry strong={_strong} tp=+{ParryTpPercent:0}%");
@@ -1275,8 +1215,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
             PlayFailBrake();
-            _hits.Add(DanmakuBulletResolveAction.ResolveContactAsync(
-                _player, _enemy, _failDamage, "beast.phantom.contact", (uint)_chargeIndex));
+            _session.QueueContact(_player, _failDamage, "beast.phantom.contact", (uint)_chargeIndex);
             BeginSoulKick();
             _phase = Phase.Recover;
             _phaseTime = 0f;
@@ -1375,7 +1314,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void BeginSoulKick()
         {
             _kickTime = 0f;
-            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
+            _session.SetHitShiftX(0f);
         }
 
         private void TickSoulKick(float dt)
@@ -1403,7 +1342,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 x = 0f;
             }
 
-            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, x);
+            _session.SetHitShiftX(x);
         }
 
         /// <summary>
@@ -1746,20 +1685,9 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             return new Rect2(center - Vector2.One * HeartHalfPx, Vector2.One * HeartHalfPx * 2f);
         }
 
-        private void EnsureOrangeFrame()
-        {
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                return;
-
-            DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-            _soul.StampActiveSoulColor();
-            DanmakuArenaHost.ExpandToOrangeFrame();
-            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-        }
-
         private void FreezeSpine()
         {
-            _motion.SetSpineTimeScale(0f);
+            _session.SetSpineTimeScale(_motion, 0f);
             _spineFrozen = true;
         }
 
@@ -1768,7 +1696,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (!_spineFrozen)
                 return;
 
-            _motion.SetSpineTimeScale(1f);
+            _session.SetSpineTimeScale(_motion, 1f);
             _spineFrozen = false;
         }
 
@@ -1782,41 +1710,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             && (_phantom == null || _phantom.IsValid)
             && (_phantomB == null || _phantomB.IsValid)
             && (!_cryClones || CryRosterAlive());
-
-        private void Cleanup()
-        {
-            ThawSpine();
-            _chargePaceFast = false;
-            _real.SetSpineTimeScale(1f);
-            _phantom?.SetSpineTimeScale(1f);
-            _phantomB?.SetSpineTimeScale(1f);
-            DanmakuOrangeSoulGameplay.Hitstop = false;
-            DanmakuOrangeSoulGameplay.SetHitShiftX(_soul, 0f);
-            _real.SetTelegraphFlash(0f);
-            _phantom?.SetTelegraphFlash(0f);
-            _phantomB?.SetTelegraphFlash(0f);
-            // Drop death-star visuals before Restore so EndSimulation/QueueFree cannot race a disposed additive mat.
-            var field = _arena.BulletField;
-            if (IsFieldActive(field))
-                field.RemoveByTypeId(DanmakuCeremonialBeastDeathStarBullet.TypeId);
-            // Cry copies are SpawnPhantom nodes, not Rig._companion. Free them before the real body.
-            ReleaseCryPhantoms();
-            // B is not tracked as Rig._companion; free it before real Restore frees companion A.
-            var b = _phantomB;
-            _phantomB = null;
-            b?.Restore();
-            _real.Restore();
-            _hitFx.Clear();
-        }
-
-        private static bool IsFieldActive(DanmakuBulletField field)
-        {
-            if (DanmakuArenaHost.Arena?.BulletField != field)
-                return false;
-
-            var node = field.Node;
-            return GodotObject.IsInstanceValid(node) && node.IsInsideTree();
-        }
 
         private string BodyName(DanmakuCeremonialBeastRig rig)
         {

@@ -152,7 +152,7 @@ internal sealed partial class DanmakuCeremonialBeastRig
     private bool _suppressLiftQueue;
 
     #region BeastFailDiag
-    // 临时探针的声明。实现在 DanmakuCeremonialBeastRig.FailDiag.cs，默认关闭（BeastFailDiagEnabled = false）。
+    // 探针仅在 Debug 编译。正式版会移除未实现的 partial 调用。
     // 删掉那个文件后，这些没有实现的 partial 方法会连同下面的调用一起被编译器去掉；声明留着即可。
     partial void BeastFailDiag(string where);
 
@@ -852,6 +852,17 @@ internal sealed partial class DanmakuCeremonialBeastRig
         var state = _phantom ? PhantomAnimState() : HoldAnimState();
         if (state != null && GodotObject.IsInstanceValid(state))
             state.Set("time_scale", scale);
+    }
+
+    internal float? GetSpineTimeScale()
+    {
+        if (!IsValid)
+            return null;
+
+        var state = _phantom ? PhantomAnimState() : HoldAnimState();
+        return state != null && GodotObject.IsInstanceValid(state) && state.HasMethod("get_time_scale")
+            ? state.Call("get_time_scale").AsSingle()
+            : null;
     }
 
     /// <summary>

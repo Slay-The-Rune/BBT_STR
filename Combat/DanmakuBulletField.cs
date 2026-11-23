@@ -57,6 +57,12 @@ internal sealed class DanmakuBulletField
 
     internal bool IsSimulationActive => _simulationActive;
 
+    internal int SimulationGeneration { get; private set; }
+
+    internal bool IsSimulationLive(int generation) =>
+        _simulationActive && SimulationGeneration == generation
+        && GodotObject.IsInstanceValid(Node) && Node.IsInsideTree();
+
     internal bool AnyUnconsumed(Func<DanmakuBullet, bool> match)
     {
         foreach (var (data, _) in _entries)
@@ -160,6 +166,7 @@ internal sealed class DanmakuBulletField
     /// <summary>强制清场（开框重置 / 战斗结束）；忽略租约。</summary>
     internal void ForceEndSimulation()
     {
+        SimulationGeneration++;
         _simulationLeaseCount = 0;
         _simulationActive = false;
         _simulationPaused = false;
@@ -997,13 +1004,16 @@ internal sealed class DanmakuBulletField
     }
 
     /// <summary>清掉指定类型的弹（并行招式尚未 EndSimulation 时，只收自己的弹）。</summary>
-    internal int RemoveByTypeId(string typeId)
+    internal int RemoveByTypeId(string typeId) => RemoveBulletsWhere(data => data.TypeId == typeId);
+
+    /// <summary>移除匹配的弹及节点，包括刚结算、尚未移除的弹。</summary>
+    internal int RemoveBulletsWhere(Func<DanmakuBullet, bool> match)
     {
         var removed = 0;
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
-            if (data.TypeId != typeId)
+            if (!match(data))
                 continue;
 
             data.Consumed = true;

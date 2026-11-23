@@ -233,7 +233,12 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             MainFile.Logger.Info("[BBT plow] " + FormattableString.Invariant(message));
     }
 
-    private static async Task RunAsync(MonsterModel enemy, int damagePerBullet, bool tutorial)
+    private static Task RunAsync(MonsterModel enemy, int damagePerBullet, bool tutorial) =>
+        RunWithRigAsync(enemy, "skip", (session, player) =>
+            new PlowRun(session, enemy, player, Math.Max(1, damagePerBullet), tutorial).RunAsync());
+
+    private static async Task RunWithRigAsync(
+        MonsterModel enemy, string skipMessage, Func<DanmakuCeremonialBeastPlowSession, Creature, Task> run)
     {
         var arena = DanmakuArenaHost.Arena;
         var soul = arena?.LocalSoul;
@@ -245,21 +250,27 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         if (player == null || rig == null)
         {
             rig?.Restore();
-            Log($"skip: player={player != null} rig={rig != null}");
+            Log($"{skipMessage}: player={player != null} rig={rig != null}");
             await DanmakuFrameWait.WaitSecondsAsync(0.5f);
             return;
         }
 
-        try
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            var run = new PlowRun(arena, soul, enemy, player, rig, Math.Max(1, damagePerBullet), tutorial);
-            await run.RunAsync();
-        }
-        finally
-        {
-            rig.Restore();
-        }
+        using var session = new DanmakuCeremonialBeastPlowSession(arena, soul, enemy, rig);
+        await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+        await run(session, player);
+        await session.WaitForContactsAsync();
+    }
+
+    /// <summary>从别处进来时魂色可能不是橙魂，补成橙魂扁框。</summary>
+    private static void EnsureOrangeFrame(DanmakuSoul soul)
+    {
+        if (DanmakuOrangeSoulGameplay.IsActive)
+            return;
+
+        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+        soul.StampActiveSoulColor();
+        DanmakuArenaHost.ExpandToOrangeFrame();
+        DanmakuOrangeSoulGameplay.PlaceLogicPosition(soul);
     }
 
     private static bool TryComputeOpeningOffset(out Vector2 offset)
@@ -347,12 +358,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// 扬身期间把 Spine 调到 <see cref="ChargeWindupAnimScale"/>，结束时放回 1。
     /// 只在开关那一下调，不每帧取动画状态。放慢期间别再调。
     /// </summary>
-    private static void SetChargePace(DanmakuCeremonialBeastRig rig, ref bool armed, bool fast)
+    private static void SetChargePace(
+        DanmakuCeremonialBeastPlowSession session, DanmakuCeremonialBeastRig rig, ref bool armed, bool fast)
     {
         if (fast)
         {
             armed = true;
-            rig.SetSpineTimeScale(ChargeWindupAnimScale);
+            session.SetSpineTimeScale(rig, ChargeWindupAnimScale);
             return;
         }
 
@@ -360,7 +372,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             return;
 
         armed = false;
-        rig.SetSpineTimeScale(1f);
+        session.SetSpineTimeScale(rig, 1f);
     }
 
     /// <summary>
@@ -382,7 +394,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         Done,
     }
 
-    /// <summary>一次横冲直撞的全部状态。所有改动都在 <see cref="Cleanup"/> 里还原。</summary>
+    /// <summary>一次横冲直撞的全部状态。共用资源由场次管理；教学演出由 <see cref="RestorePresentation"/> 还原。</summary>
     private sealed class PlowRun
     {
         private readonly DanmakuArena _arena;
@@ -395,11 +407,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private readonly DanmakuCeremonialBeastRig _rig;
 
+        private readonly DanmakuCeremonialBeastPlowSession _session;
+
         private readonly int _damage;
 
         private readonly bool _tutorial;
-
-        private readonly DanmakuCeremonialBeastHitFx _hitFx = new();
 
         private readonly RandomNumberGenerator _rng = new();
 
@@ -493,22 +505,19 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private DanmakuWorldSlowMotion? _slow;
 
-        private Task? _hitTask;
-
         internal PlowRun(
-            DanmakuArena arena,
-            DanmakuSoul soul,
+            DanmakuCeremonialBeastPlowSession session,
             MonsterModel enemy,
             Creature player,
-            DanmakuCeremonialBeastRig rig,
             int damage,
             bool tutorial)
         {
-            _arena = arena;
-            _soul = soul;
+            _session = session;
+            _arena = session.Arena;
+            _soul = session.Soul;
             _enemy = enemy;
             _player = player;
-            _rig = rig;
+            _rig = session.Rig;
             _damage = damage;
             _tutorial = tutorial;
             _control = !tutorial;
@@ -517,31 +526,18 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         internal async Task RunAsync()
         {
-            var field = _arena.BulletField;
-            field.ConfigureBounds(_arena.BulletCoordinateBounds);
-            field.BeginSimulation(_enemy, _soul);
-            try
-            {
-                if (_tutorial)
-                    PrepareOpeningBox();
-                else
-                    EnsureOrangeFrame();
+            _session.BeginSimulation(RestorePresentation);
+            if (_tutorial)
+                PrepareOpeningBox();
+            else
+                EnsureOrangeFrame(_soul);
 
-                var box = _arena.Node.GetGlobalRect();
-                Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} transform={TransformSec:0.00}s box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
-                _rig.Lift(BeastZ);
-                if (_tutorial)
-                    StartCharge();
-                await LoopAsync();
-                if (_hitTask != null)
-                    await _hitTask;
-            }
-            finally
-            {
-                Cleanup();
-                if (IsFieldActive(field))
-                    field.EndSimulation();
-            }
+            var box = _arena.Node.GetGlobalRect();
+            Log($"start d={(_tutorial ? 0 : 1)} dash={DashDistancePx:0.0} transform={TransformSec:0.00}s box=({box.Position.X:0},{box.Position.Y:0} {box.Size.X:0}x{box.Size.Y:0}) heart=({HeartRect().GetCenter().X:0.0},{HeartRect().GetCenter().Y:0.0}) beast=({_rig.Bounds.Position.X:0},{_rig.Bounds.Position.Y:0} {_rig.Bounds.Size.X:0}x{_rig.Bounds.Size.Y:0})");
+            _rig.Lift(BeastZ);
+            if (_tutorial)
+                StartCharge();
+            await LoopAsync();
         }
 
         /// <summary>
@@ -560,18 +556,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _soul.ScriptedMotion = true;
             _ownsScriptedMotion = true;
             _soul.Node.Position = _soul.PlayableBounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
-        }
-
-        /// <summary><c>d=1</c> 从别处进来时魂色可能不是橙魂，补成橙魂扁框。</summary>
-        private void EnsureOrangeFrame()
-        {
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                return;
-
-            DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-            _soul.StampActiveSoulColor();
-            DanmakuArenaHost.ExpandToOrangeFrame();
-            DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
         }
 
         private async Task LoopAsync()
@@ -643,7 +627,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 TickExpand(dt);
                 TickDim(dt);
                 TickPrompt(dt);
-                _hitFx.Tick(dt);
+                _session.HitFx.Tick(dt);
             }
         }
 
@@ -652,7 +636,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _chargeStarted = true;
             _rig.PlayCharge();
             SfxCmd.Play(PlowSfx);
-            SetChargePace(_rig, ref _chargePaceFast, true);
+            SetChargePace(_session, _rig, ref _chargePaceFast, true);
         }
 
         /// <summary>
@@ -679,7 +663,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_stageTime < ChargeWindupSec)
                 return;
 
-            SetChargePace(_rig, ref _chargePaceFast, false);
+            SetChargePace(_session, _rig, ref _chargePaceFast, false);
             SetStage(Stage.Charge);
         }
 
@@ -881,15 +865,15 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_tutorial)
                 _dimFading = false;
             _rig.PlayHurt();
-            _rig.SetSpineTimeScale(0f);
+            _session.SetSpineTimeScale(_rig, 0f);
             DanmakuOrangeSoulSounds.PlayCue("snd_swing", 1f, 1f);
             if (NCombatRoom.Instance is { } room)
-                _hitFx.Play(room, point, _strong, FxZ);
+                _session.HitFx.Play(room, point, _strong, FxZ);
 
             NGame.Instance?.ScreenShake(_strong ? ShakeStrength.Medium : ShakeStrength.Weak, ShakeDuration.Short);
             _hitstopFrames = _strong ? StrongHitstopFrames : HitstopFrames;
             _jitterClock = 0f;
-            DanmakuOrangeSoulGameplay.Hitstop = true;
+            _session.SetHitstop(true);
             SetStage(Stage.Hitstop);
             Log($"repelled strong={_strong} hitstop={_hitstopFrames}f tp=+{ParryTpPercent:0}%");
         }
@@ -909,8 +893,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
 
             _jitter = Vector2.Zero;
-            DanmakuOrangeSoulGameplay.Hitstop = false;
-            _rig.SetSpineTimeScale(1f);
+            _session.SetHitstop(false);
+            _session.SetSpineTimeScale(_rig, 1f);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchheavythunder", 1f, 1.2f);
             if (_strong)
                 DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
@@ -928,7 +912,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             OpenRightEdge(false);
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
             DanmakuOrangeSoulSounds.PlayCue("snd_punchmed", 1f, 0.75f);
-            _hitTask = DanmakuBulletResolveAction.ResolveContactAsync(_player, _enemy, _damage, "beast.plow.contact", 0);
+            _session.QueueContact(_player, _damage, "beast.plow.contact", 0);
             BeginBrake(ChargeSpeedPx);
         }
 
@@ -954,7 +938,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void BeginSlowPresentation()
         {
             // 放慢会把此刻的 Spine 速度记成基准。扬身加速必须已经放回 1。
-            SetChargePace(_rig, ref _chargePaceFast, false);
+            SetChargePace(_session, _rig, ref _chargePaceFast, false);
             DanmakuOrangeSoulSounds.PlayCue("snd_parry_fast_nodelay", 1f, 1f);
             _transform = SoulTransform.Create(_soul);
             if (_transform != null)
@@ -1030,12 +1014,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             DanmakuOrangeSoulGameplay.WorldTimeScale = _clock;
         }
 
-        private void RestoreClock()
+        private void RestoreClock(bool restoreGameplay = true)
         {
             _clock = 1f;
             _slow?.Restore();
             _slow = null;
-            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+            if (restoreGameplay)
+                DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
         }
 
         private void TickDim(float dt)
@@ -1252,44 +1237,37 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             && _soul.ParticipatesInDanmaku
             && _rig.IsValid;
 
-        private void Cleanup()
+        private void RestorePresentation(bool currentArena)
         {
-            RestoreClock();
-            FinishExpand();
-            DanmakuOrangeSoulScroll.Alpha = 1f;
-            if (GodotObject.IsInstanceValid(_arena.Node))
-                _arena.ClearFrameOverrides();
-            FreeDim();
-            DanmakuOrangeSoulGameplay.Hitstop = false;
-            if (_stage == Stage.Hitstop)
-                _rig.SetSpineTimeScale(1f);
-            SetChargePace(_rig, ref _chargePaceFast, false);
-            _rig.Restore();
-            _prompt?.Free();
-            _prompt = null;
-            _transform?.Free();
-            _transform = null;
-            _hitFx.Clear();
-            if (GodotObject.IsInstanceValid(_soul.Node))
+            try
             {
-                if (_ownsScriptedMotion)
-                    _soul.ScriptedMotion = false;
-
-                // 橙魂还在时由它收尾（阶段结束 Reset 会把内置心图放回来），这里只管没变成橙魂就中断的情况。
-                if (!DanmakuOrangeSoulGameplay.IsActive)
-                    _soul.SetBuiltinSpriteVisible(true);
+                RestoreClock(currentArena);
+                if (currentArena)
+                {
+                    FinishExpand();
+                    DanmakuOrangeSoulScroll.Alpha = 1f;
+                    _arena.ClearFrameOverrides();
+                }
             }
+            finally
+            {
+                FreeDim();
+                _prompt?.Free();
+                _prompt = null;
+                _transform?.Free();
+                _transform = null;
+                if (GodotObject.IsInstanceValid(_soul.Node))
+                {
+                    if (_ownsScriptedMotion)
+                        _soul.ScriptedMotion = false;
 
-            _ownsScriptedMotion = false;
-        }
+                    // 橙魂还在时由阶段结束的 Reset 还原内置心图。
+                    if (currentArena && !DanmakuOrangeSoulGameplay.IsActive)
+                        _soul.SetBuiltinSpriteVisible(true);
+                }
 
-        private bool IsFieldActive(DanmakuBulletField field)
-        {
-            if (DanmakuArenaHost.Arena?.BulletField != field)
-                return false;
-
-            var node = field.Node;
-            return GodotObject.IsInstanceValid(node) && node.IsInsideTree();
+                _ownsScriptedMotion = false;
+            }
         }
     }
 
