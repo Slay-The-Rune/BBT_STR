@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Disconnect', 'Reconnect', 'Beast', 'Pause')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -76,11 +76,9 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
     if (!$Windowed) { $argsList += '--headless' }
-    if ($Scenario -in @('Disconnect', 'Reconnect')) { $argsList += '--bbt-cut' }
-    if ($Scenario -eq 'Reconnect') { $argsList += '--bbt-expect-reconnect' }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
-    if ($role -eq 'rejoined') { $argsList += '--bbt-reconnect' }
+    if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
 
     $oldApp = $env:APPDATA
     $oldLocal = $env:LOCALAPPDATA
@@ -111,9 +109,6 @@ function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Proc
         if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
             throw "Regression failure in $log"
         }
-        if ($log -eq $rejoinedLog -and (Has-Line $hostLog 'Player 1000 disconnected from host.*RunInProgress')) {
-            throw "The game rejected rejoining the active run (RunInProgress). See $hostLog and $log"
-        }
         if (Has-Line $log $pattern) { return }
         if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }
         Start-Sleep -Milliseconds 250
@@ -121,7 +116,7 @@ function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Proc
     throw "Timed out waiting for '$pattern' in $log"
 }
 
-$hostPlayer = $guestPlayer = $rejoinedPlayer = $null
+$hostPlayer = $guestPlayer = $null
 $hostLog = Join-Path $work 'host.log'
 $guestLog = Join-Path $work 'guest.log'
 $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
@@ -131,25 +126,12 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
-    if ($Scenario -in @('Disconnect', 'Reconnect')) {
-        Wait-ForLine $hostLog '^BBT_SMOKE Cubex phase 1 enemy round' $hostPlayer
-        if ($Scenario -eq 'Reconnect') {
-            Wait-ForLine $guestLog '^BBT_SMOKE guest disconnecting via ENet$' $guestPlayer
-            Wait-ForLine $hostLog 'Player 1000 disconnected from host' $hostPlayer
-        }
-        if (!$guestPlayer.HasExited) { $guestPlayer.Kill() }
-        $guestPlayer.WaitForExit()
-        Wait-ForLine $hostLog '^BBT_SMOKE host recovered player turn$' $hostPlayer
-        if ($Scenario -eq 'Reconnect') {
-            $rejoinedLog = Join-Path $work 'rejoined.log'
-            $logs += $rejoinedLog
-            $rejoinedPlayer = Start-Player 'rejoined' 'join' 100
-            Wait-ForLine $rejoinedLog '^BBT_SMOKE Cubex play 4 health ' $rejoinedPlayer
-        }
-        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
-    }
-    elseif ($Scenario -eq 'Pause') {
+    if ($Scenario -eq 'Pause') {
         Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
+    }
+    elseif ($Scenario -eq 'Bagel') {
+        Wait-ForLine $hostLog '^BBT_SMOKE CD Bagel awarded 14 once$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE CD Bagel awarded 14 once$' $guestPlayer
     }
     else {
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
@@ -173,7 +155,7 @@ try {
     Write-Output "PASS $Scenario on $version. Logs and build hashes are in $work"
 }
 finally {
-    foreach ($player in @($rejoinedPlayer, $guestPlayer, $hostPlayer)) {
+    foreach ($player in @($guestPlayer, $hostPlayer)) {
         if ($null -eq $player) { continue }
         if (!$player.HasExited) {
             $player.Kill()

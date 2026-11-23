@@ -23,6 +23,7 @@ CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
     ("Phase", phase), ("Confirmed", false)));
 CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",
     ("Phase", nextPhase), ("Confirmed", true)));
+CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
 
 var cast = Construct("DanmakuBulletCastKey", firstRoom, 3, 70_002u, 41, 1, 70_003u);
 var bolt = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u, (byte)5, 70_005u);
@@ -35,10 +36,13 @@ CheckPacket("shrink report", Construct("DanmakuShrinkReportMessage", shrinkCast,
 var entries = Array.CreateInstance(Find("DanmakuShrinkResultEntry"), 2);
 entries.SetValue(Construct("DanmakuShrinkResultEntry", (1UL << 48) + 100, 0u), 0);
 entries.SetValue(Construct("DanmakuShrinkResultEntry", (1UL << 48) + 200, 77u), 1);
-CheckPacket("ordered shrink results with 64-bit player IDs and zero defaults",
+CheckPacket("ordered shrink results with 64-bit player IDs and an explicit zero report",
     Construct("DanmakuShrinkResultMessage", shrinkCast, entries));
+CheckPacket("CD Bagel host result with a room and saved payout index",
+    Construct("CdBagelGoldMessage", nextRoom, (1UL << 48) + 100, 7, (byte)14, true));
 
-Type Find(string name) => mod.GetType("BBT_STR.Combat." + name, throwOnError: true)!;
+Type Find(string name) => mod.GetType("BBT_STR.Combat." + name)
+    ?? mod.GetType("BBT_STR.Relics." + name, throwOnError: true)!;
 
 void CheckInstalledApi(string adapter, string member)
 {

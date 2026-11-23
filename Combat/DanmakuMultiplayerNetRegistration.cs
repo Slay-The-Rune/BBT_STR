@@ -31,13 +31,14 @@ internal static class DanmakuMultiplayerNetRegistration
         if (DanmakuBulletResolveAction.UsesActionQueue)
             DanmakuBulletResolveAction.EnsureActionHook();
 
+        DanmakuTurnSettlementSync.EnsureNetHandlerRegistered();
         DanmakuSoulPositionSync.EnsureNetHandlerRegistered();
         DanmakuDeathDecisionVoteSync.EnsureNetHandlersRegistered();
         DanmakuTimeStopController.EnsureNetHandlerRegistered();
         DanmakuShrinkFractionSync.EnsureNetHandlerRegistered();
         DanmakuSoulColorOverride.EnsureNetHandlerRegistered();
         DanmakuGreenSoulGameplay.EnsureNetHandlerRegistered();
-        CdBagel.EnsureNetHandlerRegistered();
+        CdBagelPayoutSync.EnsureNetHandlerRegistered();
     }
 
     internal static void ClearHandlerBindings()
@@ -45,12 +46,13 @@ internal static class DanmakuMultiplayerNetRegistration
         DanmakuPhase.CancelCurrentCombat();
         DanmakuNetworkPhase.End();
         DanmakuBulletResolveAction.ClearQueueBinding();
+        DanmakuTurnSettlementSync.ClearNetHandlerBinding();
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();
         DanmakuTimeStopController.ClearNetHandlerBinding();
         DanmakuShrinkFractionSync.ClearNetHandlerBinding();
         DanmakuSoulColorOverride.ClearNetHandlerBinding();
         DanmakuGreenSoulGameplay.ClearNetHandlerBinding();
-        CdBagel.ClearNetHandlerBinding();
+        CdBagelPayoutSync.ClearNetHandlerBinding();
     }
 }

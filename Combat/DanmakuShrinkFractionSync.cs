@@ -1,8 +1,6 @@
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
-using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -37,7 +35,6 @@ internal static class DanmakuShrinkFractionSync
         _netService = service;
         service.RegisterMessageHandler<DanmakuShrinkReportMessage>(OnReport);
         service.RegisterMessageHandler<DanmakuShrinkResultMessage>(OnResult);
-        service.Disconnected += OnDisconnected;
     }
 
     internal static void ClearNetHandlerBinding()
@@ -49,7 +46,6 @@ internal static class DanmakuShrinkFractionSync
         _netService = null;
         service.UnregisterMessageHandler<DanmakuShrinkReportMessage>(OnReport);
         service.UnregisterMessageHandler<DanmakuShrinkResultMessage>(OnResult);
-        service.Disconnected -= OnDisconnected;
     }
 
     internal static Cast? Begin(Creature applier)
@@ -96,19 +92,8 @@ internal static class DanmakuShrinkFractionSync
                 service.SendMessage(new DanmakuShrinkReportMessage(cast.Id, localHundredths));
             }
 
-            Resolution resolution;
-            try
-            {
-                resolution = await cast.Result.Task.WaitAsync(ClientResultLimit, cast.Owner.Token);
-                await resolution.Previous.WaitAsync(ClientResultLimit, cast.Owner.Token);
-            }
-            catch (TimeoutException)
-            {
-                MainFile.Logger.Error($"缩小结算没有在期限内完成，当前施放 {cast.Id}。");
-                if (service.IsConnected && ReferenceEquals(_netService, service))
-                    service.Disconnect(NetError.StateDivergence);
-                throw;
-            }
+            var resolution = await cast.Result.Task.WaitAsync(ClientResultLimit, cast.Owner.Token);
+            await resolution.Previous.WaitAsync(ClientResultLimit, cast.Owner.Token);
             foreach (var entry in resolution.Entries)
             {
                 cast.Owner.Token.ThrowIfCancellationRequested();
@@ -117,50 +102,33 @@ internal static class DanmakuShrinkFractionSync
                     await DanmakuShrinkPowerScaling.ApplyFromNetworkAsync(player, entry.Hundredths, applier);
             }
         }
+        catch (TimeoutException)
+        {
+            MainFile.Logger.Error($"缩小结算没有在期限内完成，当前施放 {cast.Id}。");
+            throw;
+        }
         catch (OperationCanceledException) when (cast.Owner.Token.IsCancellationRequested)
         {
-            // 战斗切换或断线时，结束当前施放的等待。
+            // 战斗结束或跑局清理时，结束当前施放的等待。
         }
     }
 
     private static async Task PublishHostResultAsync(Cast cast, INetGameService host, IReadOnlyList<Creature> targets)
     {
-        var lobby = RunManager.Instance?.RunLobby;
-        cast.Expected = targets.Where(target => !target.IsDead)
+        var expected = targets.Where(target => !target.IsDead)
             .Select(target => target.Player?.NetId)
             .OfType<ulong>()
             .Distinct()
             .Order()
             .ToArray();
-        cast.Lobby = lobby;
+        cast.Expected = expected;
+        cast.CheckReportsReady();
+        await cast.ReportsReady.Task.WaitAsync(HostReportLimit, cast.Owner.Token);
 
-        void OnDeparture(ulong _) => cast.CheckQuorum();
-        if (lobby != null)
-            lobby.RemotePlayerDisconnected += OnDeparture;
-        try
-        {
-            cast.CheckQuorum();
-            try
-            {
-                await cast.ReportsReady.Task.WaitAsync(HostReportLimit, cast.Owner.Token);
-            }
-            catch (TimeoutException)
-            {
-                MainFile.Logger.Warn($"缩小上报超时，缺席玩家按 0 结算，当前施放 {cast.Id}。");
-            }
-
-            cast.Owner.Token.ThrowIfCancellationRequested();
-            var entries = cast.Expected.Select(
-                id => new DanmakuShrinkResultEntry(id, cast.Reports.GetValueOrDefault(id))).ToArray();
-            host.SendMessage(new DanmakuShrinkResultMessage(cast.Id, entries));
-            cast.AcceptResult(entries);
-        }
-        finally
-        {
-            if (lobby != null)
-                lobby.RemotePlayerDisconnected -= OnDeparture;
-            cast.Lobby = null;
-        }
+        cast.Owner.Token.ThrowIfCancellationRequested();
+        var entries = expected.Select(id => new DanmakuShrinkResultEntry(id, cast.Reports[id])).ToArray();
+        host.SendMessage(new DanmakuShrinkResultMessage(cast.Id, entries));
+        cast.AcceptResult(entries);
     }
 
     private static void OnReport(DanmakuShrinkReportMessage message, ulong senderId)
@@ -212,8 +180,6 @@ internal static class DanmakuShrinkFractionSync
 
     private static void OnCombatEnded(CombatRoom _) => CancelCurrentCombat();
 
-    private static void OnDisconnected(NetErrorInfo _) => CancelCurrentCombat();
-
     internal static void CancelCurrentCombat()
     {
         var current = _current;
@@ -253,22 +219,17 @@ internal static class DanmakuShrinkFractionSync
         internal readonly Dictionary<ulong, uint> Reports = [];
         internal readonly TaskCompletionSource ReportsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource<Resolution> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal RunLobby? Lobby;
         internal ulong[]? Expected;
 
         internal void RecordReport(ulong player, uint hundredths)
         {
             if (!Result.Task.IsCompleted && Reports.TryAdd(player, hundredths))
-                CheckQuorum();
+                CheckReportsReady();
         }
 
-        internal void CheckQuorum()
+        internal void CheckReportsReady()
         {
-            if (Expected == null)
-                return;
-
-            var online = Lobby?.PlayerIds.ToHashSet();
-            if (Expected.All(id => Reports.ContainsKey(id) || (online != null && !online.Contains(id))))
+            if (Expected != null && Expected.All(Reports.ContainsKey))
                 ReportsReady.TrySetResult();
         }
 
