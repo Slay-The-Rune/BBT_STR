@@ -33,7 +33,6 @@ internal static class DanmakuVineShamblerChompPattern
 
         var damage = Math.Max(1, damagePerBullet);
         var vineDamage = VineShamblerIntents.GraspingVinesDamage;
-        arena.SetOuterSize(DanmakuArena.ArenaSize);
         var host = new DanmakuVineShamblerChompHost(arena);
         var field = arena.BulletField;
         var simulating = false;

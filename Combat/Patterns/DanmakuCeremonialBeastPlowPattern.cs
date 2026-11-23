@@ -217,15 +217,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, tutorial: false);
 
-    /// <summary>开框前请求 <c>d=0</c> 的小框，摆到玩家右边、屏幕竖直正中。框还没建也能算。</summary>
-    internal static void RequestOpeningBox(Creature beast)
-    {
-        _ = beast;
-        if (TryComputeOpeningOffset(out var offset))
-            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize, layoutOffset: offset, allowTight: true);
-        else
-            DanmakuArenaHost.RequestOuterSize(OpeningOuterSize, allowTight: true);
-    }
+    /// <summary>开框前计算小框配置，不改写全局请求。</summary>
+    internal static DanmakuArenaOpenConfig OpeningConfig() =>
+        DanmakuArenaOpenConfig.Custom(OpeningOuterSize,
+            layoutOffset: TryComputeOpeningOffset(out var offset) ? offset : null, allowTight: true);
 
     internal static void Log(FormattableString message)
     {
@@ -267,7 +262,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         if (DanmakuOrangeSoulGameplay.IsActive)
             return;
 
-        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+        if (!DanmakuPhase.TryTransitionToOrange())
+            return;
         soul.StampActiveSoulColor();
         DanmakuArenaHost.ExpandToOrangeFrame();
         DanmakuOrangeSoulGameplay.PlaceLogicPosition(soul);
@@ -541,18 +537,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         }
 
         /// <summary>
-        /// 小框：开框时没拿到请求（例如别的怪身上 <c>dm 61 0</c>）也在这里补上。
-        /// 红心放到框正中、不让动，等变橙魂。
+        /// 使用阶段选定的共享框，红心放到框正中、不让动，等变橙魂。
         /// </summary>
         private void PrepareOpeningBox()
         {
-            if (!_arena.OuterSize.IsEqualApprox(OpeningOuterSize))
-            {
-                _arena.SetOuterSize(OpeningOuterSize, allowTight: true);
-                if (TryComputeOpeningOffset(out var offset))
-                    _arena.ApplyLayoutOffset(offset);
-            }
-
             _soul.ScriptedMotion = true;
             _ownsScriptedMotion = true;
             _soul.Node.Position = _soul.PlayableBounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
@@ -962,7 +950,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// <summary>闪耀走完那一刻：切橙魂、交出操作、出 Z 提示。心的位置不变。</summary>
         private void BecomeOrange()
         {
-            DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+            if (!DanmakuPhase.TryTransitionToOrange())
+                return;
             _soul.StampActiveSoulColor();
             if (_ownsScriptedMotion)
             {
@@ -1020,7 +1009,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _slow?.Restore();
             _slow = null;
             if (restoreGameplay)
-                DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
+                DanmakuPhase.TryUpdateArenaState(() => DanmakuOrangeSoulGameplay.WorldTimeScale = 1f);
         }
 
         private void TickDim(float dt)
@@ -1074,6 +1063,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         /// </summary>
         private void ExpandToOrangeBox()
         {
+            if (!DanmakuPhase.CanChangeLayout)
+                return;
             _expandFromSize = _arena.OuterSize;
             _expandFromTopLeft = _arena.Node.Position;
             _expandToSize = _arena.ComputeOrangeSoulOuterSize();
@@ -1092,7 +1083,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void TickExpand(float dt)
         {
-            if (_expandTime < 0f || !GodotObject.IsInstanceValid(_arena.Node))
+            if (!DanmakuPhase.CanChangeLayout || _expandTime < 0f || !GodotObject.IsInstanceValid(_arena.Node))
                 return;
 
             _expandTime += dt;

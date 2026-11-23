@@ -37,8 +37,8 @@ internal static class VantomDanmakuMoves
 
     internal static async Task RunInkBlot(Vantom vantom, IReadOnlyList<Creature> targets)
     {
-        DanmakuVantomInkArena.RequestArena(vantom.Creature);
-        await DanmakuPhase.RunAsync(() => InkBlotAsync(vantom, targets));
+        await DanmakuPhase.RunAsync(() => InkBlotAsync(vantom, targets),
+            DanmakuVantomInkArena.OpeningConfig(vantom.Creature));
         await PlayInkBlotChargeUpAsync(vantom);
     }
 

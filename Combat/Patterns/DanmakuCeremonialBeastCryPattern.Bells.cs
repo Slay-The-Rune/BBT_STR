@@ -71,13 +71,16 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     private static readonly Texture2D?[] RightBellFrames = new Texture2D?[BellFrameCount];
 
     /// <summary>
-    /// 开框前调用：打开自由飞行并请求 864×576 的封闭框，再下移。框的尺寸和魂的出生点在出场动画里就要对。
+    /// 构造自由飞行与 864×576 封闭框配置，由阶段在开场统一启用并限制下移距离。
     /// </summary>
-    internal static void PrepareBellOpening()
-    {
-        DanmakuOrangeSoulGameplay.BeginFreeFlight(BellFlightBaseDr);
-        DanmakuArenaHost.RequestOuterSize(BellOuterSize, layoutOffset: new Vector2(0f, BellDownPx));
-    }
+    internal static DanmakuArenaOpenConfig BellOpeningConfig() =>
+        DanmakuArenaOpenConfig.Custom(BellOuterSize, layoutOffset: new Vector2(0f, BellDownPx)) with
+        {
+            SoulColor = DanmakuSoulColor.Orange,
+            ClampVerticalOffset = true,
+            OrangeMode = DanmakuOrangeMode.FreeFlight,
+            OrangeParameter = BellFlightBaseDr
+        };
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         RunBellsAsync(enemy, damagePerBullet > 0 ? damagePerBullet : StarContactDamage);
@@ -198,21 +201,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Open()
         {
-            if (!DanmakuOrangeSoulGameplay.IsActive)
-            {
-                DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
-                _soul.StampActiveSoulColor();
-            }
-
-            // dm 从别的招式借跑时开框前没有预备，这里补成同一个封闭框。
-            if (!DanmakuOrangeSoulGameplay.FreeFlight)
-            {
-                DanmakuOrangeSoulGameplay.BeginFreeFlight(BellFlightBaseDr);
-                DanmakuArenaHost.SetClosedOrangeFrame(BellOuterSize, BellDownPx);
-                _arena.SyncLayoutToViewport();
-                DanmakuOrangeSoulGameplay.PlaceLogicPosition(_soul);
-            }
-
             _soul.ScriptedMotion = false;
             DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             DanmakuOrangeSoulGameplay.CameraSpeedOverrideDr = null;
@@ -277,9 +265,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
 
         internal void Cleanup()
         {
-            if (DanmakuOrangeSoulGameplay.IsActive)
-                DanmakuOrangeSoulGameplay.InterruptCharge();
-            DanmakuOrangeSoulGameplay.WorldTimeScale = 1f;
             if (_root != null && GodotObject.IsInstanceValid(_root))
                 _root.QueueFree();
             _root = null;

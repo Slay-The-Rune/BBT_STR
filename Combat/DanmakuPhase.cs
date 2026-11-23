@@ -13,6 +13,7 @@ internal static class DanmakuPhase
     private const float RecoveryTimeoutSeconds = 3f;
 
     private static readonly AsyncLocal<Phase?> WorkPhase = new();
+    private static readonly AsyncLocal<bool> WorkOwnsLayout = new();
     private static Phase? _current;
 
     private static Phase? Current => _current is { } phase && IsCurrentCombat(phase.Combat) ? phase : null;
@@ -26,6 +27,32 @@ internal static class DanmakuPhase
     internal static CancellationToken WorkCancellation => WorkPhase.Value?.Token ?? default;
     internal static bool CanAccessArena => WorkPhase.Value is not { } phase
         || (!phase.Token.IsCancellationRequested && ReferenceEquals(Current, phase));
+
+    internal static DanmakuArenaOpenConfig? WorkOpenConfig => WorkPhase.Value?.OpenConfig;
+
+    // 必须持有仍有效的阶段；无阶段上下文的回调也不能取得临时魂状态的写权限。
+    internal static bool TryUpdateArenaState(Action update)
+    {
+        if (WorkPhase.Value is not { Closing: false } phase || !ReferenceEquals(Current, phase)
+            || phase.Token.IsCancellationRequested)
+            return false;
+        update();
+        return true;
+    }
+
+    internal static bool CanChangeLayout => WorkOwnsLayout.Value
+        && WorkPhase.Value is { Closing: false } phase && !phase.Token.IsCancellationRequested
+        && ReferenceEquals(Current, phase);
+
+    // 开场教学中的红魂转橙魂由开启者推进，加入者不能重选共享布局。
+    internal static bool TryTransitionToOrange()
+    {
+        if (!CanChangeLayout || WorkPhase.Value is not { } phase)
+            return false;
+        phase.OpenConfig = DanmakuArenaOpenSetup.Orange();
+        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Orange);
+        return true;
+    }
 
     internal static void Register()
     {
@@ -62,7 +89,7 @@ internal static class DanmakuPhase
             EnsureCurrent(phase);
     }
 
-    internal static async Task RunAsync(Func<Task> moveBody)
+    internal static async Task RunAsync(Func<Task> moveBody, DanmakuArenaOpenConfig? arenaOpen = null)
     {
         ThrowIfWorkCancelled();
         var combat = CombatManager.Instance?.DebugOnlyGetState();
@@ -86,13 +113,15 @@ internal static class DanmakuPhase
         if (phase == null)
         {
             CancelCurrentCombat();
-            phase = _current = new Phase(combat);
+            phase = _current = new Phase(combat, arenaOpen ?? DanmakuArenaOpenConfig.Default);
         }
 
         phase.References++;
         phase.RunningMoves++;
         var previous = WorkPhase.Value;
+        var previousOwner = WorkOwnsLayout.Value;
         WorkPhase.Value = phase;
+        WorkOwnsLayout.Value = opens;
         try
         {
             var work = RunMoveAsync(phase, opens, moveBody);
@@ -143,6 +172,7 @@ internal static class DanmakuPhase
             finally
             {
                 WorkPhase.Value = previous;
+                WorkOwnsLayout.Value = previousOwner;
             }
         }
     }
@@ -152,7 +182,9 @@ internal static class DanmakuPhase
         DanmakuDebugOverride.OnDanmakuPhaseEntering();
         if (opens)
         {
-            DanmakuSoulColorOverride.OnDanmakuPhaseEntering();
+            DanmakuSoulColorOverride.OnDanmakuPhaseEntering(phase.OpenConfig.SoulColor);
+            phase.OpenConfig = DanmakuArenaOpenSetup.Capture(phase.OpenConfig);
+            DanmakuArenaOpenSetup.Activate(phase.OpenConfig);
             DanmakuGreenSoulTurn.OnDanmakuPhaseEntering();
             DanmakuNetworkPhase.Begin(phase.Combat);
             await DanmakuCombatPerformance.EnsureFirstDanmakuIntroAsync();
@@ -288,6 +320,15 @@ internal static class DanmakuPhase
 
     private static async Task ReleaseAsync(Phase phase)
     {
+        // 尾弹租约可能从无招式上下文的回调归还，退场动画仍须携带旧阶段身份。
+        var previous = WorkPhase.Value;
+        WorkPhase.Value = phase;
+        try { await ReleaseOwnedAsync(phase); }
+        finally { WorkPhase.Value = previous; }
+    }
+
+    private static async Task ReleaseOwnedAsync(Phase phase)
+    {
         if (--phase.References != 0 || phase.Closing || !ReferenceEquals(Current, phase))
             return;
 
@@ -387,7 +428,7 @@ internal static class DanmakuPhase
 
     private static void ResetSoulGameplay(Phase phase)
     {
-        if (phase.SoulsReset)
+        if (phase.SoulsReset || !ReferenceEquals(_current, phase))
             return;
         phase.SoulsReset = true;
 
@@ -425,10 +466,11 @@ internal static class DanmakuPhase
         }
     }
 
-    internal sealed class Phase(ICombatState combat)
+    internal sealed class Phase(ICombatState combat, DanmakuArenaOpenConfig openConfig)
     {
         private readonly CancellationTokenSource _cancellation = new();
         internal ICombatState Combat { get; } = combat;
+        internal DanmakuArenaOpenConfig OpenConfig { get; set; } = openConfig;
         internal CancellationToken Token => _cancellation.Token;
         internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

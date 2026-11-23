@@ -4,12 +4,10 @@ using System.Threading.Tasks;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
 using BBT_STR.Compatibility;
-using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
-using MegaCrit.Sts2.Core.Nodes;
 
 namespace BBT_STR.Patches;
 
@@ -26,14 +24,14 @@ internal static class ByrdonisDanmakuMoves
     internal static Task RunSwoop(Byrdonis byrdonis, IReadOnlyList<Creature> targets)
     {
         _ = targets;
-        DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Blue);
-        DanmakuCelesteMapPattern.InstantSpawn = true;
-        var viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
-        var scale = DanmakuCelesteSession.PickWorldScale(viewport);
-        DanmakuBlueSoulGameplay.SetWorldScale(scale);
-        DanmakuArenaHost.RequestOuterSize(DanmakuCelesteSession.ComputeOuterSize(scale));
         return DanmakuPhase.RunAsync(() =>
-            DanmakuPatternResolver.RunForMoveAsync(byrdonis, SwoopDanmakuPatternId, SwoopDamage));
+            DanmakuPatternResolver.RunForMoveAsync(byrdonis, SwoopDanmakuPatternId, SwoopDamage),
+            new DanmakuArenaOpenConfig
+            {
+                Layout = DanmakuArenaLayout.Celeste,
+                SoulColor = DanmakuSoulColor.Blue,
+                InstantCeleste = true
+            });
     }
 }
 

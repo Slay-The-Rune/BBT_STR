@@ -12,6 +12,10 @@ internal static class PhaseScenarios
         DanmakuFrameWait.NextFrame = () => frame.Task;
         try
         {
+            await SharedLayoutAsync(manager, check);
+            await CancelledLayoutAsync(manager, check);
+            await DelayedTailCloseLayoutAsync(manager, check);
+            await DebugLayoutSnapshotAsync(manager, check);
             await ParallelOpenAndCloseAsync(manager, check);
             await OpeningFaultAsync(manager, check);
             await CancelledOpenAsync(manager, check);
@@ -26,6 +30,218 @@ internal static class PhaseScenarios
         }
 
         await MoveDeadlineAsync(manager, check);
+    }
+
+    private static async Task SharedLayoutAsync(CombatManager manager, Action<bool, string> check)
+    {
+        manager.StartCombat(new State());
+        var intro = NewGate();
+        var opening = NewGate();
+        var showStarted = NewGate();
+        var move = NewGate();
+        var firstConfig = DanmakuArenaOpenConfig.Custom(new(720, 120), allowThinHeight: true);
+        var secondConfig = DanmakuArenaOpenConfig.Custom(new(864, 576), layoutOffset: new(0, 64))
+            with { SoulColor = DanmakuSoulColor.Orange, OrangeMode = DanmakuOrangeMode.FreeFlight, OrangeParameter = -16 };
+        DanmakuCombatPerformance.OnIntro = () => intro.Task;
+        DanmakuArenaHost.OnShow = () => { showStarted.SetResult(); return opening.Task; };
+        async Task Move()
+        {
+            check(ReferenceEquals(DanmakuPhase.WorkOpenConfig, firstConfig), "并行请求共享首个进入者选定的布局。");
+            await move.Task;
+        }
+        var first = DanmakuPhase.RunAsync(Move, firstConfig);
+        var second = DanmakuPhase.RunAsync(Move, secondConfig);
+        DanmakuCombatPerformance.OnIntro = null;
+        intro.SetResult();
+        await showStarted.Task.WaitAsync(Deadline);
+        check(ReferenceEquals(DanmakuArenaHost.AppliedLayout, firstConfig)
+            && DanmakuArenaHost.Scene.OuterSize == firstConfig.OuterSize
+            && DanmakuArenaHost.Scene.Thin && !DanmakuOrangeSoulGameplay.FreeFlight
+            && DanmakuSoulColorOverride.Active == null, "后到请求不能覆盖正在开启的布局或魂模式。");
+        DanmakuArenaHost.OnShow = null;
+        opening.SetResult();
+        await Task.Yield();
+        var late = DanmakuPhase.RunAsync(async () =>
+        {
+            check(!DanmakuPhase.TryTransitionToOrange(), "加入者不能借框转场替换已选布局。");
+            await Move();
+        }, secondConfig);
+        check(ReferenceEquals(DanmakuArenaHost.AppliedLayout, firstConfig), "晚加入者不能替换已应用的布局。");
+        move.SetResult();
+        await Task.WhenAll(first, second, late).WaitAsync(Deadline);
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuPhase.TryTransitionToOrange()
+                && DanmakuPhase.WorkOpenConfig?.Layout == DanmakuArenaLayout.Orange,
+                "开启者可以推进所属阶段的教学转场，并记录转场后的配置。");
+            DanmakuArenaOpenLayout.Apply(DanmakuArenaHost.Scene, DanmakuPhase.WorkOpenConfig!);
+            check(DanmakuArenaHost.Scene.OrangeFrame && DanmakuOrangeSoulGameplay.IsActive,
+                "教学转场使用阶段选定的橙魂扁框。");
+            return Task.CompletedTask;
+        }, firstConfig);
+        await DanmakuPhase.RunAsync(() =>
+        {
+            CheckDefaultLayout(check, "下一阶段恢复默认布局，不消费残留请求。");
+            return Task.CompletedTask;
+        });
+    }
+
+    private static DanmakuArenaOpenConfig FlightLayout =>
+        DanmakuArenaOpenConfig.Custom(new(864, 576), layoutOffset: new(24, 64)) with
+        { SoulColor = DanmakuSoulColor.Orange, OrangeMode = DanmakuOrangeMode.FreeFlight, OrangeParameter = -16 };
+
+    private static DanmakuArenaOpenConfig DiveLayout =>
+        DanmakuArenaOpenConfig.Custom(new(800, 600), layoutOffset: new(-12, 32)) with
+        { SoulColor = DanmakuSoulColor.Orange, OrangeMode = DanmakuOrangeMode.Dive, OrangeParameter = 60 };
+
+    private static bool IsFlightLayout() => DanmakuArenaHost.Scene.OuterSize == FlightLayout.OuterSize
+        && DanmakuArenaHost.Scene.Offset == FlightLayout.LayoutOffset
+        && !DanmakuArenaHost.Scene.OrangeFrame && DanmakuOrangeSoulGameplay.FreeFlight
+        && !DanmakuOrangeSoulGameplay.Dive && DanmakuOrangeSoulGameplay.Parameter == -16
+        && DanmakuSoulColorOverride.Active == DanmakuSoulColor.Orange;
+
+    private static void CheckDefaultLayout(Action<bool, string> check, string message) =>
+        check(DanmakuArenaHost.Scene.OuterSize == new Godot.Vector2(320, 320)
+            && DanmakuArenaHost.Scene.Offset == Godot.Vector2.Zero && !DanmakuArenaHost.Scene.OrangeFrame
+            && !DanmakuOrangeSoulGameplay.FreeFlight && !DanmakuOrangeSoulGameplay.Dive
+            && DanmakuSoulColorOverride.Active == null, message);
+
+    private static async Task CancelledLayoutAsync(CombatManager manager, Action<bool, string> check)
+    {
+        foreach (var duringOpening in new[] { true, false })
+        {
+            manager.StartCombat(new State());
+            var blocked = NewGate();
+            var lateExit = NewGate();
+            var staleWrite = true;
+            async Task ExitLate()
+            {
+                try { await blocked.Task; }
+                finally
+                {
+                    staleWrite = DanmakuPhase.TryUpdateArenaState(() =>
+                    {
+                        DanmakuArenaOpenLayout.Apply(DanmakuArenaHost.Scene, DiveLayout);
+                        DanmakuArenaOpenSetup.Activate(DiveLayout);
+                    });
+                    lateExit.SetResult();
+                }
+            }
+            DanmakuArenaHost.OnShow = duringOpening ? ExitLate : null;
+            var old = DanmakuPhase.RunAsync(duringOpening ? () => Task.CompletedTask : ExitLate, DiveLayout);
+            check(DanmakuOrangeSoulGameplay.Dive && DanmakuArenaHost.Scene.Offset == DiveLayout.LayoutOffset,
+                "取消前的阶段持有自己的自定义布局和俯冲模式。");
+            DanmakuPhase.CancelCurrentCombat();
+            await old.WaitAsync(Deadline);
+            check(!DanmakuOrangeSoulGameplay.Dive && !DanmakuOrangeSoulGameplay.FreeFlight
+                && DanmakuSoulColorOverride.Active == null, "取消会归还阶段持有的临时魂模式。");
+            DanmakuArenaHost.OnShow = null;
+            var nextMove = NewGate();
+            // 同一战斗取消后立即创建新阶段，复用同一替身场地。
+            var next = DanmakuPhase.RunAsync(() => nextMove.Task, FlightLayout);
+            blocked.SetResult();
+            await lateExit.Task.WaitAsync(Deadline);
+            check(!staleWrite && IsFlightLayout(), duringOpening
+                ? "已取消的开场不能向后继阶段写入尺寸、偏移或魂模式。"
+                : "已取消招式的 finally 不能向后继阶段写入尺寸、偏移或魂模式。");
+            nextMove.SetResult();
+            await next.WaitAsync(Deadline);
+            manager.StartCombat(new State());
+            await DanmakuPhase.RunAsync(() =>
+            {
+                CheckDefaultLayout(check, "下一场战斗恢复默认尺寸、偏移和魂模式。");
+                return Task.CompletedTask;
+            });
+        }
+    }
+
+    private static async Task DelayedTailCloseLayoutAsync(CombatManager manager, Action<bool, string> check)
+    {
+        manager.StartCombat(new State());
+        DanmakuPhase.ArenaLease? lease = null;
+        await DanmakuPhase.RunAsync(() =>
+        {
+            lease = DanmakuPhase.TryRetainArena();
+            return Task.CompletedTask;
+        }, DiveLayout);
+        var close = NewGate();
+        var exited = NewGate();
+        var staleAccess = true;
+        DanmakuArenaHost.OnHide = async () =>
+        {
+            await close.Task;
+            staleAccess = DanmakuPhase.CanAccessArena;
+            if (staleAccess)
+            {
+                DanmakuArenaOpenLayout.Apply(DanmakuArenaHost.Scene, DiveLayout);
+                DanmakuArenaOpenSetup.Activate(DiveLayout);
+            }
+            exited.SetResult();
+        };
+        var oldClose = lease!.ReleaseAsync();
+        DanmakuPhase.CancelCurrentCombat();
+        await oldClose.WaitAsync(Deadline);
+        DanmakuArenaHost.OnHide = null;
+        var hold = NewGate();
+        var next = DanmakuPhase.RunAsync(() => hold.Task, FlightLayout);
+        close.SetResult();
+        await exited.Task.WaitAsync(Deadline);
+        await lease.ReleaseAsync();
+        check(!staleAccess && IsFlightLayout(), "延迟的尾弹退场保留旧阶段身份，不能改写后继阶段。");
+        hold.SetResult();
+        await next.WaitAsync(Deadline);
+    }
+
+    private static async Task DebugLayoutSnapshotAsync(CombatManager manager, Action<bool, string> check)
+    {
+        manager.StartCombat(new State());
+        DanmakuDebugOverride.Pending = (62, 1);
+        var hold = NewGate();
+        var first = DanmakuPhase.RunAsync(() => hold.Task);
+        check(DanmakuOrangeSoulGameplay.FreeFlight && DanmakuArenaHost.Scene.Offset == new Godot.Vector2(0, 64),
+            "借用的敲钟招式在开框前确定闭合框配置。");
+        DanmakuDebugOverride.Pending = (64, 0);
+        var second = DanmakuPhase.RunAsync(() => hold.Task);
+        check(DanmakuOrangeSoulGameplay.FreeFlight && !DanmakuOrangeSoulGameplay.Dive
+            && DanmakuArenaHost.Scene.Offset == new Godot.Vector2(0, 64),
+            "并行调试覆盖不能替换开启者已经捕获的配置。");
+        hold.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(Deadline);
+        await DanmakuPhase.RunAsync(() =>
+        {
+            CheckDefaultLayout(check, "已消费的并行覆盖不会给下一阶段遗留布局或魂模式。");
+            return Task.CompletedTask;
+        });
+        DanmakuDebugOverride.Pending = (64, 0);
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuOrangeSoulGameplay.Dive && !DanmakuOrangeSoulGameplay.FreeFlight
+                && DanmakuArenaHost.Scene.OuterSize == new Godot.Vector2(864, 576),
+                "借用的碾碎招式以阶段持有的俯冲模式和闭合框尺寸入场。");
+            return Task.CompletedTask;
+        });
+        DanmakuDebugOverride.Pending = (28, 1);
+        DanmakuSoulColorOverride.Active = DanmakuSoulColor.Green;
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuSoulColorOverride.Active == DanmakuSoulColor.Green,
+                "既有调试强制魂色优先于调用方默认魂色。");
+            return Task.CompletedTask;
+        }, new() { Layout = DanmakuArenaLayout.Celeste, SoulColor = DanmakuSoulColor.Blue });
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuArenaHost.Scene.OrangeFrame && !DanmakuOrangeSoulGameplay.Dive,
+                "滚屏橙魂阶段使用选定的扁框。");
+            return Task.CompletedTask;
+        }, new() { SoulColor = DanmakuSoulColor.Orange });
+        var clamped = DanmakuArenaOpenConfig.Custom(new(864, 576), layoutOffset: new(0, 500))
+            with { ClampVerticalOffset = true };
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuArenaHost.Scene.Offset.Y == 100,
+                "选定的闭合框偏移沿用场地已有的竖直限幅。");
+            return Task.CompletedTask;
+        }, clamped);
     }
 
     private static async Task ParallelOpenAndCloseAsync(CombatManager manager, Action<bool, string> check)
@@ -164,7 +380,7 @@ internal static class PhaseScenarios
         {
             staleLease = DanmakuPhase.TryRetainArena();
             return Task.CompletedTask;
-        });
+        }, DiveLayout);
         check(staleLease is { IsCurrent: true } && DanmakuPhase.IsActive, "tail lease keeps the old arena active");
 
         var current = new State();
@@ -174,11 +390,11 @@ internal static class PhaseScenarios
         {
             currentLease = DanmakuPhase.TryRetainArena();
             return Task.CompletedTask;
-        });
+        }, FlightLayout);
         var hides = DanmakuArenaHost.HideCount;
         await staleLease!.ReleaseAsync();
         await staleLease.ReleaseAsync();
-        check(currentLease is { IsCurrent: true } && DanmakuArenaHost.HideCount == hides,
+        check(currentLease is { IsCurrent: true } && DanmakuArenaHost.HideCount == hides && IsFlightLayout(),
             "releasing a stale lease twice leaves the new stage intact");
         await currentLease!.ReleaseAsync();
         await currentLease.ReleaseAsync();
