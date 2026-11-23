@@ -75,7 +75,7 @@ public partial class MainFile : Node
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 
-        if (EnemyTurnApi.Current == null)
+        if (!DanmakuParallelEnemyTurnPatch.Supported)
             Logger.Warn("原版敌人回合接口不受支持，已保留原版回合流程。");
         if (PauseMenuApi.SaveAndQuit == null || PauseMenuApi.CloseToMenu == null)
             Logger.Warn("原版暂停退出接口不完整，依赖缺失接口的模组补丁已停用。");

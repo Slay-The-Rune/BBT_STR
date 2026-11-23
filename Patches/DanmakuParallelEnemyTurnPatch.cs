@@ -1,72 +1,98 @@
 using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Reflection.Emit;
 using BBT_STR.Combat;
 using BBT_STR.Compatibility;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Patches;
 
-/// <summary>
-/// 弹幕战在清框后校验敌人回合，支持多名弹幕怪同框行动。
-/// </summary>
+/// <summary>只替换原版状态机的敌人快照、出招和校验收尾三个位置。</summary>
 [HarmonyPatch]
 internal static class DanmakuParallelEnemyTurnPatch
 {
-    private static bool Prepare() => EnemyTurnApi.Current != null;
-    private static MethodBase TargetMethod() => EnemyTurnApi.Current!.Execute;
+    private static readonly MethodInfo Snapshot = AccessTools.Method(typeof(Enumerable), nameof(Enumerable.ToList),
+        generics: [typeof(Creature)]);
+    private static readonly MethodInfo TakeTurn = AccessTools.Method(typeof(Creature), nameof(Creature.TakeTurn), []);
+    private static readonly MethodInfo RunManagerGetter = AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.Instance));
+    private static readonly MethodInfo TrackerGetter = AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.ChecksumTracker));
+    private static readonly MethodInfo Checksum = AccessTools.Method(typeof(ChecksumTracker), nameof(ChecksumTracker.GenerateChecksum),
+        [typeof(string), typeof(GameAction)]);
 
-    [HarmonyPrefix]
-    private static bool Prefix(CombatManager __instance, object[] __args, ref Task __result)
+    internal static bool Supported { get; } = EnemyTurnApi.Current is { } api
+        && FindSites(PatchProcessor.GetOriginalInstructions(api.MoveNext), api) != null;
+
+    private static bool Prepare() => Supported;
+    private static MethodBase TargetMethod() => EnemyTurnApi.Current!.MoveNext;
+
+    private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
-        if (!DanmakuCombatGate.IsDanmakuCombat(__instance.DebugOnlyGetState()))
-            return true;
-
+        var code = instructions.ToList();
         var api = EnemyTurnApi.Current!;
-        __result = DanmakuParallelEnemyTurn.ExecuteAsync(__instance, api.GetTurnState(__args), api.GetAction(__args));
-        return false;
-    }
-}
-
-/// <summary>
-/// 黏液弹可以先把招式交回去，框留到弹自己消失。
-/// 切回玩家回合、发下一手牌之前，先等这场框、弹和灵魂离场。
-/// </summary>
-[HarmonyPatch]
-internal static class DanmakuArenaClearsBeforePlayerTurnPatch
-{
-    private static int _reentry;
-    private static bool Prepare() => EnemyTurnApi.Current != null;
-    private static MethodBase TargetMethod() => EnemyTurnApi.Current!.End;
-
-    [HarmonyPrefix]
-    private static bool Prefix(CombatManager __instance, object[] __args, ref Task __result)
-    {
-        if (Volatile.Read(ref _reentry) > 0
-            || (DanmakuPhase.IsSettled && !DanmakuBulletNetworkState.HasPending(__instance.DebugOnlyGetState())))
-            return true;
-
-        __result = RunAsync(__instance, __args);
-        return false;
-    }
-
-    private static async Task RunAsync(CombatManager instance, object[] args)
-    {
-        var combat = instance.DebugOnlyGetState();
-        if (!await DanmakuPhase.WaitUntilClearAsync(combat) || !DanmakuPhase.IsCurrentCombat(combat))
-            return;
-
-        Task task;
-        Interlocked.Increment(ref _reentry);
-        try
+        if (FindSites(code, api) is not { } sites)
         {
-            task = (Task)EnemyTurnApi.Current!.End.Invoke(instance, args)!;
+            MainFile.Logger.Warn("敌人回合的补丁位置已变化，已保留原版流程。");
+            return code;
         }
-        finally
+
+        // 保留原版 EndEnemyTurn 的 await 槽，把校验移入同一个异步收尾。
+        for (var index = sites.ChecksumStart; index < sites.ChecksumStart + 6; index++)
         {
-            Interlocked.Decrement(ref _reentry);
+            code[index].opcode = OpCodes.Nop;
+            code[index].operand = null;
         }
-        await task;
+        ReplaceCall(code[sites.End], nameof(DanmakuParallelEnemyTurn.FinishAsync));
+
+        AddTurnArgument(code, sites.TakeTurn, api.Turn, nameof(DanmakuParallelEnemyTurn.TakeTurnAsync));
+        AddTurnArgument(code, sites.Snapshot, api.Turn, nameof(DanmakuParallelEnemyTurn.Snapshot));
+        return code;
     }
+
+    private static TurnSites? FindSites(List<CodeInstruction> code, EnemyTurnApi api)
+    {
+        var snapshot = FindUniqueCall(code, Snapshot);
+        var move = FindUniqueCall(code, TakeTurn);
+        var checksum = FindUniqueCall(code, Checksum);
+        var end = FindUniqueCall(code, api.End);
+        if (snapshot < 0 || move <= snapshot || checksum < 4 || checksum - 4 <= move
+            || end != checksum + 5 || end + 1 >= code.Count || code[end + 1].operand is not MethodInfo awaiter
+            || awaiter.DeclaringType != typeof(Task) || awaiter.Name != nameof(Task.GetAwaiter)
+            || !code[checksum - 4].Calls(RunManagerGetter) || !code[checksum - 3].Calls(TrackerGetter)
+            || !Equals(code[checksum - 2].operand, DanmakuParallelEnemyTurn.ChecksumContext)
+            || code[checksum - 1].opcode != OpCodes.Ldnull || code[checksum + 1].opcode != OpCodes.Pop
+            || code[end - 2].opcode != OpCodes.Ldarg_0 || !Equals(code[end - 1].operand, api.Turn)
+            || code.Skip(checksum - 3).Take(5).Any(instruction => instruction.labels.Count != 0 || instruction.blocks.Count != 0))
+            return null;
+
+        return new(snapshot, move, checksum - 4, end);
+    }
+
+    private static int FindUniqueCall(List<CodeInstruction> code, MethodInfo method)
+    {
+        var index = code.FindIndex(instruction => instruction.Calls(method));
+        return index >= 0 && code.FindLastIndex(instruction => instruction.Calls(method)) == index ? index : -1;
+    }
+
+    private static void AddTurnArgument(List<CodeInstruction> code, int index, FieldInfo turn, string name)
+    {
+        var call = code[index];
+        var load = new CodeInstruction(OpCodes.Ldarg_0);
+        load.labels.AddRange(call.labels);
+        load.blocks.AddRange(call.blocks);
+        call.labels.Clear();
+        call.blocks.Clear();
+        ReplaceCall(call, name);
+        code.InsertRange(index, [load, new CodeInstruction(OpCodes.Ldfld, turn)]);
+    }
+
+    private static void ReplaceCall(CodeInstruction call, string name)
+    {
+        call.opcode = OpCodes.Call;
+        call.operand = AccessTools.Method(typeof(DanmakuParallelEnemyTurn), name);
+    }
+
+    private sealed record TurnSites(int Snapshot, int TakeTurn, int ChecksumStart, int End);
 }

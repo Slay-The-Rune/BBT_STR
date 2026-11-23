@@ -220,6 +220,8 @@ public static class LiveCombatProbe
     private static void CompleteEncounter(Encounter encounter, ICombatState state)
     {
         Check(_phases > 0, $"{encounter.Name} did not open a danmaku phase");
+        if (encounter.Name == "Slimes")
+            Check(_phases == _endedRound - 1, "Slimes did not share one danmaku phase per enemy turn");
         Check(!encounter.CheckReplicas || _sawReplicas, $"{encounter.Name} did not spawn network replicas");
         var frames = FrameTimes.Order().ToArray();
         var p95 = frames[(int)Math.Ceiling(frames.Length * 0.95) - 1];

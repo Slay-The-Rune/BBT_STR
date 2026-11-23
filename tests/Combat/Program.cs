@@ -141,24 +141,32 @@ RunManager.Instance = new RunManager(new FakeNetwork(NetGameType.Singleplayer, 1
 otherEnemy.Turn = () => { actions.Add("vanilla"); return Task.CompletedTask; };
 caster.Turn = () => { actions.Add("danmaku"); DanmakuArenaHost.IsVisible = true; return Task.CompletedTask; };
 state.Enemies.Clear();
+state.Enemies.Add(otherEnemy);
+await manager.RunEnemyTurnAsync();
+Check(actions.SequenceEqual(["vanilla"]) && manager.EndedTurns > 0,
+    "regular enemy moves use the native turn without waiting for danmaku");
+actions.Clear();
+state.Enemies.Clear();
 state.Enemies.AddRange([otherEnemy, caster]);
 DanmakuFrameWait.OnFrame = () => { actions.Add("clear"); DanmakuArenaHost.Hide(); };
 RunManager.Instance!.ChecksumTracker.OnChecksum = () => actions.Add("checksum");
 var priorTurns = manager.EndedTurns;
-await DanmakuParallelEnemyTurn.ExecuteAsync(manager, new CombatTurnState(default), null);
-Check(actions.SequenceEqual(["vanilla", "danmaku", "clear", "checksum"]) && manager.EndedTurns == priorTurns + 1,
-    "single danmaku enemy preserves native order and checksums after cleanup");
+await manager.RunEnemyTurnAsync(action: () => { actions.Add("callback"); return Task.CompletedTask; });
+Check(actions.SequenceEqual(["callback", "vanilla", "danmaku", "clear", "checksum"]) && manager.EndedTurns == priorTurns + 1,
+    "single danmaku enemy preserves callback and native order and checksums after cleanup");
 
 actions.Clear();
 state.Enemies.Add(caster2);
-caster2.Turn = () => { actions.Add("danmaku-2"); return Task.CompletedTask; };
-await DanmakuParallelEnemyTurn.ExecuteAsync(manager, new CombatTurnState(default), null);
+var firstMove = new TaskCompletionSource();
+caster.Turn = () => { actions.Add("danmaku"); DanmakuArenaHost.IsVisible = true; return firstMove.Task; };
+caster2.Turn = () => { actions.Add("danmaku-2"); firstMove.TrySetResult(); return Task.CompletedTask; };
+await manager.RunEnemyTurnAsync().WaitAsync(TimeSpan.FromSeconds(2));
 Check(actions.SequenceEqual(["danmaku", "danmaku-2", "vanilla", "clear", "checksum"]) && manager.EndedTurns == priorTurns + 2,
     "parallel enemies also checksum after cleanup");
 
 actions.Clear();
 DanmakuFrameWait.OnFrame = manager.EndCombat;
-await DanmakuParallelEnemyTurn.ExecuteAsync(manager, new CombatTurnState(default), null);
+await manager.RunEnemyTurnAsync();
 Check(!actions.Contains("checksum") && manager.EndedTurns == priorTurns + 2, "cancelled cleanup performs neither checksum nor turn transition");
 
 manager.IsInProgress = true;
@@ -184,7 +192,7 @@ PhaseTestContext.Run(async () =>
     state.Enemies.Add(caster);
     var report = new DanmakuTurnSettlementMessage(room, state.RoundNumber, Released: false);
     var endCount = manager.EndedTurns;
-    var finishing = DanmakuParallelEnemyTurn.ExecuteAsync(manager, new CombatTurnState(default), null);
+    var finishing = manager.RunEnemyTurnAsync();
 
     turnHost.Receive(report with { Round = report.Round - 1 }, 30);
     turnHost.Receive(report, 20);
@@ -234,32 +242,32 @@ PhaseTestContext.Run(() => PhaseScenarios.RunAsync(manager, Check));
 
 using (var turnCancellation = new CancellationTokenSource())
 {
-    var turn = new CombatTurnState(turnCancellation.Token);
-    Func<Task> action = () => Task.CompletedTask;
     var api = EnemyTurnApi.Current!;
-    var nativeArgs = new object[] { turn, action };
-    Check(ReferenceEquals(api.GetTurnState(nativeArgs), turn) && ReferenceEquals(api.GetAction(nativeArgs), action)
-        && api.GetCancellation(manager, turn) == turnCancellation.Token,
-        "current private API preserves the original turn and callback");
-
-    var legacyManager = new LegacyCombat();
-    var legacy = EnemyTurnApi.Bind(typeof(LegacyCombat))!;
-    await legacy.EndTurnAsync(legacyManager, null);
-    Check(legacy.GetCancellation(legacyManager, null) == legacyManager.RootToken
-        && legacyManager.EndedWith == legacyManager.RootToken,
-        "legacy end signature keeps its token despite unrelated overloads");
-    var noArgumentManager = new LegacyNoArgCombat();
-    var noArgument = EnemyTurnApi.Bind(typeof(LegacyNoArgCombat))!;
-    await noArgument.EndTurnAsync(noArgumentManager, null);
-    Check(noArgumentManager.Ended && noArgument.GetCancellation(noArgumentManager, null) == noArgumentManager.RootToken,
-        "legacy no-argument end still observes the combat cancellation token");
+    manager.StartCombat(state);
+    var turn = new CombatTurnState(state, turnCancellation.Token);
+    Check(ReferenceEquals(api.GetCombat(turn), state) && api.GetCancellation(turn) == turnCancellation.Token
+        && api.MoveNext.DeclaringType == api.Turn.DeclaringType,
+        "private API binds the originating combat and its cancellation token");
     Check(EnemyTurnApi.Bind(typeof(UnsupportedCombat)) == null, "unsupported private signatures are rejected at binding");
 
-    turnCancellation.Cancel();
     var ended = manager.EndedTurns;
-    manager.StartCombat(new State());
-    await DanmakuParallelEnemyTurn.ExecuteAsync(manager, turn, () => throw new Exception("stale callback ran"));
-    Check(manager.EndedTurns == ended, "a cancelled original turn cannot invoke the callback or end the next turn");
+    var checksums = RunManager.Instance!.ChecksumTracker.Count;
+    try
+    {
+        await manager.RunEnemyTurnAsync(turnCancellation.Token, () =>
+        {
+            turnCancellation.Cancel();
+            manager.StartCombat(new State());
+            return Task.CompletedTask;
+        });
+        throw new Exception("expected vanilla cancellation after the callback");
+    }
+    catch (OperationCanceledException) when (turnCancellation.IsCancellationRequested)
+    {
+        await DanmakuParallelEnemyTurn.FinishAsync(manager, turn);
+        Check(manager.EndedTurns == ended && RunManager.Instance.ChecksumTracker.Count == checksums,
+            "the cancelled callback and stale finish cannot checksum or advance the next combat");
+    }
 }
 
 PhaseTestContext.Run(async () =>
@@ -311,38 +319,6 @@ PhaseTestContext.Run(async () =>
 });
 
 Console.WriteLine($"Combat regression passed {assertions} assertions.");
-
-internal sealed class LegacyCombat
-{
-    private readonly CancellationTokenSource _cancellation = new();
-    internal CancellationToken RootToken => _cancellation.Token;
-    private CancellationToken CombatCt => RootToken;
-    internal CancellationToken EndedWith { get; private set; }
-
-    private Task ExecuteEnemyTurn(Func<Task>? action) => action?.Invoke() ?? Task.CompletedTask;
-    private Task ExecuteEnemyTurn(string other) => Task.CompletedTask;
-    private Task EndEnemyTurn(string other) => Task.CompletedTask;
-    private Task EndEnemyTurn(CancellationToken cancellation)
-    {
-        EndedWith = cancellation;
-        return Task.CompletedTask;
-    }
-}
-
-internal sealed class LegacyNoArgCombat
-{
-    private readonly CancellationTokenSource _cancellation = new();
-    internal CancellationToken RootToken => _cancellation.Token;
-    internal bool Ended { get; private set; }
-    private CancellationToken CombatCt => RootToken;
-    private Task ExecuteEnemyTurn() => Task.CompletedTask;
-
-    private Task EndEnemyTurn()
-    {
-        Ended = true;
-        return Task.CompletedTask;
-    }
-}
 
 internal sealed class UnsupportedCombat
 {
