@@ -20,6 +20,8 @@ powershell -NoProfile -File ./tests/run.ps1
 powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -Sts2ExpectedVersion 0.113.1
 ```
 
+原版升级时，用实际安装版本运行上述检查，验证敌人回合状态机的敌人快照、出招和校验收尾位置，再跑双端 `Combat`。三个位置必须全部匹配才启用补丁。纯逻辑回归覆盖回调顺序、并行出招和战斗取消，双端回归核对原版校验及发牌。
+
 ## Windows 游戏双端回归
 
 联机回归以全员在线为前提，按[联机审查规则](../docs/code-review.md)选择用例。
@@ -30,7 +32,7 @@ powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -St
 pwsh -NoProfile -File ./tests/run-live.ps1 -Sts2Path '<游戏安装目录>' -ModPck '<BBT_STR.pck>' -RitsuLibPath '<STS2-RitsuLib 安装目录>' -WorkDirectory '<新的输出目录>'
 ~~~
 
-- 默认 `Combat` 场景覆盖方柱构装体、史莱姆、红宝石劫掠者、缩小甲虫、飞蝇菌子和全灭投票。两端在同一份游戏副本上运行，用各自独立的测试存档。脚本比较每轮玩家血量和原版校验值。
+- 默认 `Combat` 场景覆盖方柱构装体、史莱姆、红宝石劫掠者、缩小甲虫、飞蝇菌子和全灭投票。两端在同一份游戏副本上运行，用各自独立的测试存档。史莱姆每个敌人回合须共用一次开框，脚本比较双端每轮玩家血量和原版校验值。
 - `-Scenario Beast -Windowed` 运行仪式兽战斗并记录弹幕阶段的帧时间。默认无窗口模式也会检查 Godot 节点的雾材质、父节点和绘制层级恢复。
 - `-Scenario Pause` 从主机的原版暂停菜单保存并退出，验证返回主菜单。
 - `-Scenario Bagel` 让主客机设置不同的全局音量，两次调用同一场战斗的 CD 百吉饼战后钩子，核对两端只发一次金币。

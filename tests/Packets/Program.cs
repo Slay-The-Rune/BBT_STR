@@ -6,6 +6,10 @@ using MegaCrit.Sts2.Core.Runs;
 
 var mod = typeof(MainFile).Assembly;
 CheckInstalledApi("EnemyTurnApi", "Current");
+if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: true)!
+        .GetProperty("Supported", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null) is not true)
+    throw new InvalidOperationException("The installed game has no supported enemy-turn patch sites.");
+Console.WriteLine("PASS installed game enemy-turn state machine");
 CheckInstalledApi("PauseMenuApi", "SaveAndQuit");
 CheckInstalledApi("PauseMenuApi", "CloseToMenu");
 var firstRoom = new RunLocation(1, new MapCoord(3, 7), 2);

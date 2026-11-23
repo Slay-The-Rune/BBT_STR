@@ -20,7 +20,7 @@ namespace MegaCrit.Sts2.Core.Combat {
         public List<Player> Players { get; } = [];
         public bool ContainsCreature(Creature creature) => Enemies.Contains(creature);
     }
-    public sealed record CombatTurnState(CancellationToken Ct);
+    public sealed record CombatTurnState(ICombatState State, CancellationToken Ct);
     public sealed class CombatManager {
         public static CombatManager Instance { get; } = new();
         public ICombatState? State { get; set; }
@@ -32,8 +32,27 @@ namespace MegaCrit.Sts2.Core.Combat {
         public ICombatState? DebugOnlyGetState() => State;
         public Task WaitForUnpause() => Task.CompletedTask;
         public Task CheckWinCondition() { CheckWin?.Invoke(); return Task.CompletedTask; }
-        private Task ExecuteEnemyTurn(CombatTurnState turnState, Func<Task>? action) =>
-            action?.Invoke() ?? Task.CompletedTask;
+        public Task RunEnemyTurnAsync(CancellationToken cancellation = default, Func<Task>? action = null) =>
+            ExecuteEnemyTurn(new(State!, cancellation), action);
+        private async Task ExecuteEnemyTurn(CombatTurnState turnState, Func<Task>? action)
+        {
+            turnState.Ct.ThrowIfCancellationRequested();
+            if (action != null)
+                await action();
+            turnState.Ct.ThrowIfCancellationRequested();
+            foreach (var enemy in BBT_STR.Combat.DanmakuParallelEnemyTurn.Snapshot(turnState.State.Enemies, turnState))
+            {
+                if (!turnState.State.ContainsCreature(enemy))
+                    continue;
+                await BBT_STR.Combat.DanmakuParallelEnemyTurn.TakeTurnAsync(enemy, turnState);
+                turnState.Ct.ThrowIfCancellationRequested();
+                await WaitForUnpause();
+                await CheckWinCondition();
+                if (!IsInProgress || !ReferenceEquals(turnState.State, State))
+                    return;
+            }
+            await BBT_STR.Combat.DanmakuParallelEnemyTurn.FinishAsync(this, turnState);
+        }
         private Task EndEnemyTurn(CombatTurnState turnState) { EndedTurns++; return Task.CompletedTask; }
         public void StartCombat(ICombatState state)
         {
@@ -156,6 +175,10 @@ namespace BBT_STR.Relics {
 }
 namespace BBT_STR.Monsters { internal static class DanmakuMonsterKinds { internal static bool IsDanmakuMonster(object? model) => model != null; } }
 namespace BBT_STR.Combat {
+    internal static class DanmakuCombatGate {
+        internal static bool IsDanmakuCombat(ICombatState combat) =>
+            combat.Enemies.Any(enemy => enemy.IsAlive && Monsters.DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster));
+    }
     internal static class DanmakuShrinkApplyNetAction { internal const int HundredthsBits = 7; }
     internal static class DanmakuBulletResolveAction { internal static bool UsesActionQueue => true; }
     internal static class DanmakuShrinkPowerScaling {
