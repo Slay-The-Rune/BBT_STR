@@ -144,8 +144,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             ReleaseCryPhantoms();
             for (var i = 0; i < CryPhantomCount; i++)
             {
-                var spawned = _real.SpawnPhantom(Vector2.Zero);
-                if (spawned == null || !spawned.IsValid)
+                var spawned = _session.OwnClone(_real.SpawnPhantom(Vector2.Zero));
+                if (spawned == null)
                     return false;
 
                 spawned.Lift(DanmakuCeremonialBeastCryPattern.BeastDrawZ);
@@ -398,8 +398,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             _cryStruck = true;
             var damage = CryDamage();
-            _hits.Add(DanmakuBulletResolveAction.ResolveContactAsync(
-                _player, _enemy, damage, "beast.cry-clones.contact", (uint)_cryCharges));
+            _session.QueueContact(_player, damage, "beast.cry-clones.contact", (uint)_cryCharges);
             Log($"cry touch phantom={CryIndex(_motion)} damage={damage} t={_time:0.00}");
         }
 
@@ -423,8 +422,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_cryStarsSent || !_real.IsValid)
                 return;
 
-            var field = _arena.BulletField;
-            if (!IsFieldActive(field))
+            if (!_session.IsCurrentSimulation)
                 return;
 
             var locals = new Vector2[CryStarsPerExit];
@@ -441,7 +439,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     serial,
                     PixelScale,
                     damage);
-                if (field.SpawnAt(bullet, _enemy, "beast.cry-clones.star", (uint)serial) != null)
+                if (_session.SpawnStar(bullet, "beast.cry-clones.star", (uint)serial))
                     spawned++;
             }
 
@@ -497,11 +495,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_cryLastStarAt < 0f)
                 return true;
 
-            var field = _arena.BulletField;
-            if (!IsFieldActive(field))
-                return true;
-
-            if (!field.AnyUnconsumed(bullet => bullet.TypeId == DanmakuCeremonialBeastDeathStarBullet.TypeId))
+            if (!_session.HasStars)
                 return true;
 
             return _time + 0.0001f >= _cryLastStarAt + CryStarHoldSec;
@@ -608,12 +602,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void ReleaseCryPhantoms()
         {
             foreach (var phantom in _cry)
-            {
-                phantom.SetSpineTimeScale(1f);
-                phantom.SetTelegraphFlash(0f);
-                phantom.SetFogAlpha(0f);
-                phantom.Restore();
-            }
+                _session.ReleaseClone(phantom);
 
             _cry.Clear();
             _crySep.Clear();
