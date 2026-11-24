@@ -32,6 +32,7 @@ internal static class StrAchievementLoc
         {
             LocString.SubscribeToLocaleChange(TryMergeIntoVanillaAchievements);
             _localeHooked = true;
+            TryMergeIntoVanillaAchievements();
         }
         catch (Exception ex)
         {
@@ -82,7 +83,10 @@ internal static class StrAchievementLoc
         {
             try
             {
-                var raw = new LocString(table, key).GetRawText();
+                var locTable = LocManager.Instance?.GetTable(table);
+                if (locTable?.HasEntry(key) != true)
+                    continue;
+                var raw = locTable.GetRawText(key);
                 if (!string.IsNullOrWhiteSpace(raw) && !string.Equals(raw, key, StringComparison.Ordinal))
                 {
                     text = raw;

@@ -65,14 +65,12 @@ internal static class VineShamblerSwipeMovePatch
             return true;
 
         _ = targets;
-        DanmakuArenaHost.RequestOuterSize(
-            DanmakuMawlerCorridor.ComputeOuterSize(),
-            allowThinHeight: true);
         __result = DanmakuPhase.RunAsync(() =>
             DanmakuPatternResolver.RunForMoveAsync(
                 __instance,
                 DanmakuVineShamblerSwipePattern.PatternId,
-                VineShamblerIntents.SwipeDamage));
+                VineShamblerIntents.SwipeDamage),
+            DanmakuArenaOpenConfig.Custom(DanmakuMawlerCorridor.ComputeOuterSize(), allowThinHeight: true));
         return false;
     }
 }

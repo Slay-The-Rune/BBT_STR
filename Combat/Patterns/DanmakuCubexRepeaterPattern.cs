@@ -118,7 +118,8 @@ internal static class DanmakuCubexRepeaterPattern
                     mover!,
                     laserBone!,
                     sweepDown,
-                    damagePerBullet);
+                    damagePerBullet,
+                    (uint)round);
             }
         }
         finally
@@ -263,8 +264,10 @@ internal static class DanmakuCubexRepeaterPattern
         Node2D visuals,
         Node2D laserBone,
         bool sweepDown,
-        int damagePerBullet)
+        int damagePerBullet,
+        uint round)
     {
+        using var laserLayer = new DanmakuCubexLaserBullet.ForegroundLayer(laserBone);
         DanmakuCubexLaserBullet.FlattenLaser(laserBone, pinTargetingBone: false);
         await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
         await WaitSeconds(LaserExtendWaitSeconds, field, enemy);
@@ -273,10 +276,10 @@ internal static class DanmakuCubexRepeaterPattern
         if (!IsFieldActive(field) || enemy.Creature.IsDead || !HasVisuals(visuals, laserBone))
             return;
 
-        var bullet = field.Spawn(DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet), enemy);
-
+        var bullet = DanmakuCubexLaserBullet.Create(bounds, laserBone, damagePerBullet);
         try
         {
+            field.SpawnAt(bullet, enemy, "cubex.repeater.beam", round);
             var restX = TryGetLaserFieldX(laserBone) ?? (bounds.End.X + RightOutsideMarginFieldPx);
             var targetY = sweepDown ? bounds.End.Y : bounds.Position.Y;
             var fieldY = TryGetLaserFieldY(laserBone) ?? targetY;
@@ -304,11 +307,8 @@ internal static class DanmakuCubexRepeaterPattern
         }
         finally
         {
-            if (bullet != null)
-            {
-                DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
-                bullet.Consumed = true;
-            }
+            DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
+            bullet.Consumed = true;
 
             if (!enemy.Creature.IsDead)
                 await CreatureCmd.TriggerAnim(enemy.Creature, "AttackEnd", 0.15f);

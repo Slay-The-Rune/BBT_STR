@@ -62,6 +62,27 @@ internal static class DanmakuVineShamblerChompConstants
     /// <summary>心形中心再往嘴的方向探这一点也算被啃到，贴着缺口站不算躲开。</summary>
     internal const float MouthEatBiasPx = 16f;
 
+    /// <summary>
+    /// 灵魂被啃进嘴里之后，大啃停在中段的时间。
+    /// 下一口的预警、啃击和挥击都等这段结束再开始，整段节奏后移，不会叠在消化上。
+    /// </summary>
+    internal const float DigestSeconds = 0.9f;
+
+    /// <summary>消化时停在 <c>attack_chomp</c> 时长的这个比例。0.5 是片段正中。</summary>
+    internal const float DigestMidFraction = 0.5f;
+
+    /// <summary>中段来回蹭的半宽，占整段时长的比例。只在这几帧里轻轻嚼。</summary>
+    internal const float DigestMidWindowFraction = 0.06f;
+
+    /// <summary>中段来回蹭的频率。</summary>
+    internal const float DigestChewHz = 1.25f;
+
+    /// <summary>消化时身体一挤一放的幅度。相对当前缩放，大约百分之四点五。</summary>
+    internal const float DigestSquash = 0.045f;
+
+    /// <summary>挤压脉冲的频率。</summary>
+    internal const float DigestPulseHz = 2.15f;
+
     /// <summary>一口缺口的深度范围。比上一版深 25%，面积大约也多 25%。框还连成一块。</summary>
     internal const float BiteDepthMinPx = 90f;
 
@@ -116,7 +137,18 @@ internal static class DanmakuVineShamblerChompConstants
 
     internal const float SpitWindupSeconds = 0.34f;
 
+    /// <summary>吐出速度。斜着飞到最左边时，飞行时间按这段距离现算，不提前截断。</summary>
     internal const float SpitSpeedPxPerSec = 820f;
+
+    /// <summary>
+    /// 吐出方向相对正左（冲向框上远离嘴的一边）的俯角，单位度。
+    /// 正值往画面下方偏。灵魂从嘴外侧斜着飞，落在框的最左一条边上。
+    /// 角度大到会先飞出上下边时会收一点，保证还是撞在最左边。
+    /// </summary>
+    internal const float SpitAngleDegrees = 18f;
+
+    /// <summary>吐出途中心形自转的角速度（弧度/秒）。朝向先对准飞行方向，再接着转。</summary>
+    internal const float SpitSpinRadiansPerSec = 8.2f;
 
     internal const float SpitStartGapPx = 58f;
 

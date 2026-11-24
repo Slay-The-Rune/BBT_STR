@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <NoWarn>$(NoWarn);CS0436</NoWarn>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="GodotSharp" Version="4.5.1" />
+        <Compile Include="../../Combat/DanmakuArenaOpenConfig.cs" />
+        <Compile Include="../../Combat/DanmakuArenaOpenLayout.cs" />
+        <Compile Include="../../Combat/DanmakuArenaOpenSetup.cs" />
+        <Compile Include="../../Combat/DanmakuSoulColor.cs" />
+        <Compile Include="../../Combat/DanmakuMawlerCorridor.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuMawlerStrikePattern.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowPattern.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastCryPattern.cs" />
+        <Compile Include="../../Combat/DanmakuEnemyTurns.cs" />
+        <Compile Include="../../Combat/DanmakuNetworkPhase.cs" />
+        <Compile Include="../../Combat/DanmakuParallelEnemyTurn.cs" />
+        <Compile Include="../../Combat/DanmakuPhase.cs" />
+        <Compile Include="../../Combat/DanmakuShrinkFractionSync.cs" />
+        <Compile Include="../../Combat/DanmakuShrinkReportMessage.cs" />
+        <Compile Include="../../Combat/DanmakuTurnSettlementSync.cs" />
+        <Compile Include="../../Compatibility/EnemyTurnApi.cs" />
+        <Compile Include="../../Relics/CdBagelPayoutSync.cs" />
+    </ItemGroup>
+</Project>

@@ -161,7 +161,11 @@ internal static class DanmakuHitboxDebug
 
         var bulletField = arena.BulletField;
         if (bulletField != null)
-            bulletField.CollectDebugHitboxes(rect => AddRect(rect, BulletColor));
+        {
+            bulletField.CollectDebugHitboxes(
+                rect => AddRect(rect, BulletColor),
+                (center, size, rotation) => AddOrientedRect(center, size, rotation, BulletColor));
+        }
 
         foreach (var soul in arena.Souls)
         {
@@ -198,8 +202,25 @@ internal static class DanmakuHitboxDebug
             return;
 
         var frame = AcquireFrame();
+        frame.Rotation = 0f;
+        frame.PivotOffset = Vector2.Zero;
         frame.Position = rect.Position;
         frame.Size = rect.Size;
+        frame.Visible = true;
+        UpdateFrameColor(frame, color);
+    }
+
+    /// <summary>绕中心旋转的矩形。复用轴对齐框时必须把旋转清掉，否则下一发会带着上一发的角度。</summary>
+    private static void AddOrientedRect(Vector2 center, Vector2 size, float rotationRadians, Color color)
+    {
+        if (_overlayHost == null || size.X <= 0f || size.Y <= 0f)
+            return;
+
+        var frame = AcquireFrame();
+        frame.PivotOffset = size * 0.5f;
+        frame.Position = center - size * 0.5f;
+        frame.Rotation = rotationRadians;
+        frame.Size = size;
         frame.Visible = true;
         UpdateFrameColor(frame, color);
     }

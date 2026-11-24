@@ -29,6 +29,11 @@ internal static class DanmakuJaxEnergyBallBullet
 
     private const float HitboxScale = 0.8f;
 
+    /// <summary>直线那颗比公转那颗小一圈，一次场上会有好几颗。</summary>
+    private const float ShotSizeScale = 0.75f;
+
+    private const float ShotLifeSeconds = 4f;
+
     private const float SpinDegPerSec = -27.5f;
 
     private const int TrailMaxPoints = 10;
@@ -76,6 +81,32 @@ internal static class DanmakuJaxEnergyBallBullet
                 OrbitRadius = orbitRadius,
                 AngleRadians = startAngleRadians,
                 AngularVelocityRadians = angularVelocity,
+            },
+        };
+    }
+
+    /// <summary>直线飞的一颗，外观和公转那颗相同。飞出框外或寿命到了就移除。</summary>
+    internal static DanmakuBullet CreateShot(Vector2 center, Vector2 velocity, int damage)
+    {
+        var visualSize = ResolveVisualSize() * ShotSizeScale;
+        return new DanmakuBullet
+        {
+            TypeId = TypeId,
+            Position = center - visualSize * 0.5f,
+            Velocity = Vector2.Zero,
+            VisualSize = visualSize,
+            HitboxSize = visualSize * HitboxScale,
+            TexturePath = DanmakuBulletAssets.JaxBlob,
+            GrazePoints = GrazePoints,
+            Indestructible = true,
+            Damage = damage,
+            RotationRadians = 0f,
+            JaxEnergyBallRuntime = new DanmakuJaxEnergyBallRuntime
+            {
+                Straight = true,
+                Center = center,
+                ShotVelocity = velocity,
+                LifeLeft = ShotLifeSeconds,
             },
         };
     }
@@ -149,18 +180,32 @@ internal static class DanmakuJaxEnergyBallBullet
             data.JaxEnergyBallRuntime.Trail = trail;
     }
 
-    internal static void TickMotion(DanmakuBullet bullet, float delta)
+    /// <summary>返回 true 表示直线那颗已经飞出框或到寿命，可以移除。公转那颗一直留到弹场结束。</summary>
+    internal static bool TickMotion(DanmakuBullet bullet, float delta, Rect2 fieldBounds)
     {
         var rt = bullet.JaxEnergyBallRuntime;
         if (rt == null)
-            return;
+            return false;
+
+        rt.SpinRadians += Mathf.DegToRad(SpinDegPerSec) * delta;
+        bullet.RotationRadians = rt.SpinRadians;
+        if (rt.Straight)
+        {
+            rt.Center += rt.ShotVelocity * delta;
+            rt.LifeLeft -= delta;
+            bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
+            var margin = Mathf.Max(bullet.VisualSize.X, bullet.VisualSize.Y) + 24f;
+            return rt.LifeLeft <= 0f || !fieldBounds.Grow(margin).HasPoint(rt.Center);
+        }
 
         rt.AngleRadians += rt.AngularVelocityRadians * delta;
-        rt.SpinRadians += Mathf.DegToRad(SpinDegPerSec) * delta;
         var center = OrbitPoint(rt.OrbitCenter, rt.OrbitRadius, rt.AngleRadians);
         bullet.Position = center - bullet.VisualSize * 0.5f;
-        bullet.RotationRadians = rt.SpinRadians;
+        return false;
     }
+
+    private static Vector2 CenterOf(DanmakuJaxEnergyBallRuntime rt) =>
+        rt.Straight ? rt.Center : OrbitPoint(rt.OrbitCenter, rt.OrbitRadius, rt.AngleRadians);
 
     internal static void SyncVisual(Control node, DanmakuBullet data)
     {
@@ -172,7 +217,7 @@ internal static class DanmakuJaxEnergyBallBullet
 
         var rt = data.JaxEnergyBallRuntime;
         if (rt != null)
-            TickTrail(rt.Trail, OrbitPoint(rt.OrbitCenter, rt.OrbitRadius, rt.AngleRadians));
+            TickTrail(rt.Trail, CenterOf(rt));
     }
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
@@ -256,6 +301,15 @@ internal sealed class DanmakuJaxEnergyBallRuntime
     internal float AngularVelocityRadians { get; init; }
 
     internal float SpinRadians { get; set; }
+
+    /// <summary>直线飞，不公转。蛇行扼杀者甩动时吊着的贾克斯果射出来的那种。</summary>
+    internal bool Straight { get; init; }
+
+    internal Vector2 Center { get; set; }
+
+    internal Vector2 ShotVelocity { get; init; }
+
+    internal float LifeLeft { get; set; }
 
     internal Line2D? Trail { get; set; }
 }

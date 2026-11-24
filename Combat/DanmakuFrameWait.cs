@@ -17,10 +17,16 @@ internal static class DanmakuFrameWait
 
     internal static async Task<float> NextDeltaAsync()
     {
+        DanmakuPhase.ThrowIfWorkCancelled();
         while (DanmakuTimeStopController.IsActive || DanmakuBlueSoulGameplay.IsDashFreezeActive)
+        {
             await WaitOneProcessFrameAsync();
+            DanmakuPhase.ThrowIfWorkCancelled();
+        }
 
-        return await WaitOneProcessFrameAsync();
+        var delta = await WaitOneProcessFrameAsync();
+        DanmakuPhase.ThrowIfWorkCancelled();
+        return delta;
     }
 
     internal static async Task<float> NextClampedDeltaAsync()
@@ -28,6 +34,9 @@ internal static class DanmakuFrameWait
         var dt = await NextDeltaAsync();
         return dt > MaxDeltaSeconds ? MaxDeltaSeconds : dt;
     }
+
+    internal static async Task<float> NextClampedProcessDeltaAsync() =>
+        Math.Min(await WaitOneProcessFrameAsync(), MaxDeltaSeconds);
 
     internal static async Task WaitSecondsAsync(float seconds)
     {

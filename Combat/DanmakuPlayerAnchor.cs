@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace BBT_STR.Combat;
@@ -16,25 +17,29 @@ internal static class DanmakuPlayerAnchor
     internal static Vector2? TryGetLocalPlayerCenterGlobal() =>
         TryGetPlayerCenterGlobal(LocalContext.GetMe(CombatManager.Instance?.DebugOnlyGetState()));
 
-    internal static Vector2? TryGetCenterGlobalForNetId(ulong netId)
+    internal static Vector2? TryGetCenterGlobalForNetId(ulong netId) =>
+        TryGetPlayerCenterGlobal(FindPlayer(netId));
+
+    internal static Vector2? TryGetHeadGlobalForNetId(ulong netId)
     {
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        var player = combatState?.Players.FirstOrDefault(p => p.NetId == netId);
-        return TryGetPlayerCenterGlobal(player);
+        var creatureNode = TryGetCreatureNode(FindPlayer(netId)?.Creature);
+        return creatureNode?.Hitbox is { } hitbox && GodotObject.IsInstanceValid(hitbox)
+            ? hitbox.GetGlobalTransform() * new Vector2(hitbox.Size.X * 0.5f, 0f)
+            : null;
     }
 
     internal static Vector2? TryGetPlayerCenterGlobal(Player? player) =>
-        TryGetCreatureCenterGlobal(player?.Creature);
+        TryGetCreatureNode(player?.Creature)?.VfxSpawnPosition;
 
-    private static Vector2? TryGetCreatureCenterGlobal(Creature? creature)
+    private static Player? FindPlayer(ulong netId) =>
+        CombatManager.Instance?.DebugOnlyGetState()?.Players.FirstOrDefault(p => p.NetId == netId);
+
+    private static NCreature? TryGetCreatureNode(Creature? creature)
     {
         if (creature == null)
             return null;
 
         var creatureNode = NCombatRoom.Instance?.GetCreatureNode(creature);
-        if (creatureNode == null || !GodotObject.IsInstanceValid(creatureNode))
-            return null;
-
-        return creatureNode.VfxSpawnPosition;
+        return GodotObject.IsInstanceValid(creatureNode) ? creatureNode : null;
     }
 }

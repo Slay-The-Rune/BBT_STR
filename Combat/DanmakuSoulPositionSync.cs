@@ -1,6 +1,7 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Runs;
@@ -12,25 +13,14 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuSoulPositionSync
 {
-    internal const float BroadcastIntervalSeconds = 1f / 20f;
-
-    internal const float BroadcastPositionEpsilonPx = 0.5f;
+    private const ulong BroadcastIntervalMsec = 50;
 
     internal const float InterpolationSpeed = 18f;
 
-    private static INetGameService? _registeredNetService;
-
-    private static bool _active;
-
-    private static DanmakuArena? _arena;
-
+    private static Binding? _binding;
+    private static DanmakuNetworkPhase? _phase;
     private static Callable? _processFrameCallable;
-
-    private static ulong _lastBroadcastMsec;
-
-    private static Vector2? _lastBroadcastPosition;
-
-    private static uint _lastBroadcastShrinkHundredths;
+    private static ulong _lastFrameTickMsec;
 
     internal static void Register()
     {
@@ -38,157 +28,176 @@ internal static class DanmakuSoulPositionSync
         EnsureNetHandlerRegistered();
     }
 
-    internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
+    internal static void EnsureNetHandlerRegistered()
+    {
+        var service = RunManager.Instance?.NetService;
+        if (ReferenceEquals(_binding?.Service, service))
+            return;
 
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
+        // 位置帧会观察到运行中的联机服务替换，也一起更新时停处理器。
+        DanmakuTimeStopController.EnsureNetHandlerRegistered();
+        Unbind();
+        if (service is not { IsConnected: true } || !service.Type.IsMultiplayer())
+            return;
+
+        var binding = new Binding(service);
+        _binding = binding;
+        service.RegisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        service.Disconnected += binding.OnDisconnected;
+    }
+
+    internal static void ClearNetHandlerBinding()
+    {
+        End();
+        Unbind();
+    }
+
+    private static void Unbind()
+    {
+        if (_binding is not { } binding)
+            return;
+
+        _binding = null;
+        binding.Service.UnregisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        binding.Service.Disconnected -= binding.OnDisconnected;
+    }
 
     internal static void Begin(DanmakuArena arena)
     {
-        if (!IsMultiplayer())
+        if (DanmakuNetworkPhase.Current is not { } phase || !ReferenceEquals(phase.Arena, arena)
+            || RunManager.Instance?.NetService.Type.IsMultiplayer() != true)
             return;
 
         EnsureNetHandlerRegistered();
-        _arena = arena;
-        _active = true;
-        _lastBroadcastMsec = 0;
-        _lastBroadcastPosition = null;
-        _lastBroadcastShrinkHundredths = uint.MaxValue;
+        if (ReferenceEquals(_phase, phase))
+            return;
+
+        _phase = phase;
         SetFrameSignalConnected(true);
-        BroadcastLocalPosition(force: true);
+        BroadcastLocalPosition(phase, arena);
     }
 
     internal static void End()
     {
-        _active = false;
-        _arena = null;
-        _lastBroadcastPosition = null;
+        _phase = null;
         SetFrameSignalConnected(false);
     }
 
-    private static void OnCombatEnded(MegaCrit.Sts2.Core.Rooms.CombatRoom _) => End();
-
-    private static void TryRegisterNetHandler(bool force)
+    private static void OnCombatEnded(CombatRoom room)
     {
-        var netService = RunManager.Instance?.NetService;
-        if (netService == null)
-            return;
-
-        if (!force && ReferenceEquals(_registeredNetService, netService))
-            return;
-
-        netService.RegisterMessageHandler<DanmakuSoulPositionMessage>(OnMessageReceived);
-        _registeredNetService = netService;
+        if (_phase is { } phase && ReferenceEquals(phase.Combat, room.CombatState))
+            End();
     }
 
-    private static bool IsMultiplayer() =>
-        RunManager.Instance?.NetService.Type.IsMultiplayer() == true;
+    private static DanmakuArena? GetActiveArena(DanmakuNetworkPhase? phase) =>
+        phase != null && ReferenceEquals(phase, DanmakuNetworkPhase.Current)
+        && phase.Arena is { } arena && DanmakuArenaHost.IsCurrentArena(arena) ? arena : null;
 
     private static void OnProcessFrameSignal()
     {
-        TryRegisterNetHandler(force: false);
-
-        if (!_active || _arena == null)
+        var phase = _phase;
+        if (phase == null || GetActiveArena(phase) is not { } arena)
+        {
+            End();
             return;
+        }
 
-        TickFrame();
+        var now = Time.GetTicksMsec();
+        var delta = _lastFrameTickMsec == 0
+            ? 1.0 / 60.0
+            : Math.Min(0.1, (now - _lastFrameTickMsec) / 1000.0);
+        Tick(phase, arena, delta);
     }
 
     /// <summary>时停期间 SceneTree 暂停时由 Always 宿主调用。</summary>
     internal static void TickWhileTimeStopped(double delta)
     {
-        if (!_active || _arena == null)
-            return;
+        if (_phase is { } phase && GetActiveArena(phase) is { } arena)
+            Tick(phase, arena, delta);
+    }
 
+    private static void Tick(DanmakuNetworkPhase phase, DanmakuArena arena, double delta)
+    {
+        EnsureNetHandlerRegistered();
         _lastFrameTickMsec = Time.GetTicksMsec();
-
-        foreach (var soul in _arena.Souls)
+        foreach (var soul in arena.Souls)
         {
             if (soul.IsNetworkDisplayEnabled)
                 soul.TickRemoteFrame(delta);
         }
 
-        BroadcastLocalPosition(force: false);
+        BroadcastLocalPosition(phase, arena);
     }
 
-    private static void TickFrame()
+    private static void BroadcastLocalPosition(DanmakuNetworkPhase phase, DanmakuArena arena)
     {
         var now = Time.GetTicksMsec();
-        var delta = _lastFrameTickMsec == 0
-            ? 1.0 / 60.0
-            : Math.Min(0.1, (now - _lastFrameTickMsec) / 1000.0);
-        _lastFrameTickMsec = now;
+        if (phase.LastPositionSentMsec is ulong last && now - last < BroadcastIntervalMsec)
+            return;
 
-        foreach (var soul in _arena!.Souls)
-        {
-            if (soul.IsNetworkDisplayEnabled)
-                soul.TickRemoteFrame(delta);
-        }
-
-        BroadcastLocalPosition(force: false);
-    }
-
-    private static ulong _lastFrameTickMsec;
-
-    private static void BroadcastLocalPosition(bool force)
-    {
-        var localSoul = _arena?.LocalSoul;
-        if (localSoul == null || !localSoul.ParticipatesInDanmaku)
+        var localSoul = arena.LocalSoul;
+        if (_binding?.Service is not { IsConnected: true } service
+            || localSoul == null || !localSoul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(localSoul.Node))
             return;
 
         var position = localSoul.Node.Position;
-        var now = Time.GetTicksMsec();
+        if (!position.IsFinite())
+            return;
+
         var shrinkHundredths = (uint)Mathf.RoundToInt(
             Mathf.Clamp(localSoul.ArenaShrinkFraction, 0f, DanmakuSoul.MaxArenaShrinkFraction) * 100f);
 
-        if (!force
-            && _lastBroadcastPosition is Vector2 last
-            && position.DistanceTo(last) < BroadcastPositionEpsilonPx
-            && shrinkHundredths == _lastBroadcastShrinkHundredths
-            && now - _lastBroadcastMsec < (ulong)(BroadcastIntervalSeconds * 1000f))
-            return;
-
-        _lastBroadcastPosition = position;
-        _lastBroadcastShrinkHundredths = shrinkHundredths;
-        _lastBroadcastMsec = now;
-
-        var netService = RunManager.Instance?.NetService;
-        if (netService is not { IsConnected: true })
-            return;
-
-        netService.SendMessage(new DanmakuSoulPositionMessage
+        service.SendMessage(new DanmakuSoulPositionMessage
         {
-            PositionTenthsX = QuantizePosition(position.X),
-            PositionTenthsY = QuantizePosition(position.Y),
+            Phase = phase.Id,
+            Sequence = phase.NextPositionSequence++,
+            PositionX = position.X,
+            PositionY = position.Y,
             ShrinkHundredths = shrinkHundredths,
         });
+        phase.LastPositionSentMsec = now;
     }
 
     private static void OnMessageReceived(DanmakuSoulPositionMessage message, ulong senderId)
     {
-        if (!_active || _arena == null)
+        if (_phase is not { } phase || message.Phase != phase.Id || GetActiveArena(phase) is not { } arena
+            || (_binding is { } binding && binding.Service.NetId == senderId))
             return;
 
-        if (LocalContext.NetId == senderId)
+        if (phase.ReceivedPositionSequences.TryGetValue(senderId, out var latest) && message.Sequence <= latest)
             return;
 
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        var player = combatState?.Players.FirstOrDefault(p => p.NetId == senderId);
-        var soul = _arena.TryGetSoulForPlayer(player);
-        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+        var position = new Vector2(message.PositionX, message.PositionY);
+        if (!position.IsFinite())
             return;
 
-        soul.SetNetworkTargetPosition(DequantizePosition(message.PositionTenthsX, message.PositionTenthsY));
+        var player = phase.Combat.Players.FirstOrDefault(p => p.NetId == senderId);
+        var soul = arena.TryGetSoulForPlayer(player);
+        if (player == null || soul == null || !soul.IsNetworkDisplayEnabled || !GodotObject.IsInstanceValid(soul.Node))
+            return;
+
+        phase.ReceivedPositionSequences[senderId] = message.Sequence;
+        soul.SetNetworkTargetPosition(position);
         soul.SetNetworkDisplayShrinkFraction(message.ShrinkHundredths / 100f);
     }
 
-    private static ushort QuantizePosition(float value)
+    private sealed class Binding(INetGameService service)
     {
-        var tenths = Mathf.RoundToInt(value * 10f);
-        return (ushort)Mathf.Clamp(tenths, 0, (int)((1 << DanmakuSoulPositionMessage.PositionBits) - 1));
-    }
+        internal INetGameService Service { get; } = service;
 
-    private static Vector2 DequantizePosition(ushort tenthsX, ushort tenthsY) =>
-        new(tenthsX / 10f, tenthsY / 10f);
+        internal void OnMessage(DanmakuSoulPositionMessage message, ulong sender)
+        {
+            if (ReferenceEquals(_binding, this) && ReferenceEquals(RunManager.Instance?.NetService, Service)
+                && Service.IsConnected)
+                OnMessageReceived(message, sender);
+        }
+
+        internal void OnDisconnected(NetErrorInfo _)
+        {
+            if (ReferenceEquals(_binding, this))
+                Unbind();
+        }
+    }
 
     private static void SetFrameSignalConnected(bool connected)
     {

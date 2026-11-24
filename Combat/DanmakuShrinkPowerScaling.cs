@@ -14,6 +14,7 @@ namespace BBT_STR.Combat;
 internal static class DanmakuShrinkPowerScaling
 {
     private const float VanillaCreatureScale = 0.5f;
+    internal static uint MaxHundredths => QuantizeHundredths(DanmakuSoul.MaxArenaShrinkFraction);
 
     internal static float TryGetArenaShrinkFraction(Creature target)
     {
@@ -39,11 +40,12 @@ internal static class DanmakuShrinkPowerScaling
     internal static async Task ApplyShrinkPowerAsync(
         PlayerChoiceContext choiceContext,
         IReadOnlyList<Creature> targets,
-        Creature applier)
+        Creature applier,
+        DanmakuShrinkFractionSync.Cast? cast)
     {
         if (DanmakuBulletResolveAction.UsesActionQueue)
         {
-            await DanmakuShrinkFractionSync.CollectAndApplyAsync(targets);
+            await DanmakuShrinkFractionSync.CollectAndApplyAsync(cast, targets, applier);
             return;
         }
 
@@ -57,7 +59,7 @@ internal static class DanmakuShrinkPowerScaling
         }
     }
 
-    internal static async Task ApplyFromNetworkAsync(Player owner, uint shrinkHundredths)
+    internal static async Task ApplyFromNetworkAsync(Player owner, uint shrinkHundredths, Creature? applier = null)
     {
         var fraction = Mathf.Clamp(shrinkHundredths / 100f, 0f, DanmakuSoul.MaxArenaShrinkFraction);
         var target = owner.Creature;
@@ -67,7 +69,7 @@ internal static class DanmakuShrinkPowerScaling
         await ApplyPowerToTargetAsync(
             new ThrowingPlayerChoiceContext(),
             target,
-            TryResolveShrinkerApplier(),
+            applier ?? TryResolveShrinkerApplier(),
             fraction);
     }
 

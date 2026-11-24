@@ -1,8 +1,8 @@
 using BBT_STR.Combat;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Save;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.Saves;
 
 namespace BBT_STR.Patches;
 
@@ -20,12 +20,13 @@ internal static class DanmakuDeathSuppressVanillaGameOverPatch
 internal static class DanmakuDeathDeferRunEndPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(bool isVictory, ref SerializableRun __result)
+    private static bool Prefix(bool isVictory, ref PostRunProgressUpdateResult __result)
     {
         if (!DanmakuDeathSource.ShouldSuppressVanillaGameOver() || isVictory)
             return true;
 
-        __result = RunManager.Instance.ToSave(null);
+        // 新版 OnEnded 返回进度结算结果。此时只是暂缓死亡，不写入跑局进度。
+        __result = PostRunProgressUpdateResult.Unsuccessful(RunManager.Instance.ToSave(null));
         return false;
     }
 }
@@ -41,5 +42,10 @@ internal static class DanmakuDeathReturnToMainMenuPatch
 internal static class DanmakuDeathCleanUpPatch
 {
     [HarmonyPrefix]
-    private static void Prefix() => DanmakuDeathGraceController.ClearState();
+    private static void Prefix()
+    {
+        DanmakuDeathHandler.CancelPendingDecision();
+        DanmakuMultiplayerNetRegistration.ClearHandlerBindings();
+        DanmakuDeathGraceController.ClearState();
+    }
 }

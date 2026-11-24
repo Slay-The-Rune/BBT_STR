@@ -315,23 +315,14 @@ internal static class DanmakuInkletBallBullet
         DanmakuInkletRuntime runtime,
         Vector2 size,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        string site,
+        uint ordinal = 0,
+        DanmakuBullet? parent = null)
     {
-        var bullet = new DanmakuBullet
-        {
-            TypeId = TypeId,
-            Position = runtime.Center - size * 0.5f,
-            Velocity = Vector2.Zero,
-            VisualSize = size,
-            HitboxSize = size,
-            TexturePath = string.Empty,
-            GrazePoints = GrazePoints,
-            Indestructible = runtime.Kind != DanmakuInkletBallKind.Raindrop,
-            Damage = damage,
-            DamageSource = source,
-            InkletRuntime = runtime,
-        };
-        return field.Spawn(bullet, source);
+        var bullet = CreateBullet(runtime, size, damage, source);
+        bullet.NetworkKey = parent?.NetworkKey?.ForChild(site, ordinal);
+        return field.SpawnAt(bullet, source, site, ordinal);
     }
 
     internal static DanmakuBullet SpawnBilliard(
@@ -358,7 +349,7 @@ internal static class DanmakuInkletBallBullet
             Phase = falling ? DanmakuInkletBallPhase.Fall : DanmakuInkletBallPhase.Rest,
             Armed = false,
         };
-        return Spawn(field, runtime, size, damage, source);
+        return Spawn(field, runtime, size, damage, source, "inklet.billiard", (uint)number);
     }
 
     internal static DanmakuBullet SpawnBody(DanmakuBulletField field, float radius, int damage, MonsterModel source)
@@ -370,7 +361,7 @@ internal static class DanmakuInkletBallBullet
             Radius = radius,
             Armed = false,
         };
-        return Spawn(field, runtime, size, damage, source);
+        return Spawn(field, runtime, size, damage, source, "inklet.dive.body");
     }
 
     internal static void TickAll(DanmakuBulletField field, float delta)
@@ -725,9 +716,18 @@ internal static class DanmakuInkletBallBullet
         DanmakuInkletRuntime runtime,
         Vector2 size,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        string site,
+        uint ordinal = 0)
     {
-        var bullet = new DanmakuBullet
+        var bullet = CreateBullet(runtime, size, damage, source);
+        field.SpawnAt(bullet, source, site, ordinal);
+        return bullet;
+    }
+
+    private static DanmakuBullet CreateBullet(
+        DanmakuInkletRuntime runtime, Vector2 size, int damage, MonsterModel source) =>
+        new()
         {
             TypeId = TypeId,
             Position = runtime.Center - size * 0.5f,
@@ -741,9 +741,6 @@ internal static class DanmakuInkletBallBullet
             DamageSource = source,
             InkletRuntime = runtime,
         };
-        field.Spawn(bullet, source);
-        return bullet;
-    }
 
     private static void TickBilliard(DanmakuBullet bullet, DanmakuInkletRuntime runtime, float delta)
     {
@@ -878,7 +875,9 @@ internal static class DanmakuInkletBallBullet
         Vector2 impact,
         Vector2 inward,
         int damage,
-        MonsterModel source)
+        MonsterModel source,
+        uint bounce,
+        Random rng)
     {
         if (inward.LengthSquared() < 0.01f)
             inward = Vector2.Down;
@@ -891,7 +890,7 @@ internal static class DanmakuInkletBallBullet
         {
             var side = (i - (SkidSpawnCount - 1) * 0.5f) * 0.72f;
             var direction = (inward + tangent * side).Normalized();
-            var speed = 64f + Random.Shared.NextSingle() * 52f;
+            var speed = 64f + rng.NextSingle() * 52f;
             var runtime = new DanmakuInkletRuntime
             {
                 Kind = DanmakuInkletBallKind.Skid,
@@ -901,8 +900,10 @@ internal static class DanmakuInkletBallBullet
                 Phase = DanmakuInkletBallPhase.Live,
                 Armed = true,
             };
-            var skid = Spawn(field, runtime, size, damage, source);
-            ApplySkidHitbox(skid, runtime);
+            var ordinal = bounce * SkidSpawnCount + (uint)i;
+            var skid = TrySpawn(field, runtime, size, damage, source, "inklet.dive.skid", ordinal);
+            if (skid != null)
+                ApplySkidHitbox(skid, runtime);
         }
     }
 

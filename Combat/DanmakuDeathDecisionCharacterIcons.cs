@@ -14,12 +14,10 @@ internal static class DanmakuDeathDecisionCharacterIcons
     {
         var id = player.Character.Id.Entry.ToLowerInvariant();
         Texture2D? texture = null;
-        string? loadedFrom = null;
-
-        foreach (var (path, source) in new (string Path, string Source)[]
+        foreach (var path in new[]
                  {
-                     (string.Format(ModIconPathFormat, id), "mod"),
-                     (string.Format(VanillaIconPathFormat, id), "vanilla"),
+                     string.Format(ModIconPathFormat, id),
+                     string.Format(VanillaIconPathFormat, id),
                  })
         {
             if (!ResourceLoader.Exists(path))
@@ -27,10 +25,7 @@ internal static class DanmakuDeathDecisionCharacterIcons
 
             texture = GD.Load<Texture2D>(path);
             if (texture != null)
-            {
-                loadedFrom = source;
                 break;
-            }
         }
 
         if (texture == null)
@@ -38,29 +33,12 @@ internal static class DanmakuDeathDecisionCharacterIcons
             try
             {
                 texture = player.Character.IconTexture;
-                loadedFrom = "character";
             }
             catch
             {
-                loadedFrom = "failed";
+                return null;
             }
         }
-
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuDeathDecisionCharacterIcons.cs:TryLoad",
-            "character icon load",
-            new
-            {
-                charId = id,
-                playerNetId = player.NetId,
-                modExists = ResourceLoader.Exists(string.Format(ModIconPathFormat, id)),
-                vanillaExists = ResourceLoader.Exists(string.Format(VanillaIconPathFormat, id)),
-                loadedFrom,
-                hasTexture = texture != null,
-            },
-            "J");
-        #endregion
 
         return texture;
     }

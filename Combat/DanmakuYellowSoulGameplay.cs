@@ -97,13 +97,17 @@ internal static class DanmakuYellowSoulGameplay
         _lastHeartFrame = -1;
         ClearChargeFx();
         DanmakuYellowShotField.Clear();
+        DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
 
         var arena = DanmakuArenaHost.Arena;
         if (arena != null)
         {
             foreach (var soul in arena.Souls)
+            {
+                soul.GrazeAppear.SetTipRadians(0f);
                 soul.GrazeAppear.SetLyingFlat(false);
+            }
         }
     }
 
@@ -132,7 +136,9 @@ internal static class DanmakuYellowSoulGameplay
         if (!_presentation)
         {
             soul.GrazeAppear.SetLyingFlat(true);
+            soul.GrazeAppear.SetTipRadians(0f);
             DanmakuGraze.SetLyingFlat(true);
+            DanmakuGraze.SetTipRadians(0f);
         }
 
         var frame = (float)(delta * DrFramesPerSecond);

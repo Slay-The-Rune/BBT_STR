@@ -23,6 +23,16 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         new(4.2f, 2.4f),
     ];
 
+    private static readonly Vector2[] ScaleChipShape =
+    [
+        new(0f, 0f),
+        new(5.2f, -3.1f),
+        new(11.4f, -1f),
+        new(13.2f, 1.6f),
+        new(7.4f, 3.3f),
+        new(2.1f, 1.5f),
+    ];
+
     private static readonly Vector2[] SplinterShape =
     [
         new(0f, 0f),
@@ -218,6 +228,7 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             Aim = aim,
             Inward = inward,
             HookSign = bulgeSign,
+            Bulge = bulge,
             WobblePhase = (float)rng.NextDouble() * Mathf.Tau,
             SwayPhase = (float)rng.NextDouble() * Mathf.Tau,
             Shade = Mathf.Lerp(0.92f, 1.08f, (float)rng.NextDouble()),
@@ -243,7 +254,68 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
     }
 
     internal static bool CanDamage(DanmakuBullet bullet) =>
-        bullet.Damage > 0 && IsHot(bullet);
+        IsHot(bullet)
+        && (bullet.Damage > 0 || (bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0) > 0);
+
+    /// <summary>
+    /// 蛇行扼杀者借用这根藤：预瞄和伸出时追灵魂，身体画成麻花双股，
+    /// 碰到人加紧缠而不是另算一套藤的规则。着色改成红蛇皮，紧绕藤蔓仍是绿的。
+    /// </summary>
+    internal static void ConfigureStrangler(
+        DanmakuBullet bullet,
+        bool chase,
+        bool braid,
+        int constrictOnHit,
+        DanmakuSoul? chaseTarget = null)
+    {
+        if (bullet.GraspingVinesRuntime is not { } runtime)
+            return;
+
+        runtime.ChaseSoul = chase;
+        runtime.Braid = braid;
+        runtime.ConstrictOnHit = constrictOnHit;
+        runtime.SnakeSkin = true;
+        runtime.ChaseTarget = chaseTarget;
+    }
+
+    /// <summary>
+    /// 改这一根的节奏：预瞄多久、什么时候锁定、伸多快、停多久、最远伸到哪。
+    /// 锁定以后预瞄线定住不动，玩家看着线躲；伸出时不再追。
+    /// </summary>
+    internal static void ConfigureTiming(
+        DanmakuBullet bullet,
+        float telegraphSeconds,
+        float chaseLockAfterSeconds,
+        float growSeconds,
+        float holdSeconds,
+        float maxReachPx,
+        bool lead)
+    {
+        if (bullet.GraspingVinesRuntime is not { } runtime)
+            return;
+
+        runtime.TelegraphSeconds = telegraphSeconds;
+        runtime.ChaseLockAfterSeconds = chaseLockAfterSeconds;
+        runtime.GrowSeconds = growSeconds;
+        runtime.HoldSeconds = holdSeconds;
+        runtime.MaxReachPx = maxReachPx;
+        runtime.ChaseLead = lead;
+        runtime.Aim = LimitReach(runtime, runtime.Aim);
+        BuildControls(runtime.Anchor, runtime.Aim, runtime.Inward, runtime.Bulge, out var controlA, out var controlB);
+        runtime.ControlA = controlA;
+        runtime.ControlB = controlB;
+        FillBase(runtime);
+    }
+
+    private static Vector2 LimitReach(DanmakuVineShamblerGraspingVinesRuntime runtime, Vector2 aim)
+    {
+        var max = runtime.MaxReachPx;
+        if (max <= 0f)
+            return aim;
+
+        var span = aim - runtime.Anchor;
+        return span.LengthSquared() > max * max ? runtime.Anchor + span.Normalized() * max : aim;
+    }
 
     internal static bool CanGraze(DanmakuBullet bullet) => IsHot(bullet);
 
@@ -267,20 +339,21 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
 
         runtime.Time += delta;
         runtime.PhaseElapsed += delta;
+        FollowSoul(runtime);
 
         switch (runtime.Phase)
         {
             case DanmakuGraspingVinePhase.Telegraph
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds:
+                when runtime.PhaseElapsed >= runtime.TelegraphSeconds:
                 Enter(runtime, DanmakuGraspingVinePhase.Grow);
                 DanmakuCombatSounds.PlayScratch();
                 break;
             case DanmakuGraspingVinePhase.Grow
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.GrowSeconds:
+                when runtime.PhaseElapsed >= runtime.GrowSeconds:
                 Enter(runtime, DanmakuGraspingVinePhase.Hold);
                 break;
             case DanmakuGraspingVinePhase.Hold
-                when runtime.PhaseElapsed >= DanmakuVineShamblerGraspingVinesConstants.HoldSeconds:
+                when runtime.PhaseElapsed >= runtime.HoldSeconds:
                 RebuildDrawn(runtime);
                 SpawnDebris(runtime);
                 DanmakuCombatSounds.PlayColonFragmentDrop();
@@ -334,23 +407,58 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             && runtime.Phase is not DanmakuGraspingVinePhase.Telegraph and not DanmakuGraspingVinePhase.Debris;
         ApplyLine(visual.Glow, runtime.Drawn, runtime.DrawnCount, showBody);
         ApplyLine(visual.Shadow, runtime.Drawn, runtime.DrawnCount, showBody);
-        ApplyLine(visual.Body, runtime.Drawn, runtime.DrawnCount, showBody);
-        ApplyOffsetLine(visual.Highlight, runtime, -1.7f, showBody);
-        ApplyTendril(visual.Tendril, runtime, showBody && growth > 0.08f);
+        if (runtime.Braid)
+        {
+            visual.Body.Width = runtime.SnakeSkin ? 8f : 6.5f;
+            visual.Mate.Width = runtime.SnakeSkin ? 7.5f : 6.5f;
+            visual.Glow.Width = runtime.SnakeSkin ? 16f : 14f;
+            ApplyBraidStrand(visual.Body, runtime, 1f, showBody);
+            ApplyBraidStrand(visual.Mate, runtime, -1f, showBody);
+            visual.Highlight.Visible = false;
+            visual.Tendril.Visible = false;
+        }
+        else
+        {
+            visual.Mate.Visible = false;
+            visual.Body.Width = DanmakuVineShamblerGraspingVinesConstants.BodyWidthPx;
+            visual.Glow.Width = DanmakuVineShamblerGraspingVinesConstants.GlowWidthPx;
+            ApplyLine(visual.Body, runtime.Drawn, runtime.DrawnCount, showBody);
+            ApplyOffsetLine(visual.Highlight, runtime, -1.7f, showBody);
+            ApplyTendril(visual.Tendril, runtime, showBody && growth > 0.08f);
+        }
 
         var flash = StrikeFlash(runtime);
         var shade = runtime.Shade;
         var body = DanmakuVineShamblerGraspingVinesConstants.BodyColor
             .Lerp(DanmakuVineShamblerGraspingVinesConstants.FlashColor, flash * 0.7f);
-        visual.Body.DefaultColor = new Color(
+        var bodyColor = new Color(
             Mathf.Clamp(body.R * shade, 0f, 1f),
             Mathf.Clamp(body.G * shade, 0f, 1f),
             Mathf.Clamp(body.B * shade, 0f, 1f),
             1f);
+        visual.Body.DefaultColor = bodyColor;
+        visual.Mate.DefaultColor = bodyColor.Lerp(DanmakuVineShamblerGraspingVinesConstants.ShadowColor, 0.35f);
         visual.Glow.DefaultColor = DanmakuVineShamblerGraspingVinesConstants.GlowColor with
         {
             A = DanmakuVineShamblerGraspingVinesConstants.GlowColor.A * (0.85f + flash * 0.4f),
         };
+        if (runtime.SnakeSkin)
+        {
+            var lit = DanmakuSnakeSkin.Body.Lerp(DanmakuSnakeSkin.Flash, flash * 0.65f);
+            visual.Body.DefaultColor = ScaleRgb(lit, shade);
+            visual.Mate.DefaultColor = ScaleRgb(
+                DanmakuSnakeSkin.Mate.Lerp(DanmakuSnakeSkin.Flash, flash * 0.25f),
+                shade);
+            visual.Glow.DefaultColor = DanmakuSnakeSkin.Glow with
+            {
+                A = DanmakuSnakeSkin.Glow.A * (0.85f + flash * 0.45f),
+            };
+            visual.Shadow.DefaultColor = DanmakuSnakeSkin.Shadow;
+            visual.Telegraph.DefaultColor = Colors.White;
+            visual.Telegraph.Width = 4.2f;
+            PaintSnakeScales(visual.Body);
+            PaintSnakeScales(visual.Mate);
+        }
 
         var vineAlpha = VineAlpha(runtime);
         var vineMod = new Color(1f, 1f, 1f, vineAlpha);
@@ -359,10 +467,17 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         visual.Body.Modulate = vineMod;
         visual.Highlight.Modulate = vineMod;
         visual.Tendril.Modulate = vineMod;
+        visual.Mate.Modulate = vineMod;
+
+        if (runtime.ChaseSoul && runtime.Phase == DanmakuGraspingVinePhase.Telegraph)
+            visual.Telegraph.Points = (Vector2[])runtime.Base.Clone();
 
         var teleAlpha = TelegraphAlpha(runtime);
         visual.Telegraph.Visible = teleAlpha > 0.02f;
-        visual.Telegraph.Modulate = DanmakuVineShamblerGraspingVinesConstants.TelegraphColor with { A = teleAlpha };
+        visual.Telegraph.Modulate = (runtime.SnakeSkin
+                ? DanmakuSnakeSkin.Telegraph
+                : DanmakuVineShamblerGraspingVinesConstants.TelegraphColor)
+            with { A = teleAlpha };
 
         SyncBud(visual, runtime, growth, vineAlpha);
         SyncOrnaments(visual, runtime, growth, vineAlpha);
@@ -538,7 +653,7 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         runtime.Phase switch
         {
             DanmakuGraspingVinePhase.Grow => EaseOutCubic(
-                runtime.PhaseElapsed / DanmakuVineShamblerGraspingVinesConstants.GrowSeconds),
+                runtime.PhaseElapsed / runtime.GrowSeconds),
             DanmakuGraspingVinePhase.Hold => 1f,
             DanmakuGraspingVinePhase.Snap => 1f - EaseInCubic(
                 runtime.PhaseElapsed / DanmakuVineShamblerGraspingVinesConstants.SnapSeconds),
@@ -587,6 +702,58 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
                 1f),
             _ => 0f,
         };
+
+    /// <summary>预瞄和伸出时把藤尖跟到灵魂稍前一点。停留之后锁住，给躲的窗口。</summary>
+    private static void FollowSoul(DanmakuVineShamblerGraspingVinesRuntime runtime)
+    {
+        if (!runtime.ChaseSoul
+            || runtime.Phase is not (DanmakuGraspingVinePhase.Telegraph or DanmakuGraspingVinePhase.Grow))
+            return;
+
+        var sinceTelegraph = runtime.Phase == DanmakuGraspingVinePhase.Telegraph
+            ? runtime.PhaseElapsed
+            : runtime.TelegraphSeconds + runtime.PhaseElapsed;
+        if (sinceTelegraph >= runtime.ChaseLockAfterSeconds)
+            return;
+
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return;
+
+        var soul = runtime.ChaseTarget;
+        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+            soul = arena.LocalSoul;
+        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+            return;
+
+        var bounds = arena.BulletCoordinateBounds;
+        var target = runtime.ChaseLead ? LeadAim(bounds, soul) : ClampToPlayfield(soul.GetTrailSampleCenter(), bounds);
+        var aim = LimitReach(runtime, EnsureReach(bounds, runtime.Anchor, runtime.Inward, target));
+        runtime.Aim = aim;
+        BuildControls(runtime.Anchor, aim, runtime.Inward, runtime.Bulge, out var controlA, out var controlB);
+        runtime.ControlA = controlA;
+        runtime.ControlB = controlB;
+        FillBase(runtime);
+    }
+
+    /// <summary>瞄灵魂稍前一点。跑得太快时截住，避免一帧甩到框对面。</summary>
+    internal static Vector2 LeadAim(Rect2 bounds, DanmakuSoul? soul)
+    {
+        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+            return bounds.GetCenter();
+
+        var now = soul.GetTrailSampleCenter();
+        var ahead = soul.GetTrailSampleCenterAhead(DanmakuVineShamblerGraspingVinesConstants.AimLeadSeconds);
+        var lead = ahead - now;
+        var max = DanmakuVineShamblerGraspingVinesConstants.MaxLeadPx;
+        if (lead.LengthSquared() > max * max && lead.LengthSquared() > 0.0001f)
+            ahead = now + lead / lead.Length() * max;
+
+        var margin = DanmakuVineShamblerGraspingVinesConstants.AimMarginPx;
+        return new Vector2(
+            Mathf.Clamp(ahead.X, bounds.Position.X + margin, bounds.End.X - margin),
+            Mathf.Clamp(ahead.Y, bounds.Position.Y + margin, bounds.End.Y - margin));
+    }
 
     private static void FillBase(DanmakuVineShamblerGraspingVinesRuntime runtime)
     {
@@ -854,6 +1021,38 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         line.Points = copy;
     }
 
+    /// <summary>两股绕着中线拧，符号相反就是麻花的另一股。</summary>
+    private static void ApplyBraidStrand(
+        Line2D line,
+        DanmakuVineShamblerGraspingVinesRuntime runtime,
+        float sign,
+        bool visible)
+    {
+        var count = runtime.DrawnCount;
+        line.Visible = visible && count >= 2;
+        if (!line.Visible)
+            return;
+
+        var turns = runtime.SnakeSkin ? 2.6f : 2.2f;
+        var amplitude = runtime.SnakeSkin ? 6.5f : 7.5f;
+        var spin = runtime.SnakeSkin ? 3.1f : 5.2f;
+        var copy = new Vector2[count];
+        var last = count - 1;
+        for (var i = 0; i < count; i++)
+        {
+            var prev = runtime.Drawn[Math.Max(0, i - 1)];
+            var next = runtime.Drawn[Math.Min(last, i + 1)];
+            var tangent = next - prev;
+            var length = tangent.Length();
+            var normal = length > 0.001f ? new Vector2(-tangent.Y, tangent.X) / length : Vector2.Up;
+            var t = i / (float)last;
+            var wave = Mathf.Sin(t * turns * Mathf.Tau + runtime.Time * spin) * amplitude * sign;
+            copy[i] = runtime.Drawn[i] + normal * wave;
+        }
+
+        line.Points = copy;
+    }
+
     private static void ApplyTendril(Line2D line, DanmakuVineShamblerGraspingVinesRuntime runtime, bool visible)
     {
         var limit = DanmakuVineShamblerGraspingVinesConstants.TendrilLength * Growth01(runtime);
@@ -918,10 +1117,16 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         visual.BudCore.Visible = visual.Bud.Visible;
         visual.Bud.Position = at;
         visual.BudCore.Position = at;
-        visual.Bud.Scale = new Vector2(scale, scale);
-        visual.BudCore.Scale = new Vector2(scale, scale);
+        var budScale = runtime.SnakeSkin ? scale * 0.68f : scale;
+        visual.Bud.Scale = new Vector2(budScale, budScale);
+        visual.BudCore.Scale = new Vector2(budScale, budScale);
         visual.Bud.Modulate = new Color(1f, 1f, 1f, alpha);
         visual.BudCore.Modulate = new Color(1f, 1f, 1f, alpha);
+        if (runtime.SnakeSkin)
+        {
+            visual.Bud.Color = DanmakuSnakeSkin.Bud;
+            visual.BudCore.Color = DanmakuSnakeSkin.BudCore;
+        }
     }
 
     private static void SyncOrnaments(
@@ -930,6 +1135,15 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
         float growth,
         float vineAlpha)
     {
+        if (runtime.SnakeSkin)
+        {
+            for (var i = 0; i < visual.Leaves.Length; i++)
+                visual.Leaves[i].Visible = false;
+            for (var i = 0; i < visual.Knots.Length; i++)
+                visual.Knots[i].Visible = false;
+            return;
+        }
+
         var alive = runtime.Phase is DanmakuGraspingVinePhase.Grow or DanmakuGraspingVinePhase.Hold or DanmakuGraspingVinePhase.Snap;
         for (var i = 0; i < visual.Leaves.Length; i++)
         {
@@ -1003,13 +1217,16 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
 
             var leaf = i % 3 != 2;
             var scale = Mathf.Lerp(0.55f, 1.25f, (float)rng.NextDouble());
+            var debrisColor = runtime.SnakeSkin
+                ? (leaf ? DanmakuSnakeSkin.Debris : DanmakuSnakeSkin.DebrisDark)
+                : (leaf
+                    ? DanmakuVineShamblerGraspingVinesConstants.DebrisLeafColor
+                    : DanmakuVineShamblerGraspingVinesConstants.DebrisSplinterColor);
             var poly = new Polygon2D
             {
                 Name = $"Debris{i}",
-                Color = leaf
-                    ? DanmakuVineShamblerGraspingVinesConstants.DebrisLeafColor
-                    : DanmakuVineShamblerGraspingVinesConstants.DebrisSplinterColor,
-                Polygon = leaf ? LeafShape : SplinterShape,
+                Color = debrisColor,
+                Polygon = runtime.SnakeSkin ? ScaleChipShape : (leaf ? LeafShape : SplinterShape),
                 Position = at,
                 Rotation = (float)rng.NextDouble() * Mathf.Tau,
                 Scale = Vector2.One * scale,
@@ -1063,6 +1280,25 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
     {
         t = Mathf.Clamp(t, 0f, 1f);
         return t * t * t;
+    }
+
+    private static Color ScaleRgb(Color color, float shade) =>
+        new(
+            Mathf.Clamp(color.R * shade, 0f, 1f),
+            Mathf.Clamp(color.G * shade, 0f, 1f),
+            Mathf.Clamp(color.B * shade, 0f, 1f),
+            color.A);
+
+    private static void PaintSnakeScales(Line2D line)
+    {
+        var scales = DanmakuSnakeSkin.Scales;
+        if (line.Texture == scales)
+            return;
+
+        line.Texture = scales;
+        line.TextureMode = Line2D.LineTextureMode.Tile;
+        line.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        line.TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
     }
 
     private static Curve TaperCurve()
@@ -1127,6 +1363,8 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
 
         internal Line2D Body { get; }
 
+        internal Line2D Mate { get; }
+
         internal Line2D Highlight { get; }
 
         internal Line2D Tendril { get; }
@@ -1153,6 +1391,8 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             Glow = MakeLine("Glow", DanmakuVineShamblerGraspingVinesConstants.GlowWidthPx, DanmakuVineShamblerGraspingVinesConstants.GlowColor, true, 1);
             Shadow = MakeLine("Shadow", DanmakuVineShamblerGraspingVinesConstants.ShadowWidthPx, DanmakuVineShamblerGraspingVinesConstants.ShadowColor, true, 1);
             Body = MakeLine("Body", DanmakuVineShamblerGraspingVinesConstants.BodyWidthPx, DanmakuVineShamblerGraspingVinesConstants.BodyColor, true, 2);
+            Mate = MakeLine("Mate", DanmakuVineShamblerGraspingVinesConstants.BodyWidthPx, DanmakuVineShamblerGraspingVinesConstants.BodyColor, true, 2);
+            Mate.Visible = false;
             Tendril = MakeLine("Tendril", DanmakuVineShamblerGraspingVinesConstants.TendrilWidthPx, DanmakuVineShamblerGraspingVinesConstants.TendrilColor, true, 2);
             Highlight = MakeLine("Highlight", DanmakuVineShamblerGraspingVinesConstants.HighlightWidthPx, DanmakuVineShamblerGraspingVinesConstants.HighlightColor, true, 3);
             Shadow.Position = new Vector2(1.5f, 2f);
@@ -1195,6 +1435,7 @@ internal static class DanmakuVineShamblerGraspingVinesBullet
             root.AddChildSafely(Glow);
             root.AddChildSafely(Shadow);
             root.AddChildSafely(Body);
+            root.AddChildSafely(Mate);
             root.AddChildSafely(Tendril);
             root.AddChildSafely(Highlight);
             root.AddChildSafely(Bud);
@@ -1216,6 +1457,39 @@ internal sealed class DanmakuVineShamblerGraspingVinesRuntime
     internal Vector2 Inward { get; set; }
 
     internal float HookSign { get; init; }
+
+    /// <summary>弯出去的有符号幅度。追灵魂时重算控制点要用同一下弯曲。</summary>
+    internal float Bulge { get; set; }
+
+    /// <summary>预瞄和伸出时把尖跟到灵魂。紧绕藤蔓不追。</summary>
+    internal bool ChaseSoul { get; set; }
+
+    /// <summary>身体画成麻花双股。紧绕藤蔓仍是单股加卷须。</summary>
+    internal bool Braid { get; set; }
+
+    /// <summary>碰到灵魂时加上的紧缠层数。0 表示只走原来的伤害。</summary>
+    internal int ConstrictOnHit { get; set; }
+
+    /// <summary>红蛇皮。紧绕藤蔓保持绿色，只有蛇行扼杀者打开。</summary>
+    internal bool SnakeSkin { get; set; }
+
+    /// <summary>这根藤追的那一个灵魂。空了就追本地灵魂。</summary>
+    internal DanmakuSoul? ChaseTarget { get; set; }
+
+    internal float TelegraphSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.TelegraphSeconds;
+
+    internal float GrowSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.GrowSeconds;
+
+    internal float HoldSeconds { get; set; } = DanmakuVineShamblerGraspingVinesConstants.HoldSeconds;
+
+    /// <summary>预瞄开始后过了这么久就锁住，不再追。默认一直追到伸满。</summary>
+    internal float ChaseLockAfterSeconds { get; set; } = float.MaxValue;
+
+    /// <summary>追的时候按灵魂跑的方向预判一截。关掉就瞄灵魂此刻的位置。</summary>
+    internal bool ChaseLead { get; set; } = true;
+
+    /// <summary>藤尖离根最远这么远。0 表示不限。</summary>
+    internal float MaxReachPx { get; set; }
 
     internal float WobblePhase { get; init; }
 

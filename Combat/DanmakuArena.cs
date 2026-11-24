@@ -23,6 +23,21 @@ internal sealed partial class DanmakuArena
     /// <summary>默认框体边长（像素）。</summary>
     internal const float ArenaSize = 360f;
 
+    /// <summary><c>SlimesWeak</c> / <c>SlimesNormal</c>：外框在加宽 33% 后再加宽 20%，加高 15%。</summary>
+    internal const float SlimeEncounterWidthScale = 1.33f * 1.2f;
+
+    internal const float SlimeEncounterHeightScale = 1.15f;
+
+    internal static Vector2 SlimeEncounterOuterSize =>
+        new(ArenaSize * SlimeEncounterWidthScale, ArenaSize * SlimeEncounterHeightScale);
+
+    /// <summary>
+    /// 加高后会被当成大框，自动下移从 <see cref="VerticalOffsetPx"/> 降到 <see cref="LargeArenaVerticalOffsetPx"/>。
+    /// 补回这个差值，框仍坐在原来的高度，只是上下各长出一半。
+    /// </summary>
+    internal static Vector2 SlimeEncounterLayoutOffset =>
+        new(0f, VerticalOffsetPx - LargeArenaVerticalOffsetPx);
+
     /// <summary>底部预留给手牌 / 能量球区域的高度。</summary>
     internal const float HandReservedBottomPx = 300f;
 
@@ -32,10 +47,27 @@ internal sealed partial class DanmakuArena
     /// <summary>大框时减少下移，避免底部顶到手牌区。</summary>
     internal const float LargeArenaVerticalOffsetPx = 36f;
 
+    /// <summary>
+    /// 橙魂扁框在自动布局之外再下移的像素。扁框比 360 高，会被当成大框，只加
+    /// <see cref="LargeArenaVerticalOffsetPx"/>，结果偏上。这里再往下挪，给上方敌人和文字留空。
+    /// 加大 = 更靠下；超出手牌区的部分会夹回去。
+    /// </summary>
+    internal const float OrangeSoulExtraDownPx = 120f;
+
     /// <summary>框内底色 alpha。DR growtangle 为不透明黑；半透明会透过火焰/半框露场景。</summary>
     internal const float InteriorAlpha = 1f;
 
     private const float BorderWidth = 12f;
+
+    /// <summary>橙魂扁框的上下绿边。左右绿边藏到屏幕外，线本身要比默认方框细。</summary>
+    private const float OrangeBorderThickness = 6f;
+
+    /// <summary>
+    /// 橙魂战斗区竖向高度，DR 像素。原作控制器约 180，上下间距再拉大 33%（×1.33 → 239.4）。
+    /// 屏幕像素再乘 <see cref="DanmakuOrangeSoulAssets.PixelScale"/>（2）：内高 360 → 478.8。
+    /// 上下边宽不乘这系数。左右宽度另算，也不乘。
+    /// </summary>
+    private const float OrangeInteriorHeightDr = 180f * 1.33f;
 
     private const float MinOuterSize = BorderWidth * 2f + 64f;
 
@@ -48,6 +80,26 @@ internal sealed partial class DanmakuArena
     private float _outerWidth = ArenaSize;
 
     private float _outerHeight = ArenaSize;
+
+    /// <summary>橙魂：屏宽扁框，只留上下绿边，左右绿边不画。</summary>
+    private bool _orangeFrame;
+
+    private bool _orangeFrameApplied;
+
+    /// <summary>补间时临时指定的边框粗细（方框 12 → 橙魂 6）；null 时按框型。</summary>
+    private float? _thicknessOverride;
+
+    /// <summary>右边绿边打开的程度：0 完整，1 全开。中间时从中点往上下两端缩回。</summary>
+    private float _rightOpen;
+
+    /// <summary>补间时左边绿边的透明度。</summary>
+    private float _leftAlpha = 1f;
+
+    private ColorRect? _splitTop;
+
+    private ColorRect? _splitBottom;
+
+    private float FrameThickness => _thicknessOverride ?? (_orangeFrame ? OrangeBorderThickness : BorderWidth);
 
     internal Control Node { get; }
 
@@ -81,6 +133,23 @@ internal sealed partial class DanmakuArena
     /// 坐标可小于 0 或大于 Size，表示战斗框（可玩区）外；渲染不裁剪。
     /// </summary>
     internal Rect2 BulletCoordinateBounds => new(Vector2.Zero, _interior.Size);
+
+    /// <summary>
+    /// 按当前外框算出的可玩区。不读 <see cref="Interior"/> 的控件尺寸，避免场景里打包的 360 方框偏移没被改掉时还拿旧宽度贴墙。
+    /// </summary>
+    internal Rect2 PlayableBounds
+    {
+        get
+        {
+            var thickness = FrameThickness;
+            var insetX = _orangeFrame ? 0f : thickness;
+            return new Rect2(
+                Vector2.Zero,
+                new Vector2(
+                    Mathf.Max(1f, _outerWidth - insetX * 2f),
+                    Mathf.Max(1f, _outerHeight - thickness * 2f)));
+        }
+    }
 
     internal static DanmakuArena Create()
     {
@@ -215,11 +284,7 @@ internal sealed partial class DanmakuArena
             if (aliveNetIds.Contains(netId))
                 continue;
 
-            var removed = _souls[netId];
-            _souls.Remove(netId);
-            removed.SetInputEnabled(false);
-            if (GodotObject.IsInstanceValid(removed.Node))
-                removed.Node.QueueFree();
+            RemoveSoul(netId);
         }
     }
 
@@ -247,12 +312,47 @@ internal sealed partial class DanmakuArena
 
     internal Vector2 GetPlayableCenterGlobal()
     {
-        var center = _interior.Size * 0.5f;
+        var center = DanmakuOrangeSoulGameplay.IsActive
+            ? DanmakuOrangeSoulGameplay.GetAppearCenterLocal(_interior.Size)
+            : _interior.Size * 0.5f;
         return _interior.GetGlobalTransformWithCanvas() * center;
     }
 
     /// <summary>判定点过渡动画的父节点：使用不旋转的战斗场景，避免随战斗框旋转。</summary>
     internal Control GetSoulTransitionParent() => Node.GetParent() as Control ?? Node;
+
+    /// <summary>等本场地退场后清理招式留下的框形。</summary>
+    internal event Action? FrameHidden;
+
+    internal void FlushFrameHiddenCallbacks()
+    {
+        var callbacks = FrameHidden;
+        FrameHidden = null;
+        if (callbacks == null)
+            return;
+
+        foreach (Action callback in callbacks.GetInvocationList())
+        {
+            try
+            {
+                callback();
+            }
+            catch (Exception ex)
+            {
+                MainFile.Logger.Error($"Arena after-frame cleanup failed: {ex}");
+            }
+        }
+    }
+
+    internal void FreeTransitionSouls()
+    {
+        foreach (var soul in _souls.Values)
+        {
+            var node = soul.Node;
+            if (GodotObject.IsInstanceValid(node) && node.GetParent() != _interior && !node.IsQueuedForDeletion())
+                node.QueueFree();
+        }
+    }
 
     internal async Task PlaySoulAppearAsync()
     {
@@ -285,22 +385,20 @@ internal sealed partial class DanmakuArena
             var startGlobal = TryGetSoulAnchorGlobal(soul);
             if (startGlobal == null)
             {
+                soul.ApplyDiveAppearFacing();
                 soul.FinishAppearInInterior(_interior);
                 soul.SetSoulVisible(true);
                 continue;
             }
 
-            _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, startGlobal.Value, DanmakuSoul.TransitionZIndex);
+            _ = TaskHelper.RunSafely(DanmakuHeartOutlineBurst.PlayAsync(transitionParent, startGlobal.Value, DanmakuSoul.TransitionZIndex));
             appearTasks.Add(PlaySoulAppearFromAnchorAsync(soul, transitionParent, startGlobal.Value));
         }
 
-        if (appearTasks.Count > 0)
-        {
-            await transitionParent.AwaitProcessFrame();
-            await Task.WhenAll(appearTasks);
-        }
+        await Task.WhenAll(appearTasks);
 
-        DanmakuSoulVisibility.ApplyToArena(this);
+        if (DanmakuArenaHost.IsCurrentArena(this))
+            DanmakuSoulVisibility.ApplyToArena(this);
     }
 
     internal async Task PlaySoulDisappearAsync()
@@ -341,7 +439,9 @@ internal sealed partial class DanmakuArena
 
     private async Task PlaySoulAppearFromAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 startGlobal)
     {
-        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal);
+        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal, AwaitTransitionFrameAsync);
+        if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
+            return;
         soul.FinishAppearInInterior(_interior);
         soul.SetSoulVisible(true);
     }
@@ -351,9 +451,10 @@ internal sealed partial class DanmakuArena
         await soul.PlayDisappearAsync(
             transitionParent,
             endGlobal,
-            () => _ = DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex));
+            AwaitTransitionFrameAsync,
+            () => TaskHelper.RunSafely(DanmakuHeartOutlineBurst.PlayAsync(transitionParent, endGlobal, DanmakuSoul.TransitionZIndex)));
 
-        if (!GodotObject.IsInstanceValid(soul.Node))
+        if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
             return;
 
         soul.ReturnToInteriorHidden(_interior);
@@ -364,6 +465,29 @@ internal sealed partial class DanmakuArena
 
     /// <summary>绿框边宽（半框切开时与默认框一致）。</summary>
     internal static float FrameBorderWidth => BorderWidth;
+
+    /// <summary>当前框边厚度（含补间覆盖和橙框）。</summary>
+    internal float CurrentFrameThickness => FrameThickness;
+
+    /// <summary>当前框边颜色，取框节点下第一块色块；没有就按默认绿框。</summary>
+    internal Color CurrentFrameColor
+    {
+        get
+        {
+            if (Node.GetNodeOrNull<Control>("Border") is { } border)
+            {
+                foreach (var child in border.GetChildren())
+                {
+                    if (child is ColorRect rect && rect.Visible)
+                        return rect.Color;
+                }
+            }
+
+            return GreenBorder;
+        }
+    }
+
+    internal static float OrangeFrameBorderWidth => OrangeBorderThickness;
 
     internal static Color FrameGreen => GreenBorder;
 
@@ -391,8 +515,117 @@ internal sealed partial class DanmakuArena
             _interior.ClipContents = clip;
     }
 
-    /// <summary>恢复默认 360 方框。</summary>
-    internal void ResetOuterSize() => SetOuterSize(ArenaSize, ArenaSize);
+    /// <summary>恢复默认 360 方框，四边绿框都画。</summary>
+    internal void ResetOuterSize()
+    {
+        _orangeFrame = false;
+        SetOuterSize(ArenaSize, ArenaSize);
+    }
+
+    /// <summary>
+    /// 橙魂战斗框：宽等于视口（原作 <c>image_xscale = camerawidth / 75</c>，左右绿边落到屏幕外），
+    /// 高是 <see cref="OrangeInteriorHeightDr"/> 乘心的 2 倍像素，再加上两条橙框边。
+    /// </summary>
+    internal Vector2 ComputeOrangeSoulOuterSize()
+    {
+        var viewport = ResolveViewportSize();
+        var width = Mathf.Max(viewport.X, MinOuterSize);
+        var interiorH = OrangeInteriorHeightDr * DanmakuOrangeSoulAssets.PixelScale;
+        var height = interiorH + OrangeBorderThickness * 2f;
+        var maxH = Mathf.Max(OrangeBorderThickness * 2f + 120f, viewport.Y - HandReservedBottomPx - 16f);
+        height = Mathf.Clamp(height, OrangeBorderThickness * 2f + 120f, maxH);
+        return new Vector2(width, height);
+    }
+
+    /// <summary>开橙魂扁框或恢复四边方框。尺寸变化时由 <see cref="SetOuterSize"/> 套用。</summary>
+    internal void SetOrangeFrame(bool enabled) => _orangeFrame = enabled;
+
+    /// <summary>橙魂扁框下移 <see cref="OrangeSoulExtraDownPx"/>，底部停在手牌区之上。</summary>
+    internal void ApplyOrangeSoulDownOffset() => ApplyDownOffset(OrangeSoulExtraDownPx);
+
+    /// <summary>在默认居中位置上再下移，底部停在手牌区之上。放不下时收到贴着手牌区。</summary>
+    internal void ApplyDownOffset(float desiredDownPx)
+    {
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - _outerHeight;
+        var down = Mathf.Clamp(desiredDownPx, 0f, Mathf.Max(0f, maxDown));
+        ApplyLayoutOffset(new Vector2(0f, down));
+    }
+
+    /// <summary>
+    /// 只改外框高度，底边钉在屏幕上原处（id=64 鹿把框顶往下压）。
+    /// 返回框顶下移了多少：变矮为正。框内坐标的原点跟着框顶走，屏幕上不动的东西要减去这个值。
+    /// </summary>
+    internal float SetOuterHeightKeepBottom(float height)
+    {
+        // 用实际画出来的底边。只改 Position 时 Godot 会留着旧的底边偏移，增高就变成底边往下长。
+        var bottom = Node.Position.Y + Node.Size.Y;
+        var before = _outerHeight;
+        SetOuterSize(_outerWidth, height, allowThinHeight: true);
+        if (Node.IsInsideTree())
+            PinTopLeft(new Vector2(Node.Position.X, bottom - _outerHeight));
+
+        return before - _outerHeight;
+    }
+
+    /// <summary>
+    /// 只改外框高度，框顶钉在屏幕上原处（id=64 灵魂把底边往下踹）。
+    /// 底边没有下限，手牌区挡不住，冲撞照样把底边往下移。框内坐标原点不动。
+    /// </summary>
+    internal void SetOuterHeightKeepTop(float height)
+    {
+        var top = Node.Position.Y;
+        SetOuterSize(_outerWidth, height, allowThinHeight: true);
+        if (Node.IsInsideTree())
+            PinTopLeft(new Vector2(Node.Position.X, top));
+    }
+
+    /// <summary>
+    /// 开框用的纵向偏移：底边停在手牌区上方 <paramref name="bottomGapPx"/> 处，给「把底边往下踹」留空。
+    /// 顶边不低于屏幕。正值下移，负值上移。
+    /// </summary>
+    internal static Vector2 ComputeOffsetLeavingBottomGap(Vector2 viewport, Vector2 outerSize, float bottomGapPx)
+    {
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, outerSize.X, outerSize.Y);
+        var maxBottom = viewport.Y - HandReservedBottomPx - 8f;
+        var down = maxBottom - bottomGapPx - (defaultPos.Y + outerSize.Y);
+        if (defaultPos.Y + down < 8f)
+            down = 8f - defaultPos.Y;
+        return new Vector2(0f, down);
+    }
+
+    /// <summary>纵向挪框。正值下移并停在手牌区之上，负值上移并停在屏幕顶边之下。</summary>
+    internal void ApplyVerticalOffset(float dy)
+    {
+        if (dy >= 0f)
+        {
+            ApplyDownOffset(dy);
+            return;
+        }
+
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        var lifted = Mathf.Max(dy, 8f - defaultPos.Y);
+        ApplyLayoutOffset(new Vector2(LayoutOffset.X, lifted));
+    }
+
+    /// <summary>先把左上角放到 <paramref name="topLeft"/>，再重写尺寸，避免底边偏移被留在旧位置。</summary>
+    private void PinTopLeft(Vector2 topLeft)
+    {
+        Node.Position = topLeft;
+        Node.Size = new Vector2(_outerWidth, _outerHeight);
+        var drift = Node.Position - topLeft;
+        if (drift.LengthSquared() > 0.25f)
+        {
+            Node.Position = topLeft - drift;
+            Node.Size = new Vector2(_outerWidth, _outerHeight);
+        }
+
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, _outerWidth, _outerHeight);
+        LayoutOffset = Node.Position - defaultPos;
+    }
 
     /// <summary>
     /// 蓝魂测试框：高度接近原「近全屏」方框，宽度几乎拉满视口（左右仅留小边距）。
@@ -428,21 +661,37 @@ internal sealed partial class DanmakuArena
     /// <summary>设置正方形外框边长。</summary>
     internal void SetOuterSize(float outerSize) => SetOuterSize(outerSize, outerSize);
 
-    /// <summary>设置外框宽高，同步边框 / 可玩区 / 灵魂边界 / 弹场坐标，并重新居中布局。</summary>
-    internal void SetOuterSize(float width, float height, bool allowThinHeight = false)
+    /// <summary>
+    /// 设置外框宽高，同步边框 / 可玩区 / 灵魂边界 / 弹场坐标，并重新居中布局。
+    /// <paramref name="allowTight"/>：宽高都只保证放得下判定框（仪式兽开局那种刚好包住心的小框）。
+    /// </summary>
+    internal void SetOuterSize(float width, float height, bool allowThinHeight = false, bool allowTight = false)
     {
-        width = Mathf.Max(MinOuterSize, width);
-        var minHeight = allowThinHeight
-            ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
-            : MinOuterSize;
+        var tightMin = BorderWidth * 2f + Mathf.Max(DanmakuSoul.HitboxSize.X, DanmakuSoul.HitboxSize.Y);
+        width = Mathf.Max(allowTight ? tightMin : MinOuterSize, width);
+        var minHeight = allowTight
+            ? tightMin
+            : allowThinHeight
+                ? BorderWidth * 2f + DanmakuSoul.HitboxSize.Y
+                : MinOuterSize;
         height = Mathf.Max(minHeight, height);
-        if (!Mathf.IsEqualApprox(_outerWidth, width) || !Mathf.IsEqualApprox(_outerHeight, height))
+        var frameChanged = _orangeFrameApplied != _orangeFrame;
+        if (frameChanged
+            || !Mathf.IsEqualApprox(_outerWidth, width)
+            || !Mathf.IsEqualApprox(_outerHeight, height))
         {
             _outerWidth = width;
             _outerHeight = height;
             ApplyOuterSizeToNodes();
         }
 
+        ConfigureContentBounds();
+        _layoutViewportInitialized = false;
+        SyncLayoutToViewport();
+    }
+
+    private void ConfigureContentBounds()
+    {
         var playableBounds = new Rect2(Vector2.Zero, _interior.Size);
         foreach (var soul in _souls.Values)
         {
@@ -454,14 +703,11 @@ internal sealed partial class DanmakuArena
 
         if (_bulletField != null && GodotObject.IsInstanceValid(_bulletField.Node))
             _bulletField.ConfigureBounds(BulletCoordinateBounds);
-
-        _layoutViewportInitialized = false;
-        SyncLayoutToViewport();
     }
 
     /// <summary>设置外框尺寸。</summary>
-    internal void SetOuterSize(Vector2 size, bool allowThinHeight = false) =>
-        SetOuterSize(size.X, size.Y, allowThinHeight);
+    internal void SetOuterSize(Vector2 size, bool allowThinHeight = false, bool allowTight = false) =>
+        SetOuterSize(size.X, size.Y, allowThinHeight, allowTight);
 
     private void ApplyOuterSizeToNodes()
     {
@@ -476,34 +722,149 @@ internal sealed partial class DanmakuArena
             ApplyBorderRectSizes(border, _outerWidth, _outerHeight);
         }
 
-        _interior.Position = new Vector2(BorderWidth, BorderWidth);
-        _interior.Size = new Vector2(_outerWidth - BorderWidth * 2f, _outerHeight - BorderWidth * 2f);
+        var thickness = FrameThickness;
+        var insetX = _orangeFrame ? 0f : thickness;
+        var interiorSize = new Vector2(_outerWidth - insetX * 2f, _outerHeight - thickness * 2f);
+        // 锚点钉死在左上，再用偏移写出尺寸。只设 Size 时，场景里打包的 offset 有时会在下一帧把可玩区弹回 360 方框。
+        _interior.AnchorLeft = 0f;
+        _interior.AnchorTop = 0f;
+        _interior.AnchorRight = 0f;
+        _interior.AnchorBottom = 0f;
+        _interior.OffsetLeft = insetX;
+        _interior.OffsetTop = thickness;
+        _interior.OffsetRight = insetX + interiorSize.X;
+        _interior.OffsetBottom = thickness + interiorSize.Y;
+        if (_orangeFrame)
+        {
+            if (Node.GetNodeOrNull<Control>("Border") is { } chrome)
+                chrome.Visible = true;
+            if (_interior is ColorRect fill)
+                fill.Color = InteriorFill;
+            _interior.ClipContents = false;
+        }
+
+        SetSideBordersVisible(!_orangeFrame);
+        _orangeFrameApplied = _orangeFrame;
+        ApplyEdgeOverrides();
     }
 
-    private static void ApplyBorderRectSizes(Control border, float width, float height)
+    /// <summary>
+    /// 打开 / 合上右边绿边（仪式兽开局小框，橙魂冲出去那一下）。0 完整，1 全开；
+    /// 中间值时右边分成上下两截，从中点往两端缩回。橙魂扁框本来就没有左右边，不受影响。
+    /// </summary>
+    internal void SetRightEdgeOpen(float open)
     {
+        _rightOpen = Mathf.Clamp(open, 0f, 1f);
+        ApplyEdgeOverrides();
+    }
+
+    internal float RightEdgeOpen => _rightOpen;
+
+    /// <summary>
+    /// 补间里的一帧：外框尺寸、左上角（房间坐标）、边框粗细、左边透明度一次设好，灵魂边界和弹场坐标跟着更新。
+    /// 不改框型；补间结束后由调用方切到目标框型并 <see cref="ClearFrameOverrides"/>。
+    /// </summary>
+    internal void SetTweenFrame(Vector2 size, Vector2 topLeft, float thickness, float leftAlpha)
+    {
+        _thicknessOverride = thickness;
+        _leftAlpha = Mathf.Clamp(leftAlpha, 0f, 1f);
+        _outerWidth = Mathf.Max(thickness * 2f + 1f, size.X);
+        _outerHeight = Mathf.Max(thickness * 2f + 1f, size.Y);
+        ApplyOuterSizeToNodes();
+        ConfigureContentBounds();
+        LayoutOffset = topLeft - ComputeDefaultLayoutPosition(ResolveViewportSize(), _outerWidth, _outerHeight);
+        if (Node.IsInsideTree())
+            UpdatePositionFromLayoutOffset(ResolveViewportSize());
+    }
+
+    /// <summary>清掉补间和开边留下的临时状态（粗细、左边透明度、右边开口）。</summary>
+    internal void ClearFrameOverrides()
+    {
+        _thicknessOverride = null;
+        _leftAlpha = 1f;
+        _rightOpen = 0f;
+        ApplyEdgeOverrides();
+    }
+
+    /// <summary>橙魂扁框按 <paramref name="size"/> 摆好后的左上角（房间坐标），与 <see cref="ApplyOrangeSoulDownOffset"/> 同一套下移。</summary>
+    internal Vector2 ComputeOrangeFrameTopLeft(Vector2 size)
+    {
+        var viewport = ResolveViewportSize();
+        var defaultPos = ComputeDefaultLayoutPosition(viewport, size.X, size.Y);
+        var maxDown = viewport.Y - HandReservedBottomPx - 8f - defaultPos.Y - size.Y;
+        return defaultPos + new Vector2(0f, Mathf.Clamp(OrangeSoulExtraDownPx, 0f, Mathf.Max(0f, maxDown)));
+    }
+
+    private void ApplyEdgeOverrides()
+    {
+        if (Node.GetNodeOrNull<Control>("Border") is not { } border || border.GetChildCount() < 4)
+            return;
+
+        var square = !_orangeFrame;
+        if (border.GetChild(2) is CanvasItem left)
+            left.Modulate = new Color(1f, 1f, 1f, square ? _leftAlpha : 1f);
+        if (border.GetChild(3) is CanvasItem right)
+            right.Visible = square && _rightOpen <= 0f;
+
+        var split = square && _rightOpen > 0f && _rightOpen < 1f;
+        if (!split)
+        {
+            if (_splitTop != null && GodotObject.IsInstanceValid(_splitTop))
+                _splitTop.Visible = false;
+            if (_splitBottom != null && GodotObject.IsInstanceValid(_splitBottom))
+                _splitBottom.Visible = false;
+            return;
+        }
+
+        if (_splitTop == null || !GodotObject.IsInstanceValid(_splitTop))
+        {
+            _splitTop = CreateBorderRect(0f, 0f, 1f, 1f);
+            _splitTop.Name = "RightSplitTop";
+            border.AddChildSafely(_splitTop);
+        }
+
+        if (_splitBottom == null || !GodotObject.IsInstanceValid(_splitBottom))
+        {
+            _splitBottom = CreateBorderRect(0f, 0f, 1f, 1f);
+            _splitBottom.Name = "RightSplitBottom";
+            border.AddChildSafely(_splitBottom);
+        }
+
+        var t = FrameThickness;
+        var half = Mathf.Max(t, _outerHeight * 0.5f * (1f - _rightOpen));
+        _splitTop.Visible = true;
+        _splitTop.Position = new Vector2(_outerWidth - t, 0f);
+        _splitTop.Size = new Vector2(t, half);
+        _splitBottom.Visible = true;
+        _splitBottom.Position = new Vector2(_outerWidth - t, _outerHeight - half);
+        _splitBottom.Size = new Vector2(t, half);
+    }
+
+    private void ApplyBorderRectSizes(Control border, float width, float height)
+    {
+        var thickness = FrameThickness;
         if (border.GetNodeOrNull<Control>("Top") is { } top)
         {
             top.Position = Vector2.Zero;
-            top.Size = new Vector2(width, BorderWidth);
+            top.Size = new Vector2(width, thickness);
         }
 
         if (border.GetNodeOrNull<Control>("Bottom") is { } bottom)
         {
-            bottom.Position = new Vector2(0f, height - BorderWidth);
-            bottom.Size = new Vector2(width, BorderWidth);
+            bottom.Position = new Vector2(0f, height - thickness);
+            bottom.Size = new Vector2(width, thickness);
         }
 
         if (border.GetNodeOrNull<Control>("Left") is { } left)
         {
             left.Position = Vector2.Zero;
-            left.Size = new Vector2(BorderWidth, height);
+            left.Size = new Vector2(thickness, height);
         }
 
         if (border.GetNodeOrNull<Control>("Right") is { } right)
         {
-            right.Position = new Vector2(width - BorderWidth, 0f);
-            right.Size = new Vector2(BorderWidth, height);
+            right.Position = new Vector2(width - thickness, 0f);
+            right.Size = new Vector2(thickness, height);
         }
 
         // 程序化创建时子节点无名称：按顺序 Top/Bottom/Left/Right。
@@ -517,26 +878,42 @@ internal sealed partial class DanmakuArena
         if (children[0] is Control t)
         {
             t.Position = Vector2.Zero;
-            t.Size = new Vector2(width, BorderWidth);
+            t.Size = new Vector2(width, thickness);
         }
 
         if (children[1] is Control b)
         {
-            b.Position = new Vector2(0f, height - BorderWidth);
-            b.Size = new Vector2(width, BorderWidth);
+            b.Position = new Vector2(0f, height - thickness);
+            b.Size = new Vector2(width, thickness);
         }
 
         if (children[2] is Control l)
         {
             l.Position = Vector2.Zero;
-            l.Size = new Vector2(BorderWidth, height);
+            l.Size = new Vector2(thickness, height);
         }
 
         if (children[3] is Control r)
         {
-            r.Position = new Vector2(width - BorderWidth, 0f);
-            r.Size = new Vector2(BorderWidth, height);
+            r.Position = new Vector2(width - thickness, 0f);
+            r.Size = new Vector2(thickness, height);
         }
+    }
+
+    private void SetSideBordersVisible(bool visible)
+    {
+        if (Node.GetNodeOrNull<Control>("Border") is not { } border)
+            return;
+
+        if (border.GetNodeOrNull<CanvasItem>("Left") is { } left)
+            left.Visible = visible;
+        else if (border.GetChildCount() >= 4 && border.GetChild(2) is CanvasItem fallbackLeft)
+            fallbackLeft.Visible = visible;
+
+        if (border.GetNodeOrNull<CanvasItem>("Right") is { } right)
+            right.Visible = visible;
+        else if (border.GetChildCount() >= 4 && border.GetChild(3) is CanvasItem fallbackRight)
+            fallbackRight.Visible = visible;
     }
 
     internal void ResetSouls()
@@ -685,6 +1062,20 @@ internal sealed partial class DanmakuArena
             return Vector2.Zero;
 
         return new Vector2(0f, Mathf.Clamp(desired, maxUp, maxDown));
+    }
+
+    /// <summary>
+    /// 开框前（框可能还没建）算布局偏移：让外框 <paramref name="outerSize"/> 的中心落到房间坐标 <paramref name="center"/>。
+    /// 夹在屏幕内、手牌区之上。仪式兽开局小框用。
+    /// </summary>
+    internal static Vector2 ComputeLayoutOffsetForCenter(Vector2 viewport, Vector2 outerSize, Vector2 center)
+    {
+        const float margin = 8f;
+        var maxX = Mathf.Max(margin, viewport.X - outerSize.X - margin);
+        var maxY = Mathf.Max(margin, viewport.Y - HandReservedBottomPx - margin - outerSize.Y);
+        var topLeft = center - outerSize * 0.5f;
+        topLeft = new Vector2(Mathf.Clamp(topLeft.X, margin, maxX), Mathf.Clamp(topLeft.Y, margin, maxY));
+        return topLeft - ComputeDefaultLayoutPosition(viewport, outerSize.X, outerSize.Y);
     }
 
     internal void ListenForViewportResize()

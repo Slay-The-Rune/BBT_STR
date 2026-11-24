@@ -43,34 +43,20 @@ internal static class DanmakuVantomInkArena
     /// <summary>对齐触手时允许大方框更低，好和小圆、墨点共用中心。</summary>
     internal const float AlignHandReservedBottomPx = 196f;
 
-    private static Creature? _alignCreature;
-
-    private static bool _pendingAlign;
-
     internal static Vector2 ComputeOuterSize() =>
         new(InteriorSizePx + BorderWidthPx * 2f, InteriorSizePx + BorderWidthPx * 2f);
 
-    internal static void RequestArena(Creature? vantomCreature = null)
+    internal static DanmakuArenaOpenConfig OpeningConfig(Creature? creature = null) => new()
     {
-        _alignCreature = vantomCreature;
-        _pendingAlign = true;
-        DanmakuArenaHost.RequestOuterSize(ComputeOuterSize());
-    }
+        Layout = DanmakuArenaLayout.VantomInk,
+        OuterSize = ComputeOuterSize(),
+        AlignCreature = creature
+    };
 
-    internal static bool TryApplyPending(DanmakuArena arena)
-    {
-        if (!_pendingAlign)
-            return false;
-
-        _pendingAlign = false;
-        ApplyTo(arena);
-        return true;
-    }
-
-    internal static void ApplyTo(DanmakuArena arena)
+    internal static void ApplyTo(DanmakuArena arena, Creature? creature = null)
     {
         arena.SetOuterSize(ComputeOuterSize());
-        AlignLayout(arena);
+        AlignLayout(arena, creature);
         foreach (var soul in arena.Souls)
         {
             if (GodotObject.IsInstanceValid(soul.Node))
@@ -80,10 +66,9 @@ internal static class DanmakuVantomInkArena
         arena.BulletField.ConfigureBounds(arena.BulletCoordinateBounds);
     }
 
-    private static void AlignLayout(DanmakuArena arena)
+    private static void AlignLayout(DanmakuArena arena, Creature? requestedCreature)
     {
-        var creature = _alignCreature ?? FindVantomCreature();
-        _alignCreature = null;
+        var creature = requestedCreature ?? FindVantomCreature();
         var tentacleY = DanmakuMonsterAnchor.TryGetVantomTentacleGlobalY(creature);
         if (tentacleY is float y)
         {

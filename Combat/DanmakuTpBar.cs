@@ -201,9 +201,11 @@ internal sealed class DanmakuTpBar
 
     internal void SyncLayoutToViewport()
     {
-        var viewport = Node.GetViewportRect().Size;
-        if (viewport == Vector2.Zero)
-            viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
+        // 视口尺寸变化的信号在战斗收尾、条已摘下后还可能到。
+        if (!GodotObject.IsInstanceValid(Node) || !Node.IsInsideTree())
+            return;
+
+        var viewport = ViewportSize();
 
         var widgetSize = ComputeWidgetSize();
         Node.CustomMinimumSize = widgetSize;
@@ -217,6 +219,16 @@ internal sealed class DanmakuTpBar
         Node.Position = _restPosition;
     }
 
+    /// <summary>不在场景树里（战斗收尾时节点已摘下）不能问自己的视口，退到游戏主视口。</summary>
+    private Vector2 ViewportSize()
+    {
+        var viewport = GodotObject.IsInstanceValid(Node) && Node.IsInsideTree() ? Node.GetViewportRect().Size : Vector2.Zero;
+        if (viewport == Vector2.Zero && NGame.Instance is { } game && GodotObject.IsInstanceValid(game) && game.IsInsideTree())
+            viewport = game.GetViewportRect().Size;
+
+        return viewport == Vector2.Zero ? new Vector2(1920f, 1080f) : viewport;
+    }
+
     private static Vector2 RestViewportPosition(Vector2 viewport, Vector2 widgetSize) =>
         new(
             40f,
@@ -225,7 +237,7 @@ internal sealed class DanmakuTpBar
 
     private Vector2 ViewportToLocal(Vector2 viewportPosition)
     {
-        if (Node.GetParent() is not CanvasItem parent || !GodotObject.IsInstanceValid(parent))
+        if (Node.GetParent() is not CanvasItem parent || !GodotObject.IsInstanceValid(parent) || !parent.IsInsideTree())
             return viewportPosition;
 
         return parent.GetGlobalTransform().AffineInverse() * viewportPosition;
@@ -233,9 +245,7 @@ internal sealed class DanmakuTpBar
 
     private Vector2 OffscreenLocalPosition()
     {
-        var viewport = Node.GetViewportRect().Size;
-        if (viewport == Vector2.Zero)
-            viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
+        var viewport = ViewportSize();
 
         var width = Node.Size.X > 1f ? Node.Size.X : ComputeWidgetSize().X;
         var rest = RestViewportPosition(viewport, new Vector2(width, Node.Size.Y > 1f ? Node.Size.Y : ComputeWidgetSize().Y));

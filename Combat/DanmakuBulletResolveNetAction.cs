@@ -5,34 +5,54 @@ using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 
 namespace BBT_STR.Combat;
 
-/// <summary>弹幕碰撞 Resolve 的网络载荷。</summary>
-internal struct DanmakuBulletResolveNetAction : INetAction, IPacketSerializable
+internal enum DanmakuHitEffect : byte
 {
-    internal const int SpawnIndexBits = 16;
+    None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist,
+}
 
-    internal uint SpawnIndex;
+/// <summary>玩家提交自己检测到的命中。结算不依赖接收端是否仍有弹体。</summary>
+internal record struct DanmakuBulletResolveNetAction(
+    DanmakuBulletKey Bullet,
+    int Round,
+    uint Attacker,
+    int Damage,
+    int Constrict,
+    DanmakuHitEffect Effect,
+    bool ApplyDamage,
+    bool Consumes) : INetAction, IPacketSerializable
+{
+    internal bool SafeConsume => Consumes && !ApplyDamage;
 
-    internal ulong HitterNetId;
-
-    internal bool ApplyDamage;
-
-    public GameAction ToGameAction(Player player) =>
-        new DanmakuBulletResolveGameAction(player, SpawnIndex, HitterNetId, ApplyDamage);
-
-    public void Serialize(PacketWriter writer)
+    internal static DanmakuHitEffect EffectFor(DanmakuBullet bullet) => bullet.TypeId switch
     {
-        writer.WriteUInt(SpawnIndex, SpawnIndexBits);
-        writer.WriteULong(HitterNetId, 64);
+        DanmakuMaggotBullet.TypeId => DanmakuHitEffect.Infection,
+        DanmakuSlimeGoopBullet.TypeId when DanmakuSlimeGoopBullet.IsStatus(bullet) => DanmakuHitEffect.Slime,
+        DanmakuFlyconidSporeBullet.TypeId when bullet.FlyconidSporeRuntime?.Kind == DanmakuFlyconidSporeKind.Vulnerable
+            => DanmakuHitEffect.Vulnerable,
+        DanmakuFlyconidSporeBullet.TypeId when bullet.FlyconidSporeRuntime?.Kind == DanmakuFlyconidSporeKind.Frail
+            => DanmakuHitEffect.Frail,
+        DanmakuAcidGoopBullet.TypeId => DanmakuHitEffect.Acid,
+        DanmakuKnightToothBullet.TypeId => DanmakuHitEffect.Wound,
+        DanmakuRubyRaiderBullets.FistTypeId => DanmakuHitEffect.RubyFist,
+        _ => DanmakuHitEffect.None,
+    };
+
+    public readonly GameAction ToGameAction(Player player) => new DanmakuBulletResolveGameAction(player, this);
+
+    public readonly void Serialize(PacketWriter writer)
+    {
+        writer.Write(Bullet);
+        writer.WriteInt(Round);
+        writer.WriteUInt(Attacker, 32);
+        writer.WriteInt(Damage);
+        writer.WriteInt(Constrict);
+        writer.WriteByte((byte)Effect);
         writer.WriteBool(ApplyDamage);
+        writer.WriteBool(Consumes);
     }
 
-    public void Deserialize(PacketReader reader)
-    {
-        SpawnIndex = reader.ReadUInt(SpawnIndexBits);
-        HitterNetId = reader.ReadULong(64);
-        ApplyDamage = reader.ReadBool();
-    }
-
-    public override readonly string ToString() =>
-        $"DanmakuBulletResolve(spawn={SpawnIndex}, hitter={HitterNetId}, dmg={ApplyDamage})";
+    public void Deserialize(PacketReader reader) => this = new(
+        reader.Read<DanmakuBulletKey>(), reader.ReadInt(), reader.ReadUInt(32),
+        reader.ReadInt(), reader.ReadInt(), (DanmakuHitEffect)reader.ReadByte(),
+        reader.ReadBool(), reader.ReadBool());
 }

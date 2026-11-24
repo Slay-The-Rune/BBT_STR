@@ -32,8 +32,6 @@ internal static class DanmakuTimeStopFx
 
     private static readonly List<Debris> DebrisBits = [];
 
-    internal static bool IsIntroComplete => _active && _elapsed >= IntroSeconds;
-
     internal static void BeginIntro(Vector2 centerGlobal)
     {
         End();

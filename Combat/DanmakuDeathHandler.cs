@@ -5,7 +5,6 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Rooms;
-using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
@@ -22,7 +21,7 @@ internal static class DanmakuDeathHandler
 
     private static bool _decisionApplied;
 
-    private static Task<DanmakuDeathDecisionPopup.Choice>? _sharedDecisionTask;
+    private static Task<DanmakuDeathDecisionPopup.Choice?>? _sharedDecisionTask;
 
     internal static bool IsAwaitingAllDeathDecision => _allDeathSessionStarted && !_decisionApplied;
 
@@ -48,19 +47,6 @@ internal static class DanmakuDeathHandler
 
         var mode = ResolvePresentationMode();
 
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuDeathHandler.cs:NotifyPlayerDeath",
-            "player death presentation scheduled",
-            new
-            {
-                playerNetId = netId,
-                mode = mode.ToString(),
-                alivePlayers = CombatManager.Instance?.DebugOnlyGetState()?.Players.Count(p => p.Creature is { IsDead: false }),
-                netRole = RunManager.Instance?.NetService.Type.ToString(),
-            },
-            "G");
-        #endregion
 
         if (mode == DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen)
         {
@@ -77,24 +63,11 @@ internal static class DanmakuDeathHandler
         ulong playerNetId,
         DanmakuSoulDeathAnimation.PresentationMode mode)
     {
+        var combatState = CombatManager.Instance?.DebugOnlyGetState();
+        var arena = DanmakuArenaHost.Arena;
         DanmakuSoul? ephemeralSoul = null;
         try
         {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuDeathHandler.cs:RunPresentationAsync",
-                "presentation started",
-                new
-                {
-                    playerNetId,
-                    mode = mode.ToString(),
-                    gateBlocking = DanmakuDeathPresentationGate.IsBlocking,
-                    hostAttached = DanmakuDeathPresentationHost.HasInstance,
-                    arenaVisible = DanmakuArenaHost.IsVisible,
-                    netRole = RunManager.Instance?.NetService.Type.ToString(),
-                },
-                "G");
-            #endregion
 
             // 黑屏不依赖 soul：非弹幕阶段常无 arena soul，原先会整段跳过 PlayAsync。
             if (mode == DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen)
@@ -114,31 +87,29 @@ internal static class DanmakuDeathHandler
             }
             else
             {
-                #region agent log
-                DanmakuSyncDebugLog.Write(
-                    "DanmakuDeathHandler.cs:RunPresentationAsync",
-                    "soul missing",
-                    new
-                    {
-                        playerNetId,
-                        arenaAttached = DanmakuArenaHost.Arena != null,
-                        arenaVisible = DanmakuArenaHost.IsVisible,
-                        netRole = RunManager.Instance?.NetService.Type.ToString(),
-                    },
-                    "H");
-                #endregion
                 MainFile.Logger.Warn($"DanmakuDeathHandler: soul missing for player {playerNetId}");
             }
 
             // 碎裂结束后从 arena 字典移除并释放，避免 HideBlackScreen 清层后
             // DanmakuSoulVisibility 仍对已销毁 Control 调 SetVisible。
-            RemoveDeadSoul(playerNetId);
+            if (arena != null && ReferenceEquals(combatState, CombatManager.Instance?.DebugOnlyGetState())
+                && DanmakuArenaHost.IsAttachedArena(arena))
+                arena.RemoveSoul(playerNetId);
 
-            if (mode == DanmakuSoulDeathAnimation.PresentationMode.FragmentOnly)
+            if (mode == DanmakuSoulDeathAnimation.PresentationMode.FragmentOnly
+                || !IsAwaitingAllDeathDecision
+                || !ReferenceEquals(combatState, CombatManager.Instance?.DebugOnlyGetState()))
                 return;
 
-            var choice = await GetSharedDecisionAsync();
-            await ApplyDecisionOnceAsync(choice);
+            var decisionTask = _sharedDecisionTask ??= RunSharedDecisionAsync();
+            var choice = await decisionTask;
+            if (!ReferenceEquals(_sharedDecisionTask, decisionTask) || !IsAwaitingAllDeathDecision)
+                return;
+
+            if (choice is { } confirmed)
+                await ApplyDecisionOnceAsync(confirmed);
+            else
+                CancelPendingDecision();
         }
         finally
         {
@@ -216,6 +187,8 @@ internal static class DanmakuDeathHandler
             return;
 
         _allDeathSessionStarted = true;
+        if (CombatManager.Instance?.DebugOnlyGetState() is { } combatState)
+            DanmakuDeathDecisionVoteSync.Begin(combatState.Players);
         DanmakuDeathPresentationGate.BeginBlocking();
         DanmakuDeathGraceController.ArmFloorRetry();
         // 停掉 soul 输入与 H 键显隐帧回调，避免黑幕清层 QueueFree 后仍 SetVisible。
@@ -223,15 +196,24 @@ internal static class DanmakuDeathHandler
         DanmakuArenaHost.Arena?.BulletField.PauseSimulation();
     }
 
-    private static async Task<DanmakuDeathDecisionPopup.Choice> GetSharedDecisionAsync()
+    private static async Task<DanmakuDeathDecisionPopup.Choice?> RunSharedDecisionAsync()
     {
-        _sharedDecisionTask ??= RunSharedDecisionAsync();
-        return await _sharedDecisionTask;
-    }
+        DanmakuDeathPresentationHost.EnsureAttached();
+        if (!DanmakuDeathPresentationHost.HasInstance)
+            return null;
 
-    private static async Task<DanmakuDeathDecisionPopup.Choice> RunSharedDecisionAsync()
-    {
-        await WaitSeconds(PostShardDelaySeconds);
+        try
+        {
+            await WaitSeconds(PostShardDelaySeconds);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+
+        if (!IsAwaitingAllDeathDecision)
+            return null;
+
         DanmakuDefeatMusic.Start();
         return await DanmakuDeathDecisionPopup.ShowAndWaitAsync();
     }
@@ -255,6 +237,12 @@ internal static class DanmakuDeathHandler
         ResetAllDeathSessionState();
     }
 
+    internal static void CancelPendingDecision()
+    {
+        if (IsAwaitingAllDeathDecision)
+            ResetAllDeathSessionState();
+    }
+
     private static void ResetAllDeathSessionState()
     {
         ActivePresentations.Clear();
@@ -272,7 +260,6 @@ internal static class DanmakuDeathHandler
 
     private static async Task WaitSeconds(float seconds)
     {
-        DanmakuDeathPresentationHost.EnsureAttached();
         var parent = DanmakuDeathPresentationHost.Instance.AnimationLayer;
         var elapsed = 0f;
         while (elapsed < seconds)
@@ -294,9 +281,6 @@ internal static class DanmakuDeathHandler
             : DanmakuSoulDeathAnimation.PresentationMode.FullWithBlackScreen;
     }
 
-    private static void RemoveDeadSoul(ulong playerNetId) =>
-        DanmakuArenaHost.Arena?.RemoveSoul(playerNetId);
-
     private static void OnCombatEnded(CombatRoom room)
     {
         if (!DanmakuCombatGate.WasDanmakuCombat(room))
@@ -307,13 +291,6 @@ internal static class DanmakuDeathHandler
 
         if (IsAwaitingAllDeathDecision)
         {
-            #region agent log
-            DanmakuSyncDebugLog.Write(
-                "DanmakuDeathHandler.cs:OnCombatEnded",
-                "skipped cleanup during all-death decision",
-                new { netRole = RunManager.Instance?.NetService.Type.ToString() },
-                "G");
-            #endregion
             return;
         }
 

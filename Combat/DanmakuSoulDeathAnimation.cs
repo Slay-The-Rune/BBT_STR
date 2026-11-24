@@ -110,9 +110,13 @@ internal static partial class DanmakuSoulDeathAnimation
         DanmakuTimeStopController.ForceEnd();
         DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
         DanmakuYellowSoulGameplay.ClearVisualsForDeath();
+        DanmakuOrangeSoulGameplay.ClearVisualsForDeath();
         DanmakuBlueSoulDashFx.Reset();
+        DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
+        soul.GrazeAppear.SetTipRadians(0f);
         soul.GrazeAppear.SetLyingFlat(false);
+        soul.ShowBuiltinSoulSprite();
         soul.SetSpriteSelfModulate(Colors.White);
         soul.ApplyExternalSoulTexture(DanmakuSoulTexture.GetBaseSoulTexture());
     }
@@ -139,6 +143,7 @@ internal static partial class DanmakuSoulDeathAnimation
         soul.ReparentTo(animationParent);
         soul.Node.ZIndex = DanmakuDeathPresentationHost.AnimationZIndex + 1;
         soul.SetGlobalHitboxCenter(centerGlobal);
+        soul.SetScriptHidden(false);
         soul.SetSoulVisible(true);
     }
 
@@ -185,9 +190,9 @@ internal static partial class DanmakuSoulDeathAnimation
                 LifetimeSeconds = Mathf.Lerp(ShardMinLifetimeSeconds, ShardMaxLifetimeSeconds, (float)rng.NextDouble()),
             };
             shard.Node.ZIndex = DanmakuDeathPresentationHost.AnimationZIndex + 3;
+            parent.AddChildSafely(shard.Node);
             shard.Node.GlobalPosition = centerGlobal - textureSize * 0.5f
                 + new Vector2(rng.Next(-6, 7), rng.Next(-6, 7));
-            parent.AddChildSafely(shard.Node);
             shards.Add(shard);
         }
 

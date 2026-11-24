@@ -347,7 +347,7 @@ internal static class DanmakuVantomDismemberPattern
                     scale,
                     rng.NextFloat(-0.2f, 0.2f),
                     ToothDamage),
-                enemy);
+                enemy, "vantom.dismember.radial");
             if (spawned != null)
                 teeth.Add(spawned);
 
@@ -423,7 +423,7 @@ internal static class DanmakuVantomDismemberPattern
                     homeAfterExit,
                     waitForAllExit,
                     lockedSoul),
-                enemy);
+                enemy, "vantom.dismember.tooth");
             if (spawned != null)
                 teeth.Add(spawned);
 

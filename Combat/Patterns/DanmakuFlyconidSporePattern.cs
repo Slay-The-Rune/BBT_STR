@@ -37,8 +37,6 @@ internal static class DanmakuFlyconidSporePattern
 
     private const float DriftYPxPerSec = 12f;
 
-    private static readonly Random Rng = new();
-
     internal static Task RunVulnerableAsync(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, Mode.Vulnerable);
 
@@ -95,13 +93,14 @@ internal static class DanmakuFlyconidSporePattern
             }
 
             var spawnX = ResolveSpawnX(visuals, bounds);
+            var rng = DanmakuPatternRandom.Create("flyconid.spores");
             for (var wave = 0; wave < waves; wave++)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     break;
 
-                SpawnWave(field, bounds, spawnX, perWave, mode, damagePerBullet, enemy);
+                SpawnWave(field, bounds, spawnX, perWave, mode, damagePerBullet, enemy, rng, wave);
 
                 if (wave < waves - 1)
                     await WaitSecondsAsync(WaveIntervalSeconds, field, enemy);
@@ -127,22 +126,24 @@ internal static class DanmakuFlyconidSporePattern
         int perWave,
         Mode mode,
         int damagePerBullet,
-        MonsterModel enemy)
+        MonsterModel enemy,
+        Random rng,
+        int wave)
     {
         var sine = mode == Mode.Smash;
-        var ys = ScatterYs(bounds, perWave);
-        var frailIndex = mode == Mode.Frail ? Rng.Next(perWave) : -1;
+        var ys = ScatterYs(bounds, perWave, rng);
+        var frailIndex = mode == Mode.Frail ? rng.Next(perWave) : -1;
 
         for (var i = 0; i < perWave; i++)
         {
             var kind = ResolveKind(mode, i, frailIndex);
-            var x = spawnX + RandSigned(SpawnXJitterPx);
-            var speed = SpeedPxPerSec * (1f + RandSigned(SpeedJitter));
-            var amplitude = sine ? 18f + (float)Rng.NextDouble() * 10f : 0f;
-            var omega = sine ? Mathf.Tau * (0.45f + (float)Rng.NextDouble() * 0.18f) : 0f;
-            var phase = sine ? (float)Rng.NextDouble() * Mathf.Tau : 0f;
-            var driftY = sine ? 0f : RandSigned(DriftYPxPerSec);
-            field.Spawn(
+            var x = spawnX + RandSigned(rng, SpawnXJitterPx);
+            var speed = SpeedPxPerSec * (1f + RandSigned(rng, SpeedJitter));
+            var amplitude = sine ? 18f + (float)rng.NextDouble() * 10f : 0f;
+            var omega = sine ? Mathf.Tau * (0.45f + (float)rng.NextDouble() * 0.18f) : 0f;
+            var phase = sine ? (float)rng.NextDouble() * Mathf.Tau : 0f;
+            var driftY = sine ? 0f : RandSigned(rng, DriftYPxPerSec);
+            field.SpawnAt(
                 DanmakuFlyconidSporeBullet.Create(
                     new Vector2(x, ys[i]),
                     speed,
@@ -152,7 +153,7 @@ internal static class DanmakuFlyconidSporePattern
                     omega,
                     phase,
                     driftY),
-                enemy);
+                enemy, "flyconid.spore", (uint)(wave * perWave + i));
         }
     }
 
@@ -165,7 +166,7 @@ internal static class DanmakuFlyconidSporePattern
             _ => DanmakuFlyconidSporeKind.White,
         };
 
-    private static float[] ScatterYs(Rect2 bounds, int count)
+    private static float[] ScatterYs(Rect2 bounds, int count, Random rng)
     {
         var pad = DanmakuFlyconidSporeBullet.VisualSize.Y * 0.5f;
         var top = bounds.Position.Y + pad;
@@ -173,30 +174,30 @@ internal static class DanmakuFlyconidSporePattern
         var ys = new float[count];
         if (count <= 1)
         {
-            ys[0] = (top + bottom) * 0.5f + RandSigned((bottom - top) * 0.18f);
+            ys[0] = (top + bottom) * 0.5f + RandSigned(rng, (bottom - top) * 0.18f);
             return ys;
         }
 
         var slot = (bottom - top) / count;
-        var waveShift = RandSigned(slot * 0.12f);
+        var waveShift = RandSigned(rng, slot * 0.12f);
         var order = Enumerable.Range(0, count).ToArray();
         for (var i = count - 1; i > 0; i--)
         {
-            var j = Rng.Next(i + 1);
+            var j = rng.Next(i + 1);
             (order[i], order[j]) = (order[j], order[i]);
         }
 
         for (var i = 0; i < count; i++)
         {
             var center = top + (order[i] + 0.5f) * slot + waveShift;
-            ys[i] = Mathf.Clamp(center + RandSigned(slot * SlotJitter), top, bottom);
+            ys[i] = Mathf.Clamp(center + RandSigned(rng, slot * SlotJitter), top, bottom);
         }
 
         return ys;
     }
 
-    private static float RandSigned(float magnitude) =>
-        ((float)Rng.NextDouble() * 2f - 1f) * magnitude;
+    private static float RandSigned(Random rng, float magnitude) =>
+        ((float)rng.NextDouble() * 2f - 1f) * magnitude;
 
     private static float ResolveSpawnX(Node2D? visuals, Rect2 bounds)
     {

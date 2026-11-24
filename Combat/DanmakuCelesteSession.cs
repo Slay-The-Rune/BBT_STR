@@ -21,34 +21,23 @@ internal static class DanmakuCelesteSession
 
     internal const float CameraHeight = 180f;
 
-    private static CelesteMap? _map;
+    private static CelesteRoomProgress? _progress;
 
-    private static string _roomName = "";
-
-    private static string _previousRoom = "";
-
-    internal static string PreviousRoom => _previousRoom;
-
-    private static readonly Dictionary<ulong, Vector2> SpawnLocalByNetId = [];
-
-    private static readonly HashSet<int> CollectedEntityIds = [];
-
-    private static readonly HashSet<int> OpenedLockIds = [];
-
-    private static int _keys;
-
-    internal static CelesteMap? Map => _map;
+    internal static CelesteMap? Map => _progress?.Map;
 
     internal static int Keys
     {
-        get => _keys;
-        set => _keys = Math.Max(0, value);
+        get => _progress?.Keys ?? 0;
+        set
+        {
+            if (_progress != null)
+                _progress.Keys = value;
+        }
     }
 
-    internal static bool HasMap => _map != null;
+    internal static bool HasMap => _progress != null;
 
-    internal static CelesteRoom? CurrentRoom =>
-        _map == null ? null : _map.FindRoom(_roomName) ?? _map.FirstRoom();
+    internal static CelesteRoomProgress? CurrentProgress => _progress;
 
     internal static void Register()
     {
@@ -70,61 +59,42 @@ internal static class DanmakuCelesteSession
 
     internal static void Clear()
     {
-        _map = null;
-        _roomName = "";
-        _previousRoom = "";
-        SpawnLocalByNetId.Clear();
-        CollectedEntityIds.Clear();
-        OpenedLockIds.Clear();
-        _keys = 0;
+        _progress = null;
         DanmakuBlueSoulGameplay.IgnoreArenaBounds = false;
         DanmakuBlueSoulGameplay.ResetWorldScale();
         DanmakuInvulnerability.ResetHitDuration();
     }
 
-    internal static bool IsCollected(int entityId) => CollectedEntityIds.Contains(entityId);
+    internal static bool IsCollected(int entityId) => _progress?.IsCollected(entityId) == true;
 
-    internal static void MarkCollected(int entityId) => CollectedEntityIds.Add(entityId);
+    internal static void MarkCollected(int entityId) => _progress?.MarkCollected(entityId);
 
-    internal static bool IsLockOpen(int entityId) => OpenedLockIds.Contains(entityId);
+    internal static bool IsLockOpen(int entityId) => _progress?.IsLockOpen(entityId) == true;
 
-    internal static void MarkLockOpen(int entityId) => OpenedLockIds.Add(entityId);
+    internal static void MarkLockOpen(int entityId) => _progress?.MarkLockOpen(entityId);
 
     internal static CelesteMap EnsureTestMap()
     {
-        if (_map != null)
-            return _map;
+        if (_progress != null)
+            return _progress.Map;
 
         var bytes = ReadMapBytes();
         using var stream = new MemoryStream(bytes, writable: false);
         var root = CelesteBinaryPacker.Read(stream);
-        _map = CelesteMap.FromRoot(root, "A.bin");
-        _roomName = _map.FindRoom("A")?.Name ?? _map.FirstRoom().Name;
-        SpawnLocalByNetId.Clear();
-        return _map;
+        var map = CelesteMap.FromRoot(root, "A.bin");
+        _progress = new CelesteRoomProgress(map);
+        return map;
     }
 
-    internal static void EnterRoom(string name)
+    internal static void EnterRoom(string name) => _progress?.EnterRoom(name);
+
+    internal static bool TryGetSpawnLocal(ulong netId, out Vector2 localCeleste)
     {
-        if (_map?.FindRoom(name) == null)
-            return;
-
-        _roomName = name;
+        localCeleste = default;
+        return _progress?.TryGetSpawnLocal(netId, out localCeleste) == true;
     }
 
-    internal static void RememberExit(ulong netId, string nextRoom, Vector2 localCeleste)
-    {
-        if (!string.Equals(_roomName, nextRoom, StringComparison.Ordinal))
-            _previousRoom = _roomName;
-
-        EnterRoom(nextRoom);
-        SpawnLocalByNetId[netId] = localCeleste;
-    }
-
-    internal static bool TryGetSpawnLocal(ulong netId, out Vector2 localCeleste) =>
-        SpawnLocalByNetId.TryGetValue(netId, out localCeleste);
-
-    internal static void ClearSpawns() => SpawnLocalByNetId.Clear();
+    internal static void ClearSpawns() => _progress?.ClearSpawns();
 
     internal static float PickWorldScale(Vector2 viewport)
     {

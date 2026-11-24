@@ -53,6 +53,8 @@ internal static class DanmakuPatternRegistry
         Register(2, 0, new DanmakuPatternRunner(DanmakuKnifeGridPattern.RunAsync));
         Register(10, 0, new DanmakuPatternRunner(DanmakuShrinkerShrinkPattern.RunAsync));
         Register(11, 0, new DanmakuPatternRunner(DanmakuShrinkerEaterPattern.RunAsync));
+        // id=3 空占位，不是已实现的践踏。Runner 立刻结束，没有子弹。
+        // DanmakuColonShatterPattern 没有 .cs（过期 uid 已删），不要写进这张表。
         Register(3, 0, new DanmakuPatternRunner(DanmakuColonStompPattern.RunAsync));
         Register(12, 0, new DanmakuPatternRunner(DanmakuFuzzyWurmAcidPattern.RunDifficulty0Async));
         Register(12, 1, new DanmakuPatternRunner(DanmakuFuzzyWurmAcidPattern.RunDifficulty1Async));
@@ -63,7 +65,7 @@ internal static class DanmakuPatternRegistry
         Register(17, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunStickyAsync));
         Register(18, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunClumpAsync));
         Register(19, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunTwigStickyAsync));
-        Register(20, 0, new DanmakuPatternRunner(DanmakuSlimeGoopPattern.RunPokeyAsync));
+        Register(20, 0, new DanmakuPatternRunner(DanmakuSlimeTacklePattern.RunPokeyAsync));
         Register(21, 0, new DanmakuPatternRunner(DanmakuCubexRepeaterPattern.RunDifficulty0Async));
         Register(21, 1, new DanmakuPatternRunner(DanmakuCubexRepeaterPattern.RunDifficulty1Async));
         Register(22, 0, new DanmakuPatternRunner(DanmakuCubexExpelPattern.RunDifficulty0Async));
@@ -73,11 +75,22 @@ internal static class DanmakuPatternRegistry
         Register(23, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunVulnerableAsync));
         Register(24, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunFrailAsync));
         Register(25, 0, new DanmakuPatternRunner(DanmakuFlyconidSporePattern.RunSmashAsync));
+        Register(27, 0, new DanmakuPatternRunner(DanmakuFogmogIntroPattern.RunAsync));
+        Register(27, 1, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty1Async));
+        Register(27, 2, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty2Async));
+        Register(27, 3, new DanmakuPatternRunner(DanmakuFogmogChargePattern.RunDifficulty3Async));
+        Register(28, 0, new DanmakuPatternRunner(DanmakuFogmogPongPattern.RunDifficulty0Async));
+        Register(28, 1, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty1Async));
+        Register(28, 2, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty2Async));
+        Register(28, 3, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty3Async));
         Register(33, 0, new DanmakuPatternRunner(DanmakuMawlerClawPattern.RunDifficulty0Async));
         Register(34, 0, new DanmakuPatternRunner(DanmakuMawlerRipPattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerSwipePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerSwipePattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerGraspingVinesPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerGraspingVinesPattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerChompPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerChompPattern.RunDifficulty0Async));
+        Register(DanmakuSlitheringStranglerConstrictPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuSlitheringStranglerConstrictPattern.RunDifficulty0Async));
+        Register(DanmakuSlitheringStranglerThwackPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuSlitheringStranglerThwackPattern.RunDifficulty0Async));
+        Register(DanmakuSlitheringStranglerLashPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuSlitheringStranglerLashPattern.RunDifficulty0Async));
         Register(70, 0, new DanmakuPatternRunner(DanmakuPhrogInfectPattern.RunDifficulty0Async));
         Register(71, 0, new DanmakuPatternRunner(DanmakuPhrogLashPattern.RunDifficulty0Async));
         Register(72, 0, new DanmakuPatternRunner(DanmakuPhrogBitePattern.RunDifficulty0Async));
@@ -102,5 +115,31 @@ internal static class DanmakuPatternRegistry
         Register(999, 0, new DanmakuPatternRunner(DanmakuBlueSoulTestPattern.RunAsync));
         Register(1000, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
         Register(1001, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
+        Register(DanmakuOrangeSoulTestPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuOrangeSoulTestPattern.RunAsync));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 2, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty2Async));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 3, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty3Async));
+        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 4, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty4Async));
+        Register(DanmakuCeremonialBeastCryPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastCryPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastStompPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastStompPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastStompPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastStompPattern.RunDifficulty1Async));
+        Register(DanmakuCeremonialBeastCrushPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastCrushPattern.RunDifficulty0Async));
+        Register(DanmakuCeremonialBeastCrushPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCrushPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderSwingPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderSwingPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderSwingPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderKillshotPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderKillshotPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderKillshotPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderKillshotPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderBeatPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderBeatPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderBeatPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderBeatPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderReloadPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderReloadPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderReloadPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderReloadPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderFirePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderFirePattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderFirePattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderFirePattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderTrackPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderTrackPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderTrackPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderTrackPattern.RunDifficulty1Async));
+        Register(DanmakuRubyRaiderHoundPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderHoundPattern.RunDifficulty0Async));
+        Register(DanmakuRubyRaiderHoundPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderHoundPattern.RunDifficulty1Async));
     }
 }

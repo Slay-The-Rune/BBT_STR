@@ -5,7 +5,7 @@ using MegaCrit.Sts2.Core.Nodes.Vfx;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 方柱构装体激光判定：白线挂在 <c>LaserBone</c> 上、被原版激光动画盖住；
+/// 方柱构装体激光判定：原版激光和底衬白线绘制在战斗框前方；
 /// 弹场内为不可见 AABB，擦弹 5、不可消弹。
 /// </summary>
 internal static class DanmakuCubexLaserBullet
@@ -15,6 +15,9 @@ internal static class DanmakuCubexLaserBullet
     internal const string WorldBeamNodeName = "DanmakuCubexLaserWhite";
 
     internal const float GrazePoints = 5f;
+
+    // 战斗框底色为 Z=0，灵魂为 Z=2。
+    private const int ForegroundZ = 1;
 
     /// <summary>弹场内激光厚度（与魂 16px 同级，略宽于描边）。</summary>
     internal const float ThicknessFieldPx = 28f;
@@ -117,8 +120,8 @@ internal static class DanmakuCubexLaserBullet
             Name = WorldBeamNodeName,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Color = Colors.White,
-            ZIndex = -1,
-            ZAsRelative = true,
+            ZIndex = ForegroundZ,
+            ZAsRelative = false,
         };
         SizeBeamToLaser(beam, parent);
         parent.AddChildSafely(beam);
@@ -171,6 +174,34 @@ internal static class DanmakuCubexLaserBullet
         var length = Mathf.Max(Mathf.Abs(targeting.Position.X), 400f);
         targeting.Position = new Vector2(-length, 0f);
         targeting.Rotation = 0f;
+    }
+
+    internal readonly struct ForegroundLayer : IDisposable
+    {
+        private readonly Node2D? _laser;
+        private readonly int _originalZ;
+        private readonly bool _wasRelative;
+
+        internal ForegroundLayer(Node2D laserBone)
+        {
+            _laser = laserBone.GetNodeOrNull<Node2D>("Laser");
+            if (_laser == null || !GodotObject.IsInstanceValid(_laser))
+                return;
+
+            _originalZ = _laser.ZIndex;
+            _wasRelative = _laser.ZAsRelative;
+            _laser.ZAsRelative = false;
+            _laser.ZIndex = ForegroundZ;
+        }
+
+        public void Dispose()
+        {
+            if (_laser == null || !GodotObject.IsInstanceValid(_laser))
+                return;
+
+            _laser.ZIndex = _originalZ;
+            _laser.ZAsRelative = _wasRelative;
+        }
     }
 }
 

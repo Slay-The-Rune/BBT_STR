@@ -46,6 +46,7 @@ internal static class DanmakuShrinkerShrinkPattern
         {
             var elapsed = 0f;
             var nextSpawnAt = SpawnStartDelaySeconds;
+            uint wave = 0;
 
             while (elapsed < SpawnPhaseSeconds)
             {
@@ -58,7 +59,7 @@ internal static class DanmakuShrinkerShrinkPattern
 
                 if (elapsed >= nextSpawnAt)
                 {
-                    SpawnWavePair(field, head, rng);
+                    SpawnWavePair(field, head, enemy, rng, wave++);
                     nextSpawnAt += SpawnIntervalSeconds;
                 }
 
@@ -86,23 +87,27 @@ internal static class DanmakuShrinkerShrinkPattern
         }
     }
 
-    private static void SpawnWavePair(DanmakuBulletField field, DanmakuShrinkHeadProp head, Rng rng)
+    private static void SpawnWavePair(
+        DanmakuBulletField field, DanmakuShrinkHeadProp head, MonsterModel enemy, Rng rng, uint wave)
     {
-        SpawnWave(field, head.GetEmitterPosition(DanmakuShrinkHeadProp.LeftEmitterOffset), rng, leftBias: true);
-        SpawnWave(field, head.GetEmitterPosition(DanmakuShrinkHeadProp.RightEmitterOffset), rng, leftBias: false);
+        SpawnWave(field, head.GetEmitterPosition(DanmakuShrinkHeadProp.LeftEmitterOffset), enemy, rng, wave, leftBias: true);
+        SpawnWave(field, head.GetEmitterPosition(DanmakuShrinkHeadProp.RightEmitterOffset), enemy, rng, wave, leftBias: false);
     }
 
     private static void SpawnWave(
         DanmakuBulletField field,
         Vector2 emitterPosition,
+        MonsterModel enemy,
         Rng rng,
+        uint wave,
         bool leftBias)
     {
         var baseAngle = -Mathf.Pi * 0.5f;
         var spread = (rng.NextFloat() - 0.5f) * UpwardSpreadRadians;
         var bias = leftBias ? -UpwardSpreadRadians * 0.25f : UpwardSpreadRadians * 0.25f;
         var direction = Vector2.FromAngle(baseAngle + bias + spread);
-        field.Spawn(DanmakuShrinkWaveBullet.Create(emitterPosition, direction * WaveSpeedPxPerSec));
+        var site = leftBias ? "shrinker.wave.left" : "shrinker.wave.right";
+        field.SpawnAt(DanmakuShrinkWaveBullet.Create(emitterPosition, direction * WaveSpeedPxPerSec), enemy, site, wave);
     }
 
     private static bool IsBulletFieldActive(DanmakuBulletField field)

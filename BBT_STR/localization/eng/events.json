@@ -1,5 +1,7 @@
 {
   "BBT_STR_EVENT_MOSS_ROOM.title": "A Moss-Covered Room",
+  "BBT_STR_EVENT_MOSS_ROOM.save_failed.title": "Could not save the run",
+  "BBT_STR_EVENT_MOSS_ROOM.save_failed.body": "Your run is still open. Try Save and Quit again.",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.description": "Moss in the corner.",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.title": "Perpetuate the cycle of existence by consuming the moss.",
   "BBT_STR_EVENT_MOSS_ROOM.pages.INITIAL.options.CONSUME_MOSS.description": "Restore [green]{Heal}[/green] HP.",

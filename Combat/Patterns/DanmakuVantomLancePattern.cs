@@ -91,18 +91,18 @@ internal static class DanmakuVantomLancePattern
                 if (dualEqual)
                 {
                     var (leftX, rightX) = DualWaveXs(bounds, i);
-                    field.Spawn(
+                    field.SpawnAt(
                         DanmakuVantomLanceBullet.Create(bounds, leftX, fromTop, damagePerBullet),
-                        enemy);
-                    field.Spawn(
+                        enemy, "vantom.lance.left", (uint)i);
+                    field.SpawnAt(
                         DanmakuVantomLanceBullet.Create(bounds, rightX, !fromTop, damagePerBullet),
-                        enemy);
+                        enemy, "vantom.lance.right", (uint)i);
                 }
                 else
                 {
-                    field.Spawn(
+                    field.SpawnAt(
                         DanmakuVantomLanceBullet.Create(bounds, lockedX, fromTop, damagePerBullet),
-                        enemy);
+                        enemy, "vantom.lance.single", (uint)i);
                 }
 
                 await WaitTicking(DanmakuVantomLanceBullet.TelegraphSeconds, field, enemy, smash);
@@ -177,7 +177,7 @@ internal static class DanmakuVantomLancePattern
                     extendDown,
                     splashIndex,
                     soul),
-                enemy);
+                enemy, "vantom.lance.trail");
         }
     }
 

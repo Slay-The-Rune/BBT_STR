@@ -98,14 +98,11 @@ internal static class DanmakuKnightToothBullet
     }
 
     /// <summary>肢解受击：弃牌堆 +1 伤口（斩击与墨点共用）。</summary>
-    internal static void GiveWoundOnHit(Creature target)
-    {
-        if (target.IsDead)
-            return;
+    internal static void GiveWoundOnHit(Creature target) => TaskHelper.RunSafely(ApplyWoundAsync(target));
 
-        TaskHelper.RunSafely(
-            CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null));
-    }
+    internal static Task ApplyWoundAsync(Creature target) => target.IsDead
+        ? Task.CompletedTask
+        : CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
 
     internal static void Activate(DanmakuBullet bullet)
     {

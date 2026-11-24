@@ -1,0 +1,166 @@
+#requires -Version 7
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string] $Sts2Path,
+    [Parameter(Mandatory)][string] $ModPck,
+    [Parameter(Mandatory)][string] $RitsuLibPath,
+    [Parameter(Mandatory)][string] $WorkDirectory,
+    [ValidateSet('Combat', 'Beast', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
+    [switch] $Windowed
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$repo = Split-Path -Parent $PSScriptRoot
+$install = (Resolve-Path -LiteralPath $Sts2Path).Path
+$pck = (Resolve-Path -LiteralPath $ModPck).Path
+$ritsu = (Resolve-Path -LiteralPath $RitsuLibPath).Path
+$release = Get-Content -LiteralPath (Join-Path $install 'release_info.json') -Raw | ConvertFrom-Json
+$version = $release.version.TrimStart('v')
+
+# Always use a fresh copy and fresh player profiles, never the installed mods or saves.
+$work = (New-Item -Path $WorkDirectory -ItemType Directory).FullName
+$game = (New-Item -Path (Join-Path $work 'game') -ItemType Directory).FullName
+Get-ChildItem -LiteralPath $install -Force |
+    Where-Object { $_.Name -ne 'mods' } |
+    Copy-Item -Destination $game -Recurse -Force
+$mod = (New-Item -Path (Join-Path $game 'mods/BBT_STR') -ItemType Directory).FullName
+$probe = (New-Item -Path (Join-Path $game 'mods/BBT_LiveCombatProbe') -ItemType Directory).FullName
+Copy-Item -LiteralPath $ritsu -Destination (Join-Path $game 'mods/STS2-RitsuLib') -Recurse
+Copy-Item -LiteralPath $pck -Destination (Join-Path $mod 'BBT_STR.pck')
+Copy-Item -LiteralPath (Join-Path $repo 'mod_manifest.json') -Destination $mod
+Copy-Item -LiteralPath (Join-Path $repo 'BBT_STR/audios') -Destination $mod -Recurse
+
+$build = Join-Path $work 'build'
+$buildFlags = @('-c', 'Release', '-o', $build, "-p:Sts2Path=$install", '-p:NuGetAudit=false')
+dotnet build (Join-Path $repo 'BBT_STR.csproj') @buildFlags "-p:Sts2ExpectedVersion=$version" -p:DeployModOnBuild=false
+dotnet build (Join-Path $PSScriptRoot 'Live/Live.csproj') @buildFlags
+Copy-Item -LiteralPath (Join-Path $build 'BBT_STR.dll') -Destination $mod
+Copy-Item -LiteralPath (Join-Path $build 'BBT_LiveCombatProbe.dll') -Destination $probe
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Live/mod_manifest.json') -Destination $probe
+
+$artifacts = @('mods/BBT_STR/BBT_STR.dll', 'mods/BBT_STR/BBT_STR.pck', 'mods/BBT_STR/mod_manifest.json',
+    'mods/BBT_LiveCombatProbe/BBT_LiveCombatProbe.dll', 'data_sts2_windows_x86_64/sts2.dll')
+$artifacts += Get-ChildItem -LiteralPath (Join-Path $game 'mods/STS2-RitsuLib') -File -Recurse |
+    Where-Object { $_.Name -eq 'mod_manifest.json' -or $_.Extension -in @('.dll', '.pck') } |
+    ForEach-Object { [IO.Path]::GetRelativePath($game, $_.FullName).Replace('\', '/') }
+$metadata = [ordered]@{
+    Source = git -C $repo rev-parse HEAD
+    TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
+    Game = $release
+    Scenario = $Scenario
+    Windowed = [bool]$Windowed
+    FileHashes = [ordered]@{}
+}
+foreach ($file in $artifacts) {
+    $metadata.FileHashes[$file] = (Get-FileHash -LiteralPath (Join-Path $game $file)).Hash
+}
+$metadata | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $work 'build.json')
+
+function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
+    $app = New-Item -Path (Join-Path $work "$role-appdata") -ItemType Directory
+    $local = New-Item -Path (Join-Path $work "$role-localappdata") -ItemType Directory
+    $profile = New-Item -Path (Join-Path $app.FullName 'SlayTheSpire2/default/1') -ItemType Directory
+    @{
+        schema_version = 8
+        seen_ea_disclaimer = $true
+        skip_intro_logo = $true
+        mod_settings = @{ mods_enabled = $true }
+        volume_master = 0.0
+        fullscreen = $false
+        fps_limit = $fps
+        limit_fps_in_background = $false
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
+
+    $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
+        ('"{0}"' -f (Join-Path $work "$role.log")))
+    if (!$Windowed) { $argsList += '--headless' }
+    if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
+    if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
+    if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
+
+    $oldApp = $env:APPDATA
+    $oldLocal = $env:LOCALAPPDATA
+    try {
+        $env:APPDATA = $app.FullName
+        $env:LOCALAPPDATA = $local.FullName
+        $startOptions = @{
+            FilePath = Join-Path $game 'SlayTheSpire2.exe'
+            WorkingDirectory = $game
+            PassThru = $true
+            ArgumentList = $argsList
+        }
+        if (!$Windowed) { $startOptions.WindowStyle = 'Hidden' }
+        Start-Process @startOptions
+    }
+    finally {
+        $env:APPDATA = $oldApp
+        $env:LOCALAPPDATA = $oldLocal
+    }
+}
+
+function Has-Line([string] $log, [string] $pattern) {
+    (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern $pattern -Quiet)
+}
+
+function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Process] $player) {
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
+            throw "Regression failure in $log"
+        }
+        if (Has-Line $log $pattern) { return }
+        if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Timed out waiting for '$pattern' in $log"
+}
+
+$hostPlayer = $guestPlayer = $null
+$hostLog = Join-Path $work 'host.log'
+$guestLog = Join-Path $work 'guest.log'
+$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+try {
+    $hostPlayer = Start-Player 'host' 'host_standard' 60
+    Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostPlayer
+    $guestPlayer = Start-Player 'guest' 'join' 100
+
+    $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Pause') {
+        Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
+    }
+    elseif ($Scenario -eq 'Bagel') {
+        Wait-ForLine $hostLog '^BBT_SMOKE CD Bagel awarded 14 once$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE CD Bagel awarded 14 once$' $guestPlayer
+    }
+    else {
+        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE complete$' $guestPlayer
+        $healthPattern = '^BBT_SMOKE \w+ play \d+ health '
+        $checksumPattern = '^BBT_SMOKE checksum '
+        if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
+            throw "The beast scenario did not execute a queued collision. See $hostLog"
+        }
+        foreach ($pattern in @($healthPattern, $checksumPattern)) {
+            $hostRows = @(Select-String -LiteralPath $hostLog -Pattern $pattern | ForEach-Object Line)
+            $guestRows = @(Select-String -LiteralPath $guestLog -Pattern $pattern | ForEach-Object Line)
+            $newline = [Environment]::NewLine
+            if ($hostRows.Count -eq 0 -or ($hostRows -join $newline) -cne ($guestRows -join $newline)) {
+                throw "Host and guest disagree for '$pattern'. Logs are in $work"
+            }
+            Write-Output "Matched $($hostRows.Count) records for '$pattern'"
+        }
+    }
+    Select-String -LiteralPath $logs -Pattern '^BBT_SMOKE (?!checksum )' | ForEach-Object { "$($_.Filename) $($_.Line)" }
+    Write-Output "PASS $Scenario on $version. Logs and build hashes are in $work"
+}
+finally {
+    foreach ($player in @($guestPlayer, $hostPlayer)) {
+        if ($null -eq $player) { continue }
+        if (!$player.HasExited) {
+            $player.Kill()
+            $player.WaitForExit()
+        }
+        $player.Dispose()
+    }
+}

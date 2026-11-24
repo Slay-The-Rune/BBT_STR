@@ -7,13 +7,12 @@ namespace BBT_STR.Combat;
 /// <summary>弹幕阶段 soul 位置轻量广播（仅展示，不参与碰撞）。</summary>
 internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
 {
-    internal const int PositionBits = 12;
+    internal DanmakuNetworkPhaseId Phase;
+    internal uint Sequence;
 
-    internal const float PositionMaxPx = 400f;
+    internal float PositionX;
 
-    internal ushort PositionTenthsX;
-
-    internal ushort PositionTenthsY;
+    internal float PositionY;
 
     internal uint ShrinkHundredths;
 
@@ -27,15 +26,19 @@ internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
 
     public readonly void Serialize(PacketWriter writer)
     {
-        writer.WriteUShort(PositionTenthsX, PositionBits);
-        writer.WriteUShort(PositionTenthsY, PositionBits);
+        writer.Write(Phase);
+        writer.WriteUInt(Sequence, 32);
+        writer.WriteFloat(PositionX);
+        writer.WriteFloat(PositionY);
         writer.WriteUInt(ShrinkHundredths, DanmakuShrinkApplyNetAction.HundredthsBits);
     }
 
     public void Deserialize(PacketReader reader)
     {
-        PositionTenthsX = reader.ReadUShort(PositionBits);
-        PositionTenthsY = reader.ReadUShort(PositionBits);
+        Phase = reader.Read<DanmakuNetworkPhaseId>();
+        Sequence = reader.ReadUInt(32);
+        PositionX = reader.ReadFloat();
+        PositionY = reader.ReadFloat();
         ShrinkHundredths = reader.ReadUInt(DanmakuShrinkApplyNetAction.HundredthsBits);
     }
 }

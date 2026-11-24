@@ -8,9 +8,8 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=15</c>：小史莱姆冲撞。Visuals 站进框底，向随机灵魂抛物线跃起，落地后间隔再跳。
-/// 两只冲撞时：大体型顶着小的在地上找位，起跳弹射小史莱姆扑魂，再预判落点用头顶接住。
-/// 中史莱姆体型系数留给叠乘冲撞；戳刺扑击（<c>id=20</c>）是枝中粘液球，不走本跳跃。
+/// <c>id=15</c>：小史莱姆冲撞。Visuals 站进框底，按穿过灵魂预判点的抛物线跳，落地后间隔再跳。
+/// 有中史莱姆或另一只小史莱姆一起时叠塔（见 <c>Tower.cs</c>）；<c>id=20</c> 枝中戳刺见 <c>Pokey.cs</c>。
 /// </summary>
 internal static partial class DanmakuSlimeTacklePattern
 {
@@ -31,18 +30,17 @@ internal static partial class DanmakuSlimeTacklePattern
         float FirstWindupSeconds,
         int LaneIndex,
         int LaneCount,
-        float LandBias,
-        float SoulLean);
+        float LandBias);
 
     private static SlimeHopProfile ResolveHop(MonsterModel enemy)
     {
         var lane = ResolveLaneIndex(enemy);
         var lanes = Mathf.Max(1, CountFloorSlimes(enemy));
-        var (apex, jump, rest, windup, lean) = enemy switch
+        var (apex, jump, rest, windup) = enemy switch
         {
-            LeafSlimeM or TwigSlimeM => (108f, 0.72f, 0.4f, 0.2f, 0.5f),
-            TwigSlimeS => (70f, 0.52f, 0.5f, 0.38f, 0.7f),
-            _ => (86f, 0.68f, 0.34f, 0.12f, 0.4f),
+            LeafSlimeM or TwigSlimeM => (108f, 0.72f, 0.4f, 0.2f),
+            TwigSlimeS => (36f, 0.52f, 0.5f, 0.38f),
+            _ => (44f, 0.68f, 0.34f, 0.12f),
         };
 
         if (lane % 2 == 1)
@@ -51,14 +49,13 @@ internal static partial class DanmakuSlimeTacklePattern
             rest += 0.14f;
             apex *= 0.88f;
             windup += 0.22f;
-            lean = Mathf.Clamp(lean + 0.15f, 0.25f, 0.85f);
         }
 
         var bias = lane % 2 == 0 ? -1f : 1f;
         if (enemy is TwigSlimeS or TwigSlimeM)
             bias = -bias;
 
-        return new SlimeHopProfile(apex, jump, rest, windup, lane, lanes, bias, lean);
+        return new SlimeHopProfile(apex, jump, rest, windup, lane, lanes, bias);
     }
 
     private static int ResolveLaneIndex(MonsterModel enemy)
@@ -109,24 +106,9 @@ internal static partial class DanmakuSlimeTacklePattern
         var bounds = arena.BulletCoordinateBounds;
         var creatureNode = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
         var visuals = creatureNode?.Visuals;
-        var homeVisualLocal = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.Position
-            : (Vector2?)null;
-        var homeScale = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.Scale
-            : Vector2.One;
-        var homeParent = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.GetParent()
+        var home = visuals != null && GodotObject.IsInstanceValid(visuals)
+            ? VisualsHome.Capture(visuals)
             : null;
-        var homeChildIndex = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.GetIndex()
-            : -1;
-        var homeZIndex = visuals != null && GodotObject.IsInstanceValid(visuals)
-            ? visuals.ZIndex
-            : 0;
-        var homeZAsRelative = visuals == null
-            || !GodotObject.IsInstanceValid(visuals)
-            || visuals.ZAsRelative;
 
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
@@ -137,19 +119,19 @@ internal static partial class DanmakuSlimeTacklePattern
             if (visuals != null && GodotObject.IsInstanceValid(visuals))
             {
                 AttachVisualsToArenaInterior(visuals, arena.Interior);
-                bodyHitbox = field.Spawn(DanmakuSlimeTackleBullet.Create(damagePerBullet, visuals), enemy);
+                bodyHitbox = field.SpawnAt(DanmakuSlimeTackleBullet.Create(damagePerBullet, visuals), enemy, "slime.tackle.body", 0);
                 if (bodyHitbox != null)
                     DanmakuSlimeTackleBullet.TickMotion(bodyHitbox);
             }
 
-            var stack = await TryJoinStackAsync(enemy);
-            if (stack != null)
+            var tower = await JoinTowerAsync(enemy);
+            if (tower != null && tower.Has(enemy))
             {
-                stack.Bind(enemy, visuals, bodyHitbox);
-                if (stack.IsCarrier(enemy))
-                    await DriveStackAsync(arena, field, bounds, enemy, stack);
+                tower.Bind(enemy, visuals, bodyHitbox);
+                if (tower.IsBase(enemy))
+                    await DirectTowerAsync(arena, field, bounds, tower);
                 else
-                    await RideStackAsync(arena, field, bounds, visuals, enemy, stack);
+                    await RideTowerAsync(arena, field, bounds, visuals, enemy, tower);
             }
             else
             {
@@ -160,21 +142,13 @@ internal static partial class DanmakuSlimeTacklePattern
         }
         finally
         {
-            if (visuals != null && GodotObject.IsInstanceValid(visuals))
-            {
-                RestoreVisualsParent(visuals, homeParent, homeChildIndex, homeZIndex, homeZAsRelative);
-                visuals.Scale = homeScale;
-                if (homeVisualLocal != null)
-                    await SlideVisualsToLocalAsync(visuals, homeVisualLocal.Value, SlideSeconds);
-            }
+            if (home != null && visuals != null)
+                await home.RestoreAsync(visuals);
 
             if (bodyHitbox != null)
             {
                 if (bodyHitbox.SlimeTackleRuntime != null)
-                {
-                    bodyHitbox.SlimeTackleRuntime.SuppressHit = false;
                     bodyHitbox.SlimeTackleRuntime.HitActive = false;
-                }
 
                 bodyHitbox.Consumed = true;
             }
@@ -235,9 +209,13 @@ internal static partial class DanmakuSlimeTacklePattern
             || !DanmakuSlimeTackleBullet.TryGetBodyCenterFieldPoint(visuals, out var startCenter))
             return;
 
-        var soulField = PickSoulFieldPoint(arena, enemy) ?? bounds.GetCenter();
-        var landOffset = hop.LandBias * (38f + enemy.Rng.NextFloat() * 32f);
-        var landX = ClampFloorX(bounds, visuals, soulField.X + landOffset);
+        var through = SoulThrough(arena, enemy, startCenter, hop.JumpSeconds) ?? bounds.GetCenter();
+        if (enemy is LeafSlimeS or TwigSlimeS)
+            through = SoftenSmallHop(enemy, through, startCenter, bounds);
+        float across = Mathf.Sign(through.X - startCenter.X);
+        if (across == 0f)
+            across = hop.LandBias;
+        var landX = ClampFloorX(bounds, visuals, through.X + across * (38f + enemy.Rng.NextFloat() * 32f));
         FaceToward(visuals, landX - startCenter.X);
 
         if (!DanmakuSlimeTackleBullet.TryGetFeetFieldPoint(visuals, out startFeet)
@@ -246,11 +224,7 @@ internal static partial class DanmakuSlimeTacklePattern
 
         var landFeet = new Vector2(landX, ResolveFloorY(bounds));
         var landCenter = startCenter + (landFeet - startFeet);
-        var midX = Mathf.Lerp((startCenter.X + landCenter.X) * 0.5f, soulField.X, hop.SoulLean);
-        var floorY = Mathf.Min(startCenter.Y, landCenter.Y);
-        // 二次贝塞尔 t=0.5 的实际顶点只有控制点高度的一半，控制点按 2× 顶点抬。
-        var apexY = Mathf.Max(bounds.Position.Y + 20f, floorY - hop.ApexPx * 2f);
-        var control = new Vector2(midX, apexY);
+        var control = ArcControlThrough(startCenter, landCenter, through, bounds, hop.ApexPx);
         var centerLocal = DanmakuSlimeTackleBullet.GetBodyCenterLocal(visuals);
 
         var entry = enemy.Id.Entry.ToLowerInvariant();
@@ -266,7 +240,7 @@ internal static partial class DanmakuSlimeTacklePattern
 
             var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
             elapsed += dt;
-            var t = SlamEase(Mathf.Clamp(elapsed / hop.JumpSeconds, 0f, 1f));
+            var t = Mathf.Clamp(elapsed / hop.JumpSeconds, 0f, 1f);
             MoveVisualsSoLocalPointAt(visuals, centerLocal, SampleQuadratic(startCenter, control, landCenter, t));
         }
 
@@ -348,7 +322,8 @@ internal static partial class DanmakuSlimeTacklePattern
 
     private static async Task SlideVisualsToLocalAsync(NCreatureVisuals visuals, Vector2 targetLocal, float seconds)
     {
-        if (!GodotObject.IsInstanceValid(visuals))
+        if (!GodotObject.IsInstanceValid(visuals)
+            || DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals))
             return;
 
         if (seconds <= 0f)
@@ -362,9 +337,22 @@ internal static partial class DanmakuSlimeTacklePattern
         tween.SetEase(Tween.EaseType.InOut);
         tween.SetTrans(Tween.TransitionType.Cubic);
         tween.TweenProperty(visuals, "position", targetLocal, seconds);
-        await DanmakuFrameWait.WaitSecondsAsync(seconds);
+        var elapsed = 0f;
+        while (elapsed < seconds)
+        {
+            if (!GodotObject.IsInstanceValid(visuals)
+                || DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals))
+            {
+                if (GodotObject.IsInstanceValid(tween) && tween.IsRunning())
+                    tween.Kill();
+                return;
+            }
 
-        if (!GodotObject.IsInstanceValid(visuals))
+            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+        }
+
+        if (!GodotObject.IsInstanceValid(visuals)
+            || DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals))
             return;
 
         if (tween.IsRunning())
@@ -374,7 +362,8 @@ internal static partial class DanmakuSlimeTacklePattern
 
     private static void MoveVisualsSoLocalPointAt(NCreatureVisuals visuals, Vector2 localPoint, Vector2 fieldTarget)
     {
-        if (!GodotObject.IsInstanceValid(visuals))
+        if (!GodotObject.IsInstanceValid(visuals)
+            || DanmakuSlitheringStranglerLashPattern.DanmakuPartnerVisuals.IsRidden(visuals))
             return;
 
         var targetGlobal = DanmakuCoordBridge.TryBulletFieldToGlobal(fieldTarget);
@@ -410,23 +399,6 @@ internal static partial class DanmakuSlimeTacklePattern
         return false;
     }
 
-    private static Vector2? PickSoulFieldPoint(DanmakuArena arena, MonsterModel enemy)
-    {
-        var candidates = new List<DanmakuSoul>();
-        foreach (var soul in arena.Souls)
-        {
-            if (!soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
-                continue;
-            candidates.Add(soul);
-        }
-
-        if (candidates.Count == 0)
-            return null;
-
-        var pick = candidates[enemy.Rng.NextInt(0, candidates.Count)];
-        return DanmakuCoordBridge.TryGlobalToBulletField(pick.GetGlobalHitboxCenter());
-    }
-
     private static float ResolveFloorY(Rect2 bounds) =>
         bounds.End.Y - FloorInsetPx;
 
@@ -453,20 +425,7 @@ internal static partial class DanmakuSlimeTacklePattern
         return u * u * p0 + 2f * u * t * p1 + t * t * p2;
     }
 
-    /// <summary>前半段快起到顶点，后半段加速砸地。</summary>
-    private static float SlamEase(float t)
-    {
-        if (t <= 0.42f)
-        {
-            var u = t / 0.42f;
-            var easeOut = 1f - (1f - u) * (1f - u);
-            return easeOut * 0.5f;
-        }
-
-        var v = (t - 0.42f) / 0.58f;
-        return 0.5f + v * v * 0.5f;
-    }
-
+    /// <summary>尖塔的怪物立绘默认朝左：正缩放朝左，负缩放朝右。</summary>
     private static void FaceToward(NCreatureVisuals visuals, float deltaX)
     {
         if (Mathf.Abs(deltaX) < 4f || !GodotObject.IsInstanceValid(visuals))
@@ -474,7 +433,7 @@ internal static partial class DanmakuSlimeTacklePattern
 
         var scale = visuals.Scale;
         var mag = Mathf.Abs(scale.X) < 0.01f ? 1f : Mathf.Abs(scale.X);
-        visuals.Scale = new Vector2(deltaX < 0f ? -mag : mag, scale.Y);
+        visuals.Scale = new Vector2(deltaX < 0f ? mag : -mag, scale.Y);
     }
 
     private static async Task WaitSecondsBounded(
