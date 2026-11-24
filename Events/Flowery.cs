@@ -1,44 +1,136 @@
+using BBT_STR.Combat;
 using BBT_STR.Relics;
+using Godot;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Nodes.Events;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
 using STS2RitsuLib.Interop.AutoRegistration;
 using STS2RitsuLib.Scaffolding.Content;
-using STS2RitsuLib.Scaffolding.Visuals.Definition;
 
 namespace BBT_STR.Events;
 
-/// <summary>
-/// 占位先古。图鉴按它给四件遗物归类；房间生成时从共享先古名单里拿掉，正常路线遇不到。
-/// </summary>
-[RegisterSharedAncient]
+/// <summary>第三幕的先古之民，从四件专属遗物中随机提供三件。</summary>
+[RegisterActAncient(typeof(Glory))]
 public sealed class Flowery : ModAncientEventTemplate
 {
     private const string PlaceholderIcon = "res://BBT_STR/images/relics/golden_scarf.png";
+    private const string PortraitPath = "res://BBT_STR/images/ancient/flowery_old.png";
+    private const string BackgroundPath = "res://BBT_STR/scenes/flowery_stage.tscn";
+    private const string VoiceDirectory = "res://BBT_STR/audios/sounds/Flowery/";
+    private const double StandardGoodbyeChance = 1d / 8;
+    private const double HighDifficultyGoodbyeBonus = 0.15d;
 
-    private static readonly AncientEventStageProceduralVisualSet Stage =
-        AncientEventStageProceduralVisualSetBuilder.Create()
-            .Background(static cues => { cues.Single("idle", PlaceholderIcon); }, "idle")
-            .Build();
+    private static readonly string[] OtherRelicClips =
+        ["allaccordingtoplant", "givetoyou", "greatstyle", "itsallyours", "thatsgreat", "yes", "wow"];
 
-    public override bool IsAllowed(IRunState runState) => false;
+    private AudioStreamPlayer? _voicePlayer;
 
-    public override bool IsValidForAct(ActModel act) => false;
-
-    public override EventAssetProfile AssetProfile => new(InitialPortraitPath: PlaceholderIcon);
+    public override EventAssetProfile AssetProfile => new(
+        InitialPortraitPath: PortraitPath, BackgroundScenePath: BackgroundPath);
 
     public override AncientEventPresentationAssetProfile AncientPresentationAssetProfile =>
-        new(PlaceholderIcon, PlaceholderIcon, PlaceholderIcon, PlaceholderIcon, Stage);
+        new(PlaceholderIcon, PlaceholderIcon, PlaceholderIcon, PlaceholderIcon);
+
+    public override void ConfigureBackgroundScene(Control backgroundScene)
+    {
+        _voicePlayer = backgroundScene.GetNode<AudioStreamPlayer>("Voice");
+        backgroundScene.GetNode<TextureButton>("Face").Pressed += () => PlayVoice("glue");
+        backgroundScene.GetNode<TextureButton>("Chest").Pressed += () => PlayVoice("nonono");
+        backgroundScene.GetNode<TextureButton>("LowerBody").Pressed += () => PlayVoice("nonono");
+
+        backgroundScene.Ready += () =>
+        {
+            if (backgroundScene.GetParent().GetParent() is not NAncientEventLayout layout)
+                return;
+
+            if (layout.VfxContainer is { } vfxContainer)
+                vfxContainer.MouseFilter = Control.MouseFilterEnum.Ignore;
+
+            // Keep the centered dialogue and relic buttons clear of the portrait's click targets.
+            var content = layout.GetNode<Control>("%ContentContainer");
+            content.OffsetLeft -= 250f;
+            content.OffsetRight -= 250f;
+            content.MouseFilter = Control.MouseFilterEnum.Ignore;
+            layout.GetNode<Control>("%Content").MouseFilter = Control.MouseFilterEnum.Ignore;
+        };
+    }
+
+    internal void PlayGreeting()
+    {
+        var firstVisit = (SaveManager.Instance.Progress.GetStatsForAncient(Id)?.TotalVisits ?? 0) == 0;
+        var useLadyGreeting = Owner?.Character is Silent or Necrobinder;
+        var clip = (firstVisit, useLadyGreeting) switch
+        {
+            (true, false) => "itsmeflowery",
+            (true, true) => "sorrytokeepaladyinwaiting",
+            (false, false) => "smileagain",
+            (false, true) => "imsorryonceagainikeptaladyinwaiting",
+        };
+        PlayVoice(clip);
+    }
 
     public override IEnumerable<EventOption> AllPossibleOptions => RelicOptions();
 
-    protected override IReadOnlyList<EventOption> GenerateInitialOptions() => AllowedOptions(RelicOptions());
+    protected override IReadOnlyList<EventOption> GenerateInitialOptions()
+    {
+        var options = AllowedOptions(RelicOptions());
+        while (options.Count > 3)
+            options.RemoveAt(Rng.NextInt(options.Count));
+
+        return options;
+    }
 
     private IEnumerable<EventOption> RelicOptions() =>
     [
-        CreateModRelicOption<ScarletRibbon>(),
-        CreateModRelicOption<WindChime>(),
-        CreateModRelicOption<LightBulb>(),
-        CreateModRelicOption<GoldenScarf>(),
+        VoicedRelicOption<ScarletRibbon>(),
+        VoicedRelicOption<WindChime>(),
+        VoicedRelicOption<LightBulb>(),
+        VoicedRelicOption<GoldenScarf>(),
     ];
+
+    private EventOption VoicedRelicOption<T>() where T : RelicModel
+    {
+        var option = CreateModRelicOption<T>();
+        option.BeforeChosen += PlayRelicChoiceVoice;
+        return option;
+    }
+
+    private Task PlayRelicChoiceVoice(EventOption _)
+    {
+        // Only the local player's event has a stage. Audio uses its own RNG.
+        if (_voicePlayer != null && Owner?.RunState is { } runState)
+            PlayVoice(ChooseRelicClip(runState.GameMode, runState.AscensionLevel));
+
+        return Task.CompletedTask;
+    }
+
+    private static string ChooseRelicClip(GameMode gameMode, int ascensionLevel)
+    {
+        var goodbyeChance = StandardGoodbyeChance;
+        if (gameMode == GameMode.Dread || ascensionLevel >= (int)AscensionLevel.DoubleBoss)
+            goodbyeChance += HighDifficultyGoodbyeBonus;
+
+        return Random.Shared.NextDouble() < goodbyeChance
+            ? "goodbye"
+            : OtherRelicClips[Random.Shared.Next(OtherRelicClips.Length)];
+    }
+
+    private void PlayVoice(string clip)
+    {
+        if (_voicePlayer is not { } player || !GodotObject.IsInstanceValid(player) || !player.IsInsideTree())
+            return;
+
+        var stream = GD.Load<AudioStream>($"{VoiceDirectory}f_{clip}.wav");
+        if (stream == null)
+            return;
+
+        player.Stream = stream;
+        player.VolumeLinear = DanmakuCombatSounds.GetEffectiveSfxVolume();
+        player.Play();
+    }
 }
