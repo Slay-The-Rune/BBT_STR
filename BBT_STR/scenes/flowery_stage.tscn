@@ -1,0 +1,54 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://BBT_STR/images/ancient/flowery_old.png" id="1_portrait"]
+
+[node name="FloweryStage" type="Control"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -1280.0
+offset_top = -640.0
+offset_right = 1280.0
+offset_bottom = 640.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Portrait" type="Sprite2D" parent="."]
+texture = ExtResource("1_portrait")
+centered = false
+
+[node name="Face" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 1475.0
+offset_top = 510.0
+offset_right = 1980.0
+offset_bottom = 880.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+ignore_texture_size = true
+
+[node name="Chest" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 1530.0
+offset_top = 880.0
+offset_right = 2040.0
+offset_bottom = 1025.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+ignore_texture_size = true
+
+[node name="LowerBody" type="TextureButton" parent="."]
+layout_mode = 0
+offset_left = 1455.0
+offset_top = 1025.0
+offset_right = 1820.0
+offset_bottom = 1190.0
+focus_mode = 0
+mouse_default_cursor_shape = 2
+ignore_texture_size = true
+
+[node name="Voice" type="AudioStreamPlayer" parent="."]

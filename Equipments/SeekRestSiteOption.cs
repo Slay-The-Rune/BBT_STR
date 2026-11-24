@@ -9,10 +9,11 @@ namespace BBT_STR.Equipments;
 /// <summary>火堆「探寻」：获得本局种子绑定的第二件六魂装备，消耗后续火堆的探寻资格。</summary>
 public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
 {
+    private const string IconPath = "res://BBT_STR/images/restoption/search_S.png";
+
     private static readonly HashSet<Player> PendingSelections = new();
     private readonly RunState? _offeredRun;
     private readonly SoulEquipmentKind _kind;
-    private readonly string _iconPath;
 
     public override string OptionId => "SEEK";
 
@@ -20,20 +21,18 @@ public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
 
     public override LocString Description => new("events", "BBT_STR_REST_SEEK.description");
 
-    public override string? CustomIconPath => _iconPath;
+    public override string? CustomIconPath => IconPath;
 
-    public override RestSiteOptionAssetProfile AssetProfile => new(_iconPath);
+    public override RestSiteOptionAssetProfile AssetProfile => new(IconPath);
 
     public SeekRestSiteOption(Player owner)
         : base(owner)
     {
-        _iconPath = SoulEquipmentKinds.ImagePath(SoulEquipmentKind.Blue);
         if (owner.RunState is RunState state
             && SoulEquipmentRunState.ShouldOfferRest(state)
             && SoulEquipmentRunState.TryGetRestKind(state, out _kind))
         {
             _offeredRun = state;
-            _iconPath = SoulEquipmentKinds.ImagePath(_kind);
         }
     }
 
