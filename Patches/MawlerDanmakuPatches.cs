@@ -26,14 +26,12 @@ internal static class MawlerDanmakuMoves
 
     internal static Task RunClaw(Mawler mawler, IReadOnlyList<Creature> targets)
     {
-        RequestCorridor();
-        return DanmakuPhase.RunAsync(() => ClawAsync(mawler, targets));
+        return DanmakuPhase.RunAsync(() => ClawAsync(mawler, targets), Corridor());
     }
 
     internal static Task RunRip(Mawler mawler, IReadOnlyList<Creature> targets)
     {
-        RequestCorridor();
-        return DanmakuPhase.RunAsync(() => RipAsync(mawler, targets));
+        return DanmakuPhase.RunAsync(() => RipAsync(mawler, targets), Corridor());
     }
 
     private static Task ClawAsync(Mawler mawler, IReadOnlyList<Creature> targets)
@@ -48,8 +46,8 @@ internal static class MawlerDanmakuMoves
         return DanmakuPatternResolver.RunForMoveAsync(mawler, RipDanmakuPatternId, GetRipDamage());
     }
 
-    private static void RequestCorridor() =>
-        DanmakuArenaHost.RequestOuterSize(DanmakuMawlerCorridor.ComputeOuterSize(), allowThinHeight: true);
+    private static DanmakuArenaOpenConfig Corridor() =>
+        DanmakuArenaOpenConfig.Custom(DanmakuMawlerCorridor.ComputeOuterSize(), allowThinHeight: true);
 }
 
 [HarmonyPatch(typeof(Mawler), "ClawMove")]

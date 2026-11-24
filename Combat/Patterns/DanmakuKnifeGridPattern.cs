@@ -52,6 +52,7 @@ internal static class DanmakuKnifeGridPattern
 
     private readonly record struct GridLine(
         LineKind Kind,
+        uint Slot,
         float Coordinate,
         float DirectionRadians,
         DanmakuTrajectoryWarning.Spec Warning);
@@ -74,6 +75,7 @@ internal static class DanmakuKnifeGridPattern
         {
             var elapsed = 0f;
             var nextWaveAt = 0f;
+            var waveIndex = 0u;
 
             while (elapsed < DurationSeconds)
             {
@@ -85,7 +87,7 @@ internal static class DanmakuKnifeGridPattern
                 if (elapsed >= nextWaveAt)
                 {
                     var wave = SampleWave(rng, scale);
-                    _ = SpawnWaveAsync(field, bounds, wave, scale, damagePerBullet, enemy);
+                    _ = SpawnWaveAsync(field, bounds, wave, scale, damagePerBullet, enemy, waveIndex++);
                     nextWaveAt += WaveIntervalSeconds;
                 }
 
@@ -127,7 +129,8 @@ internal static class DanmakuKnifeGridPattern
         WaveConfig wave,
         ArenaScale scale,
         int damagePerBullet,
-        MonsterModel enemy)
+        MonsterModel enemy,
+        uint waveIndex)
     {
         var lines = BuildLines(bounds, wave, scale);
         if (lines.Count == 0)
@@ -163,7 +166,8 @@ internal static class DanmakuKnifeGridPattern
             var sweepDistance = GetSweepDistance(bounds, line, scale);
             var moveSpeed = sweepDistance / SweepSeconds;
 
-            if (field.Spawn(DanmakuKnifeFanBullet.CreateGridSweep(
+            var site = line.Kind == LineKind.Vertical ? "knife.grid.vertical" : "knife.grid.horizontal";
+            if (field.SpawnAt(DanmakuKnifeFanBullet.CreateGridSweep(
                     spawnAnchor,
                     line.DirectionRadians,
                     GrayFlashSeconds,
@@ -172,7 +176,7 @@ internal static class DanmakuKnifeGridPattern
                     scale.FadeMarginPx,
                     scale.OffScreenMarginPx,
                     VisualScale,
-                    VisualScale), enemy) != null)
+                    VisualScale), enemy, site, (waveIndex << 8) | line.Slot) != null)
                 DanmakuCombatSounds.PlayKnifeSpawn();
         }
 
@@ -195,6 +199,7 @@ internal static class DanmakuKnifeGridPattern
                 var verticalDirection = wave.VerticalTopToBottom ? Mathf.Pi * 0.5f : -Mathf.Pi * 0.5f;
                 lines.Add(new GridLine(
                     LineKind.Vertical,
+                    (uint)index,
                     x,
                     verticalDirection,
                     DanmakuTrajectoryWarning.VerticalLine(x, bounds)));
@@ -209,6 +214,7 @@ internal static class DanmakuKnifeGridPattern
                 var horizontalDirection = wave.HorizontalLeftToRight ? 0f : Mathf.Pi;
                 lines.Add(new GridLine(
                     LineKind.Horizontal,
+                    (uint)index,
                     y,
                     horizontalDirection,
                     DanmakuTrajectoryWarning.HorizontalLine(y, bounds)));

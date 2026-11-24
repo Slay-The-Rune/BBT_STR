@@ -53,6 +53,27 @@ internal static class DanmakuBulletAssets
     internal static string NibbitStrikeVertical(int index) =>
         $"{Root}/nibbit/strike_u_{index}.png";
 
+    /// <summary>id=36 挥舞：<c>spr_ruby_axe_handled</c>，带柄小白斧，约 32×30。强化档同一张，不换回折线 U 的旧图。</summary>
+    internal const string RubyRaiderHandledAxe = Root + "/ruby-raider/spr_ruby_axe_handled.png";
+
+    /// <summary>id=39 殴打：<c>spr_ruby_fist</c>，白灰拳，约 30×22。两档同一张。</summary>
+    internal const string RubyRaiderFist = Root + "/ruby-raider/spr_ruby_fist.png";
+
+    /// <summary>
+    /// id=41 弩箭。STS2 <c>crossbow_ruby_raider</c> 图集附件 <c>arrow</c>
+    /// （<c>bounds:226,101,48,38</c>，y 从页顶算）的当前画法。尖在左下，不再用绿魂矛。
+    /// </summary>
+    internal const string RubyRaiderBolt = Root + "/ruby-raider/ruby_raider_bolt.png";
+
+    /// <summary>
+    /// id=37 大力挥舞：Undertale <c>spr_whiteax2</c> image_index 0。
+    /// 斧眼在左、刃朝右，约 190×80，无柄。d≥1 不换图。
+    /// </summary>
+    internal const string RubyRaiderWhiteAx2Frame0 = Root + "/ruby-raider/spr_whiteax2_0.png";
+
+    /// <summary>id=37：<c>spr_whiteax2</c> image_index 1，斧眼在右、刃朝左。</summary>
+    internal const string RubyRaiderWhiteAx2Frame1 = Root + "/ruby-raider/spr_whiteax2_1.png";
+
     /// <summary>原版贾克斯果 Cast 投射物 blob。</summary>
     internal const string JaxBlob = "res://images/vfx/monsters/snapping_jaxfruit/snapping_jaxfruit_blob.png";
 
@@ -65,8 +86,15 @@ internal static class DanmakuBulletAssets
     /// <summary>原版飞蝇菌子孢子粒子贴图（取顶部光斑作弹幕）。</summary>
     internal const string FlyconidSpore = "res://images/vfx/monsters/spore_particle.png";
 
+    /// <summary>原版仪式兽死亡四角星粒子，d≥4 假动作身后弹用。</summary>
+    internal const string CeremonialBeastDeathParticle =
+        "res://images/vfx/monsters/ceremonial_beast/ceremonial_beast_death_particle.png";
+
     /// <summary>原版史莱姆受击团块图集（3 帧），飞行与落地痕迹共用。</summary>
     internal const string SlimeClumps = "res://images/vfx/vfx_slime_impact/slime_clumps.png";
+
+    /// <summary>中史莱姆 Spine 里的 <c>projectile</c> 转正后的单图（48×111，圆头朝下、尾巴朝上）。所有吐出的黏液弹共用。只走 PCK。</summary>
+    internal const string SlimeBullet = Root + "/slimes/slime.png";
 
     /// <summary>中叶史莱姆 Spine 图集，切 <c>projectile</c> 作伤害团块。</summary>
     internal const string LeafSlimeMAtlas = "res://animations/monsters/leaf_slime_m/leaf_slime_m.png";

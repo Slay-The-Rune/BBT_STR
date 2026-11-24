@@ -64,7 +64,9 @@ internal static class DanmakuPatternResolver
         if (!DanmakuPatternRegistry.TryGetRunner(patternId, difficulty, out var runner))
             throw CreateUnregisteredDifficultyException(patternId, difficulty);
 
-        return runner;
+        return DanmakuBulletResolveAction.UsesActionQueue
+            ? (monster, damage) => DanmakuBulletNetworkState.RunPatternAsync(monster, patternId, difficulty, damage, runner)
+            : runner;
     }
 
     private static InvalidOperationException CreateUnregisteredIdException(int patternId)

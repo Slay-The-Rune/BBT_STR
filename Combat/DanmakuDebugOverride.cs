@@ -41,6 +41,21 @@ internal static class DanmakuDebugOverride
         _pending = null;
     }
 
+    /// <summary>窥视还没移交的覆盖（不消费）。招式在进弹幕阶段之前据此预备开局框或魂色。</summary>
+    internal static bool TryPeekPending(out int patternId, out int difficulty)
+    {
+        if (_pending is not { } pending)
+        {
+            patternId = 0;
+            difficulty = 0;
+            return false;
+        }
+
+        patternId = pending.Id;
+        difficulty = pending.Difficulty;
+        return true;
+    }
+
     /// <summary>窥视本次 Move 已移交的覆盖（不消费）；用于开框前调整框尺寸等。</summary>
     internal static bool TryPeekConsumed(out int patternId, out int difficulty)
     {

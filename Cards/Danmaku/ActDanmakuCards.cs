@@ -22,7 +22,6 @@ public static class ActDanmakuCards
 
     public static List<CardModel> CreateActChoiceOptions(ICombatState combatState, Player player) =>
     [
-        combatState.CreateCard<ActDefendCard>(player),
         combatState.CreateCard<ActItemCard>(player),
         combatState.CreateCard<ActAccumulateEnergyCard>(player),
         combatState.CreateCard<ActBetCard>(player),

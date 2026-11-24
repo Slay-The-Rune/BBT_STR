@@ -7,5 +7,8 @@
   "BBT_STR_POWER_BET_POWER.smartDescription": "从敌人的下个回合的弹幕中获得的[orange]TP[/orange]增加15%。\n如果你在敌人的下个回合未受到伤害，则返还24%[orange]TP[/orange]。",
   "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "压迫",
   "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
-  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。"
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "打出技能牌时消耗等同于[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_FREEZE_POWER.title": "冻结",
+  "BBT_STR_POWER_FREEZE_POWER.description": "冻结层数每累计到相当于最大生命的[blue]10%[/blue]，攻击时便视为少[blue]1[/blue]点[gold]力量[/gold]。\n冻结层数达到当前生命时，立即斩杀。",
+  "BBT_STR_POWER_FREEZE_POWER.smartDescription": "当前有[blue]{Amount}[/blue]层冻结。\n冻结层数每累计到相当于最大生命的[blue]10%[/blue]，攻击时便视为少[blue]1[/blue]点[gold]力量[/gold]。冻结层数达到当前生命时，立即斩杀。"
 }

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="GodotSharp" Version="4.5.1" />
+        <Compile Include="../../Combat/Celeste/CelesteBinaryPacker.cs" />
+        <Compile Include="../../Combat/Celeste/CelesteMapData.cs" />
+        <Compile Include="../../Combat/Celeste/CelesteRoomExitTracker.cs" />
+        <Compile Include="../../Combat/Celeste/CelesteRoomProgress.cs" />
+        <Compile Include="../../Combat/Celeste/CelesteSpawnPlacement.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastGeometry.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastHitShape.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />
+        <EmbeddedResource Include="../../BBT_STR/maps/A.bin" LogicalName="A.bin" />
+    </ItemGroup>
+</Project>

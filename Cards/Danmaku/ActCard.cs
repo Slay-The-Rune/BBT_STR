@@ -12,7 +12,7 @@ using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Cards.Danmaku;
 
-/// <summary>[琛屽姩] / ACT 鈥?浠庨槻寰°€佺墿鍝併€佽搫鑳姐€佷笅娉ㄤ腑閫夋嫨鍔犲叆鎵嬬墝銆傜讥缂堬紝娑堣€椼€?/summary>
+/// <summary>[行动] / ACT — 从物品、蓄能、下注中选择加入手牌。纠缠，消耗。</summary>
 [RegisterCard(typeof(TokenCardPool))]
 public sealed class ActCard : DanmakuActCardBase
 {

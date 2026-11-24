@@ -99,7 +99,6 @@ internal static class DanmakuMawlerStrikeOps
         if (arena == null)
             return;
 
-        DanmakuMawlerCorridor.Apply(arena);
         var field = arena.BulletField;
         var bounds = arena.BulletCoordinateBounds;
         field.BeginSimulation(enemy, arena.LocalSoul);
@@ -258,7 +257,7 @@ internal static class DanmakuMawlerStrikeOps
                     DanmakuMawlerCorridor.GetColumnRect(bounds, column),
                     damage,
                     flipHorizontal: column % 2 == 1),
-                enemy);
+                enemy, "mawler.strike.column");
         }
     }
 

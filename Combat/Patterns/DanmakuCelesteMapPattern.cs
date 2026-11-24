@@ -28,7 +28,6 @@ internal static class DanmakuCelesteMapPattern
 
         DanmakuCelesteSession.EnsureTestMap();
         DanmakuBlueSoulGameplay.SetMaxDashes(1);
-        arena.SetOuterSize(DanmakuCelesteSession.ComputeOuterSize(DanmakuBlueSoulGameplay.WorldScale));
 
         var field = arena.BulletField;
         field.ConfigureBounds(arena.BulletCoordinateBounds);
@@ -72,8 +71,11 @@ internal static class DanmakuCelesteMapPattern
                 host.Dispose();
             }
 
-            DanmakuInvulnerability.ResetHitDuration();
-            DanmakuDebugOverride.TrySet(PatternId, 0);
+            DanmakuPhase.TryUpdateArenaState(() =>
+            {
+                DanmakuInvulnerability.ResetHitDuration();
+                DanmakuDebugOverride.TrySet(PatternId, 0);
+            });
             if (IsBulletFieldActive(field))
                 field.EndSimulation();
         }

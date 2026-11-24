@@ -1,6 +1,4 @@
 using Godot;
-using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Achievements;
 
@@ -12,23 +10,28 @@ internal static class StrAchievementRuntime
     internal const string NodeName = "BBT_STR_AchievementRuntime";
 
     private static Callable? _processFrameCallable;
+    private static bool _attachPending;
 
     internal static CanvasLayer? Instance { get; private set; }
 
     internal static void Ensure()
     {
-        if (Instance != null && GodotObject.IsInstanceValid(Instance))
-        {
-            ConnectProcessFrame();
+        if (_attachPending || GodotObject.IsInstanceValid(Instance))
             return;
-        }
 
-        var tree = NGame.Instance?.GetTree() ?? Engine.GetMainLoop() as SceneTree;
-        if (tree?.Root == null)
-        {
-            MainFile.Logger.Warn("BBT_STR achievements: no scene tree yet.");
+        if (Engine.GetMainLoop() is not SceneTree tree)
             return;
-        }
+
+        // Mod initialization runs while the scene tree is still adding its root children.
+        _attachPending = true;
+        Callable.From(() => Attach(tree)).CallDeferred();
+    }
+
+    private static void Attach(SceneTree tree)
+    {
+        _attachPending = false;
+        if (!GodotObject.IsInstanceValid(tree) || tree.Root is not { } root || !root.IsInsideTree())
+            return;
 
         var layer = new CanvasLayer
         {
@@ -36,17 +39,9 @@ internal static class StrAchievementRuntime
             Layer = 128,
             ProcessMode = Node.ProcessModeEnum.Always,
         };
-        tree.Root.AddChild(layer);
+        root.AddChild(layer);
         Instance = layer;
         StrAchievementToastHost.Attach(layer);
-        ConnectProcessFrame();
-    }
-
-    private static void ConnectProcessFrame()
-    {
-        var tree = Instance?.GetTree() ?? Engine.GetMainLoop() as SceneTree;
-        if (tree == null)
-            return;
 
         _processFrameCallable ??= Callable.From(OnProcessFrame);
         if (!tree.IsConnected(SceneTree.SignalName.ProcessFrame, _processFrameCallable.Value))
@@ -55,7 +50,7 @@ internal static class StrAchievementRuntime
 
     private static void OnProcessFrame()
     {
-        if (Instance == null || !GodotObject.IsInstanceValid(Instance))
+        if (Instance == null || !GodotObject.IsInstanceValid(Instance) || !Instance.IsInsideTree())
             return;
 
         StrAchievementToastHost.Tick(Instance.GetProcessDeltaTime());

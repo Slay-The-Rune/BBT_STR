@@ -22,18 +22,6 @@ internal static class DanmakuMawlerCorridor
         return new Vector2(interiorW + borderWidth * 2f, outerH);
     }
 
-    internal static void Apply(DanmakuArena arena)
-    {
-        arena.SetOuterSize(ComputeOuterSize(), allowThinHeight: true);
-        foreach (var soul in arena.Souls)
-        {
-            if (GodotObject.IsInstanceValid(soul.Node))
-                soul.ResetToCenter();
-        }
-
-        arena.BulletField.ConfigureBounds(arena.BulletCoordinateBounds);
-    }
-
     internal static Rect2 GetColumnRect(Rect2 bounds, int columnIndex)
     {
         var i = Mathf.Clamp(columnIndex, 0, ColumnCount - 1);

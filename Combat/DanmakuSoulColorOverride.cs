@@ -51,7 +51,12 @@ internal static class DanmakuSoulColorOverride
 
     internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
 
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
+    internal static void ClearNetHandlerBinding()
+    {
+        var service = _registeredNetService;
+        _registeredNetService = null;
+        service?.UnregisterMessageHandler<DanmakuSoulColorPendingMessage>(OnPendingMessage);
+    }
 
     internal static void TrySet(DanmakuSoulColor color)
     {
@@ -60,11 +65,20 @@ internal static class DanmakuSoulColorOverride
     }
 
     /// <summary>弹幕阶段开始：将 pending 移交为本次阶段生效颜色。</summary>
-    internal static void OnDanmakuPhaseEntering()
+    internal static void OnDanmakuPhaseEntering(DanmakuSoulColor? requestedColor = null)
     {
-        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _)
+        if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out var difficulty)
+            && patternId == DanmakuFogmogChargePattern.PatternId && difficulty == 0)
+        {
+            _active = DanmakuSoulColor.Red;
+            return;
+        }
+
+        if (DanmakuDebugOverride.TryPeekConsumed(out patternId, out difficulty)
             && (patternId == DanmakuGreenSoulTestPattern.PatternId
-                || patternId == DanmakuGreenSoulTestPattern.SquarePatternId))
+                || patternId == DanmakuGreenSoulTestPattern.SquarePatternId
+                || (patternId == DanmakuFogmogChargePattern.PatternId && difficulty is >= 1 and <= 3)
+                || (patternId == 28 && difficulty is >= 0 and <= 3)))
         {
             _active = DanmakuSoulColor.Green;
             return;
@@ -77,7 +91,14 @@ internal static class DanmakuSoulColorOverride
             return;
         }
 
-        _active = _pending;
+        if (DanmakuDebugOverride.TryPeekConsumed(out patternId, out _)
+            && patternId == DanmakuOrangeSoulTestPattern.PatternId)
+        {
+            _active = DanmakuSoulColor.Orange;
+            return;
+        }
+
+        _active = requestedColor ?? _pending;
         _pending = null;
     }
 
@@ -92,6 +113,9 @@ internal static class DanmakuSoulColorOverride
         color = default;
         return false;
     }
+
+    /// <summary>弹幕回合中途改本阶段生效的魂色。仪式兽开局红魂在放慢时变橙魂用；阶段结束照常清掉。</summary>
+    internal static void Activate(DanmakuSoulColor color) => _active = color;
 
     internal static void ClearActive() => _active = null;
 
@@ -136,10 +160,11 @@ internal static class DanmakuSoulColorOverride
     private static void TryRegisterNetHandler(bool force)
     {
         var netService = RunManager.Instance?.NetService;
-        if (netService == null)
+        if (!force && ReferenceEquals(_registeredNetService, netService))
             return;
 
-        if (!force && ReferenceEquals(_registeredNetService, netService))
+        ClearNetHandlerBinding();
+        if (netService == null)
             return;
 
         netService.RegisterMessageHandler<DanmakuSoulColorPendingMessage>(OnPendingMessage);

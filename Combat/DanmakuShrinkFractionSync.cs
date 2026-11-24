@@ -1,27 +1,20 @@
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 多人弹末缩小：各端在 ShrinkMove 内上报本机比例，凑齐后再于同一招式内施加。
-/// 避免额外 GameAction 晚于主机「敌方回合结束」checksum。
-/// </summary>
+/// <summary>缩小按施放收集上报，由主机确定数值与结算顺序。</summary>
 internal static class DanmakuShrinkFractionSync
 {
-    private static INetGameService? _registeredNetService;
+    private static readonly TimeSpan HostReportLimit = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan ClientResultLimit = TimeSpan.FromSeconds(30);
 
-    private static readonly Dictionary<ulong, uint> Reports = new();
-
-    private static HashSet<ulong>? _expected;
-
-    private static TaskCompletionSource? _completed;
+    private static INetGameService? _netService;
+    private static CombatCasts? _current;
 
     internal static void Register()
     {
@@ -29,135 +22,233 @@ internal static class DanmakuShrinkFractionSync
         CombatManager.Instance!.CombatEnded += OnCombatEnded;
     }
 
-    internal static void EnsureNetHandlerRegistered() => TryRegisterNetHandler(force: false);
-
-    internal static void ClearNetHandlerBinding() => _registeredNetService = null;
-
-    internal static async Task CollectAndApplyAsync(IReadOnlyList<Creature> targets)
+    internal static void EnsureNetHandlerRegistered()
     {
+        var service = RunManager.Instance?.NetService;
+        if (ReferenceEquals(_netService, service))
+            return;
+
+        ClearNetHandlerBinding();
+        if (service?.Type.IsMultiplayer() != true)
+            return;
+
+        _netService = service;
+        service.RegisterMessageHandler<DanmakuShrinkReportMessage>(OnReport);
+        service.RegisterMessageHandler<DanmakuShrinkResultMessage>(OnResult);
+    }
+
+    internal static void ClearNetHandlerBinding()
+    {
+        CancelCurrentCombat();
+        if (_netService is not { } service)
+            return;
+
+        _netService = null;
+        service.UnregisterMessageHandler<DanmakuShrinkReportMessage>(OnReport);
+        service.UnregisterMessageHandler<DanmakuShrinkResultMessage>(OnResult);
+    }
+
+    internal static Cast? Begin(Creature applier)
+    {
+        if (!DanmakuBulletResolveAction.UsesActionQueue)
+            return null;
+
         EnsureNetHandlerRegistered();
+        if (_netService is not { IsConnected: true })
+            return null;
 
-        var expected = new HashSet<ulong>();
-        foreach (var target in targets)
-        {
-            if (target.IsDead)
-                continue;
-            var netId = target.Player?.NetId;
-            if (netId != null)
-                expected.Add(netId.Value);
-        }
+        var combat = applier.CombatState ?? throw new InvalidOperationException("缩小施放缺少战斗状态。");
+        var source = applier.CombatId ?? throw new InvalidOperationException("缩小施放缺少怪物编号。");
+        var location = RunManager.Instance!.DebugOnlyGetState()?.RunLocation
+            ?? throw new InvalidOperationException("缩小施放缺少跑局位置。");
+        var casts = GetCombatCasts(combat);
+        var sequence = casts.NextSequence.GetValueOrDefault(source);
+        var id = new DanmakuShrinkCastId(location, combat.RoundNumber, source, sequence);
+        casts.NextSequence[source] = sequence + 1;
+        return casts.GetOrCreate(id);
+    }
 
-        Creature? localTarget = null;
-        var localNetId = LocalContext.GetMe(CombatManager.Instance?.DebugOnlyGetState())?.NetId;
-        foreach (var target in targets)
-        {
-            if (target.Player?.NetId == localNetId)
-            {
-                localTarget = target;
-                break;
-            }
-        }
+    internal static async Task CollectAndApplyAsync(Cast? cast, IReadOnlyList<Creature> targets, Creature applier)
+    {
+        if (cast == null || cast.Owner.Token.IsCancellationRequested
+            || _netService is not { IsConnected: true } service)
+            return;
 
-        var localFraction = localTarget == null || localTarget.IsDead
-            ? 0f
-            : DanmakuShrinkPowerScaling.TryGetArenaShrinkFraction(localTarget);
+        var localTarget = targets.FirstOrDefault(target => target.Player?.NetId == service.NetId && !target.IsDead);
+        var localFraction = localTarget == null ? 0f : DanmakuShrinkPowerScaling.TryGetArenaShrinkFraction(localTarget);
         var localHundredths = DanmakuShrinkPowerScaling.QuantizeHundredths(localFraction);
-
-        foreach (var stale in Reports.Keys.Where(id => !expected.Contains(id)).ToArray())
-            Reports.Remove(stale);
-
-        _expected = expected;
-        _completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         try
         {
-            if (localNetId != null)
-                Record(localNetId.Value, localHundredths);
-
-            var netService = RunManager.Instance?.NetService;
-            if (netService is { IsConnected: true })
+            if (service.Type == NetGameType.Host)
             {
-                netService.SendMessage(new DanmakuShrinkReportMessage
-                {
-                    Hundredths = localHundredths,
-                });
+                if (localTarget != null)
+                    cast.RecordReport(service.NetId, localHundredths);
+
+                await PublishHostResultAsync(cast, service, targets);
+            }
+            else if (localTarget != null && !cast.Result.Task.IsCompleted)
+            {
+                service.SendMessage(new DanmakuShrinkReportMessage(cast.Id, localHundredths));
             }
 
-            if (!HasAll())
-                await _completed.Task;
-
-            foreach (var netId in expected.OrderBy(id => id))
+            var resolution = await cast.Result.Task.WaitAsync(ClientResultLimit, cast.Owner.Token);
+            await resolution.Previous.WaitAsync(ClientResultLimit, cast.Owner.Token);
+            foreach (var entry in resolution.Entries)
             {
-                if (!Reports.TryGetValue(netId, out var hundredths))
-                    continue;
-
-                var player = FindPlayer(netId);
-                if (player == null)
-                    continue;
-
-                await DanmakuShrinkPowerScaling.ApplyFromNetworkAsync(player, hundredths);
+                cast.Owner.Token.ThrowIfCancellationRequested();
+                var player = cast.Owner.Combat.Players.FirstOrDefault(candidate => candidate.NetId == entry.PlayerId);
+                if (player != null)
+                    await DanmakuShrinkPowerScaling.ApplyFromNetworkAsync(player, entry.Hundredths, applier);
             }
         }
-        catch (TaskCanceledException)
+        catch (TimeoutException)
         {
-            // 等待对端上报时战斗已结束。
+            MainFile.Logger.Error($"缩小结算没有在期限内完成，当前施放 {cast.Id}。");
+            throw;
         }
-        finally
+        catch (OperationCanceledException) when (cast.Owner.Token.IsCancellationRequested)
         {
-            ResetSession();
+            // 战斗结束或跑局清理时，结束当前施放的等待。
         }
     }
 
-    private static void OnCombatEnded(CombatRoom _) => ResetSession(cancelWait: true);
-
-    private static void TryRegisterNetHandler(bool force)
+    private static async Task PublishHostResultAsync(Cast cast, INetGameService host, IReadOnlyList<Creature> targets)
     {
-        var netService = RunManager.Instance?.NetService;
-        if (netService == null)
+        var expected = targets.Where(target => !target.IsDead)
+            .Select(target => target.Player?.NetId)
+            .OfType<ulong>()
+            .Distinct()
+            .Order()
+            .ToArray();
+        cast.Expected = expected;
+        cast.CheckReportsReady();
+        await cast.ReportsReady.Task.WaitAsync(HostReportLimit, cast.Owner.Token);
+
+        cast.Owner.Token.ThrowIfCancellationRequested();
+        var entries = expected.Select(id => new DanmakuShrinkResultEntry(id, cast.Reports[id])).ToArray();
+        host.SendMessage(new DanmakuShrinkResultMessage(cast.Id, entries));
+        cast.AcceptResult(entries);
+    }
+
+    private static void OnReport(DanmakuShrinkReportMessage message, ulong senderId)
+    {
+        if (_netService is not { Type: NetGameType.Host, IsConnected: true }
+            || message.Hundredths > DanmakuShrinkPowerScaling.MaxHundredths)
             return;
 
-        if (!force && ReferenceEquals(_registeredNetService, netService))
+        var cast = FindMessageCast(message.Id);
+        if (cast != null && cast.Owner.Combat.Players.Any(player => player.NetId == senderId))
+            cast.RecordReport(senderId, message.Hundredths);
+    }
+
+    private static void OnResult(DanmakuShrinkResultMessage message, ulong senderId)
+    {
+        if (_netService is not INetClientGameService { IsConnected: true, NetClient: { } client }
+            || senderId != client.HostNetId)
             return;
 
-        netService.RegisterMessageHandler<DanmakuShrinkReportMessage>(OnReportReceived);
-        _registeredNetService = netService;
+        var cast = FindMessageCast(message.Id);
+        if (cast != null)
+            cast.AcceptResult(message.Entries);
     }
 
-    private static void OnReportReceived(DanmakuShrinkReportMessage message, ulong senderId) =>
-        Record(senderId, message.Hundredths);
-
-    private static void Record(ulong netId, uint hundredths)
+    private static Cast? FindMessageCast(DanmakuShrinkCastId id)
     {
-        Reports[netId] = hundredths;
-        if (HasAll())
-            _completed?.TrySetResult();
-    }
-
-    private static bool HasAll() =>
-        _expected != null && _expected.All(id => Reports.ContainsKey(id));
-
-    private static Player? FindPlayer(ulong netId)
-    {
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        if (combatState == null)
+        if (RunManager.Instance?.DebugOnlyGetState()?.RunLocation != id.Location
+            || CombatManager.Instance is not { IsInProgress: true } manager
+            || manager.DebugOnlyGetState() is not { } combat || combat.RoundNumber != id.Round
+            || !combat.Enemies.Any(enemy => enemy.CombatId == id.Source && enemy.Monster is ShrinkerBeetle))
             return null;
 
-        foreach (var player in combatState.Players)
+        var casts = GetCombatCasts(combat);
+        if (casts.Active.TryGetValue(id, out var cast))
+            return cast;
+
+        // 远端可能先播完。只缓冲本怪物紧接着要开的施放。
+        return id.Sequence == casts.NextSequence.GetValueOrDefault(id.Source) ? casts.GetOrCreate(id) : null;
+    }
+
+    private static CombatCasts GetCombatCasts(ICombatState combat)
+    {
+        if (_current is { } current && ReferenceEquals(current.Combat, combat))
+            return current;
+
+        CancelCurrentCombat();
+        return _current = new CombatCasts(combat);
+    }
+
+    private static void OnCombatEnded(CombatRoom _) => CancelCurrentCombat();
+
+    internal static void CancelCurrentCombat()
+    {
+        var current = _current;
+        _current = null;
+        current?.Cancel();
+    }
+
+    internal sealed class CombatCasts(ICombatState combat)
+    {
+        private readonly CancellationTokenSource _cancellation = new();
+        internal readonly ICombatState Combat = combat;
+        internal readonly Dictionary<uint, uint> NextSequence = [];
+        internal readonly Dictionary<DanmakuShrinkCastId, Cast> Active = [];
+        internal Task SettlementTail = Task.CompletedTask;
+
+        internal CancellationToken Token => _cancellation.Token;
+
+        internal Cast GetOrCreate(DanmakuShrinkCastId id)
         {
-            if (player.NetId == netId)
-                return player;
+            if (!Active.TryGetValue(id, out var cast))
+                Active.Add(id, cast = new Cast(this, id));
+            return cast;
         }
 
-        return null;
+        internal void Cancel()
+        {
+            _cancellation.Cancel();
+            Active.Clear();
+        }
     }
 
-    private static void ResetSession(bool cancelWait = false)
+    internal sealed class Cast(CombatCasts owner, DanmakuShrinkCastId id) : IDisposable
     {
-        if (cancelWait)
-            _completed?.TrySetCanceled();
+        private readonly TaskCompletionSource _applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly CombatCasts Owner = owner;
+        internal readonly DanmakuShrinkCastId Id = id;
+        internal readonly Dictionary<ulong, uint> Reports = [];
+        internal readonly TaskCompletionSource ReportsReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource<Resolution> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal ulong[]? Expected;
 
-        _expected = null;
-        _completed = null;
-        Reports.Clear();
+        internal void RecordReport(ulong player, uint hundredths)
+        {
+            if (!Result.Task.IsCompleted && Reports.TryAdd(player, hundredths))
+                CheckReportsReady();
+        }
+
+        internal void CheckReportsReady()
+        {
+            if (Expected != null && Expected.All(Reports.ContainsKey))
+                ReportsReady.TrySetResult();
+        }
+
+        internal void AcceptResult(DanmakuShrinkResultEntry[] entries)
+        {
+            if (Result.Task.IsCompleted)
+                return;
+
+            var previous = Owner.SettlementTail;
+            Owner.SettlementTail = Task.WhenAll(previous, _applied.Task);
+            Result.TrySetResult(new Resolution(previous, entries));
+        }
+
+        public void Dispose()
+        {
+            Owner.Active.Remove(Id);
+            _applied.TrySetResult();
+        }
     }
+
+    internal readonly record struct Resolution(Task Previous, DanmakuShrinkResultEntry[] Entries);
 }

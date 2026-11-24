@@ -25,6 +25,7 @@ internal static class DanmakuBackgroundDarkener
             return;
 
         var overlay = _overlay!;
+        DanmakuViewportFit.Fit(overlay);
         overlay.Visible = true;
         if (immediate)
         {
@@ -57,6 +58,7 @@ internal static class DanmakuBackgroundDarkener
 
     internal static void Detach()
     {
+        DisconnectRefit();
         KillTween();
         if (_overlay != null && GodotObject.IsInstanceValid(_overlay))
             _overlay.QueueFree();
@@ -92,9 +94,46 @@ internal static class DanmakuBackgroundDarkener
         var insertAt = ally.GetIndex();
         scene.AddChildSafely(overlay);
         scene.MoveChildSafely(overlay, insertAt);
-        overlay.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        // 不用 FullRect：场景容器在 Boss / 精英战里会缩放、偏移，锚满父节点会漏边。每帧按视口铺满。
+        DanmakuViewportFit.Fit(overlay);
         _overlay = overlay;
+        ConnectRefit(overlay);
         return true;
+    }
+
+    private static SceneTree? _refitTree;
+
+    private static readonly Callable RefitCallable = Callable.From(Refit);
+
+    private static void ConnectRefit(Node overlay)
+    {
+        DisconnectRefit();
+        var tree = overlay.GetTree();
+        if (tree == null)
+            return;
+
+        tree.Connect(SceneTree.SignalName.ProcessFrame, RefitCallable);
+        _refitTree = tree;
+    }
+
+    private static void DisconnectRefit()
+    {
+        if (_refitTree != null && GodotObject.IsInstanceValid(_refitTree) && _refitTree.IsConnected(SceneTree.SignalName.ProcessFrame, RefitCallable))
+            _refitTree.Disconnect(SceneTree.SignalName.ProcessFrame, RefitCallable);
+
+        _refitTree = null;
+    }
+
+    private static void Refit()
+    {
+        if (_overlay == null || !GodotObject.IsInstanceValid(_overlay))
+        {
+            DisconnectRefit();
+            return;
+        }
+
+        if (_overlay.Visible)
+            DanmakuViewportFit.Fit(_overlay);
     }
 
     private static void FadeTo(float alpha, bool hideAtZero)

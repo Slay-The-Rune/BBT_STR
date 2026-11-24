@@ -32,15 +32,8 @@ internal sealed class DanmakuBulletField
 
     private DanmakuSoul? _soul;
 
-    private uint _nextSpawnIndex;
-
-    private readonly HashSet<(uint SpawnIndex, ulong PlayerNetId)> _pendingResolves = [];
-
-    private readonly Dictionary<uint, int> _pendingInvulnConsumeBySpawnIndex = [];
-
-    private readonly Dictionary<uint, int> _damageBySpawnIndex = [];
-
-    private readonly HashSet<(uint SpawnIndex, ulong PlayerNetId)> _resolvedHits = [];
+    private readonly Dictionary<DanmakuBulletKey, DanmakuBullet> _networkReplicas = [];
+    private readonly Dictionary<MonsterModel, DanmakuBulletNetworkState.Emission> _fallbackEmissions = [];
 
     private ulong _lastSignalTickMsec;
 
@@ -62,6 +55,14 @@ internal sealed class DanmakuBulletField
 
     internal bool HasActiveBullets => _entries.Count > 0;
 
+    internal bool IsSimulationActive => _simulationActive;
+
+    internal int SimulationGeneration { get; private set; }
+
+    internal bool IsSimulationLive(int generation) =>
+        _simulationActive && SimulationGeneration == generation
+        && GodotObject.IsInstanceValid(Node) && Node.IsInsideTree();
+
     internal bool AnyUnconsumed(Func<DanmakuBullet, bool> match)
     {
         foreach (var (data, _) in _entries)
@@ -82,12 +83,19 @@ internal sealed class DanmakuBulletField
         }
     }
 
-    internal void CollectDebugHitboxes(Action<Rect2> add)
+    internal void CollectDebugHitboxes(Action<Rect2> add, Action<Vector2, Vector2, float>? addOriented = null)
     {
         foreach (var (data, _) in _entries)
         {
             if (data.Consumed)
                 continue;
+
+            if (addOriented != null
+                && DanmakuRubyRaiderBullets.TryGetOrientedHitbox(data, out var center, out var size, out var rotation))
+            {
+                addOriented(center, size, rotation);
+                continue;
+            }
 
             data.CollectDebugHitboxes(add);
         }
@@ -113,16 +121,19 @@ internal sealed class DanmakuBulletField
         _simulationLeaseCount++;
         if (_simulationLeaseCount == 1)
         {
-            _nextSpawnIndex = 0;
-            _damageBySpawnIndex.Clear();
-            _resolvedHits.Clear();
-            _pendingResolves.Clear();
-            _pendingInvulnConsumeBySpawnIndex.Clear();
             _simulationActive = true;
             SetFrameSignalConnected(true);
+            DanmakuRubyRaiderBolts.Restore(this);
         }
 
         _attacker = attacker;
+        if (DanmakuBulletResolveAction.UsesActionQueue)
+        {
+            DanmakuBulletResolveAction.EnsureActionHook();
+            if (DanmakuBulletNetworkState.PatternEmission == null
+                && DanmakuBulletNetworkState.BeginEmission(attacker, -1, 0) is { } fallback)
+                _fallbackEmissions[attacker] = fallback;
+        }
         if (soul != null)
             _soul = soul;
 
@@ -139,8 +150,6 @@ internal sealed class DanmakuBulletField
 
     internal void PauseSimulation() => _simulationPaused = true;
 
-    internal void ResumeSimulation() => _simulationPaused = false;
-
     internal void EndSimulation()
     {
         if (_simulationLeaseCount <= 0)
@@ -150,12 +159,14 @@ internal sealed class DanmakuBulletField
         if (_simulationLeaseCount > 0)
             return;
 
+        DanmakuRubyRaiderBolts.Capture(this);
         ForceEndSimulation();
     }
 
     /// <summary>强制清场（开框重置 / 战斗结束）；忽略租约。</summary>
     internal void ForceEndSimulation()
     {
+        SimulationGeneration++;
         _simulationLeaseCount = 0;
         _simulationActive = false;
         _simulationPaused = false;
@@ -165,10 +176,8 @@ internal sealed class DanmakuBulletField
 
         _attacker = null;
         _soul = null;
-        _pendingResolves.Clear();
-        _pendingInvulnConsumeBySpawnIndex.Clear();
-        _damageBySpawnIndex.Clear();
-        _resolvedHits.Clear();
+        _networkReplicas.Clear();
+        _fallbackEmissions.Clear();
         _grazeTargets.Clear();
 
         if (GodotObject.IsInstanceValid(Node))
@@ -191,6 +200,7 @@ internal sealed class DanmakuBulletField
         }
 
         _entries.Clear();
+        _networkReplicas.Clear();
         _grazeTargets.Clear();
         DanmakuSoulPushSolids.Clear();
     }
@@ -204,72 +214,49 @@ internal sealed class DanmakuBulletField
     internal void UnregisterGrazeTarget(DanmakuGrazeTarget target) =>
         _grazeTargets.Remove(target);
 
-    internal DanmakuBullet? Spawn(DanmakuBullet bullet, MonsterModel? damageSource = null)
+    internal DanmakuBullet? Spawn(DanmakuBullet bullet, MonsterModel? damageSource, string site) =>
+        SpawnCore(bullet, damageSource, site, null);
+
+    internal DanmakuBullet? SpawnAt(DanmakuBullet bullet, MonsterModel source, string site, uint ordinal) =>
+        SpawnCore(bullet, source, site, ordinal);
+
+    private DanmakuBullet? SpawnCore(
+        DanmakuBullet bullet, MonsterModel? damageSource, string site, uint? ordinal)
     {
         if (!_simulationActive || !GodotObject.IsInstanceValid(Node))
             return null;
 
-        // 时停整段（Intro+Freedom）禁止新弹生成；已有弹由 PauseSimulation 停更。
+        var emission = DanmakuBulletNetworkState.PatternEmission;
+        bullet.DamageSource ??= damageSource ?? emission?.Source ?? _attacker;
+        if (DanmakuBulletResolveAction.UsesActionQueue && bullet.FogmogContact == null
+            && bullet.DamageSource is { } source && source.Creature.CombatState is { } combat)
+        {
+            var network = DanmakuBulletNetworkState.For(combat);
+            network.RememberSource(source);
+            emission ??= _fallbackEmissions.GetValueOrDefault(source);
+            bullet.NetworkKey ??= ordinal is uint planned
+                ? emission?.At(site, planned, bullet)
+                : emission?.Next(site, bullet);
+            if (bullet.NetworkKey is { } key && network.IsConsumed(key))
+                bullet.Consumed = true;
+        }
+
+        // 先对这次发射尝试编号，使时停时跳过绘制的弹也占自己的序号。
         if (_simulationPaused || DanmakuTimeStopController.IsActive)
             return null;
 
-        bullet.DamageSource ??= damageSource ?? _attacker;
-        bullet.SpawnIndex = _nextSpawnIndex++;
-        _damageBySpawnIndex[bullet.SpawnIndex] = bullet.Damage;
+        if (bullet.Consumed)
+            return bullet;
+
         var bulletNode = DanmakuBulletVisual.Create(bullet);
         Node.AddChildSafely(bulletNode);
         _entries.Add((bullet, bulletNode));
+        if (bullet.NetworkKey is { } replicaKey)
+            _networkReplicas[replicaKey] = bullet;
         return bullet;
     }
 
-    internal DanmakuBullet? TryGetBySpawnIndex(uint spawnIndex)
-    {
-        foreach (var (data, _) in _entries)
-        {
-            if (data.SpawnIndex == spawnIndex)
-                return data;
-        }
-
-        return null;
-    }
-
-    internal bool TryGetDamageBySpawnIndex(uint spawnIndex, out int damage) =>
-        _damageBySpawnIndex.TryGetValue(spawnIndex, out damage);
-
-    internal bool HasResolvedHit(uint spawnIndex, ulong playerNetId) =>
-        _resolvedHits.Contains((spawnIndex, playerNetId));
-
-    internal void MarkResolvedHit(uint spawnIndex, ulong playerNetId) =>
-        _resolvedHits.Add((spawnIndex, playerNetId));
-
-    internal bool TryMarkPendingResolve(uint spawnIndex, ulong playerNetId) =>
-        _pendingResolves.Add((spawnIndex, playerNetId));
-
-    internal void CompletePendingResolve(uint spawnIndex, ulong playerNetId) =>
-        _pendingResolves.Remove((spawnIndex, playerNetId));
-
-    internal void NotifyResolveEnqueued(uint spawnIndex, bool applyDamage)
-    {
-        if (!applyDamage)
-            _pendingInvulnConsumeBySpawnIndex[spawnIndex] =
-                _pendingInvulnConsumeBySpawnIndex.GetValueOrDefault(spawnIndex) + 1;
-    }
-
-    internal void NotifyResolveCompleted(uint spawnIndex, bool applyDamage)
-    {
-        if (!applyDamage
-            && _pendingInvulnConsumeBySpawnIndex.TryGetValue(spawnIndex, out var count)
-            && count > 0)
-        {
-            if (count == 1)
-                _pendingInvulnConsumeBySpawnIndex.Remove(spawnIndex);
-            else
-                _pendingInvulnConsumeBySpawnIndex[spawnIndex] = count - 1;
-        }
-    }
-
-    internal bool HasPendingInvulnConsume(uint spawnIndex) =>
-        _pendingInvulnConsumeBySpawnIndex.GetValueOrDefault(spawnIndex) > 0;
+    internal DanmakuBullet? TryGetReplica(DanmakuBulletKey key) => _networkReplicas.GetValueOrDefault(key);
 
     private void OnProcessFrameSignal()
     {
@@ -291,6 +278,7 @@ internal sealed class DanmakuBulletField
 
         if (!_simulationActive
             || _simulationPaused
+            || DanmakuTimeStopController.IsActive
             || DanmakuDeathPresentationGate.IsBlocking
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
             return;
@@ -321,9 +309,17 @@ internal sealed class DanmakuBulletField
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
-            if (data.Consumed)
+            if (data.Consumed || data.FogmogContact?.CanCollide == false)
             {
                 RemoveAt(i, bulletNode);
+                continue;
+            }
+
+            if (data.FogmogContact != null)
+            {
+                // 雾菇从框外开始冲撞，位置由 runner 搬移；不得被普通弹的越界规则提前清掉。
+                // 命中、格挡、动作结束和眼睛死亡均由 Contact 控制回收。
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }
 
@@ -419,22 +415,17 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuSlimeTwigBullet.TypeId)
+                continue;
+
             if (data.TypeId == DanmakuSlimeGoopBullet.TypeId)
             {
-                DanmakuSlimeGoopBullet.TickMotion(data, deltaF);
+                DanmakuSlimeGoopBullet.TickMotion(data, deltaF, fieldBounds);
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
                 if (DanmakuSlimeGoopBullet.ShouldSplit(data, fieldBounds))
                 {
                     DanmakuSlimeGoopBullet.SpawnSplitPieces(this, data, fieldBounds);
-                    data.Consumed = true;
-                    RemoveAt(i, bulletNode);
-                    continue;
-                }
-
-                if (DanmakuSlimeGoopBullet.ShouldFarSplit(data, fieldBounds))
-                {
-                    DanmakuSlimeGoopBullet.SpawnFarSplitPair(this, data, fieldBounds);
                     data.Consumed = true;
                     RemoveAt(i, bulletNode);
                     continue;
@@ -483,7 +474,12 @@ internal sealed class DanmakuBulletField
 
             if (data.TypeId == DanmakuJaxEnergyBallBullet.TypeId)
             {
-                DanmakuJaxEnergyBallBullet.TickMotion(data, deltaF);
+                if (DanmakuJaxEnergyBallBullet.TickMotion(data, deltaF, fieldBounds))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }
@@ -496,6 +492,41 @@ internal sealed class DanmakuBulletField
                 if (DanmakuFlyconidSporeBullet.TickLifetime(data, fieldBounds, deltaF))
                     RemoveAt(i, bulletNode);
 
+                continue;
+            }
+
+            if (data.TypeId == DanmakuCeremonialBeastDeathStarBullet.TypeId)
+            {
+                DanmakuSoul? deathStarSoul = null;
+                if (_soul != null && TryPrepareSoulForTick())
+                    deathStarSoul = _soul;
+                DanmakuCeremonialBeastDeathStarBullet.TickMotion(data, deltaF, deathStarSoul);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+
+                if (DanmakuCeremonialBeastDeathStarBullet.TickLifetime(data, fieldBounds, deltaF))
+                    RemoveAt(i, bulletNode);
+
+                continue;
+            }
+
+            if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
+            {
+                // 中带星回卷时仍需保留；边框星沿当前框边循环滚动，参与伤害判定。
+                DanmakuCeremonialBeastCryStarBullet.TickMotion(data, deltaF, fieldBounds);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuCeremonialBeastRubbleBullet.TypeId)
+            {
+                if (DanmakuCeremonialBeastRubbleBullet.TickMotion(data, deltaF, fieldBounds))
+                {
+                    data.Consumed = true;
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }
 
@@ -528,6 +559,30 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
+            {
+                if (DanmakuSlitheringStranglerBullets.Tick(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuSlitheringStranglerPiston.TypeId)
+            {
+                if (DanmakuSlitheringStranglerPiston.Tick(data, deltaF))
+                {
+                    RemoveAt(i, bulletNode);
+                    continue;
+                }
+
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.TypeId == DanmakuVantomInkDotBullet.TypeId)
             {
                 DanmakuVantomInkDotBullet.TickMotion(data, deltaF);
@@ -546,6 +601,37 @@ internal sealed class DanmakuBulletField
 
                 if (DanmakuVantomLanceBullet.TickLifetime(data, deltaF))
                     RemoveAt(i, bulletNode);
+
+                continue;
+            }
+
+            if (data.TypeId == DanmakuRubyRaiderAimBullet.TypeId)
+            {
+                DanmakuRubyRaiderAimBullet.Tick(data, deltaF, _soul);
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.TypeId == DanmakuRubyRaiderHoundBullet.TypeId)
+            {
+                Vector2? soulCenter = null;
+                if (_soul != null && GodotObject.IsInstanceValid(_soul.Node))
+                    soulCenter = SoulRectInField().GetCenter();
+
+                if (DanmakuRubyRaiderHoundBullet.Tick(data, deltaF, soulCenter))
+                    RemoveAt(i, bulletNode);
+                else
+                    DanmakuBulletVisual.SyncFromData(bulletNode, data);
+
+                continue;
+            }
+
+            if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
+            {
+                if (DanmakuRubyRaiderBullets.Tick(data, deltaF))
+                    RemoveAt(i, bulletNode);
+                else
+                    DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
                 continue;
             }
@@ -602,7 +688,7 @@ internal sealed class DanmakuBulletField
         if (creature == null)
             return;
 
-        var soulHitbox = _soul.GetHitbox();
+        var soulHitbox = SoulRectInField();
 
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
@@ -616,30 +702,8 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanDealDamage(data))
                 continue;
 
-            if (data.TypeId == DanmakuRotatingSlashBeamBullet.TypeId)
-            {
-                if (!DanmakuRotatingSlashBeamBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId)
-            {
-                if (!DanmakuMaggotSurgeBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
-            {
-                if (!DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, soulHitbox))
-                    continue;
-            }
-            else if (data.TypeId == DanmakuInkletBallBullet.TypeId && DanmakuInkletRain.UsesPreciseHit(data))
-            {
-                if (!DanmakuInkletRain.Touches(data, soulHitbox))
-                    continue;
-            }
-            else if (!DanmakuBulletCollision.Intersects(data, soulHitbox))
-            {
+            if (!TouchesSoul(data, soulHitbox))
                 continue;
-            }
 
             var attacker = data.DamageSource ?? _attacker;
             if (attacker == null)
@@ -652,6 +716,17 @@ internal sealed class DanmakuBulletField
         }
     }
 
+    private static bool TouchesSoul(DanmakuBullet data, Rect2 hitbox) => data.TypeId switch
+    {
+        DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesSoul(data, hitbox),
+        DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, hitbox),
+        DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesSoul(data, hitbox),
+        DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesSoul(data, hitbox),
+        DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesSoul(data, hitbox),
+        DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, hitbox),
+        _ => DanmakuBulletCollision.Intersects(data, hitbox),
+    };
+
     private void TickShrinkContacts()
     {
         if (_soul == null || !TryPrepareSoulForTick())
@@ -661,7 +736,7 @@ internal sealed class DanmakuBulletField
         if (playerNetId is not ulong netId)
             return;
 
-        var soulHitbox = _soul.GetHitbox();
+        var soulHitbox = SoulRectInField();
 
         foreach (var (data, _) in _entries)
         {
@@ -717,7 +792,7 @@ internal sealed class DanmakuBulletField
             return;
         }
 
-        var maskHitbox = DanmakuGraze.GetMaskHitbox(_soul.GetHitbox());
+        var maskHitbox = DanmakuGraze.GetMaskHitbox(SoulRectInField());
         var isGrazing = false;
         var totalAwarded = 0f;
         var anyFirstGraze = false;
@@ -727,17 +802,7 @@ internal sealed class DanmakuBulletField
             if (!DanmakuBulletParticipation.CanGraze(data))
                 continue;
 
-            var intersects = data.TypeId switch
-            {
-                DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, maskHitbox),
-                DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, maskHitbox),
-                DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, maskHitbox),
-                DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, maskHitbox),
-                DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, maskHitbox),
-                _ => DanmakuBulletCollision.Intersects(data, maskHitbox),
-            };
-
-            if (!intersects)
+            if (!TouchesGraze(data, maskHitbox))
                 continue;
 
             isGrazing = true;
@@ -788,6 +853,73 @@ internal sealed class DanmakuBulletField
 
         if (anyFirstGraze)
             _soul.GrazeAppear.NotifyFirstGrazeReward();
+    }
+
+    private static bool TouchesGraze(DanmakuBullet data, Rect2 mask) => data.TypeId switch
+    {
+        DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.TouchesSoul(data, mask),
+        DanmakuRotatingSlashBeamBullet.TypeId => DanmakuRotatingSlashBeamBullet.TouchesGraze(data, mask),
+        DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.TouchesSoul(data, mask),
+        DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.TouchesGraze(data, mask),
+        DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.TouchesGraze(data, mask),
+        DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.TouchesGraze(data, mask),
+        DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.TouchesGraze(data, mask),
+        DanmakuInkletBallBullet.TypeId when DanmakuInkletRain.UsesPreciseHit(data) => DanmakuInkletRain.Touches(data, mask),
+        _ => DanmakuBulletCollision.Intersects(data, mask),
+    };
+
+    /// <summary>
+    /// Soul hitbox in bullet-field space. Same numbers as <see cref="DanmakuSoul.GetHitbox"/>
+    /// while the soul and the field share the interior. After Cry's close-up reparent the soul
+    /// can sit on another host; mapping through the canvas keeps graze and hits on the heart
+    /// when FakeCam flips and the wide arena comes back.
+    /// </summary>
+    private Rect2 SoulRectInField()
+    {
+        var local = _soul!.GetHitbox();
+        var soulParent = _soul.Node.GetParent() as CanvasItem;
+        if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))
+            return local;
+
+        var fieldParent = Node.GetParent() as CanvasItem;
+        if (soulParent == fieldParent
+            && Mathf.IsZeroApprox(Node.Position.X)
+            && Mathf.IsZeroApprox(Node.Position.Y)
+            && Mathf.IsZeroApprox(Node.Rotation)
+            && Node.Scale.IsEqualApprox(Vector2.One))
+            return local;
+
+        try
+        {
+            var soulXf = soulParent.GetGlobalTransformWithCanvas();
+            var toField = Node.GetGlobalTransformWithCanvas().AffineInverse();
+            var p0 = toField * (soulXf * local.Position);
+            var p1 = toField * (soulXf * new Vector2(local.End.X, local.Position.Y));
+            var p2 = toField * (soulXf * local.End);
+            var p3 = toField * (soulXf * new Vector2(local.Position.X, local.End.Y));
+            var min = p0;
+            var max = p0;
+            Include(p1, ref min, ref max);
+            Include(p2, ref min, ref max);
+            Include(p3, ref min, ref max);
+            var size = max - min;
+            if (size.X < 1f || size.Y < 1f)
+                return local;
+
+            return new Rect2(min, size);
+        }
+        catch (Exception)
+        {
+            return local;
+        }
+    }
+
+    private static void Include(Vector2 point, ref Vector2 min, ref Vector2 max)
+    {
+        min.X = Mathf.Min(min.X, point.X);
+        min.Y = Mathf.Min(min.Y, point.Y);
+        max.X = Mathf.Max(max.X, point.X);
+        max.Y = Mathf.Max(max.Y, point.Y);
     }
 
     private float? TryGetSoulCenterX()
@@ -872,13 +1004,16 @@ internal sealed class DanmakuBulletField
     }
 
     /// <summary>清掉指定类型的弹（并行招式尚未 EndSimulation 时，只收自己的弹）。</summary>
-    internal int RemoveByTypeId(string typeId)
+    internal int RemoveByTypeId(string typeId) => RemoveBulletsWhere(data => data.TypeId == typeId);
+
+    /// <summary>移除匹配的弹及节点，包括刚结算、尚未移除的弹。</summary>
+    internal int RemoveBulletsWhere(Func<DanmakuBullet, bool> match)
     {
         var removed = 0;
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
-            if (data.TypeId != typeId)
+            if (!match(data))
                 continue;
 
             data.Consumed = true;
@@ -894,6 +1029,8 @@ internal sealed class DanmakuBulletField
         if ((uint)index < (uint)_entries.Count)
         {
             var data = _entries[index].Data;
+            if (data.NetworkKey is { } key)
+                _networkReplicas.Remove(key);
             DanmakuCubexLaserBullet.TryDispose(data);
         }
 

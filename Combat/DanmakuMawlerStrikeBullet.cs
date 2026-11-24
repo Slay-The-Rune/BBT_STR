@@ -73,6 +73,7 @@ internal static class DanmakuMawlerStrikeBullet
             CustomMinimumSize = visualSize,
             Size = visualSize,
             Position = data.Position,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
 
         if (ResourceLoader.Exists(data.TexturePath))
@@ -83,6 +84,7 @@ internal static class DanmakuMawlerStrikeBullet
                 Name = VisualChildName,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Texture = texture,
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.Keep,
                 FlipH = data.FlipHorizontal,

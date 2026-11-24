@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="../../Sts2PathDiscovery.props" />
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+    <ItemGroup>
+        <ProjectReference Include="../../BBT_STR.csproj" AdditionalProperties="DeployModOnBuild=false" />
+        <Reference Include="0Harmony" HintPath="$(Sts2DataDir)/0Harmony.dll" />
+        <Reference Include="sts2" HintPath="$(Sts2DataDir)/sts2.dll" />
+        <Reference Include="GodotSharp" HintPath="$(Sts2DataDir)/GodotSharp.dll" />
+    </ItemGroup>
+    <!-- This console runner has no Godot project or scripts of its own. -->
+    <Target Name="RemoveInheritedGodotGenerators" BeforeTargets="CoreCompile">
+        <ItemGroup>
+            <Analyzer Remove="@(Analyzer)" Condition="'%(Analyzer.NuGetPackageId)' == 'Godot.SourceGenerators'" />
+        </ItemGroup>
+    </Target>
+</Project>

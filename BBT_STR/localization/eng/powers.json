@@ -7,5 +7,8 @@
   "BBT_STR_POWER_BET_POWER.smartDescription": "Gain 15% more [orange]TP[/orange] from enemy danmaku this turn.\nIf you take no damage this turn, refund 24% [orange]TP[/orange] at the start of your next turn.",
   "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "Oppression",
   "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play.",
-  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play."
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "Skills cost [blue]{Amount}[/blue]% [orange]TP[/orange] to play.",
+  "BBT_STR_POWER_FREEZE_POWER.title": "Freeze",
+  "BBT_STR_POWER_FREEZE_POWER.description": "For every [blue]10%[/blue] of Max HP in Freeze stacks, attacks deal damage as if the creature had [blue]1[/blue] less [gold]Strength[/gold].\nWhen Freeze reaches current HP, the creature is killed immediately.",
+  "BBT_STR_POWER_FREEZE_POWER.smartDescription": "Has [blue]{Amount}[/blue] Freeze.\nFor every [blue]10%[/blue] of Max HP in Freeze stacks, attacks deal damage as if the creature had [blue]1[/blue] less [gold]Strength[/gold]. When Freeze reaches current HP, the creature is killed immediately."
 }

@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
 
 namespace BBT_STR.Patches;
@@ -38,25 +39,35 @@ internal static class SlimeDanmakuMoves
         AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 11);
 
     internal static Task RunLeafTackle(LeafSlimeS slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => TackleAsync(slime, GetLeafTackleDamage()));
+        RunInEncounterBox(slime, () => TackleAsync(slime, GetLeafTackleDamage()));
 
     internal static Task RunTwigTackle(TwigSlimeS slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => TackleAsync(slime, GetTwigTackleDamage()));
+        RunInEncounterBox(slime, () => TackleAsync(slime, GetTwigTackleDamage()));
 
     internal static Task RunLeafGoop(LeafSlimeS slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => GoopAsync(slime));
+        RunInEncounterBox(slime, () => GoopAsync(slime));
 
     internal static Task RunLeafSticky(LeafSlimeM slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => StickyAsync(slime));
+        RunInEncounterBox(slime, () => StickyAsync(slime));
 
     internal static Task RunLeafClump(LeafSlimeM slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => ClumpAsync(slime, GetLeafClumpDamage()));
+        RunInEncounterBox(slime, () => ClumpAsync(slime, GetLeafClumpDamage()));
 
     internal static Task RunTwigSticky(TwigSlimeM slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => TwigStickyAsync(slime));
+        RunInEncounterBox(slime, () => TwigStickyAsync(slime));
 
     internal static Task RunTwigPokey(TwigSlimeM slime, IReadOnlyList<Creature> targets) =>
-        DanmakuPhase.RunAsync(() => PokeyAsync(slime, GetTwigPokeyDamage()));
+        RunInEncounterBox(slime, () => PokeyAsync(slime, GetTwigPokeyDamage()));
+
+    /// <summary>只有史莱姆 Weak / Normal 加宽加高。飞蝇菌、蛇行扼杀者场上的史莱姆仍用默认方框。</summary>
+    private static Task RunInEncounterBox(MonsterModel slime, Func<Task> body)
+    {
+        var config = slime.CombatState?.Encounter is SlimesWeak or SlimesNormal
+            ? DanmakuArenaOpenConfig.Custom(DanmakuArena.SlimeEncounterOuterSize,
+                layoutOffset: DanmakuArena.SlimeEncounterLayoutOffset)
+            : DanmakuArenaOpenConfig.Default;
+        return DanmakuPhase.RunAsync(body, config);
+    }
 
     private static Task TackleAsync(MonsterModel slime, int damagePerBullet) =>
         DanmakuPatternResolver.RunForMoveAsync(slime, TackleDanmakuPatternId, damagePerBullet);

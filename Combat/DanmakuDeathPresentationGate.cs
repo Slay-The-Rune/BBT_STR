@@ -32,6 +32,7 @@ internal static class DanmakuDeathPresentationGate
 
     internal static async Task WaitWhileBlockingAsync()
     {
+        DanmakuPhase.ThrowIfWorkCancelled();
         while (_blocking || DanmakuTimeStopController.IsActive)
         {
             if (_blocking)
@@ -47,7 +48,8 @@ internal static class DanmakuDeathPresentationGate
                     continue;
                 }
 
-                await tcs.Task;
+                await tcs.Task.WaitAsync(DanmakuPhase.WorkCancellation);
+                DanmakuPhase.ThrowIfWorkCancelled();
                 continue;
             }
 

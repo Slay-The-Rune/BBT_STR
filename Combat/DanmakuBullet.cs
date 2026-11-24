@@ -23,7 +23,7 @@ internal sealed class DanmakuBullet
     internal bool FlipHorizontal { get; init; }
 
     /// <summary>擦弹 TP 常量（内部 0～250 刻度；首次进入 + 持续每帧 1/30，不耗尽）。</summary>
-    internal float GrazePoints { get; init; }
+    internal float GrazePoints { get; set; }
 
     internal bool Indestructible { get; set; }
 
@@ -32,10 +32,12 @@ internal sealed class DanmakuBullet
     /// <summary>命中伤害归属；多怪同框并行时按弹区分攻击者。</summary>
     internal MonsterModel? DamageSource { get; set; }
 
-    /// <summary>本 pattern 内单调递增序号，作多人消弹 / 伤害同步主键。</summary>
-    internal uint SpawnIndex { get; set; }
+    internal DanmakuBulletKey? NetworkKey { get; set; }
 
     internal bool Consumed { get; set; }
+
+    /// <summary>仅雾菇冲撞使用的独立碰撞寿命；已接受命中由会话账本保留。</summary>
+    internal DanmakuFogmogHitSession.Contact? FogmogContact { get; init; }
 
     /// <summary>已触发碰撞的玩家（一弹一判；不可消弹时保留）。</summary>
     internal HashSet<ulong> HitPlayerNetIds { get; } = [];
@@ -115,11 +117,38 @@ internal sealed class DanmakuBullet
     /// <summary>叶史莱姆黏液团 / 痕迹专用运行时。</summary>
     internal DanmakuSlimeGoopRuntime? SlimeGoopRuntime { get; init; }
 
+    /// <summary>枝中史莱姆戳刺枝条判定。</summary>
+    internal DanmakuSlimeTwigRuntime? SlimeTwigRuntime { get; init; }
+
     /// <summary>藤蔓蹒跚者紧绕藤蔓专用运行时。</summary>
     internal DanmakuVineShamblerGraspingVinesRuntime? GraspingVinesRuntime { get; init; }
 
     /// <summary>墨宝墨滴 / 台球 / 俯冲判定专用运行时。</summary>
     internal DanmakuInkletRuntime? InkletRuntime { get; init; }
+
+    /// <summary>仪式兽 d≥4 假动作身后星运行时。</summary>
+    internal DanmakuCeremonialBeastDeathStarRuntime? DeathStarRuntime { get; init; }
+
+    /// <summary>仪式兽四角星：中带运动模板，以及沿当前框边循环滚动的伤害星。</summary>
+    internal DanmakuCeremonialBeastCryStarRuntime? CryStarRuntime { get; init; }
+
+    /// <summary>仪式兽 id=63/64 碎石。</summary>
+    internal DanmakuCeremonialBeastRubbleRuntime? RubbleRuntime { get; init; }
+
+    /// <summary>红宝石劫掠者斧、拳、弩箭、突进判定。</summary>
+    internal DanmakuRubyRaiderRuntime? RubyRaiderRuntime { get; init; }
+
+    /// <summary>追踪手准星。无伤害，爆炸重叠时给脆弱。</summary>
+    internal DanmakuRubyRaiderAimRuntime? AimRuntime { get; init; }
+
+    /// <summary>放狗的红爪：跟随无伤，锁死后斩击。</summary>
+    internal DanmakuRubyRaiderHoundRuntime? HoundRuntime { get; init; }
+
+    /// <summary>蛇行扼杀者甩动尾巴。</summary>
+    internal DanmakuSlitheringStranglerRuntime? SlitheringStranglerRuntime { get; init; }
+
+    /// <summary>蛇行扼杀者重击的活塞藤。</summary>
+    internal DanmakuStranglerPistonRuntime? StranglerPistonRuntime { get; init; }
 
     internal Rect2 GetHitbox() =>
         TypeId switch
@@ -127,6 +156,7 @@ internal sealed class DanmakuBullet
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.GetHitbox(this),
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.GetHitbox(this),
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.GetHitbox(this),
+            DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.GetHitbox(this),
             DanmakuShrinkWaveBullet.TypeId => DanmakuShrinkWaveBullet.GetHitbox(this),
             DanmakuAcidGoopBullet.TypeId => DanmakuAcidGoopBullet.GetHitbox(this),
             DanmakuEffigyZSleepBullet.TypeId => DanmakuEffigyZSleepBullet.GetHitbox(this),
@@ -134,8 +164,17 @@ internal sealed class DanmakuBullet
             DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.GetHitbox(this),
             DanmakuJaxEnergyBallBullet.TypeId => DanmakuJaxEnergyBallBullet.GetHitbox(this),
             DanmakuFlyconidSporeBullet.TypeId => DanmakuFlyconidSporeBullet.GetHitbox(this),
+            DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.GetHitbox(this),
+            DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.GetHitbox(this),
+            DanmakuCeremonialBeastRubbleBullet.TypeId => DanmakuCeremonialBeastRubbleBullet.GetHitbox(this),
+            DanmakuRubyRaiderBullets.SwingAxeTypeId
+                or DanmakuRubyRaiderBullets.HeavyAxeTypeId
+                or DanmakuRubyRaiderBullets.FistTypeId
+                or DanmakuRubyRaiderBullets.BoltTypeId
+                or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.GetHitbox(this),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.GetHitbox(this),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.GetHitbox(this),
+            DanmakuRubyRaiderHoundBullet.TypeId => DanmakuRubyRaiderHoundBullet.GetHitbox(this),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.GetHitbox(this),
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.GetHitbox(this),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.GetHitbox(this),

@@ -37,8 +37,8 @@ internal static class DanmakuCyanSoulGameplay
         DanmakuTimeStopController.ForceEnd();
     }
 
-    /// <summary>远端广播发动时停时同步耗尽本地次数与贴图。</summary>
-    internal static void NotifyRemoteTimeStopConsumed()
+    /// <summary>确认时停时同步耗尽本地次数与贴图。</summary>
+    internal static void ApplyTimeStopCharge()
     {
         if (_charges <= 0)
             return;
@@ -107,13 +107,13 @@ internal static class DanmakuCyanSoulGameplay
             return;
 
         UpdateHeartTexture(soul);
-        TryActivateTimeStop(soul);
+        TryActivateTimeStop();
 
         if (!DanmakuTimeStopController.IsActive || DanmakuTimeStopController.AllowsSoulMovement)
             TickMovement(soul, delta);
     }
 
-    private static void TryActivateTimeStop(DanmakuSoul soul)
+    private static void TryActivateTimeStop()
     {
         if (DanmakuTimeStopController.IsActive)
             return;
@@ -132,12 +132,7 @@ internal static class DanmakuCyanSoulGameplay
         if (_charges <= 0)
             return;
 
-        _charges = 0;
-        UpdateHeartTexture(soul);
-        RefreshAllCyanTextures();
-
-        var center = soul.GetGlobalHitboxCenter();
-        DanmakuTimeStopController.TryBeginFromLocal(center, DanmakuTimeStopController.DefaultDurationSeconds);
+        DanmakuTimeStopController.TryBeginFromLocal();
     }
 
     private static void TickMovement(DanmakuSoul soul, double delta)

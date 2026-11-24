@@ -22,8 +22,7 @@ internal static class DanmakuBlueSoulTestPattern
         if (arena == null)
             return;
 
-        // 覆盖路径通常已在开框前放大；此处再确保（含绑定表直接跑 999 / intro 复用小框等情况）。
-        arena.SetOuterSize(arena.ComputeBlueSoulTestOuterSize());
+        // 入场尺寸已由阶段配置选定，招式在共享框内创建地形。
 
         var field = arena.BulletField;
         field.ConfigureBounds(arena.BulletCoordinateBounds);

@@ -12,7 +12,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// Deltarune 式全员死亡决策 UI：上部 <c>gameover.png</c>（3/8 屏高）+ 下部再战 / 放弃。
-/// 多人模式下选项右侧显示投票者头像（2×3 网格），全员投完后由主机计票。
+/// 多人模式下选项右侧显示投票者头像（2×3 网格），由主机同步最终决定。
 /// </summary>
 internal sealed class DanmakuDeathDecisionPopup
 {
@@ -56,7 +56,8 @@ internal sealed class DanmakuDeathDecisionPopup
 
     private static DanmakuDeathDecisionPopup? _activePopup;
 
-    private TaskCompletionSource<Choice>? _choiceTcs;
+    private readonly TaskCompletionSource<Choice?> _choiceTcs =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private TextureRect _title = null!;
 
@@ -74,12 +75,14 @@ internal sealed class DanmakuDeathDecisionPopup
 
     private DanmakuDeathDecisionPopup(Control node) => Node = node;
 
-    internal static async Task<Choice> ShowAndWaitAsync()
+    internal static async Task<Choice?> ShowAndWaitAsync()
     {
         if (_activePopup != null && GodotObject.IsInstanceValid(_activePopup.Node))
-            return await _activePopup.WaitForChoiceAsync();
+            return await _activePopup._choiceTcs.Task;
 
         DanmakuDeathPresentationHost.EnsureAttached();
+        if (!DanmakuDeathPresentationHost.HasInstance)
+            return null;
 
         var node = new Control
         {
@@ -103,54 +106,44 @@ internal sealed class DanmakuDeathDecisionPopup
 
         if (popup._multiplayerMode)
         {
-            var combatState = CombatManager.Instance?.DebugOnlyGetState();
-            if (combatState != null)
-            {
-                DanmakuDeathDecisionVoteSync.Begin(combatState.Players);
-                DanmakuDeathDecisionVoteSync.VotesChanged += popup.OnVotesChanged;
-                DanmakuDeathDecisionVoteSync.Resolved += popup.OnVoteResolved;
-                popup.RefreshVoteIcons();
-            }
+            DanmakuDeathDecisionVoteSync.VotesChanged += popup.OnVotesChanged;
+            DanmakuDeathDecisionVoteSync.Resolved += popup.ResolveChoice;
+            popup.RefreshVoteIcons();
+            if (DanmakuDeathDecisionVoteSync.Result is { } result)
+                popup.ResolveChoice(result);
         }
 
-        var choiceTask = popup.WaitForChoiceAsync();
+        var choiceTask = popup._choiceTcs.Task;
         _ = TaskHelper.RunSafely(popup.PollHoverUntilChoiceAsync(choiceTask));
         return await choiceTask;
     }
 
     internal static void Dismiss()
     {
-        if (_activePopup == null || !GodotObject.IsInstanceValid(_activePopup.Node))
+        if (_activePopup is not { } popup)
             return;
 
-        _activePopup.UnhookVoteSync();
-        _activePopup.Node.QueueFree();
         _activePopup = null;
+        popup.CancelWait();
+        if (GodotObject.IsInstanceValid(popup.Node))
+            popup.Node.QueueFree();
     }
 
     private void OnTreeExiting()
     {
-        UnhookVoteSync();
+        CancelWait();
         if (_activePopup == this)
             _activePopup = null;
     }
 
-    private void UnhookVoteSync()
+    private void CancelWait()
     {
         DanmakuDeathDecisionVoteSync.VotesChanged -= OnVotesChanged;
-        DanmakuDeathDecisionVoteSync.Resolved -= OnVoteResolved;
-        DanmakuDeathDecisionVoteSync.Reset();
+        DanmakuDeathDecisionVoteSync.Resolved -= ResolveChoice;
+        _choiceTcs.TrySetResult(null);
     }
 
     private void OnVotesChanged() => RefreshVoteIcons();
-
-    private void OnVoteResolved(Choice choice) => ResolveChoice(choice);
-
-    private Task<Choice> WaitForChoiceAsync()
-    {
-        _choiceTcs = new TaskCompletionSource<Choice>();
-        return _choiceTcs.Task;
-    }
 
     private void BuildUi()
     {
@@ -211,21 +204,6 @@ internal sealed class DanmakuDeathDecisionPopup
         SyncLayout();
         UpdateLocalSelectionHighlight();
 
-        #region agent log
-        DanmakuSyncDebugLog.Write(
-            "DanmakuDeathDecisionPopup.cs:RefreshVoteIcons",
-            "vote icons refreshed",
-            new
-            {
-                voteSyncActive = DanmakuDeathDecisionVoteSync.IsActive,
-                retryCount = retryVoters.Count,
-                giveUpCount = giveUpVoters.Count,
-                retryIconSizes = _retryButton.DescribeVoteIconSizes(),
-                giveUpIconSizes = _giveUpButton.DescribeVoteIconSizes(),
-                netRole = RunManager.Instance?.NetService.Type.ToString(),
-            },
-            "I");
-        #endregion
     }
 
     private void UpdateLocalSelectionHighlight()
@@ -350,26 +328,22 @@ internal sealed class DanmakuDeathDecisionPopup
         if (_multiplayerMode)
         {
             DanmakuDeathDecisionVoteSync.SubmitLocalVote(choice);
-            RefreshVoteIcons();
             return;
         }
 
         ResolveChoice(choice);
     }
 
-    private void ResolveChoice(Choice choice)
-    {
-        if (_choiceTcs == null || _choiceTcs.Task.IsCompleted)
-            return;
+    private void ResolveChoice(Choice choice) => _choiceTcs.TrySetResult(choice);
 
-        _choiceTcs.TrySetResult(choice);
-    }
-
-    private async Task PollHoverUntilChoiceAsync(Task<Choice> choiceTask)
+    private async Task PollHoverUntilChoiceAsync(Task<Choice?> choiceTask)
     {
         while (!choiceTask.IsCompleted && GodotObject.IsInstanceValid(Node))
         {
             await Node.AwaitProcessFrame();
+            if (choiceTask.IsCompleted || !GodotObject.IsInstanceValid(Node))
+                break;
+
             var mousePos = Node.GetGlobalMousePosition();
             _retryButton.UpdateHover(mousePos, fromInput: false);
             _giveUpButton.UpdateHover(mousePos, fromInput: false);
@@ -526,15 +500,6 @@ internal sealed class DanmakuDeathDecisionPopup
 
             for (var i = 0; i < voters.Count; i++)
                 _voteIcons[i].Texture = DanmakuDeathDecisionCharacterIcons.TryLoad(voters[i]);
-        }
-
-        internal string DescribeVoteIconSizes()
-        {
-            if (_voteIcons.Count == 0)
-                return "none";
-
-            var first = _voteIcons[0];
-            return $"{_voteIcons.Count}@{first.Size.X:F0}x{first.Size.Y:F0},tex={first.Texture != null}";
         }
 
         internal void SetSelected(bool selected)

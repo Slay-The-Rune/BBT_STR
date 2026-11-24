@@ -34,8 +34,6 @@ internal static class DanmakuNibbitButtPattern
     /// <summary>上方就位时 Visuals 逆时针 90°（弧度）。</summary>
     private const float VerticalAttackRotationRadians = -Mathf.Pi * 0.5f;
 
-    private static readonly Random Rng = new();
-
     private enum Axis
     {
         /// <summary>三行；停在框右侧。</summary>
@@ -79,7 +77,8 @@ internal static class DanmakuNibbitButtPattern
         var startMsec = Time.GetTicksMsec();
         var currentBand = -1;
         var solo = CountAliveNibbits(enemy) < 2;
-        var axis = ResolveInitialAxis(enemy, solo);
+        var rng = DanmakuPatternRandom.Create("nibbit.scratch");
+        var axis = ResolveInitialAxis(enemy, solo, rng);
         // 单只：每次攻击完成后切换横纵的概率 +25%（首击前为 0）。
         var axisSwitchChance = 0f;
 
@@ -95,7 +94,7 @@ internal static class DanmakuNibbitButtPattern
                 if (ElapsedSeconds(startMsec) >= durationSeconds)
                     break;
 
-                var nextBand = PickBand(axis, currentBand, bounds, arena.LocalSoul);
+                var nextBand = PickBand(axis, currentBand, bounds, arena.LocalSoul, rng);
                 await SlideVisualsToBandAsync(
                     creatureNode,
                     visuals,
@@ -121,6 +120,7 @@ internal static class DanmakuNibbitButtPattern
                     bounds,
                     axis,
                     nextBand,
+                    (uint)attack,
                     damagePerBullet,
                     startMsec,
                     durationSeconds);
@@ -128,7 +128,7 @@ internal static class DanmakuNibbitButtPattern
                 if (solo)
                 {
                     axisSwitchChance = Math.Min(1f, axisSwitchChance + 0.25f);
-                    if (Rng.NextDouble() < axisSwitchChance)
+                    if (rng.NextDouble() < axisSwitchChance)
                     {
                         axis = axis == Axis.Horizontal ? Axis.Vertical : Axis.Horizontal;
                         currentBand = -1;
@@ -171,10 +171,10 @@ internal static class DanmakuNibbitButtPattern
     /// <summary>
     /// 双只：前排横扫、后排纵扫。单只：本回合首击横/纵 50/50。
     /// </summary>
-    private static Axis ResolveInitialAxis(MonsterModel enemy, bool solo)
+    private static Axis ResolveInitialAxis(MonsterModel enemy, bool solo, Random rng)
     {
         if (solo)
-            return Rng.Next(2) == 0 ? Axis.Horizontal : Axis.Vertical;
+            return rng.Next(2) == 0 ? Axis.Horizontal : Axis.Vertical;
 
         if (enemy is Nibbit { IsFront: false })
             return Axis.Vertical;
@@ -204,6 +204,7 @@ internal static class DanmakuNibbitButtPattern
         Rect2 bounds,
         Axis axis,
         int bandIndex,
+        uint attack,
         int damagePerBullet,
         ulong startMsec,
         float durationSeconds)
@@ -219,7 +220,7 @@ internal static class DanmakuNibbitButtPattern
             var bullet = axis == Axis.Vertical
                 ? DanmakuNibbitScratchBullet.CreateColumn(bounds, bandIndex, damagePerBullet, ScratchActiveSeconds)
                 : DanmakuNibbitScratchBullet.CreateLane(bounds, bandIndex, damagePerBullet, ScratchActiveSeconds);
-            field.Spawn(bullet, enemy);
+            field.SpawnAt(bullet, enemy, "nibbit.scratch", attack);
         }
 
         await WaitSecondsBounded(ScratchActiveSeconds, field, enemy, startMsec, durationSeconds);
@@ -244,7 +245,7 @@ internal static class DanmakuNibbitButtPattern
         }
     }
 
-    private static int PickBand(Axis axis, int currentBand, Rect2 bounds, DanmakuSoul? soul)
+    private static int PickBand(Axis axis, int currentBand, Rect2 bounds, DanmakuSoul? soul, Random rng)
     {
         var soulBand = -1;
         if (soul != null && GodotObject.IsInstanceValid(soul.Node))
@@ -270,9 +271,9 @@ internal static class DanmakuNibbitButtPattern
         }
 
         if (total <= 0f)
-            return currentBand < 0 ? Rng.Next(BandCount) : (currentBand + 1) % BandCount;
+            return currentBand < 0 ? rng.Next(BandCount) : (currentBand + 1) % BandCount;
 
-        var roll = (float)Rng.NextDouble() * total;
+        var roll = (float)rng.NextDouble() * total;
         for (var i = 0; i < BandCount; i++)
         {
             roll -= weights[i];

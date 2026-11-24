@@ -1,6 +1,8 @@
 using System.Reflection;
 using BBT_STR.Achievements;
 using BBT_STR.Combat;
+using BBT_STR.Compatibility;
+using BBT_STR.Patches;
 using BBT_STR.Equipments;
 using BBT_STR.Events;
 using Godot;
@@ -47,6 +49,8 @@ public partial class MainFile : Node
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "encounters", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "events", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "relics", replaceExisting: true);
+        RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "ancients", replaceExisting: true);
+        RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "enchantments", replaceExisting: true);
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "str_achievements", replaceExisting: true);
 
         using (RitsuLibFramework.BeginModDataRegistration(ModId))
@@ -71,15 +75,26 @@ public partial class MainFile : Node
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 
-        new Harmony(ModId).PatchAll(assembly);
+        if (!DanmakuParallelEnemyTurnPatch.Supported)
+            Logger.Warn("原版敌人回合接口不受支持，已保留原版回合流程。");
+        if (PauseMenuApi.SaveAndQuit == null || PauseMenuApi.CloseToMenu == null)
+            Logger.Warn("原版暂停退出接口不完整，依赖缺失接口的模组补丁已停用。");
+
+        var harmony = new Harmony(ModId);
+        harmony.PatchAll(assembly);
+        RubyRaiderDanmakuMoves.Apply(harmony);
+        SlitheringStranglerDanmakuMoves.Apply(harmony);
+        DanmakuRubyRaiderBolts.Register();
 
         DanmakuCombatMusic.Register();
         DanmakuCombatSounds.Register();
         DanmakuYellowSoulSounds.Register();
         DanmakuTutorialSounds.Register();
         DanmakuBlueSoulSounds.Register();
+        DanmakuCeremonialBeastDeathStarSounds.Register();
         DanmakuTimeStopSounds.Register();
         DanmakuTimeStopController.Register();
+        DanmakuPhase.Register();
         DanmakuArenaHost.Register();
         DanmakuPatternRegistry.Register();
         DanmakuStrengthenCounter.Register();

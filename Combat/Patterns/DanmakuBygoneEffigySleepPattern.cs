@@ -42,7 +42,7 @@ internal static class DanmakuBygoneEffigySleepPattern
             var miniBullet = wakeVariant
                 ? DanmakuEffigyMiniBullet.CreateWake(bounds)
                 : DanmakuEffigyMiniBullet.CreateSleep(bounds);
-            var mini = field.Spawn(miniBullet, enemy);
+            var mini = field.SpawnAt(miniBullet, enemy, "effigy.sleep.body", 0);
             if (mini == null)
                 return;
 
@@ -63,7 +63,7 @@ internal static class DanmakuBygoneEffigySleepPattern
 
                 var origin = DanmakuEffigyZSleepBullet.GetAnchorAboveMini(mini);
                 for (var i = 0; i < DanmakuEffigyZSleepBullet.GroupSize; i++)
-                    field.Spawn(DanmakuEffigyZSleepBullet.Create(origin, i, rng), enemy);
+                    field.Spawn(DanmakuEffigyZSleepBullet.Create(origin, i, rng), enemy, "effigy.sleep.z");
 
                 var groupEnd = elapsed + DanmakuEffigyZSleepBullet.GroupDurationSeconds;
                 while (elapsed < groupEnd)

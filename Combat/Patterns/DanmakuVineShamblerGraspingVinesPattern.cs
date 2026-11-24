@@ -53,14 +53,14 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
 
                 var aim = ResolveAim(bounds);
                 DanmakuCombatSounds.PlayAlert();
-                field.Spawn(
+                field.SpawnAt(
                     DanmakuVineShamblerGraspingVinesBullet.Create(
                         bounds,
                         slots[i].Side,
                         slots[i].Along,
                         aim,
                         Math.Max(0, damagePerBullet)),
-                    enemy);
+                    enemy, "vine-shambler.grasp.slot", (uint)i);
 
                 if (i + 1 < slots.Length)
                     await WaitSecondsAsync(field, DanmakuVineShamblerGraspingVinesConstants.StaggerSeconds);
@@ -104,7 +104,7 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
         var source = DanmakuVineShamblerGraspingVinesConstants.Slots;
         var slots = new DanmakuVineSpawnSlot[source.Length];
         Array.Copy(source, slots, source.Length);
-        var rng = Random.Shared;
+        var rng = DanmakuPatternRandom.Create("vine-shambler.grasp.slots");
         for (var i = slots.Length - 1; i > 0; i--)
         {
             var j = rng.Next(i + 1);
@@ -183,7 +183,7 @@ internal static class DanmakuVineShamblerGraspingVinesPattern
         var bullet = polygon is { Length: >= 3 }
             ? DanmakuVineShamblerGraspingVinesBullet.CreateOnPolygon(polygon, bounds, side, along, aim, damageClamped)
             : DanmakuVineShamblerGraspingVinesBullet.Create(bounds, side, along, aim, damageClamped);
-        field.Spawn(bullet, enemy);
+        field.Spawn(bullet, enemy, "vine-shambler.grasp.assigned");
     }
 
     /// <summary>预瞄、伸出、停留都结束才返回，不等碎片落地。伤害仍只在伸出和停留。</summary>

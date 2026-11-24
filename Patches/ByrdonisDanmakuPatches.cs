@@ -1,14 +1,13 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
-using Godot;
+using BBT_STR.Compatibility;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
-using MegaCrit.Sts2.Core.Nodes;
-using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
 
 namespace BBT_STR.Patches;
 
@@ -25,14 +24,14 @@ internal static class ByrdonisDanmakuMoves
     internal static Task RunSwoop(Byrdonis byrdonis, IReadOnlyList<Creature> targets)
     {
         _ = targets;
-        DanmakuSoulColorOverride.TrySet(DanmakuSoulColor.Blue);
-        DanmakuCelesteMapPattern.InstantSpawn = true;
-        var viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
-        var scale = DanmakuCelesteSession.PickWorldScale(viewport);
-        DanmakuBlueSoulGameplay.SetWorldScale(scale);
-        DanmakuArenaHost.RequestOuterSize(DanmakuCelesteSession.ComputeOuterSize(scale));
         return DanmakuPhase.RunAsync(() =>
-            DanmakuPatternResolver.RunForMoveAsync(byrdonis, SwoopDanmakuPatternId, SwoopDamage));
+            DanmakuPatternResolver.RunForMoveAsync(byrdonis, SwoopDanmakuPatternId, SwoopDamage),
+            new DanmakuArenaOpenConfig
+            {
+                Layout = DanmakuArenaLayout.Celeste,
+                SoulColor = DanmakuSoulColor.Blue,
+                InstantCeleste = true
+            });
     }
 }
 
@@ -55,10 +54,12 @@ internal static class ByrdonisOnlySwoopPatch
     }
 }
 
-/// <summary>暂停菜单「保存并退出」时丢掉本场房间、钥匙和已收的蛋。苔藓房间的补丁会接管原按钮。</summary>
-[HarmonyPatch(typeof(NPauseMenu), "OnSaveAndQuitButtonPressed")]
+/// <summary>暂停菜单「保存并退出」时丢掉本场房间、钥匙和已收的蛋。</summary>
+[HarmonyPatch]
 internal static class ByrdonisSaveAndQuitClearsRoomPatch
 {
+    private static bool Prepare() => PauseMenuApi.SaveAndQuit != null;
+    private static MethodBase TargetMethod() => PauseMenuApi.SaveAndQuit!;
     private static void Prefix() => DanmakuCelesteSession.ClearIfInByrdonisCombat();
 }
 

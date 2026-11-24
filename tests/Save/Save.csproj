@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net9.0</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+    <ItemGroup>
+        <Compile Include="../../Events/MossRoomRunState.cs" />
+        <Compile Include="../../Events/MossRoomRunDataDto.cs" />
+        <Compile Include="../../Patches/MossRoomEventPatches.cs" />
+        <Compile Include="../../Compatibility/PauseMenuApi.cs" />
+        <EmbeddedResource Include="../../BBT_STR/localization/eng/events.json" LogicalName="BBT_STR/localization/events.eng.json" />
+        <EmbeddedResource Include="../../BBT_STR/localization/zhs/events.json" LogicalName="BBT_STR/localization/events.zhs.json" />
+    </ItemGroup>
+</Project>

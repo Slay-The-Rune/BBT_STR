@@ -1,3 +1,4 @@
+using System.Linq;
 using BBT_STR.Monsters;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
@@ -5,7 +6,6 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Combat;
 
@@ -79,6 +79,8 @@ internal sealed class DanmakuSoul
 
     /// <summary>脚本在搬灵魂（被吃进嘴里、吐出来）时，可玩区夹紧和绿魂回中都先让开。</summary>
     internal bool ScriptedMotion { get; set; }
+
+    internal bool AllowScriptedShieldInput { get; set; }
 
     internal bool HasPolygonPlayable => _polygonPlayable is { Length: >= 3 };
 
@@ -156,6 +158,12 @@ internal sealed class DanmakuSoul
     /// <summary>联机显示用不透明度（0–1）；本地自机通常为 1。</summary>
     private float _displayOpacity = 1f;
 
+    /// <summary>
+    /// 脚本让心暂时看不见（被吃进嘴里）。只把画面透明度压到 0，节点照常可见，
+    /// 判定、无敌和擦弹都不受影响；<see cref="DanmakuSoulVisibility"/> 每帧设回可见也盖不掉它。
+    /// </summary>
+    private bool _scriptHidden;
+
     private DanmakuSoul(Control node) => Node = node;
 
     internal static DanmakuSoul Create()
@@ -216,6 +224,9 @@ internal sealed class DanmakuSoul
     internal DanmakuGrazeAppearVisual GrazeAppear => _grazeAppear;
 
     internal void ConfigurePlayableBounds(Rect2 bounds) => _playableBounds = bounds;
+
+    /// <summary>可玩区，坐标系与魂节点的父节点一致。橙魂用它锁横向并夹纵向。</summary>
+    internal Rect2 PlayableBounds => _playableBounds;
 
     internal void SetCirclePlayable(Vector2 center, float radius)
     {
@@ -781,13 +792,70 @@ internal sealed class DanmakuSoul
         ApplySoulTexture(player);
     }
 
+    /// <summary>
+    /// Re-stamp builtin sprite from the active soul-color override (orange HeartWhite + GmOrange).
+    /// Call after Activate(Orange) / ClearFx so exit/appear never fall back to redheart.
+    /// </summary>
+    internal void StampActiveSoulColor()
+    {
+        Player? player = null;
+        if (_boundPlayerNetId is ulong netId)
+        {
+            var combatState = CombatManager.Instance?.DebugOnlyGetState();
+            player = combatState?.Players.FirstOrDefault(p => p.NetId == netId);
+        }
+
+        ApplySoulTexture(player);
+    }
+
     private void ApplySoulTexture(Player? player)
     {
         if (_sprite == null)
             return;
 
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
+        SetSpriteSelfModulate(Colors.White);
+
+        if (DanmakuSoulColorOverride.TryGetActive(out var color)
+            && color == DanmakuSoulColor.Orange
+            && DanmakuOrangeSoulAssets.HeartWhite(0) is Texture2D white)
+        {
+            // 原作白心是 20×20。入场时还没切到橙魂绘制，拉满现有 40×40 框并乘 c_orange。
+            _spriteTexture = white;
+            _sprite.Texture = white;
+            _sprite.StretchMode = TextureRect.StretchModeEnum.Scale;
+            _sprite.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
+            SetSpriteSelfModulate(DanmakuOrangeSoulAssets.GmOrange);
+            return;
+        }
+
         _spriteTexture = DanmakuSoulTexture.GetForPlayer(player);
         _sprite.Texture = _spriteTexture;
+    }
+
+    /// <summary>橙魂用原作精灵另画时藏起内置心图。藏起后受击框仍是这个节点。</summary>
+    internal void SetBuiltinSpriteVisible(bool visible)
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        _sprite.Visible = visible;
+    }
+
+    /// <summary>橙魂结束或碎裂前，把内置心图恢复成普通红心贴图。</summary>
+    internal void ShowBuiltinSoulSprite()
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return;
+
+        _sprite.Visible = true;
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
+        SetSpriteSelfModulate(Colors.White);
+        var texture = DanmakuSoulTexture.GetBaseSoulTexture();
+        _spriteTexture = texture;
+        _sprite.Texture = texture;
     }
 
     internal void ApplyExternalSoulTexture(Texture2D texture)
@@ -797,6 +865,8 @@ internal sealed class DanmakuSoul
 
         _spriteTexture = texture;
         _sprite.Texture = texture;
+        _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
+        _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
         var textureSize = texture.GetSize();
         var pivot = textureSize * 0.5f;
         _sprite.Size = textureSize;
@@ -815,6 +885,32 @@ internal sealed class DanmakuSoul
     {
         _lockSpriteCenter = true;
         _spriteRotation = radians;
+        ApplySpriteLayout();
+    }
+
+    /// <summary>俯冲锁高的入场：内置心图先转到朝下，橙魂绘制接上之前不再闪一帧朝右。</summary>
+    internal void ApplyDiveAppearFacing()
+    {
+        if (!DanmakuOrangeSoulGameplay.Dive)
+            return;
+
+        SetSpriteRotation(DanmakuOrangeSoulGameplay.FacingRadians);
+    }
+
+    /// <summary>橙魂自己的心接上之后收回入场转角，退出时内置图不再侧着。</summary>
+    internal void ReleaseLockedSpriteRotation()
+    {
+        if (!_lockSpriteCenter)
+            return;
+
+        ClearSpriteRotation();
+    }
+
+    /// <summary>演出转完心形后收回脚底对齐，避免之后一直绕中心画。</summary>
+    internal void ClearSpriteRotation()
+    {
+        _lockSpriteCenter = false;
+        _spriteRotation = 0f;
         ApplySpriteLayout();
     }
 
@@ -895,6 +991,19 @@ internal sealed class DanmakuSoul
         Node.Visible = visible;
     }
 
+    internal bool IsScriptHidden => _scriptHidden;
+
+    /// <summary>见 <see cref="_scriptHidden"/>。调用方负责在每条退出路径上设回 false。</summary>
+    internal void SetScriptHidden(bool hidden)
+    {
+        if (_scriptHidden == hidden)
+            return;
+
+        _scriptHidden = hidden;
+        if (GodotObject.IsInstanceValid(Node))
+            ApplySoulModulate(Time.GetTicksMsec());
+    }
+
     /// <summary>显示透明度（联机其他灵魂）；不影响可见性开关，与无敌闪烁共存。</summary>
     internal void SetDisplayOpacity(float alpha)
     {
@@ -904,19 +1013,21 @@ internal sealed class DanmakuSoul
     }
 
     /// <summary>从全局锚点飞入框内中心；动画期间挂在 <paramref name="animationParent"/> 上以免被裁剪。</summary>
-    internal async Task PlayAppearAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
-    {
-        await PlayTransitionAsync(animationParent, startGlobal, endGlobalProvider);
-    }
+    internal Task PlayAppearAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame) =>
+        PlayTransitionAsync(animationParent, startGlobal, endGlobalProvider, nextFrame);
 
     /// <summary>从当前位置飞回玩家锚点。</summary>
     internal async Task PlayDisappearAsync(
         Control animationParent,
         Vector2 endGlobal,
+        Func<Task<float>> nextFrame,
         Action? onArrivedAtEnd = null)
     {
         var startGlobal = GetGlobalHitboxCenterInternal();
-        await PlayTransitionAsync(animationParent, startGlobal, () => endGlobal);
+        await PlayTransitionAsync(animationParent, startGlobal, () => endGlobal, nextFrame);
+        if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+            return;
 
         onArrivedAtEnd?.Invoke();
         SetSoulVisible(false);
@@ -927,7 +1038,10 @@ internal sealed class DanmakuSoul
         var center = _playableBounds.GetCenter();
         ReparentTo(interior);
         ApplyInteriorZIndex();
-        Node.Position = center - HitboxSize * 0.5f;
+        if (DanmakuOrangeSoulGameplay.IsActive)
+            DanmakuOrangeSoulGameplay.PlaceLogicPosition(this);
+        else
+            Node.Position = center - HitboxSize * 0.5f;
         ClampToPlayable();
         _grazeAppear.Reset();
     }
@@ -987,10 +1101,28 @@ internal sealed class DanmakuSoul
         Node.ZIndex = 3;
     }
 
-    private async Task PlayTransitionAsync(Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider)
+    private async Task PlayTransitionAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame)
     {
         _isTransitioning = true;
+        try
+        {
+            await AnimateTransitionAsync(animationParent, startGlobal, endGlobalProvider, nextFrame);
+        }
+        finally
+        {
+            ClearAfterimages();
+            _isTransitioning = false;
+        }
+    }
+
+    private async Task AnimateTransitionAsync(
+        Control animationParent, Vector2 startGlobal, Func<Vector2> endGlobalProvider, Func<Task<float>> nextFrame)
+    {
+        SetScriptHidden(false);
         SetInputEnabled(false);
+        // 俯冲锁高在开框前就定了朝下。内置心图默认朝右，不在飞入前转过去的话，落地那一帧才会被橙魂绘制接走。
+        ApplyDiveAppearFacing();
         SetSoulVisible(true);
         ClearAfterimages();
 
@@ -1001,7 +1133,9 @@ internal sealed class DanmakuSoul
         var elapsed = 0f;
         while (elapsed < TransitionDurationSeconds)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await nextFrame();
+            if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+                return;
             elapsed += delta;
             var t = EaseOutCubic(Mathf.Clamp(elapsed / TransitionDurationSeconds, 0f, 1f));
             var targetGlobal = startGlobal.Lerp(endGlobalProvider(), t);
@@ -1020,11 +1154,11 @@ internal sealed class DanmakuSoul
         SetGlobalHitboxCenter(endGlobalProvider());
         while (_afterimages.Count > 0)
         {
-            var delta = await animationParent.AwaitProcessFrame();
+            var delta = await nextFrame();
+            if (!GodotObject.IsInstanceValid(Node) || Node.IsQueuedForDeletion())
+                return;
             TickAfterimages(delta);
         }
-
-        _isTransitioning = false;
     }
 
     private void ReparentForTransition(Control newParent, Vector2 globalHitboxCenter)
@@ -1069,15 +1203,29 @@ internal sealed class DanmakuSoul
 
         if (_spriteTexture != null)
         {
-            ghostNode.AddChildSafely(new TextureRect
+            // Copy SelfModulate so orange (HeartWhite + GmOrange) afterimages stay orange, not white/red.
+            var selfMod = _sprite != null && GodotObject.IsInstanceValid(_sprite)
+                ? _sprite.SelfModulate
+                : Colors.White;
+            var ghost = new TextureRect
             {
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Texture = _spriteTexture,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Keep,
+                StretchMode = _sprite?.StretchMode ?? TextureRect.StretchModeEnum.Keep,
                 Size = _visualSize,
                 Position = _visualOffset,
-            });
+                SelfModulate = selfMod,
+                TextureFilter = _sprite?.TextureFilter ?? CanvasItem.TextureFilterEnum.ParentNode,
+            };
+            if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
+            {
+                ghost.PivotOffset = _sprite.PivotOffset;
+                ghost.Rotation = _sprite.Rotation;
+                ghost.Scale = _sprite.Scale;
+            }
+
+            ghostNode.AddChildSafely(ghost);
         }
 
         parent.AddChildSafely(ghostNode);
@@ -1182,7 +1330,11 @@ internal sealed class DanmakuSoul
         TickInvulnerabilityFlash(now);
         if (!DanmakuTimeStopController.IsActive)
         {
-            if (DanmakuGreenSoulGameplay.IsActive)
+            if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
+            {
+                // 拳头僵直期间不吃方向键。
+            }
+            else if (DanmakuGreenSoulGameplay.IsActive)
                 SnapToPlayableCenter();
             else if (DanmakuBlueSoulGameplay.IsActive)
             {
@@ -1191,11 +1343,13 @@ internal sealed class DanmakuSoul
             }
             else if (DanmakuCyanSoulGameplay.IsActive)
                 DanmakuCyanSoulGameplay.Tick(this, delta);
+            else if (DanmakuOrangeSoulGameplay.IsActive)
+                DanmakuOrangeSoulGameplay.Tick(this, delta);
             else
                 TickMovement(delta);
         }
 
-        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive)
+        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive && !DanmakuOrangeSoulGameplay.IsActive)
             ClampPolygonPlayable();
 
         TickDuckVisual(delta);
@@ -1232,7 +1386,7 @@ internal sealed class DanmakuSoul
         else
             baseColor = Colors.White;
 
-        Node.Modulate = baseColor with { A = baseColor.A * _displayOpacity };
+        Node.Modulate = baseColor with { A = _scriptHidden ? 0f : baseColor.A * _displayOpacity };
     }
 
     private void TryDebugSimulateBulletHit()
@@ -1288,7 +1442,11 @@ internal sealed class DanmakuSoul
     }
 
     /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
-    internal void TickMovementDuringTimeStop(double delta) => TickMovement(delta);
+    internal void TickMovementDuringTimeStop(double delta)
+    {
+        if (!ScriptedMotion)
+            TickMovement(delta);
+    }
 
     private float GetCurrentMoveSpeedPxPerSec()
     {

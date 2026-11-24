@@ -9,6 +9,7 @@ internal static class DanmakuBulletVisual
     internal static Control Create(DanmakuBullet data) =>
         data.TypeId switch
         {
+            Patterns.DanmakuFogmogChargePattern.ChargeTypeId => CreateInvisible(data),
             DanmakuKnifeFanBullet.TypeId => CreateKnifeFan(data),
             DanmakuShrinkWaveBullet.TypeId => CreateShrinkWave(data),
             DanmakuAcidGoopBullet.TypeId => CreateAcidGoop(data),
@@ -17,6 +18,7 @@ internal static class DanmakuBulletVisual
             DanmakuRotatingSlashBeamBullet.TypeId => CreateInvisible(data),
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.CreateVisual(data),
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.CreateVisual(data),
+            DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.CreateVisual(data),
             DanmakuCubexLaserBullet.TypeId => CreateInvisible(data),
             DanmakuMaggotSurgeBullet.VolumeTypeId => CreateInvisible(data),
             DanmakuShrinkerEaterBullet.TypeId => CreateInvisible(data),
@@ -25,6 +27,9 @@ internal static class DanmakuBulletVisual
             DanmakuMaggotXBullet.TypeId => CreateMaggot(data),
             DanmakuJaxEnergyBallBullet.TypeId => CreateJaxEnergyBall(data),
             DanmakuFlyconidSporeBullet.TypeId => CreateFlyconidSpore(data),
+            DanmakuCeremonialBeastDeathStarBullet.TypeId => DanmakuCeremonialBeastDeathStarBullet.CreateVisual(data),
+            DanmakuCeremonialBeastCryStarBullet.TypeId => DanmakuCeremonialBeastCryStarBullet.CreateVisual(data),
+            DanmakuCeremonialBeastRubbleBullet.TypeId => DanmakuCeremonialBeastRubbleBullet.CreateVisual(data),
             DanmakuWrigglerWalkerBullet.TypeId => DanmakuWrigglerWalkerBullet.CreateVisual(data),
             DanmakuMawlerStrikeBullet.TypeId => DanmakuMawlerStrikeBullet.CreateVisual(data),
             DanmakuVantomInkDotBullet.TypeId => DanmakuVantomInkDotBullet.CreateVisual(data),
@@ -32,12 +37,39 @@ internal static class DanmakuBulletVisual
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CreateVisual(data),
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.CreateVisual(data),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CreateVisual(data),
+            DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.CreateVisual(data),
+            DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.CreateTailVisual(data),
             DanmakuInkletBallBullet.TypeId => DanmakuInkletBallBullet.CreateVisual(data),
+            DanmakuRubyRaiderBullets.SwingAxeTypeId
+                or DanmakuRubyRaiderBullets.HeavyAxeTypeId
+                or DanmakuRubyRaiderBullets.FistTypeId
+                or DanmakuRubyRaiderBullets.BoltTypeId
+                or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.CreateVisual(data),
+            DanmakuRubyRaiderAimBullet.TypeId => DanmakuRubyRaiderAimBullet.CreateVisual(data),
+            DanmakuRubyRaiderHoundBullet.TypeId => DanmakuRubyRaiderHoundBullet.CreateVisual(data),
             _ => CreateLegacy(data),
         };
 
     internal static void SyncFromData(Control node, DanmakuBullet data)
     {
+        if (DanmakuRubyRaiderBullets.IsRuby(data.TypeId))
+        {
+            DanmakuRubyRaiderBullets.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuRubyRaiderAimBullet.TypeId)
+        {
+            DanmakuRubyRaiderAimBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuRubyRaiderHoundBullet.TypeId)
+        {
+            DanmakuRubyRaiderHoundBullet.SyncVisual(node, data);
+            return;
+        }
+
         if (data.TypeId == DanmakuKnifeFanBullet.TypeId)
         {
             DanmakuKnifeFanBullet.SyncVisual(node, data);
@@ -93,6 +125,24 @@ internal static class DanmakuBulletVisual
             return;
         }
 
+        if (data.TypeId == DanmakuCeremonialBeastDeathStarBullet.TypeId)
+        {
+            DanmakuCeremonialBeastDeathStarBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuCeremonialBeastCryStarBullet.TypeId)
+        {
+            DanmakuCeremonialBeastCryStarBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuCeremonialBeastRubbleBullet.TypeId)
+        {
+            DanmakuCeremonialBeastRubbleBullet.SyncVisual(node, data);
+            return;
+        }
+
         if (data.TypeId == DanmakuWrigglerWalkerBullet.TypeId)
         {
             DanmakuWrigglerWalkerBullet.SyncVisual(node, data);
@@ -132,6 +182,18 @@ internal static class DanmakuBulletVisual
         if (data.TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
         {
             DanmakuVineShamblerGraspingVinesBullet.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuSlitheringStranglerPiston.TypeId)
+        {
+            DanmakuSlitheringStranglerPiston.SyncVisual(data);
+            return;
+        }
+
+        if (data.TypeId == DanmakuSlitheringStranglerBullets.TailTypeId)
+        {
+            DanmakuSlitheringStranglerBullets.SyncTail(data);
             return;
         }
 

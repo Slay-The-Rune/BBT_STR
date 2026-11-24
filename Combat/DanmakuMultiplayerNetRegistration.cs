@@ -1,3 +1,4 @@
+using BBT_STR.Relics;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib;
 using STS2RitsuLib.Data;
@@ -13,6 +14,7 @@ internal static class DanmakuMultiplayerNetRegistration
     internal static void RegisterLifecycle()
     {
         RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: true);
+        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: false);
         RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
             _ =>
             {
@@ -26,21 +28,31 @@ internal static class DanmakuMultiplayerNetRegistration
 
     internal static void EnsureHandlersRegistered()
     {
+        if (DanmakuBulletResolveAction.UsesActionQueue)
+            DanmakuBulletResolveAction.EnsureActionHook();
+
+        DanmakuTurnSettlementSync.EnsureNetHandlerRegistered();
         DanmakuSoulPositionSync.EnsureNetHandlerRegistered();
         DanmakuDeathDecisionVoteSync.EnsureNetHandlersRegistered();
         DanmakuTimeStopController.EnsureNetHandlerRegistered();
         DanmakuShrinkFractionSync.EnsureNetHandlerRegistered();
         DanmakuSoulColorOverride.EnsureNetHandlerRegistered();
         DanmakuGreenSoulGameplay.EnsureNetHandlerRegistered();
+        CdBagelPayoutSync.EnsureNetHandlerRegistered();
     }
 
     internal static void ClearHandlerBindings()
     {
+        DanmakuPhase.CancelCurrentCombat();
+        DanmakuNetworkPhase.End();
+        DanmakuBulletResolveAction.ClearQueueBinding();
+        DanmakuTurnSettlementSync.ClearNetHandlerBinding();
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();
         DanmakuTimeStopController.ClearNetHandlerBinding();
         DanmakuShrinkFractionSync.ClearNetHandlerBinding();
         DanmakuSoulColorOverride.ClearNetHandlerBinding();
         DanmakuGreenSoulGameplay.ClearNetHandlerBinding();
+        CdBagelPayoutSync.ClearNetHandlerBinding();
     }
 }
