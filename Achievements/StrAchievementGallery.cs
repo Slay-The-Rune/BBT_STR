@@ -347,24 +347,26 @@ internal static class StrAchievementGallery
     private static void BindCloseHotkeys()
     {
         var manager = NHotkeyManager.Instance;
-        if (manager == null || _hotkeysBound)
+        if (manager == null || _overlay is not { } owner || _hotkeysBound)
             return;
 
-        manager.PushHotkeyReleasedBinding(MegaInput.cancel, CloseAction);
-        manager.PushHotkeyReleasedBinding(MegaInput.pauseAndBack, CloseAction);
-        manager.PushHotkeyReleasedBinding(MegaInput.back, CloseAction);
+        manager.AddBlockingScreen(owner);
+        manager.PushHotkeyReleasedBinding(MegaInput.cancel, owner, CloseAction);
+        manager.PushHotkeyReleasedBinding(MegaInput.pauseAndBack, owner, CloseAction);
+        manager.PushHotkeyReleasedBinding(MegaInput.back, owner, CloseAction);
         _hotkeysBound = true;
     }
 
     private static void UnbindCloseHotkeys()
     {
-        if (!_hotkeysBound)
+        if (!_hotkeysBound || _overlay is not { } owner)
             return;
 
         var manager = NHotkeyManager.Instance;
-        manager?.RemoveHotkeyReleasedBinding(MegaInput.cancel, CloseAction);
-        manager?.RemoveHotkeyReleasedBinding(MegaInput.pauseAndBack, CloseAction);
-        manager?.RemoveHotkeyReleasedBinding(MegaInput.back, CloseAction);
+        manager?.RemoveHotkeyReleasedBinding(MegaInput.cancel, owner, CloseAction);
+        manager?.RemoveHotkeyReleasedBinding(MegaInput.pauseAndBack, owner, CloseAction);
+        manager?.RemoveHotkeyReleasedBinding(MegaInput.back, owner, CloseAction);
+        manager?.RemoveBlockingScreen(owner);
         _hotkeysBound = false;
     }
 

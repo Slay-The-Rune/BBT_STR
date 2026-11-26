@@ -18,7 +18,7 @@ powershell -NoProfile -File ./tests/run.ps1
 传入游戏目录时，同一入口还会核对敌人回合和暂停菜单接口，并用原版序列化器检查位置、时停、命中和缩小消息。可指定精确游戏版本。
 
 ```powershell
-powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -Sts2ExpectedVersion 0.113.1
+powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -Sts2ExpectedVersion 0.114.0
 ```
 
 原版升级时，用实际安装版本运行上述检查，验证敌人回合状态机的敌人快照、出招和校验收尾位置，再跑双端 `Combat`。三个位置必须全部匹配才启用补丁。纯逻辑回归覆盖回调顺序、并行出招和战斗取消，双端回归核对原版校验及发牌。

@@ -14,7 +14,7 @@
         <RootNamespace>BBT_STR</RootNamespace>
         <DeployModOnBuild Condition="'$(DeployModOnBuild)' == ''">true</DeployModOnBuild>
         <NoWarn>$(NoWarn);MSB3270</NoWarn>
-        <!-- Preserve the game installation's RitsuLib. The compile-time package predates the minimum runtime version. -->
+        <!-- Keep the RitsuLib runtime installed with the game. -->
         <RitsuLibAutoCopy>false</RitsuLibAutoCopy>
     </PropertyGroup>
 
@@ -42,7 +42,7 @@
 
     <ItemGroup>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
-        <PackageReference Include="STS2.RitsuLib" Version="0.6.11" />
+        <PackageReference Include="STS2.RitsuLib" Version="0.6.16" />
     </ItemGroup>
 
     <Target Name="CheckDependencyPaths">

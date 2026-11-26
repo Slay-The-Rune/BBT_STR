@@ -4,10 +4,10 @@
   "name": "Slay the Rune",
   "author": "便便头",
   "description": "Deltarune-style danmaku combat for Slay the Spire 2.",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "has_pck": true,
   "has_dll": true,
   "affects_gameplay": true,
-  "dependencies": [{ "id": "STS2-RitsuLib", "min_version": "0.6.15" }],
-  "min_game_version": "0.113.1"
+  "dependencies": [{ "id": "STS2-RitsuLib", "min_version": "0.6.16" }],
+  "min_game_version": "0.114.0"
 }
