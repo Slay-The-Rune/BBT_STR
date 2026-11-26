@@ -20,6 +20,8 @@ internal static class DanmakuOrangeSoulGameplay
 
     internal const float ChargeFull = 16f;
 
+    internal const float DashStartBoostDr = 2f;
+
     internal const float CameraBaseDr = -16f;
 
     /// <summary>无敌帧上限 24 个逻辑帧。没有护甲 id 35，不走 29 那一档。</summary>
@@ -685,7 +687,7 @@ internal static class DanmakuOrangeSoulGameplay
                 }
 
                 // 松手冲刺沿着当前前进方向推镜头。forward=-1 时仍是 -(2+蓄力)。
-                _additional = _forwardSign * (2f + _chargeTimer);
+                _additional = _forwardSign * (DashStartBoostDr + _chargeTimer);
                 _chargeCon = 3;
             }
 
