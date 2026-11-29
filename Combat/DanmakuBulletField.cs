@@ -15,6 +15,8 @@ internal sealed class DanmakuBulletField
 {
     private readonly List<(DanmakuBullet Data, Control Node)> _entries = [];
 
+    private readonly DanmakuRubyRaiderBolts _rubyRaiderBolts = new();
+
     private readonly List<DanmakuGrazeTarget> _grazeTargets = [];
 
     private Callable? _processFrameCallable;
@@ -123,7 +125,7 @@ internal sealed class DanmakuBulletField
         {
             _simulationActive = true;
             SetFrameSignalConnected(true);
-            DanmakuRubyRaiderBolts.Restore(this);
+            _rubyRaiderBolts.Restore(this);
         }
 
         _attacker = attacker;
@@ -159,7 +161,7 @@ internal sealed class DanmakuBulletField
         if (_simulationLeaseCount > 0)
             return;
 
-        DanmakuRubyRaiderBolts.Capture(this);
+        _rubyRaiderBolts.Capture(this);
         ForceEndSimulation();
     }
 
@@ -192,9 +194,8 @@ internal sealed class DanmakuBulletField
 
     internal void Clear()
     {
-        foreach (var (data, bulletNode) in _entries)
+        foreach (var (_, bulletNode) in _entries)
         {
-            DanmakuCubexLaserBullet.TryDispose(data);
             if (GodotObject.IsInstanceValid(bulletNode))
                 bulletNode.QueueFree();
         }
@@ -1031,7 +1032,6 @@ internal sealed class DanmakuBulletField
             var data = _entries[index].Data;
             if (data.NetworkKey is { } key)
                 _networkReplicas.Remove(key);
-            DanmakuCubexLaserBullet.TryDispose(data);
         }
 
         _entries.RemoveAt(index);
