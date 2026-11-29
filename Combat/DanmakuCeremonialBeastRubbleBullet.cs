@@ -171,14 +171,16 @@ internal static class DanmakuCeremonialBeastRubbleBullet
         rt.LaunchQueued = true;
     }
 
-    /// <summary>等到自己的脱落时刻，再从顶边向下积分。</summary>
-    internal static void QueueDrop(DanmakuBullet bullet, float gravity, float initialSpeed, float releaseDelay)
+    /// <summary>从顶边真正向下脱落；高处的石头稍晚松动，不用向上的初速拖延到达时间。</summary>
+    internal static void QueueDrop(DanmakuBullet bullet, float gravity, float initialSpeed, float landingTime)
     {
-        if (bullet.RubbleRuntime is not { RestY: not null } rt)
+        if (bullet.RubbleRuntime is not { RestY: float rest } rt)
             return;
+        var distance = Mathf.Max(0f, rest - rt.CenterY);
         rt.Gravity = gravity;
         rt.VelocityY = Mathf.Max(0f, initialSpeed);
-        rt.LaunchDelaySec = releaseDelay;
+        var flight = (Mathf.Sqrt(rt.VelocityY * rt.VelocityY + 2f * gravity * distance) - rt.VelocityY) / gravity;
+        rt.LaunchDelaySec = Mathf.Max(0f, landingTime - flight);
         rt.LaunchQueued = true;
     }
 
@@ -334,7 +336,7 @@ internal static class DanmakuCeremonialBeastRubbleBullet
             if (rt.Waiting)
             {
                 // 从框外被震出来，迅速露头后回落到预告高度，避免整列凭空出现。
-                var outward = rt.CenterY < rt.RestY ? -1f : 1f;
+                var outward = rt.RestY.HasValue ? -1f : 1f;
                 var entry = 14f * Mathf.Exp(-rt.Elapsed * 32f)
                             - 4f * Mathf.Sin(rt.Elapsed * 28f) * Mathf.Exp(-rt.Elapsed * 12f);
                 motion.Position += new Vector2(0f, outward * entry);
