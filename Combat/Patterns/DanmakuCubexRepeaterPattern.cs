@@ -307,7 +307,6 @@ internal static class DanmakuCubexRepeaterPattern
         }
         finally
         {
-            DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
             bullet.Consumed = true;
 
             if (!enemy.Creature.IsDead)

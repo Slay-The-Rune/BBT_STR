@@ -1,18 +1,15 @@
 using Godot;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 方柱构装体激光判定：原版激光和底衬白线绘制在战斗框前方；
-/// 弹场内为不可见 AABB，擦弹 5、不可消弹。
+/// 方柱构装体激光：原版特效绘制在战斗框前方。
+/// 弹场内只做 AABB 判定，擦弹 5、不可消弹。
 /// </summary>
 internal static class DanmakuCubexLaserBullet
 {
     internal const string TypeId = "cubex_laser";
-
-    internal const string WorldBeamNodeName = "DanmakuCubexLaserWhite";
 
     internal const float GrazePoints = 5f;
 
@@ -30,7 +27,6 @@ internal static class DanmakuCubexLaserBullet
 
     internal static DanmakuBullet Create(Rect2 playableBounds, Node2D laserBone, int damage)
     {
-        var worldBeam = EnsureWorldBeam(laserBone);
         SyncFromLaser(playableBounds, laserBone, out var position, out var hitboxSize);
 
         return new DanmakuBullet
@@ -47,7 +43,6 @@ internal static class DanmakuCubexLaserBullet
             CubexLaserRuntime = new DanmakuCubexLaserRuntime
             {
                 LaserBone = laserBone,
-                WorldBeam = worldBeam,
                 PlayableBounds = playableBounds,
             },
         };
@@ -72,22 +67,6 @@ internal static class DanmakuCubexLaserBullet
         return bone == null || !GodotObject.IsInstanceValid(bone);
     }
 
-    internal static void TryDispose(DanmakuBullet bullet)
-    {
-        if (bullet.TypeId == TypeId)
-            DisposeWorldBeam(bullet);
-    }
-
-    internal static void DisposeWorldBeam(DanmakuBullet bullet)
-    {
-        var beam = bullet.CubexLaserRuntime?.WorldBeam;
-        if (beam != null && GodotObject.IsInstanceValid(beam))
-            beam.QueueFree();
-
-        if (bullet.CubexLaserRuntime != null)
-            bullet.CubexLaserRuntime.WorldBeam = null;
-    }
-
     private static void SyncFromLaser(
         Rect2 playableBounds,
         Node2D laserBone,
@@ -100,47 +79,6 @@ internal static class DanmakuCubexLaserBullet
         var top = laserY - thickness * 0.5f;
         position = new Vector2(playableBounds.Position.X, top);
         hitboxSize = new Vector2(playableBounds.Size.X, thickness);
-    }
-
-    private static Control EnsureWorldBeam(Node2D laserBone)
-    {
-        var laser = laserBone.GetNodeOrNull<Node2D>("Laser");
-        var parent = laser != null && GodotObject.IsInstanceValid(laser) ? laser : laserBone;
-
-        if (parent.GetNodeOrNull<Control>(WorldBeamNodeName) is { } existing
-            && GodotObject.IsInstanceValid(existing))
-        {
-            existing.Visible = true;
-            SizeBeamToLaser(existing, parent);
-            return existing;
-        }
-
-        var beam = new ColorRect
-        {
-            Name = WorldBeamNodeName,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = Colors.White,
-            ZIndex = ForegroundZ,
-            ZAsRelative = false,
-        };
-        SizeBeamToLaser(beam, parent);
-        parent.AddChildSafely(beam);
-        parent.MoveChild(beam, 0);
-        return beam;
-    }
-
-    /// <summary>
-    /// 对齐原版 <c>NLaserVfx</c>：挂在 <c>Laser</c> 下（世界缩放约 1），长度跟 <c>TargetingBone</c>。
-    /// </summary>
-    private static void SizeBeamToLaser(Control beam, Node2D parent)
-    {
-        var targeting = parent.GetNodeOrNull<Node2D>("SpineSprite/TargetingBone");
-        var length = targeting != null && GodotObject.IsInstanceValid(targeting)
-            ? Mathf.Max(Mathf.Abs(targeting.Position.X), 400f)
-            : 3000f;
-        const float thickness = 24f;
-        beam.Size = new Vector2(length, thickness);
-        beam.Position = new Vector2(-length, -thickness * 0.5f);
     }
 
     internal static void RetractNow(Node2D laserBone)
@@ -208,8 +146,6 @@ internal static class DanmakuCubexLaserBullet
 internal sealed class DanmakuCubexLaserRuntime
 {
     internal Node2D? LaserBone { get; init; }
-
-    internal Control? WorldBeam { get; set; }
 
     internal Rect2 PlayableBounds { get; init; }
 }

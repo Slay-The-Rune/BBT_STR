@@ -1187,8 +1187,8 @@ internal sealed class DanmakuBoltPierce
     internal int Seed;
 }
 
-/// <summary>插在战斗框上的弩箭。弹场清掉后仍记住，下一场弹幕再嵌回去。</summary>
-internal static class DanmakuRubyRaiderBolts
+/// <summary>钉在当前战斗框上的弩箭，在同一弹场的后续回合重新嵌回。</summary>
+internal sealed class DanmakuRubyRaiderBolts
 {
     private sealed class StuckBolt
     {
@@ -1213,17 +1213,11 @@ internal static class DanmakuRubyRaiderBolts
         internal DanmakuBoltPierce? Pierce;
     }
 
-    private static readonly List<StuckBolt> Records = [];
+    private readonly List<StuckBolt> _records = [];
 
-    internal static void Register() =>
-        MegaCrit.Sts2.Core.Combat.CombatManager.Instance!.CombatEnded += _ => Records.Clear();
-
-    internal static void Restore(DanmakuBulletField field)
+    internal void Restore(DanmakuBulletField field)
     {
-        if (Records.Count == 0)
-            return;
-
-        foreach (var record in Records)
+        foreach (var record in _records)
         {
             var bullet = DanmakuRubyRaiderBullets.CreateStuckBolt(
                 record.Center,
@@ -1242,7 +1236,7 @@ internal static class DanmakuRubyRaiderBolts
     }
 
     /// <summary>这场弹幕结束时以场上还在的弩箭为准。取消掉的不再留下。</summary>
-    internal static void Capture(DanmakuBulletField field)
+    internal void Capture(DanmakuBulletField field)
     {
         var next = new List<StuckBolt>();
         field.ForEachUnconsumed(bullet =>
@@ -1273,7 +1267,7 @@ internal static class DanmakuRubyRaiderBolts
             });
         });
 
-        Records.Clear();
-        Records.AddRange(next);
+        _records.Clear();
+        _records.AddRange(next);
     }
 }

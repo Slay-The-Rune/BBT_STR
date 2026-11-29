@@ -334,7 +334,6 @@ internal static class DanmakuCubexExpelPattern
         }
         finally
         {
-            DanmakuCubexLaserBullet.DisposeWorldBeam(bullet);
             bullet.Consumed = true;
 
             DanmakuCubexLaserBullet.HoldLaserExtended = false;
