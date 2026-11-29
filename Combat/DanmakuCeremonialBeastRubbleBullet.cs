@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 仪式兽 id=63/64 的碎石。贴图是原版 <c>vfx_rock_shatter_rock.png</c>（296×74，横排 4 块），按帧切一块。
-/// 竖直方向自己积分（初速、重力、顶点停顿、落地停住），横向跟镜头或钉在框里。
+/// 每块独立按初速和重力积分，横向跟镜头或钉在框里。
 /// <see cref="DanmakuCeremonialBeastRubbleRuntime.Breakable"/> 的碎石叠可冲撞蓝雾，冲刺中碰到不伤人，由招式击碎。
 /// </summary>
 internal sealed class DanmakuCeremonialBeastRubbleRuntime
@@ -41,21 +41,15 @@ internal sealed class DanmakuCeremonialBeastRubbleRuntime
 
     internal Action<DanmakuBullet>? OnLaunch { get; init; }
 
-    /// <summary>上升到顶点后停这么久再自由落体。</summary>
-    internal float HangSec { get; set; }
-
-    internal bool Hanging { get; set; }
-
-    /// <summary>中心落到这个 Y 就停住，不再下落。null 不停。</summary>
-    internal float? RestY { get; init; }
-
-    internal bool Landed { get; set; }
+    /// <summary>从框顶露头预告。其余等待中的石块从框底露头。</summary>
+    internal bool FromCeiling { get; init; }
 
     /// <summary>碰到框底就删掉（id=64）。</summary>
     internal bool RemoveOnFloor { get; init; }
 
-    /// <summary>碰到框底被删、或落到 <see cref="RestY"/> 停住时各调一次。</summary>
+    /// <summary>下落触及框底时触发一次。</summary>
     internal Action<DanmakuBullet>? OnFloor { get; init; }
+    internal bool ReachedFloor { get; set; }
 
     /// <summary>同一列的编号，招式按它认列。</summary>
     internal int Group { get; init; }
@@ -64,14 +58,13 @@ internal sealed class DanmakuCeremonialBeastRubbleRuntime
 
     internal float ShakePhase { get; init; }
 
-    /// <summary>踩踏列的出土、翻滚和落地余震；只作用于画面，不挪动判定。</summary>
+    /// <summary>碎石的出土与翻滚；只作用于画面，不挪动判定。</summary>
     internal bool PhysicalPresentation { get; init; }
 
     internal float AngularVelocity { get; init; }
 
     internal float MotionAge { get; set; }
 
-    internal float LandingAge { get; set; }
 }
 
 internal static class DanmakuCeremonialBeastRubbleBullet
@@ -111,8 +104,7 @@ internal static class DanmakuCeremonialBeastRubbleBullet
         bool waiting = false,
         float velocityY = 0f,
         float gravity = 0f,
-        float hangSec = 0f,
-        float? restY = null,
+        bool fromCeiling = false,
         bool removeOnFloor = false,
         Action<DanmakuBullet>? onFloor = null,
         float shakePhase = 0f,
@@ -146,8 +138,7 @@ internal static class DanmakuCeremonialBeastRubbleBullet
                 Breakable = breakable,
                 Frame = Mathf.Clamp(frame, 0, FrameCount - 1),
                 Waiting = waiting,
-                HangSec = hangSec,
-                RestY = restY,
+                FromCeiling = fromCeiling,
                 RemoveOnFloor = removeOnFloor,
                 OnFloor = onFloor,
                 Group = group,
@@ -171,16 +162,14 @@ internal static class DanmakuCeremonialBeastRubbleBullet
         rt.LaunchQueued = true;
     }
 
-    /// <summary>从顶边真正向下脱落；高处的石头稍晚松动，不用向上的初速拖延到达时间。</summary>
-    internal static void QueueDrop(DanmakuBullet bullet, float gravity, float initialSpeed, float landingTime)
+    /// <summary>按各块的松脱时刻从顶边向下落。</summary>
+    internal static void QueueDrop(DanmakuBullet bullet, float gravity, float initialSpeed, float releaseDelay)
     {
-        if (bullet.RubbleRuntime is not { RestY: float rest } rt)
+        if (bullet.RubbleRuntime is not { } rt)
             return;
-        var distance = Mathf.Max(0f, rest - rt.CenterY);
         rt.Gravity = gravity;
         rt.VelocityY = Mathf.Max(0f, initialSpeed);
-        var flight = (Mathf.Sqrt(rt.VelocityY * rt.VelocityY + 2f * gravity * distance) - rt.VelocityY) / gravity;
-        rt.LaunchDelaySec = Mathf.Max(0f, landingTime - flight);
+        rt.LaunchDelaySec = releaseDelay;
         rt.LaunchQueued = true;
     }
 
@@ -216,16 +205,16 @@ internal static class DanmakuCeremonialBeastRubbleBullet
             }
         }
 
-        if (!rt.Waiting && !rt.Landed && motionDt > 0f)
-            Integrate(bullet, rt, motionDt);
-
-        if (rt.PhysicalPresentation && !rt.Waiting)
+        if (!rt.Waiting && motionDt > 0f)
         {
-            rt.MotionAge += motionDt;
-            if (rt.Landed)
-                rt.LandingAge += motionDt;
-            else
-                bullet.RotationRadians += rt.AngularVelocity * motionDt * (rt.Hanging ? 0.25f : 1f);
+            var before = rt.VelocityY;
+            rt.VelocityY += rt.Gravity * motionDt;
+            rt.CenterY += (before + rt.VelocityY) * 0.5f * motionDt;
+            if (rt.PhysicalPresentation)
+            {
+                rt.MotionAge += motionDt;
+                bullet.RotationRadians += rt.AngularVelocity * motionDt;
+            }
         }
 
         var x = rt.AnchorX;
@@ -239,49 +228,19 @@ internal static class DanmakuCeremonialBeastRubbleBullet
         if (launched)
             rt.OnLaunch?.Invoke(bullet);
 
-        if (rt.RemoveOnFloor && rt.VelocityY > 0f && rt.CenterY + half.Y * HitboxScale >= bounds.End.Y)
+        var falling = !rt.Waiting && rt.VelocityY > 0f;
+        if (falling && !rt.ReachedFloor && rt.CenterY + half.Y * HitboxScale >= bounds.End.Y)
         {
+            rt.ReachedFloor = true;
             rt.OnFloor?.Invoke(bullet);
-            return true;
+            if (rt.RemoveOnFloor)
+                return true;
         }
 
         if (rt.FollowsWorld && x + half.X < bounds.Position.X - 80f)
             return true;
 
-        return rt.VelocityY > 0f && !rt.Landed && rt.CenterY - half.Y > bounds.End.Y + 40f;
-    }
-
-    private static void Integrate(DanmakuBullet bullet, DanmakuCeremonialBeastRubbleRuntime rt, float dt)
-    {
-        if (rt.Hanging)
-        {
-            rt.HangSec -= dt;
-            if (rt.HangSec > 0f)
-                return;
-
-            rt.Hanging = false;
-            rt.HangSec = 0f;
-        }
-
-        var before = rt.VelocityY;
-        rt.VelocityY += rt.Gravity * dt;
-        if (rt.HangSec > 0f && before < 0f && rt.VelocityY >= 0f && rt.Gravity > 0f)
-        {
-            // 兼容需要顶点停顿的单块碎石；踩踏列现在使用各自连续的抛物线。
-            rt.CenterY -= before * before / (2f * rt.Gravity);
-            rt.VelocityY = 0f;
-            rt.Hanging = true;
-            return;
-        }
-
-        rt.CenterY += (before + rt.VelocityY) * 0.5f * dt;
-        if (rt.RestY is float rest && rt.VelocityY > 0f && rt.CenterY >= rest)
-        {
-            rt.CenterY = rest;
-            rt.VelocityY = 0f;
-            rt.Landed = true;
-            rt.OnFloor?.Invoke(bullet);
-        }
+        return falling && rt.CenterY - half.Y > bounds.End.Y + 40f;
     }
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
@@ -336,17 +295,11 @@ internal static class DanmakuCeremonialBeastRubbleBullet
             if (rt.Waiting)
             {
                 // 从框外被震出来，迅速露头后回落到预告高度，避免整列凭空出现。
-                var outward = rt.RestY.HasValue ? -1f : 1f;
+                var outward = rt.FromCeiling ? -1f : 1f;
                 var entry = 14f * Mathf.Exp(-rt.Elapsed * 32f)
                             - 4f * Mathf.Sin(rt.Elapsed * 28f) * Mathf.Exp(-rt.Elapsed * 12f);
                 motion.Position += new Vector2(0f, outward * entry);
                 motion.Rotation += Mathf.Sin(rt.Elapsed * ShakeOmega + rt.ShakePhase) * 0.035f;
-            }
-            else if (rt.Landed)
-            {
-                var settle = Mathf.Exp(-rt.LandingAge * 14f);
-                motion.Position += new Vector2(0f, -Mathf.Abs(Mathf.Sin(rt.LandingAge * 24f)) * 7f * settle);
-                motion.Rotation += Mathf.Sin(rt.LandingAge * 30f + rt.ShakePhase) * 0.1f * settle;
             }
             else
             {

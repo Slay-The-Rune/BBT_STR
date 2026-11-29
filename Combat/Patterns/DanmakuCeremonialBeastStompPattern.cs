@@ -15,9 +15,9 @@ namespace BBT_STR.Combat.Patterns;
 /// 每次踩下去，在灵魂前方按等距排一批竖着的碎石列，先在框边露个头抖着预告：
 /// <list type="bullet">
 /// <item>升起列：从框底逐块震出，各自沿抛物线升起、越过顶点再落下。</item>
-/// <item>落下列：从框顶露头，预告 <see cref="DropTelegraphSec"/> 后自由落体，砸到框底停住，成一整面墙滚过去。</item>
+/// <item>落下列：从框顶露头预告，接近灵魂时逐块松脱，持续下落直到离开战斗框。</item>
 /// </list>
-/// 一列从框顶排到框底，石头之间留缝，判定缝仍比魂窄，钻不过去。每列有连续几块蓝色碎石（d=0 四块，d≥1 三块），聚成一截口：
+/// 每列有连续几块蓝色碎石（d=0 四块，d≥1 三块）：
 /// 冲刺碰到就击碎，魂直接穿过，顿 <see cref="BreakHitstopFrames"/> 帧，不掉头。冲刺中碰蓝石不扣血。
 /// 普通碎石接触打踩踏伤害。d≥1 列距略短。
 /// </summary>
@@ -59,14 +59,10 @@ internal static class DanmakuCeremonialBeastStompPattern
 
     private const float RockExtentPx = 44f;
 
-    /// <summary>
-    /// 目标阵列的最大中心距，实际按框高均分。静止列的判定缝最多为
-    /// <see cref="ColumnHitboxGapPx"/>，仍比 16 像素的魂窄。
-    /// </summary>
+    /// <summary>升起列相邻顶点的参考间距，实际按框高均分。</summary>
     private const float RockPitchPx = 68f;
 
-    /// <summary>静止列上下两块判定之间的最大缝隙。</summary>
-    private const float ColumnHitboxGapPx = 14f;
+    private const float RockHitboxHeightPx = 54f;
 
     /// <summary>预告时露进框里的高度。贴边的魂也碰不到。</summary>
     private const float PeekPx = 10f;
@@ -78,18 +74,16 @@ internal static class DanmakuCeremonialBeastStompPattern
 
     private const float DropTelegraphSec = 0.35f;
 
+    private const float DropLeadSec = 0.75f;
+
+    private const float DropReleaseIntervalSec = 0.08f;
+
     private const float FallChance = 0.35f;
 
-    /// <summary>
-    /// 落下列只排在离灵魂这么远以外：预告加逐块下落最多约 1.1 秒，空闲滚屏到魂之前已落稳成墙。
-    /// 所以每批第一列总是升起列。
-    /// </summary>
+    /// <summary>远处的列可以从框顶预告，给落下列预留可见时间。</summary>
     private const float MinFallAheadPx = 600f;
 
     private const int BreakHitstopFrames = 2;
-
-    /// <summary>最后一批列全部滚过灵魂之后再收尾；最长再等这么久。</summary>
-    private const float TailTimeoutSec = 4f;
 
     private const float EndHoldSec = 0.35f;
 
@@ -158,7 +152,7 @@ internal static class DanmakuCeremonialBeastStompPattern
 
         internal bool Launched { get; set; }
 
-        internal bool LandedFx { get; set; }
+        internal bool FloorFxPlayed { get; set; }
 
         internal bool Alive => Rocks.Exists(r => !r.Consumed);
 
@@ -282,7 +276,6 @@ internal static class DanmakuCeremonialBeastStompPattern
         {
             var nextStomp = FirstStompSec;
             var stomps = 0;
-            var tail = 0f;
             while (true)
             {
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
@@ -315,11 +308,7 @@ internal static class DanmakuCeremonialBeastStompPattern
                 TickColumns(frozen ? 0f : dt);
                 TryBreak();
 
-                if (stomps < StompCount || _impacts.Count > 0)
-                    continue;
-
-                tail += frozen ? 0f : dt;
-                if (!AnyAhead() || tail >= TailTimeoutSec)
+                if (stomps == StompCount && _impacts.Count == 0 && _columns.Count == 0)
                     break;
             }
 
@@ -405,20 +394,18 @@ internal static class DanmakuCeremonialBeastStompPattern
                     blue.Contains(i),
                     group,
                     phase,
-                    restY: null));
+                    fromCeiling: false));
             }
 
             return new Column { Falling = false, Rocks = rocks };
         }
 
-        /// <summary>底下那块从框顶露头。落到底那块贴着框底停住，整列从底排到顶。</summary>
+        /// <summary>第一块在框顶露头，其余石块在框外排队松脱。</summary>
         private Column SpawnFalling(Rect2 bounds, float x)
         {
             var count = RocksPerColumn(bounds);
             var half = RockExtentPx * 0.5f;
             var bottomY = bounds.Position.Y - half + PeekPx;
-            var restBottom = bounds.End.Y - half;
-            var pitch = ColumnPitch(bounds, count);
             var blue = ClusterPick(_rng, count, BreakableCount);
             var group = ++_group;
             var phase = _rng.Randf() * Mathf.Tau;
@@ -426,13 +413,12 @@ internal static class DanmakuCeremonialBeastStompPattern
             for (var i = 0; i < count; i++)
             {
                 var rank = count - 1 - i;
-                var up = pitch * rank;
                 rocks.Add(SpawnRock(
                     new Vector2(x + _rng.RandfRange(-3f, 3f), rank == 0 ? bottomY : bounds.Position.Y - half - 14f - rank * 3f),
                     blue.Contains(i),
                     group,
                     phase,
-                    restY: restBottom - up));
+                    fromCeiling: true));
             }
 
             return new Column { Falling = true, Rocks = rocks, Telegraph = DropTelegraphSec };
@@ -441,7 +427,7 @@ internal static class DanmakuCeremonialBeastStompPattern
         private static float ColumnPitch(Rect2 bounds, int count) =>
             Mathf.Min(RockPitchPx, (bounds.Size.Y - RockExtentPx) / Math.Max(1, count - 1));
 
-        private DanmakuBullet SpawnRock(Vector2 center, bool breakable, int group, float phase, float? restY)
+        private DanmakuBullet SpawnRock(Vector2 center, bool breakable, int group, float phase, bool fromCeiling)
         {
             var bullet = DanmakuCeremonialBeastRubbleBullet.Create(
                 center,
@@ -456,16 +442,15 @@ internal static class DanmakuCeremonialBeastStompPattern
                 group,
                 waiting: true,
                 gravity: Gravity,
-                restY: restY,
-                onFloor: OnColumnLanded,
+                fromCeiling: fromCeiling,
+                onFloor: fromCeiling ? OnColumnReachedFloor : null,
                 shakePhase: phase + _rng.RandfRange(-0.8f, 0.8f),
                 physicalPresentation: true,
                 angularVelocity: _rng.RandfRange(-5f, 5f),
                 onLaunch: OnRockLaunched);
-            // 图拉开了，判定仍几乎接上，缝比魂窄。
             bullet.HitboxSize = new Vector2(
                 RockExtentPx * DanmakuCeremonialBeastRubbleBullet.HitboxScale,
-                RockPitchPx - ColumnHitboxGapPx);
+                RockHitboxHeightPx);
             // 没生成出来的不算进列里，免得收尾一直等它。
             if (_field.Spawn(bullet, _enemy, "beast.stomp.rubble") == null)
                 bullet.Consumed = true;
@@ -475,6 +460,9 @@ internal static class DanmakuCeremonialBeastStompPattern
         private void TickColumns(float dt)
         {
             var soulX = SoulCenterX();
+            // 蓄力减速时晚一点释放，短促的冲刺加速不把释放点拉到远处。
+            var scrollDr = Mathf.Clamp(-DanmakuOrangeSoulGameplay.CameraSpeedDr, 0f, -CameraBaseDr);
+            var dropLead = scrollDr * PixelScale * DanmakuOrangeSoulGameplay.LogicFps * DropLeadSec;
             for (var i = _columns.Count - 1; i >= 0; i--)
             {
                 var column = _columns[i];
@@ -484,21 +472,19 @@ internal static class DanmakuCeremonialBeastStompPattern
                     continue;
                 }
 
-                if (column.Launched)
+                if (column.Launched || column.CenterX is not float x)
                     continue;
 
                 if (column.Falling)
                 {
                     column.Telegraph -= dt;
-                    if (column.Telegraph <= 0f)
+                    if (column.Telegraph <= 0f && x - soulX <= dropLead)
                         Launch(column);
                     continue;
                 }
 
-                if (column.CenterX is float x && x - soulX <= RiseLeadPx)
-                {
+                if (x - soulX <= RiseLeadPx)
                     Launch(column);
-                }
             }
         }
 
@@ -510,17 +496,16 @@ internal static class DanmakuCeremonialBeastStompPattern
             for (var i = 0; i < column.Rocks.Count; i++)
             {
                 var rock = column.Rocks[i];
-                if (rock.Consumed || rock.RubbleRuntime is not { } rt)
+                if (rock.Consumed)
                     continue;
 
                 var gravity = Gravity * _rng.RandfRange(0.88f, 1.12f);
                 if (column.Falling)
                 {
-                    // 每块从顶边独立脱落。下层先落，上层稍后落到自己的位置。
+                    // 每块从顶边独立脱落，进框后持续受重力直到穿过框底。
                     var rank = column.Rocks.Count - 1 - i;
-                    var landingTime = 0.58f + rank * 0.024f + _rng.RandfRange(0f, 0.025f);
                     DanmakuCeremonialBeastRubbleBullet.QueueDrop(rock, gravity,
-                        _rng.RandfRange(100f, 210f), landingTime);
+                        _rng.RandfRange(100f, 210f), rank * DropReleaseIntervalSec);
                 }
                 else
                 {
@@ -535,24 +520,24 @@ internal static class DanmakuCeremonialBeastStompPattern
         private void OnRockLaunched(DanmakuBullet rock)
         {
             var bounds = _arena.BulletCoordinateBounds;
-            var ceiling = rock.RubbleRuntime?.RestY != null;
+            var ceiling = rock.RubbleRuntime is { FromCeiling: true };
             _rubbleFx?.EdgeBurst(new Vector2(DanmakuCeremonialBeastRubbleBullet.Center(rock).X,
                 ceiling ? bounds.Position.Y : bounds.End.Y), ceiling, strength: 0.3f);
         }
 
-        /// <summary>各块独立落地；同一列只播放一次落地震动和声音。</summary>
-        private void OnColumnLanded(DanmakuBullet rock)
+        /// <summary>同一列首次触到框底时播放震动和声音。</summary>
+        private void OnColumnReachedFloor(DanmakuBullet rock)
         {
             var group = rock.RubbleRuntime?.Group ?? 0;
             foreach (var column in _columns)
             {
-                if (!column.Falling || column.LandedFx || column.Rocks.Count == 0)
+                if (!column.Falling || column.FloorFxPlayed || column.Rocks.Count == 0)
                     continue;
 
                 if (column.Rocks[0].RubbleRuntime?.Group != group)
                     continue;
 
-                column.LandedFx = true;
+                column.FloorFxPlayed = true;
                 if (column.CenterX is float x)
                     _rubbleFx?.EdgeBurst(new Vector2(x, _arena.BulletCoordinateBounds.End.Y), ceiling: false, strength: 0.8f);
                 NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short, 90f);
@@ -582,19 +567,6 @@ internal static class DanmakuCeremonialBeastStompPattern
 
             DanmakuOrangeSoulSounds.PlayCue("snd_knight_boxbreak", 0.8f, 1f);
             DanmakuOrangeSoulGameplay.BeginHitstop(BreakHitstopFrames);
-        }
-
-        /// <summary>还有列没滚过灵魂。</summary>
-        private bool AnyAhead()
-        {
-            var soulX = SoulCenterX();
-            foreach (var column in _columns)
-            {
-                if (column.CenterX is float x && x + RockExtentPx > soulX)
-                    return true;
-            }
-
-            return false;
         }
 
         private float SoulCenterX() =>
