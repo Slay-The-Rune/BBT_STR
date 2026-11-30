@@ -7,7 +7,7 @@ using MegaCrit.Sts2.Core.Models.Cards;
 
 namespace BBT_STR.Combat;
 
-/// <summary>竖缝喷弹：沿缝排开后左右飞，外观用墨影幻灵墨点。</summary>
+/// <summary>沿斩缝排开并向两侧飞散，外观用墨影幻灵墨点。</summary>
 internal static class DanmakuKnightToothBullet
 {
     internal const string TypeId = "knight_tooth";
@@ -36,17 +36,13 @@ internal static class DanmakuKnightToothBullet
 
     internal static DanmakuBullet Create(
         Vector2 center,
-        bool goLeft,
+        Vector2 direction,
         bool fast,
         float scale,
         float topJitterPxPerFrame,
-        int damage,
-        bool homeAfterExit = false,
-        bool waitForAllExit = false,
-        DanmakuSoul? lockedSoul = null)
+        int damage)
     {
         var visual = DanmakuVantomInkDotBullet.VisualSize;
-        var dir = goLeft ? Vector2.Left : Vector2.Right;
         var topFrame = (fast ? FastTopPxPerFrame : SlowTopPxPerFrame) + topJitterPxPerFrame;
         var accelFrame = fast ? FastAccelPxPerFrame2 : SlowAccelPxPerFrame2;
         return new DanmakuBullet
@@ -60,56 +56,30 @@ internal static class DanmakuKnightToothBullet
             GrazePoints = GrazePoints,
             Indestructible = false,
             Damage = damage,
-            OutOfBoundsFadeSeconds = homeAfterExit ? null : FadeOutSeconds,
-            RotationRadians = dir.Angle() + AimSpriteUpOffsetRadians,
+            OutOfBoundsFadeSeconds = FadeOutSeconds,
+            RotationRadians = direction.Angle() + AimSpriteUpOffsetRadians,
             KnightToothRuntime = new DanmakuKnightToothRuntime
             {
-                GoLeft = goLeft,
                 TopSpeedPxPerSec = topFrame * 30f * scale,
                 AccelPxPerSec2 = accelFrame * 30f * 30f * scale,
                 Center = center,
-                HomeAfterExit = homeAfterExit,
-                WaitForAllExit = waitForAllExit,
-                LockedSoul = lockedSoul,
-                LastAimRadians = dir.Angle() + AimSpriteUpOffsetRadians,
-                SprayDir = dir,
+                Direction = direction,
             },
         };
     }
 
-    internal static DanmakuBullet CreateRadial(
-        Vector2 center,
-        float angleRadians,
-        bool fast,
-        float scale,
-        float topJitterPxPerFrame,
-        int damage)
-    {
-        var dir = Vector2.FromAngle(angleRadians);
-        var bullet = Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage);
-        if (bullet.KnightToothRuntime is { } rt)
-        {
-            rt.SprayDir = dir.LengthSquared() < 0.0001f ? Vector2.Right : dir.Normalized();
-            rt.LastAimRadians = rt.SprayDir.Angle() + AimSpriteUpOffsetRadians;
-            bullet.RotationRadians = rt.LastAimRadians;
-        }
-
-        return bullet;
-    }
-
-    /// <summary>肢解受击：弃牌堆 +1 伤口（斩击与墨点共用）。</summary>
+    /// <summary>肢解受击：弃牌堆 +3 伤口（斩击和墨点共用）。</summary>
     internal static void GiveWoundOnHit(Creature target) => TaskHelper.RunSafely(ApplyWoundAsync(target));
 
     internal static Task ApplyWoundAsync(Creature target) => target.IsDead
         ? Task.CompletedTask
-        : CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
+        : CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 3, null);
 
     internal static void Activate(DanmakuBullet bullet)
     {
         if (bullet.KnightToothRuntime is not { } rt)
             return;
 
-        rt.Launched = true;
         rt.Active = true;
     }
 
@@ -124,54 +94,23 @@ internal static class DanmakuKnightToothBullet
 
     internal static void TickMotion(DanmakuBullet bullet, float delta)
     {
-        var rt = bullet.KnightToothRuntime;
-        if (rt == null)
+        if (bullet.KnightToothRuntime is not { Active: true } rt)
             return;
 
-        switch (rt.Phase)
+        if (rt.SpeedMult < 1f)
         {
-            case DanmakuKnightToothPhase.HoldOutside:
-                TickHoldOutside(bullet, rt, delta);
-                return;
-            case DanmakuKnightToothPhase.Aim:
-                TickAim(bullet, rt, delta);
-                return;
-            case DanmakuKnightToothPhase.Home:
-                TickHome(bullet, rt, delta);
-                return;
-            default:
-                TickSpray(bullet, rt, delta);
-                return;
+            rt.SpeedMult = Mathf.Min(1f, rt.SpeedMult + delta * 6f);
+            rt.CurrentSpeedPxPerSec = rt.TopSpeedPxPerSec * rt.SpeedMult;
         }
+        else
+            rt.CurrentSpeedPxPerSec += rt.AccelPxPerSec2 * delta;
+
+        rt.Center += rt.Direction * rt.CurrentSpeedPxPerSec * delta;
+        bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
     }
 
-    internal static bool IsStillSpraying(DanmakuBullet bullet) =>
-        bullet.TypeId == TypeId
-        && !bullet.Consumed
-        && bullet.KnightToothRuntime is { Phase: DanmakuKnightToothPhase.Spray };
-
-    internal static void ReleaseAim(DanmakuBullet bullet)
-    {
-        if (bullet.Consumed || bullet.KnightToothRuntime is not { } rt)
-            return;
-
-        if (rt.Phase is DanmakuKnightToothPhase.Aim or DanmakuKnightToothPhase.Home)
-            return;
-
-        rt.Phase = DanmakuKnightToothPhase.Aim;
-        rt.PhaseElapsed = 0f;
-        rt.Rest = rt.Center;
-        rt.CurrentSpeedPxPerSec = 0f;
-    }
-
-    internal static bool TickLifetime(DanmakuBullet bullet, Rect2 playableBounds, float delta)
-    {
-        var rt = bullet.KnightToothRuntime;
-        if (rt is { HomeAfterExit: true })
-            return TickHomingLifetime(bullet, rt, playableBounds);
-
-        return DanmakuBulletOutOfBoundsLifetime.Tick(bullet, playableBounds, delta);
-    }
+    internal static bool TickLifetime(DanmakuBullet bullet, Rect2 playableBounds, float delta) =>
+        DanmakuBulletOutOfBoundsLifetime.Tick(bullet, playableBounds, delta);
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
@@ -193,188 +132,15 @@ internal static class DanmakuKnightToothBullet
         node.Modulate = Colors.White with { A = DanmakuBulletOutOfBoundsLifetime.GetAlpha(data) };
         node.Visible = true;
     }
-
-    private static void TickSpray(DanmakuBullet bullet, DanmakuKnightToothRuntime rt, float delta)
-    {
-        var dir = ResolveSprayDir(rt);
-        bullet.RotationRadians = dir.Angle() + AimSpriteUpOffsetRadians;
-        rt.LastAimRadians = bullet.RotationRadians;
-        if (!rt.Launched)
-        {
-            bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
-            return;
-        }
-
-        if (rt.SpeedMult < 1f)
-        {
-            rt.SpeedMult = Mathf.Min(1f, rt.SpeedMult + delta * 6f);
-            rt.CurrentSpeedPxPerSec = rt.TopSpeedPxPerSec * rt.SpeedMult;
-        }
-        else
-            rt.CurrentSpeedPxPerSec += rt.AccelPxPerSec2 * delta;
-
-        rt.Center += dir * rt.CurrentSpeedPxPerSec * delta;
-        bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
-    }
-
-    private static void TickHoldOutside(DanmakuBullet bullet, DanmakuKnightToothRuntime rt, float delta)
-    {
-        rt.PhaseElapsed += delta;
-        var bob = Mathf.Sin(rt.PhaseElapsed * 8.2f) * 1.2f;
-        var center = rt.Rest + new Vector2(0f, bob);
-        var dir = ResolveSprayDir(rt);
-        ApplyPose(bullet, rt, center, dir, delta);
-    }
-
-    private static void TickAim(DanmakuBullet bullet, DanmakuKnightToothRuntime rt, float delta)
-    {
-        UpdateLaggedSoul(rt, delta);
-        rt.PhaseElapsed += delta;
-        var bob = Mathf.Sin(rt.PhaseElapsed * 8.2f) * 1.5f;
-        var center = rt.Rest + new Vector2(0f, bob);
-        var toLagged = rt.LastSoulCenter - center;
-        var fallback = rt.GoLeft ? Vector2.Left : Vector2.Right;
-        var aimDir = toLagged.LengthSquared() < 16f ? fallback : toLagged;
-        ApplyPose(bullet, rt, center, aimDir, delta);
-        if (rt.PhaseElapsed < DanmakuVantomInkDotBullet.TrailAimSeconds)
-            return;
-
-        rt.HomeDir = aimDir.Normalized();
-        rt.Rest = center;
-        rt.Phase = DanmakuKnightToothPhase.Home;
-        rt.PhaseElapsed = 0f;
-    }
-
-    private static void TickHome(DanmakuBullet bullet, DanmakuKnightToothRuntime rt, float delta)
-    {
-        rt.PhaseElapsed += delta;
-        var t = rt.PhaseElapsed;
-        var travel = DanmakuVantomInkDotBullet.TrailHomeInitialSpeed * t
-            + DanmakuVantomInkDotBullet.TrailHomeCubicAccel * t * t * t;
-        var center = rt.Rest + rt.HomeDir * travel;
-        ApplyPose(bullet, rt, center, rt.HomeDir, delta);
-    }
-
-    private static bool TickHomingLifetime(
-        DanmakuBullet bullet,
-        DanmakuKnightToothRuntime rt,
-        Rect2 playableBounds)
-    {
-        if (rt.Phase == DanmakuKnightToothPhase.Spray)
-        {
-            if (!rt.Launched || !DanmakuBulletOutOfBoundsLifetime.IsOutsidePlayableBounds(bullet, playableBounds))
-                return false;
-
-            rt.Phase = rt.WaitForAllExit
-                ? DanmakuKnightToothPhase.HoldOutside
-                : DanmakuKnightToothPhase.Aim;
-            rt.PhaseElapsed = 0f;
-            rt.Rest = rt.Center;
-            rt.CurrentSpeedPxPerSec = 0f;
-            return false;
-        }
-
-        if (rt.Phase is DanmakuKnightToothPhase.HoldOutside or DanmakuKnightToothPhase.Aim)
-            return false;
-
-        var center = bullet.Position + bullet.VisualSize * 0.5f;
-        const float margin = 120f;
-        var grown = new Rect2(
-            playableBounds.Position - new Vector2(margin, margin),
-            playableBounds.Size + new Vector2(margin * 2f, margin * 2f));
-        return rt.PhaseElapsed > 4.2f || !grown.HasPoint(center);
-    }
-
-    private static void ApplyPose(
-        DanmakuBullet bullet,
-        DanmakuKnightToothRuntime rt,
-        Vector2 center,
-        Vector2 dir,
-        float delta)
-    {
-        rt.Center = center;
-        bullet.Position = center - bullet.VisualSize * 0.5f;
-        if (dir.LengthSquared() < 0.0001f)
-        {
-            bullet.RotationRadians = rt.LastAimRadians;
-            return;
-        }
-
-        var target = dir.Angle() + AimSpriteUpOffsetRadians;
-        var blend = delta <= 0f ? 0f : 1f - Mathf.Exp(-delta / DanmakuVantomInkDotBullet.TrailTurnLagSeconds);
-        rt.LastAimRadians = Mathf.LerpAngle(rt.LastAimRadians, target, blend);
-        bullet.RotationRadians = rt.LastAimRadians;
-    }
-
-    private static void UpdateLaggedSoul(DanmakuKnightToothRuntime rt, float delta)
-    {
-        var sample = rt.LastSoulCenter;
-        var soul = rt.LockedSoul;
-        if (soul != null && GodotObject.IsInstanceValid(soul.Node) && soul.ParticipatesInDanmaku)
-            sample = soul.GetHitbox().GetCenter();
-
-        if (!rt.LagReady)
-        {
-            rt.LastSoulCenter = sample;
-            rt.LagReady = true;
-            return;
-        }
-
-        var blend = 1f - Mathf.Exp(-delta / DanmakuVantomInkDotBullet.TrailSoulLagSeconds);
-        rt.LastSoulCenter = rt.LastSoulCenter.Lerp(sample, blend);
-    }
-
-    private static Vector2 ResolveSprayDir(DanmakuKnightToothRuntime rt) =>
-        rt.SprayDir.LengthSquared() < 0.0001f
-            ? (rt.GoLeft ? Vector2.Left : Vector2.Right)
-            : rt.SprayDir.Normalized();
 }
 
 internal sealed class DanmakuKnightToothRuntime
 {
     internal bool Active;
-
-    internal bool Launched;
-
-    internal bool GoLeft;
-
     internal float TopSpeedPxPerSec;
-
     internal float AccelPxPerSec2;
-
     internal float SpeedMult;
-
     internal float CurrentSpeedPxPerSec;
-
     internal Vector2 Center;
-
-    internal Vector2 SprayDir;
-
-    internal bool HomeAfterExit;
-
-    internal bool WaitForAllExit;
-
-    internal DanmakuSoul? LockedSoul;
-
-    internal DanmakuKnightToothPhase Phase;
-
-    internal Vector2 Rest;
-
-    internal float PhaseElapsed;
-
-    internal Vector2 LastSoulCenter;
-
-    internal float LastAimRadians;
-
-    internal Vector2 HomeDir;
-
-    internal bool LagReady;
-}
-
-internal enum DanmakuKnightToothPhase
-{
-    Spray,
-    HoldOutside,
-    Aim,
-    Home,
+    internal Vector2 Direction;
 }
