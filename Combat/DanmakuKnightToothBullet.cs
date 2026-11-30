@@ -43,10 +43,12 @@ internal static class DanmakuKnightToothBullet
         int damage,
         bool homeAfterExit = false,
         bool waitForAllExit = false,
-        DanmakuSoul? lockedSoul = null)
+        DanmakuSoul? lockedSoul = null,
+        Vector2? sprayDirection = null,
+        Rect2? exitBounds = null)
     {
         var visual = DanmakuVantomInkDotBullet.VisualSize;
-        var dir = goLeft ? Vector2.Left : Vector2.Right;
+        var dir = sprayDirection ?? (goLeft ? Vector2.Left : Vector2.Right);
         var topFrame = (fast ? FastTopPxPerFrame : SlowTopPxPerFrame) + topJitterPxPerFrame;
         var accelFrame = fast ? FastAccelPxPerFrame2 : SlowAccelPxPerFrame2;
         return new DanmakuBullet
@@ -73,9 +75,28 @@ internal static class DanmakuKnightToothBullet
                 LockedSoul = lockedSoul,
                 LastAimRadians = dir.Angle() + AimSpriteUpOffsetRadians,
                 SprayDir = dir,
+                ExitBounds = exitBounds,
             },
         };
     }
+
+    internal static DanmakuBullet CreateSeamHit(Rect2 rect, int damage) => new()
+    {
+        TypeId = TypeId,
+        Position = rect.Position,
+        Velocity = Vector2.Zero,
+        VisualSize = rect.Size,
+        HitboxSize = rect.Size,
+        TexturePath = string.Empty,
+        Damage = damage,
+        Indestructible = true,
+        KnightToothRuntime = new DanmakuKnightToothRuntime
+        {
+            Center = rect.GetCenter(),
+            Active = true,
+            SeamHit = true,
+        },
+    };
 
     internal static DanmakuBullet CreateRadial(
         Vector2 center,
@@ -125,7 +146,7 @@ internal static class DanmakuKnightToothBullet
     internal static void TickMotion(DanmakuBullet bullet, float delta)
     {
         var rt = bullet.KnightToothRuntime;
-        if (rt == null)
+        if (rt == null || rt.SeamHit)
             return;
 
         switch (rt.Phase)
@@ -167,6 +188,10 @@ internal static class DanmakuKnightToothBullet
     internal static bool TickLifetime(DanmakuBullet bullet, Rect2 playableBounds, float delta)
     {
         var rt = bullet.KnightToothRuntime;
+        if (rt?.SeamHit == true)
+            return false;
+
+        playableBounds = rt?.ExitBounds ?? playableBounds;
         if (rt is { HomeAfterExit: true })
             return TickHomingLifetime(bullet, rt, playableBounds);
 
@@ -182,6 +207,9 @@ internal static class DanmakuKnightToothBullet
 
     internal static Control CreateVisual(DanmakuBullet data)
     {
+        if (data.KnightToothRuntime?.SeamHit == true)
+            return new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+
         var node = DanmakuVantomInkDotBullet.CreateVisual(data);
         node.Name = $"Bullet_{TypeId}";
         return node;
@@ -189,6 +217,9 @@ internal static class DanmakuKnightToothBullet
 
     internal static void SyncVisual(Control node, DanmakuBullet data)
     {
+        if (data.KnightToothRuntime?.SeamHit == true)
+            return;
+
         DanmakuVantomInkDotBullet.SyncVisual(node, data);
         node.Modulate = Colors.White with { A = DanmakuBulletOutOfBoundsLifetime.GetAlpha(data) };
         node.Visible = true;
@@ -332,6 +363,10 @@ internal static class DanmakuKnightToothBullet
 
 internal sealed class DanmakuKnightToothRuntime
 {
+    internal Rect2? ExitBounds;
+
+    internal bool SeamHit;
+
     internal bool Active;
 
     internal bool Launched;

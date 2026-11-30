@@ -9,6 +9,12 @@ using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
+internal enum DanmakuSoulHalf
+{
+    Left,
+    Right,
+}
+
 /// <summary>
 /// 战斗框内玩家判定点：方向键 / WASD 移动，位置限制在可玩区域内。
 /// </summary>
@@ -56,6 +62,13 @@ internal sealed class DanmakuSoul
     internal const float HurtboxFeetInsetCeleste = 2f;
 
     internal Control Node { get; }
+
+    internal DanmakuSoul? RightHalf { get; private set; }
+    internal bool ControlsRightHalf { get; private set; }
+    internal DanmakuSoul ActiveHalf => ControlsRightHalf && RightHalf is { } right ? right : this;
+
+    private bool _splitSwitchWasDown;
+    private bool _showHalfOutline;
 
     private Rect2 _playableBounds;
 
@@ -127,6 +140,10 @@ internal sealed class DanmakuSoul
     private Vector2 _networkDisplayPosition;
 
     private Texture2D? _spriteTexture;
+
+    private Texture2D? _wholeSoulTexture;
+
+    private DanmakuSoulHalf? _horizontalHalf;
 
     private TextureRect? _sprite;
 
@@ -508,7 +525,8 @@ internal sealed class DanmakuSoul
     private Vector2 GetEffectiveHitboxSize()
     {
         var visualScale = 1f - _arenaShrinkFraction;
-        return HitboxSize * visualScale;
+        var size = HitboxSize * visualScale;
+        return _horizontalHalf.HasValue ? new Vector2(size.X * 0.5f, size.Y) : size;
     }
 
     private Vector2 GetHitboxOffsetInNode()
@@ -575,7 +593,9 @@ internal sealed class DanmakuSoul
     /// （含黑描边，随缩放和旋转），贴边时外缘停在可玩区内侧。
     /// </summary>
     internal Rect2 GetPlayableClampBoundsInNode() =>
-        DanmakuBlueSoulGameplay.IsActive ? GetMovementBoundsInNode() : GetVisibleHeartBoundsInNode();
+        !_horizontalHalf.HasValue && DanmakuBlueSoulGameplay.IsActive
+            ? GetMovementBoundsInNode()
+            : GetVisibleHeartBoundsInNode();
 
     /// <summary>夹紧包围的世界坐标。蓝魂是蔚蓝碰撞盒，其余颜色是整颗心。</summary>
     internal Rect2 GetPlayableClampWorldRect()
@@ -585,7 +605,7 @@ internal sealed class DanmakuSoul
     }
 
     /// <summary>绘制中的心形在节点内的轴对齐包围（整张贴图，含黑描边）。</summary>
-    private Rect2 GetVisibleHeartBoundsInNode()
+    internal Rect2 GetVisibleHeartBoundsInNode()
     {
         if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
             return new Rect2(_visualOffset, _visualSize);
@@ -741,6 +761,7 @@ internal sealed class DanmakuSoul
     internal void SetDanmakuParticipation(bool participates)
     {
         _participatesInDanmaku = participates;
+        RightHalf?.SetDanmakuParticipation(participates);
 
         if (!participates)
             _grazeAppear.Reset();
@@ -751,6 +772,7 @@ internal sealed class DanmakuSoul
     internal void SetNetworkDisplayEnabled(bool enabled)
     {
         _networkDisplayEnabled = enabled;
+        RightHalf?.SetNetworkDisplayEnabled(enabled);
 
         if (!enabled)
             _hasNetworkTarget = false;
@@ -783,6 +805,8 @@ internal sealed class DanmakuSoul
             Node.Position = _networkDisplayPosition;
         }
 
+        if (RightHalf is { } right)
+            MirrorHalfPosition(this, right);
         TickInvulnerabilityFlash(Time.GetTicksMsec());
     }
 
@@ -816,6 +840,12 @@ internal sealed class DanmakuSoul
         _sprite.StretchMode = TextureRect.StretchModeEnum.Keep;
         _sprite.TextureFilter = CanvasItem.TextureFilterEnum.ParentNode;
         SetSpriteSelfModulate(Colors.White);
+
+        if (_horizontalHalf.HasValue)
+        {
+            ApplyExternalSoulTexture(DanmakuSoulTexture.GetForPlayer(player));
+            return;
+        }
 
         if (DanmakuSoulColorOverride.TryGetActive(out var color)
             && color == DanmakuSoulColor.Orange
@@ -862,6 +892,110 @@ internal sealed class DanmakuSoul
     {
         if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
             return;
+
+        _wholeSoulTexture = texture;
+        ApplyHorizontalHalfTexture();
+        RightHalf?.ApplyExternalSoulTexture(texture);
+    }
+
+    internal void SetRightHalf(DanmakuSoul? right)
+    {
+        RightHalf = right;
+        _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+        if (right == null)
+        {
+            ControlsRightHalf = false;
+            SetHalfOutline(false);
+            return;
+        }
+
+        right._boundPlayerNetId = _boundPlayerNetId;
+        right.SetDanmakuParticipation(ParticipatesInDanmaku);
+        right.SetSoulVisible(Node.Visible);
+        right.Node.Modulate = Node.Modulate;
+        right.SetHalfOutline(true);
+    }
+
+    internal void SetControlledHalf(bool right)
+    {
+        if (RightHalf is not { } other || ControlsRightHalf == right)
+            return;
+
+        ActiveHalf.GrazeAppear.Reset();
+        ControlsRightHalf = right;
+        SetHalfOutline(right);
+        other.SetHalfOutline(!right);
+    }
+
+    private void SetHalfOutline(bool outline)
+    {
+        if (_showHalfOutline == outline)
+            return;
+
+        _showHalfOutline = outline;
+        ApplyHorizontalHalfTexture();
+    }
+
+    private static void MirrorHalfPosition(DanmakuSoul active, DanmakuSoul other)
+    {
+        var offset = active.GetHitbox().GetCenter() - active._playableBounds.GetCenter();
+        var center = other._playableBounds.GetCenter() + new Vector2(-offset.X, offset.Y);
+        other.Node.Position = center - other.GetHitboxOffsetInNode() - other.GetEffectiveHitboxSize() * 0.5f;
+    }
+
+    /// <summary>沿中线裁成左 / 右半颗心；null 恢复整颗。半魂伤害判定宽度也减半。</summary>
+    internal void SetHorizontalHalf(DanmakuSoulHalf? half)
+    {
+        if (_horizontalHalf == half)
+            return;
+
+        var previousHalf = _horizontalHalf;
+        _horizontalHalf = half;
+        if (!previousHalf.HasValue)
+            _wholeSoulTexture = _spriteTexture;
+        if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
+        {
+            ApplyHorizontalHalfTexture();
+        }
+        else if (Node.GetNodeOrNull<Control>("FallbackHeart") is { } fallback)
+        {
+            // 无贴图时仍裁出两半；只移动绘制像素，不移动判定点。
+            const float halfWidth = 7f;
+            var oldOffset = previousHalf == DanmakuSoulHalf.Right ? halfWidth : 0f;
+            var newOffset = half == DanmakuSoulHalf.Right ? halfWidth : 0f;
+            foreach (var child in fallback.GetChildren().OfType<Control>())
+                child.Position += new Vector2(oldOffset - newOffset, 0f);
+
+            _visualSize = new Vector2(half.HasValue ? halfWidth : halfWidth * 2f, 12f);
+            _visualOffset = (HitboxSize - _visualSize) * 0.5f;
+            fallback.Position = _visualOffset;
+            fallback.Size = _visualSize;
+            fallback.ClipContents = half.HasValue;
+        }
+
+        ClampToPlayable();
+    }
+
+    private void ApplyHorizontalHalfTexture()
+    {
+        if (_sprite == null || _wholeSoulTexture == null)
+            return;
+
+        Texture2D texture = _wholeSoulTexture;
+        if (_horizontalHalf is { } half)
+        {
+            if (_showHalfOutline)
+                texture = DanmakuSoulTexture.GetForPlayer(null, DanmakuHeartOutlineBurst.TexturePath) ?? texture;
+
+            var size = texture.GetSize();
+            var width = size.X * 0.5f;
+            texture = new AtlasTexture
+            {
+                Atlas = texture,
+                Region = new Rect2(half == DanmakuSoulHalf.Right ? width : 0f, 0f, width, size.Y),
+                FilterClip = true,
+            };
+        }
 
         _spriteTexture = texture;
         _sprite.Texture = texture;
@@ -920,6 +1054,8 @@ internal sealed class DanmakuSoul
         return texture != null && GodotObject.IsInstanceValid(texture);
     }
 
+    internal Texture2D? WholeSpriteTexture => _horizontalHalf.HasValue ? _wholeSoulTexture : _spriteTexture;
+
     internal void SetSpriteSelfModulate(Color color)
     {
         if (_sprite != null && GodotObject.IsInstanceValid(_sprite))
@@ -934,7 +1070,7 @@ internal sealed class DanmakuSoul
     internal Rect2 GetHitbox()
     {
         Rect2 local;
-        if (DanmakuBlueSoulGameplay.IsActive || _physicsDucking)
+        if (!_horizontalHalf.HasValue && (DanmakuBlueSoulGameplay.IsActive || _physicsDucking))
             local = GetHurtboxInNode();
         else
         {
@@ -975,11 +1111,13 @@ internal sealed class DanmakuSoul
         SetFrameSignalConnected(_inputEnabled);
         _lastSignalTickMsec = 0;
         _debugHitKeyWasDown = false;
+        _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
 
         if (!enabled)
         {
             ApplySoulModulate(Time.GetTicksMsec());
             _grazeAppear.Reset();
+            RightHalf?.GrazeAppear.Reset();
         }
     }
 
@@ -989,6 +1127,7 @@ internal sealed class DanmakuSoul
             return;
 
         Node.Visible = visible;
+        RightHalf?.SetSoulVisible(visible);
     }
 
     internal bool IsScriptHidden => _scriptHidden;
@@ -1330,7 +1469,9 @@ internal sealed class DanmakuSoul
         TickInvulnerabilityFlash(now);
         if (!DanmakuTimeStopController.IsActive)
         {
-            if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
+            if (RightHalf != null)
+                TickMovement(delta);
+            else if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
             {
                 // 拳头僵直期间不吃方向键。
             }
@@ -1355,6 +1496,11 @@ internal sealed class DanmakuSoul
         TickDuckVisual(delta);
         RecordCenterHistory(now);
         _grazeAppear.TickFade(delta);
+        if (RightHalf is { } right)
+        {
+            right.RecordCenterHistory(now);
+            right.GrazeAppear.TickFade(delta);
+        }
         DanmakuYellowSoulGameplay.Tick(this, delta);
         TryDebugSimulateBulletHit();
     }
@@ -1374,6 +1520,17 @@ internal sealed class DanmakuSoul
 
     private void TickInvulnerabilityFlash(ulong nowMsec) => ApplySoulModulate(nowMsec);
 
+    /// <summary>
+    /// 退场后不再逐帧刷新无敌闪烁。若刚好停在变暗帧，头顶小框里会一直发黑。
+    /// </summary>
+    internal void ClearHitFlashVisual()
+    {
+        if (!GodotObject.IsInstanceValid(Node))
+            return;
+
+        Node.Modulate = Colors.White with { A = Node.Modulate.A };
+    }
+
     private void ApplySoulModulate(ulong nowMsec)
     {
         if (!GodotObject.IsInstanceValid(Node))
@@ -1387,6 +1544,8 @@ internal sealed class DanmakuSoul
             baseColor = Colors.White;
 
         Node.Modulate = baseColor with { A = _scriptHidden ? 0f : baseColor.A * _displayOpacity };
+        if (RightHalf is { } right && GodotObject.IsInstanceValid(right.Node))
+            right.Node.Modulate = Node.Modulate;
     }
 
     private void TryDebugSimulateBulletHit()
@@ -1430,6 +1589,19 @@ internal sealed class DanmakuSoul
 
     private void TickMovement(double delta)
     {
+        if (RightHalf is { } right)
+        {
+            var switchDown = Input.IsKeyPressed(Key.Z);
+            if (switchDown && !_splitSwitchWasDown)
+                SetControlledHalf(!ControlsRightHalf);
+            _splitSwitchWasDown = switchDown;
+
+            var active = ActiveHalf;
+            active.TranslateBy(ReadMoveDirection().Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta);
+            MirrorHalfPosition(active, ControlsRightHalf ? this : right);
+            return;
+        }
+
         if (DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta))
             return;
 

@@ -154,6 +154,7 @@ internal static class DanmakuSoulPositionSync
             PositionX = position.X,
             PositionY = position.Y,
             ShrinkHundredths = shrinkHundredths,
+            ControlsRightHalf = localSoul.ControlsRightHalf,
         });
         phase.LastPositionSentMsec = now;
     }
@@ -178,6 +179,7 @@ internal static class DanmakuSoulPositionSync
 
         phase.ReceivedPositionSequences[senderId] = message.Sequence;
         soul.SetNetworkTargetPosition(position);
+        soul.SetControlledHalf(message.ControlsRightHalf);
         soul.SetNetworkDisplayShrinkFraction(message.ShrinkHundredths / 100f);
     }
 

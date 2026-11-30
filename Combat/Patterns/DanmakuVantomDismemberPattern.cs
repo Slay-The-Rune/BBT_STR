@@ -1,10 +1,12 @@
 using System.Collections.Generic;
 using System.Linq;
+using BBT_STR.Patches;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -44,7 +46,9 @@ internal static class DanmakuVantomDismemberPattern
     private const float BoxSpinSeconds = 0.45f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, difficulty: 0);
+        enemy is Vantom vantom && !VantomDanmakuMoves.HasDismembered(vantom)
+            ? DanmakuVantomFirstDismemberPattern.RunAsync(vantom)
+            : RunCoreAsync(enemy, damagePerBullet, difficulty: 0);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, difficulty: 1);
@@ -57,6 +61,12 @@ internal static class DanmakuVantomDismemberPattern
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
             return;
+
+        if (arena.SplitSouls is { } soulSplit)
+        {
+            await RunInSplitBoxesAsync(enemy, arena, soulSplit, damagePerBullet, difficulty);
+            return;
+        }
 
         var homeAfterExit = difficulty >= 2;
         var waitForAllExit = difficulty >= 2;
@@ -172,6 +182,119 @@ internal static class DanmakuVantomDismemberPattern
             DanmakuVantomScytheAim.Release(enemy.Creature);
             if (IsFieldActive(field))
                 field.EndSimulation();
+        }
+    }
+
+    // 先把旧版预警与喷墨放进双框，右框转 90°，两半各自有可躲的方向。
+    private static async Task RunInSplitBoxesAsync(
+        MonsterModel enemy, DanmakuArena arena, DanmakuSplitSoulSession split, int damage, int difficulty)
+    {
+        var field = arena.BulletField;
+        field.ConfigureBounds(arena.BulletCoordinateBounds);
+        field.BeginSimulation(enemy, arena.LocalSoul);
+        DanmakuInvulnerability.GrantSouls(arena.Souls, StartInvulnSeconds);
+        DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
+        var rng = new Rng(
+            unchecked((uint)StringHelper.GetDeterministicHashCode(enemy.Id.Entry) + 60u * 17u + (uint)difficulty * 7919u),
+            $"bbt_str_vantom_split_dismember_{difficulty}");
+
+        var lanes = new[]
+        {
+            (Bounds: split.LeftBounds, Soul: arena.LocalSoul, Placement: Transform2D.Identity),
+            (Bounds: split.RightBounds, Soul: arena.LocalSoul?.RightHalf, Placement: DanmakuSplitSoulSession.TurnAcross(split.RightBounds)),
+        };
+        try
+        {
+            var cuts = difficulty == 1 ? 2 : 1;
+            for (var cut = 0; cut < cuts; cut++)
+            {
+                var seams = lanes.Select(lane => lane.Bounds.GetCenter().X + rng.NextFloat(-34f, 34f)).ToArray();
+                var warnings = new List<ColorRect>(lanes.Length);
+                var slashes = new List<DanmakuBullet>(lanes.Length);
+                try
+                {
+                    for (var i = 0; i < lanes.Length; i++)
+                    {
+                        var lane = lanes[i];
+                        var rect = lane.Placement * new Rect2(seams[i] - 2f, lane.Bounds.Position.Y, 4f, lane.Bounds.Size.Y);
+                        var warning = new ColorRect
+                        {
+                            Color = new Color(1f, 0.16f, 0.12f, 0.72f),
+                            Position = rect.Position,
+                            Size = rect.Size,
+                            MouseFilter = Control.MouseFilterEnum.Ignore,
+                        };
+                        arena.Interior.AddChild(warning);
+                        warnings.Add(warning);
+                    }
+
+                    await WaitTicking(WarnSeconds, field, enemy, _ => { });
+                    if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                        return;
+
+                    var lastCut = cut == cuts - 1;
+                    PlaySlashPresentation(enemy, lastCut, lastCut, () =>
+                    {
+                        for (var i = 0; i < lanes.Length; i++)
+                        {
+                            var lane = lanes[i];
+                            var rect = lane.Placement * new Rect2(seams[i] - SlashHalfWidthPx,
+                                lane.Bounds.Position.Y, SlashHalfWidthPx * 2f, lane.Bounds.Size.Y);
+                            warnings[i].Position = rect.Position;
+                            warnings[i].Size = rect.Size;
+                            warnings[i].Color = new Color(1f, 0.89f, 0.82f, 0.88f);
+                            if (field.SpawnAt(DanmakuKnightToothBullet.CreateSeamHit(rect, damage),
+                                enemy, "vantom.dismember.seam", (uint)(cut * lanes.Length + i)) is { } slash)
+                                slashes.Add(slash);
+                        }
+                    });
+
+                    await WaitTicking(0.12f, field, enemy, _ => { });
+                    if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                        return;
+                }
+                finally
+                {
+                    foreach (var slash in slashes)
+                        slash.Consumed = true;
+                    foreach (var warning in warnings)
+                        if (GodotObject.IsInstanceValid(warning))
+                            warning.QueueFree();
+                }
+
+                var teeth = new List<DanmakuBullet>();
+                var home = difficulty >= 2;
+                for (var i = 0; i < lanes.Length; i++)
+                {
+                    var lane = lanes[i];
+                    SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, home, home, lane.Soul, lane.Placement);
+                }
+                DanmakuCombatSounds.PlayChargeShotFire();
+                await WaitTicking(ToothActivateSeconds, field, enemy, _ => { });
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                    return;
+
+                foreach (var tooth in teeth)
+                    DanmakuKnightToothBullet.Activate(tooth);
+
+                if (home)
+                {
+                    await WaitUntilAllOutside(HomingChaseSeconds, field, enemy, _ => { });
+                    foreach (var tooth in teeth)
+                        DanmakuKnightToothBullet.ReleaseAim(tooth);
+                }
+
+                await WaitUntilHomingGone(home ? HomingChaseSeconds : 1.5f, field, enemy, _ => { });
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                    return;
+            }
+        }
+        finally
+        {
+            DanmakuVantomScytheAim.Release(enemy.Creature);
+            if (split.DeathPlayback is { } playback)
+                await playback;
+            field.EndSimulation();
         }
     }
 
@@ -367,16 +490,17 @@ internal static class DanmakuVantomDismemberPattern
         List<DanmakuBullet> teeth,
         bool homeAfterExit,
         bool waitForAllExit,
-        DanmakuSoul? lockedSoul)
+        DanmakuSoul? lockedSoul,
+        Transform2D? placement = null)
     {
         var leftCount = rng.NextInt(5, 9);
         var rightCount = DanmakuKnightToothBullet.Count - leftCount;
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            leftCount, goLeft: true, homeAfterExit, waitForAllExit, lockedSoul);
+            leftCount, goLeft: true, homeAfterExit, waitForAllExit, lockedSoul, placement);
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            rightCount, goLeft: false, homeAfterExit, waitForAllExit, lockedSoul);
+            rightCount, goLeft: false, homeAfterExit, waitForAllExit, lockedSoul, placement);
     }
 
     private static void SpawnToothColumn(
@@ -390,7 +514,8 @@ internal static class DanmakuVantomDismemberPattern
         bool goLeft,
         bool homeAfterExit,
         bool waitForAllExit,
-        DanmakuSoul? lockedSoul)
+        DanmakuSoul? lockedSoul,
+        Transform2D? placement)
     {
         if (n <= 0)
             return;
@@ -412,9 +537,16 @@ internal static class DanmakuVantomDismemberPattern
 
             var jitter = yShift == 0f ? 0f : rng.NextFloat(-yShift * 0.15f, yShift * 0.15f);
             var y = Mathf.Clamp(yStart + yShift * i + jitter, yMin, yMax);
+            var center = new Vector2(seamX, y);
+            Vector2? sprayDirection = null;
+            if (placement is Transform2D transform)
+            {
+                center = transform * center;
+                sprayDirection = goLeft ? -transform.X : transform.X;
+            }
             var spawned = field.Spawn(
                 DanmakuKnightToothBullet.Create(
-                    new Vector2(seamX, y),
+                    center,
                     goLeft,
                     weight < 0,
                     scale,
@@ -422,7 +554,9 @@ internal static class DanmakuVantomDismemberPattern
                     ToothDamage,
                     homeAfterExit,
                     waitForAllExit,
-                    lockedSoul),
+                    lockedSoul,
+                    sprayDirection,
+                    placement.HasValue ? bounds : null),
                 enemy, "vantom.dismember.tooth");
             if (spawned != null)
                 teeth.Add(spawned);
@@ -517,6 +651,13 @@ internal static class DanmakuVantomDismemberPattern
         bool setClimaxMusic,
         Action slash)
     {
+        PlaySlashPresentation(enemy, settleChargedIdle, setClimaxMusic, slash);
+        await ApplySlashHitsAsync(arena, enemy, damage, seamX);
+    }
+
+    internal static void PlaySlashPresentation(
+        MonsterModel enemy, bool settleChargedIdle, bool setClimaxMusic, Action slash)
+    {
         if (setClimaxMusic)
             NRunMusicController.Instance?.UpdateMusicParameter("vantom_progress", 3f);
         if (TestMode.IsOff && !enemy.Creature.IsDead)
@@ -539,7 +680,6 @@ internal static class DanmakuVantomDismemberPattern
             ShakeDuration.Normal,
             180f + Rng.Chaotic.NextFloat(-10f, 10f));
         NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
-        await ApplySlashHitsAsync(arena, enemy, damage, seamX);
     }
 
     private static async Task ApplySlashHitsAsync(
