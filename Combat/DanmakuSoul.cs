@@ -245,8 +245,16 @@ internal sealed class DanmakuSoul
     /// <summary>可玩区，坐标系与魂节点的父节点一致。橙魂用它锁横向并夹纵向。</summary>
     internal Rect2 PlayableBounds => _playableBounds;
 
-    internal void SetCirclePlayable(Vector2 center, float radius)
+    internal void SetCirclePlayable(Vector2 center, float radius, bool carryWithCenter = false)
     {
+        if (carryWithCenter && _circlePlayableCenter is Vector2 previous)
+        {
+            var shift = center - previous;
+            Node.Position += shift;
+            if (_hasNetworkTarget)
+                _networkDisplayPosition += shift;
+        }
+
         _circlePlayableCenter = center;
         _circlePlayableRadius = Mathf.Max(0f, radius);
         ClampToPlayable();
@@ -803,6 +811,11 @@ internal sealed class DanmakuSoul
             var t = 1f - Mathf.Exp(-DanmakuSoulPositionSync.InterpolationSpeed * (float)delta);
             _networkDisplayPosition = _networkDisplayPosition.Lerp(_networkTargetPosition, t);
             Node.Position = _networkDisplayPosition;
+            if (_circlePlayableCenter.HasValue)
+            {
+                ClampPlayableAxes();
+                _networkDisplayPosition = Node.Position;
+            }
         }
 
         if (RightHalf is { } right)
@@ -938,8 +951,10 @@ internal sealed class DanmakuSoul
 
     private static void MirrorHalfPosition(DanmakuSoul active, DanmakuSoul other)
     {
-        var offset = active.GetHitbox().GetCenter() - active._playableBounds.GetCenter();
-        var center = other._playableBounds.GetCenter() + new Vector2(-offset.X, offset.Y);
+        var activeCenter = active._circlePlayableCenter ?? active._playableBounds.GetCenter();
+        var otherCenter = other._circlePlayableCenter ?? other._playableBounds.GetCenter();
+        var offset = active.GetHitbox().GetCenter() - activeCenter;
+        var center = otherCenter + new Vector2(-offset.X, offset.Y);
         other.Node.Position = center - other.GetHitboxOffsetInNode() - other.GetEffectiveHitboxSize() * 0.5f;
     }
 

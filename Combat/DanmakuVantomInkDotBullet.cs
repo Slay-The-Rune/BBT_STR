@@ -74,6 +74,13 @@ internal static class DanmakuVantomInkDotBullet
     internal static DanmakuBullet Create(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul) =>
         Create(center, slot, damage, lockedSoul, orbit: null);
 
+    internal static DanmakuBullet CreateColumnDot(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul)
+    {
+        var bullet = Create(center, slot, damage, lockedSoul);
+        bullet.Indestructible = true;
+        return bullet;
+    }
+
     internal static DanmakuBullet CreateOrbiting(DanmakuVantomInkOrbitSpawn spawn, int slot, int damage, DanmakuSoul? lockedSoul) =>
         Create(
             spawn.Point,
@@ -285,7 +292,7 @@ internal static class DanmakuVantomInkDotBullet
         }
         else
         {
-            var bob = Mathf.Sin(rt.Elapsed * 5.4f + rt.Slot * 0.7f) * HoverBobPx;
+            var bob = bullet.Indestructible ? 0f : Mathf.Sin(rt.Elapsed * 5.4f + rt.Slot * 0.7f) * HoverBobPx;
             center = rt.Rest + new Vector2(0f, bob);
         }
 

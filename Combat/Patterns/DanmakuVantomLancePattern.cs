@@ -14,9 +14,6 @@ internal static class DanmakuVantomLancePattern
 {
     internal const int PatternId = 59;
 
-    /// <summary>轨迹墨点伤害与长枪不同，对齐墨迹招式底伤。</summary>
-    internal const int TrailInkDamage = 5;
-
     private const float StartInvulnSeconds = 0.8f;
 
     private const float SmashRampSeconds = 0.32f;
@@ -130,7 +127,7 @@ internal static class DanmakuVantomLancePattern
                 if (dropTrailInk)
                 {
                     foreach (var (lane, x, fromTop) in stabs)
-                        SpawnTrailInk(field, enemy, lane, x, fromTop, dualEqual ? DualDotsPerLance : 4);
+                        SpawnTrailInk(field, enemy, lane, x, fromTop, dualEqual ? DualDotsPerLance : 4, damagePerBullet);
                 }
 
                 await WaitTicking(
@@ -167,7 +164,8 @@ internal static class DanmakuVantomLancePattern
         LanceLane lane,
         float lockedX,
         bool fromTop,
-        int dotCount)
+        int dotCount,
+        int damage)
     {
         var points = DanmakuVantomInkDotBullet.LanceTrailSlots(lane.Bounds, lockedX, dotCount);
         var extendDirection = fromTop ? lane.Placement.Y : -lane.Placement.Y;
@@ -178,7 +176,7 @@ internal static class DanmakuVantomLancePattern
                 DanmakuVantomInkDotBullet.CreateLanceTrail(
                     lane.Placement * points[i],
                     i,
-                    TrailInkDamage,
+                    damage,
                     fromTop,
                     splashIndex,
                     lane.Soul,

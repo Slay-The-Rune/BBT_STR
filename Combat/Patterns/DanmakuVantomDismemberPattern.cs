@@ -25,8 +25,6 @@ internal static class DanmakuVantomDismemberPattern
 {
     internal const int PatternId = 60;
 
-    internal const int ToothDamage = 5;
-
     private const float StartInvulnSeconds = 0.4f;
 
     private const float WarnSeconds = 1f;
@@ -118,7 +116,7 @@ internal static class DanmakuVantomDismemberPattern
                 0f,
                 bounds.Size.X + split.MaxDistance * 2f,
                 bounds.Size.Y));
-            SpawnTeeth(field, enemy, bounds, seamX, rng, teeth, homeAfterExit, waitForAllExit, arena.LocalSoul);
+            SpawnTeeth(field, enemy, bounds, seamX, rng, teeth, damagePerBullet, homeAfterExit, waitForAllExit, arena.LocalSoul);
             DanmakuCombatSounds.PlayChargeShotFire();
 
             await OpenAndSprayAsync(field, enemy, split, teeth, OpenSeconds);
@@ -267,7 +265,7 @@ internal static class DanmakuVantomDismemberPattern
                 for (var i = 0; i < lanes.Length; i++)
                 {
                     var lane = lanes[i];
-                    SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, home, home, lane.Soul, lane.Placement);
+                    SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, damage, home, home, lane.Soul, lane.Placement);
                 }
                 DanmakuCombatSounds.PlayChargeShotFire();
                 await WaitTicking(ToothActivateSeconds, field, enemy, _ => { });
@@ -334,7 +332,7 @@ internal static class DanmakuVantomDismemberPattern
 
         DanmakuCombatSounds.PlayKnightBoxBreak();
         diamond.BeginSplit();
-        SpawnRadialTeeth(field, enemy, bounds, rng, teeth);
+        SpawnRadialTeeth(field, enemy, bounds, rng, teeth, damagePerBullet);
         DanmakuCombatSounds.PlayChargeShotFire();
 
         await OpenDiamondAndSprayAsync(field, enemy, diamond, teeth, OpenSeconds);
@@ -451,7 +449,8 @@ internal static class DanmakuVantomDismemberPattern
         MonsterModel enemy,
         Rect2 bounds,
         Rng rng,
-        List<DanmakuBullet> teeth)
+        List<DanmakuBullet> teeth,
+        int damage)
     {
         var center = bounds.GetCenter();
         var scale = bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx;
@@ -469,7 +468,7 @@ internal static class DanmakuVantomDismemberPattern
                     weight < 0,
                     scale,
                     rng.NextFloat(-0.2f, 0.2f),
-                    ToothDamage),
+                    damage),
                 enemy, "vantom.dismember.radial");
             if (spawned != null)
                 teeth.Add(spawned);
@@ -488,6 +487,7 @@ internal static class DanmakuVantomDismemberPattern
         float seamX,
         Rng rng,
         List<DanmakuBullet> teeth,
+        int damage,
         bool homeAfterExit,
         bool waitForAllExit,
         DanmakuSoul? lockedSoul,
@@ -497,10 +497,10 @@ internal static class DanmakuVantomDismemberPattern
         var rightCount = DanmakuKnightToothBullet.Count - leftCount;
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            leftCount, goLeft: true, homeAfterExit, waitForAllExit, lockedSoul, placement);
+            leftCount, goLeft: true, damage, homeAfterExit, waitForAllExit, lockedSoul, placement);
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            rightCount, goLeft: false, homeAfterExit, waitForAllExit, lockedSoul, placement);
+            rightCount, goLeft: false, damage, homeAfterExit, waitForAllExit, lockedSoul, placement);
     }
 
     private static void SpawnToothColumn(
@@ -512,6 +512,7 @@ internal static class DanmakuVantomDismemberPattern
         List<DanmakuBullet> teeth,
         int n,
         bool goLeft,
+        int damage,
         bool homeAfterExit,
         bool waitForAllExit,
         DanmakuSoul? lockedSoul,
@@ -551,7 +552,7 @@ internal static class DanmakuVantomDismemberPattern
                     weight < 0,
                     scale,
                     rng.NextFloat(-0.2f, 0.2f),
-                    ToothDamage,
+                    damage,
                     homeAfterExit,
                     waitForAllExit,
                     lockedSoul,
