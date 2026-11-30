@@ -29,7 +29,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     private bool _disposed;
 
     internal Creature Boss { get; }
-    internal Rect2 LeftBounds { get; }
+    internal Rect2 LeftBounds { get; private set; }
     internal Rect2 RightBounds { get; }
     internal Task? DeathPlayback { get; private set; }
 
@@ -193,12 +193,21 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
     }
 
-    internal async Task EnterAsync()
+    internal async Task EnterAsync(float shiftLeftPx)
     {
         StopHoverTracking();
+        var nextLeftPosition = Vector2.Left * shiftLeftPx;
+        var leftDelta = nextLeftPosition - LeftBounds.Position;
+        LeftBounds = new Rect2(nextLeftPosition, LeftBounds.Size);
+        SetFieldFrames();
+
         _arena.BindSoulsToPlayers();
         foreach (var soul in _arena.Souls)
+        {
+            if (soul.RightHalf != null && soul.Node.GetParent() == _arena.Interior)
+                soul.Node.Position += leftDelta;
             AttachPlayer(soul);
+        }
 
         var border = DanmakuArena.FrameBorderWidth;
         var toHover = _hoverLayer.GetGlobalTransform().AffineInverse() * _arena.Interior.GetGlobalTransform();
@@ -206,7 +215,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             Half: half,
             Start: new Rect2(half.Frame.Node.Position, half.Frame.Node.Size),
             StartRotation: half.Frame.Node.Rotation,
-            Packed: PackedAt(half.Soul, toHover * half.FieldPosition),
+            Packed: PackedAt(half.Soul, toHover * EntryPosition(half)),
             Field: toHover * (half.IsLeft ? LeftBounds : RightBounds).Grow(border))).ToArray();
 
         if (_parked.Count > 0)
@@ -235,7 +244,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             if (IsAttached(half.Soul.Node))
             {
                 half.Soul.ReparentTo(_arena.Interior);
-                half.Soul.Node.Position = half.FieldPosition;
+                half.Soul.Node.Position = EntryPosition(half);
                 half.Soul.Node.PivotOffset = Vector2.Zero;
             }
             Free(half.Frame.Node);
@@ -244,6 +253,8 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         _hoverLayer.Hide();
         ApplyMovementBounds();
         _fieldFrames.Show();
+
+        Vector2 EntryPosition(ParkedHalf half) => half.FieldPosition + (half.IsLeft ? leftDelta : Vector2.Zero);
     }
 
     private static Rect2 PackedAt(DanmakuSoul soul, Vector2 position)
@@ -373,6 +384,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         if (_parked.Count == 0)
             return;
 
+        _arena.LocalSoul?.LatchSplitSwitchKey();
         _hoverTree = _hoverLayer.GetTree();
         _hoverTree.Connect(SceneTree.SignalName.ProcessFrame, _followHover);
     }
@@ -389,6 +401,11 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     {
         var delta = DanmakuTimingLock.ToUnscaledDelta((float)_hoverLayer.GetProcessDeltaTime());
         MoveParkedHalves(1f, Mathf.Min(delta, DanmakuFrameWait.MaxDeltaSeconds));
+
+        if (_arena.LocalSoul is { ParticipatesInDanmaku: true } soul
+            && IsAttached(soul.Node) && soul.Node.GetParent() == _hoverLayer
+            && soul.PollSplitSwitch(_hoverLayer.IsVisibleInTree() && !DanmakuDeathPresentationGate.IsBlocking))
+            DanmakuSoulPositionSync.BroadcastParkedSwitch(soul.ControlsRightHalf);
     }
 
     public void Dispose()

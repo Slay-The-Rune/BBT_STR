@@ -914,7 +914,7 @@ internal sealed class DanmakuSoul
     internal void SetRightHalf(DanmakuSoul? right)
     {
         RightHalf = right;
-        _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+        LatchSplitSwitchKey();
         if (right == null)
         {
             ControlsRightHalf = false;
@@ -934,10 +934,35 @@ internal sealed class DanmakuSoul
         if (RightHalf is not { } other || ControlsRightHalf == right)
             return;
 
+        var next = right ? other : this;
+        var rippleTexture = next._spriteTexture;
         ActiveHalf.GrazeAppear.Reset();
         ControlsRightHalf = right;
         SetHalfOutline(right);
         other.SetHalfOutline(!right);
+
+        if (IsBoundToLocalPlayer())
+            DanmakuTutorialSounds.PlayNoise();
+        if (GodotObject.IsInstanceValid(next.Node) && next.Node.IsVisibleInTree()
+            && next.Node.GetParent() is Control parent)
+        {
+            _ = TaskHelper.RunSafely(DanmakuHeartOutlineBurst.PlayAsync(
+                parent, next.GetGlobalHitboxCenter(), next.Node.ZIndex, rippleTexture, next.Node.Rotation));
+        }
+    }
+
+    internal void LatchSplitSwitchKey() => _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+
+    internal bool PollSplitSwitch(bool enabled = true)
+    {
+        var down = Input.IsKeyPressed(Key.Z);
+        var tapped = down && !_splitSwitchWasDown;
+        _splitSwitchWasDown = down;
+        if (!enabled || !tapped || RightHalf == null)
+            return false;
+
+        SetControlledHalf(!ControlsRightHalf);
+        return true;
     }
 
     private void SetHalfOutline(bool outline)
@@ -1126,7 +1151,7 @@ internal sealed class DanmakuSoul
         SetFrameSignalConnected(_inputEnabled);
         _lastSignalTickMsec = 0;
         _debugHitKeyWasDown = false;
-        _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+        LatchSplitSwitchKey();
 
         if (!enabled)
         {
@@ -1606,10 +1631,7 @@ internal sealed class DanmakuSoul
     {
         if (RightHalf is { } right)
         {
-            var switchDown = Input.IsKeyPressed(Key.Z);
-            if (switchDown && !_splitSwitchWasDown)
-                SetControlledHalf(!ControlsRightHalf);
-            _splitSwitchWasDown = switchDown;
+            PollSplitSwitch();
 
             var active = ActiveHalf;
             active.TranslateBy(ReadMoveDirection().Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta);
