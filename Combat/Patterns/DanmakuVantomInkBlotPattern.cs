@@ -23,6 +23,10 @@ internal static class DanmakuVantomInkBlotPattern
     private const float BounceSeconds = 7.2f;
 
     private const float SlamSpreadDegrees = 32f;
+    private const float StartingOffsetPx = 32f;
+    private const int ColumnDotCount = 5;
+    private const float SweepAcrossSeconds = 0.32f;
+    private const float SweepRetractSeconds = 0.36f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, InkDotLayout.Lattice);
@@ -55,6 +59,12 @@ internal static class DanmakuVantomInkBlotPattern
         var split = arena.SplitSouls;
         try
         {
+            if (split != null && layout == InkDotLayout.Concentric)
+            {
+                await RunSplitInkAsync(enemy, arena, split, damagePerBullet);
+                return;
+            }
+
             if (split != null)
             {
                 SpawnInkDots(field, enemy, arena.LocalSoul, split.LeftBounds, layout, damagePerBullet);
@@ -71,15 +81,11 @@ internal static class DanmakuVantomInkBlotPattern
                 SpawnInkDots(field, enemy, arena.LocalSoul, bounds, layout, damagePerBullet);
             }
 
-            await WaitSecondsBounded(ReactSeconds, field, enemy);
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+            if (!await WaitSecondsBounded(ReactSeconds, field, enemy))
                 return;
 
-            if (!enemy.Creature.IsDead)
-            {
-                SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
-                await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", AttackImpactWaitSeconds);
-            }
+            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
+            await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", AttackImpactWaitSeconds);
 
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
                 return;
@@ -88,17 +94,7 @@ internal static class DanmakuVantomInkBlotPattern
             if (circle != null)
                 circle.ApplySlam(ComputeSlamDirection(circle, arena.LocalSoul));
 
-            var elapsed = 0f;
-            while (elapsed < BounceSeconds)
-            {
-                await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-                if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                    return;
-
-                var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-                circle?.Tick(dt);
-                elapsed += dt;
-            }
+            await WaitSecondsBounded(BounceSeconds, field, enemy, dt => circle?.Tick(dt));
         }
         finally
         {
@@ -107,6 +103,99 @@ internal static class DanmakuVantomInkBlotPattern
                 await playback;
             if (IsFieldActive(field))
                 field.EndSimulation();
+        }
+    }
+
+    private static async Task RunSplitInkAsync(
+        MonsterModel enemy, DanmakuArena arena, DanmakuSplitSoulSession split, int damage)
+    {
+        var field = arena.BulletField;
+        var soul = arena.LocalSoul;
+        var radius = DanmakuVantomInkArena.CircleRadiusPx;
+        using var left = new DanmakuVantomInkCircleHost(arena, split.LeftBounds, radius,
+            split.LeftBounds.GetCenter() + Vector2.Left * StartingOffsetPx, DanmakuSoulHalf.Left);
+        using var right = new DanmakuVantomInkCircleHost(arena, split.RightBounds, radius,
+            split.RightBounds.GetCenter() + Vector2.Right * StartingOffsetPx, DanmakuSoulHalf.Right);
+        SpawnColumn(split.LeftBounds, soul, "vantom.ink.left.column");
+        SpawnColumn(split.RightBounds, soul?.RightHalf, "vantom.ink.right.column");
+
+        var startedOnRight = soul?.ControlsRightHalf == true;
+        var prompt = soul == null ? null : DanmakuZHoldPrompt.Create(arena.Interior, zIndex: 100, tap: true);
+        var promptedSwitch = false;
+        try
+        {
+            if (!await WaitSecondsBounded(ReactSeconds, field, enemy, Tick))
+                return;
+
+            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
+            await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                return;
+
+            var firstContact = right.Center + Vector2.Right * radius;
+            var secondContact = left.Center + Vector2.Right * radius;
+            var startTip = new Vector2(split.RightBounds.End.X + 110f, firstContact.Y);
+            using (var whip = DanmakuVantomCornerWhipHost.CreateInkSweep(arena.Interior, startTip, secondContact))
+            {
+                if (!await SweepAsync(whip, startTip, firstContact, AttackImpactWaitSeconds))
+                    return;
+
+                PlaySlamImpact();
+                right.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f + SlamSpreadDegrees)));
+                if (!await SweepAsync(whip, firstContact, secondContact, SweepAcrossSeconds))
+                    return;
+
+                PlaySlamImpact();
+                left.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f - SlamSpreadDegrees)));
+                if (!await SweepAsync(whip, secondContact, startTip, SweepRetractSeconds, retract: true))
+                    return;
+            }
+
+            await WaitSecondsBounded(BounceSeconds - SweepRetractSeconds, field, enemy, Tick);
+        }
+        finally
+        {
+            prompt?.Free();
+        }
+
+        void SpawnColumn(Rect2 bounds, DanmakuSoul? aimSoul, string site)
+        {
+            for (var i = 0; i < ColumnDotCount; i++)
+            {
+                var center = new Vector2(bounds.GetCenter().X, bounds.Position.Y + (i + 0.5f) / ColumnDotCount * bounds.Size.Y);
+                field.SpawnAt(DanmakuVantomInkDotBullet.CreateColumnDot(center, i, damage, aimSoul), enemy, site, (uint)i);
+            }
+        }
+
+        void Tick(float delta)
+        {
+            left.Tick(delta);
+            right.Tick(delta);
+            if (prompt == null || soul == null || !GodotObject.IsInstanceValid(soul.ActiveHalf.Node)
+                || !soul.ParticipatesInDanmaku)
+                return;
+
+            if (!promptedSwitch && soul.ControlsRightHalf != startedOnRight)
+            {
+                promptedSwitch = true;
+                prompt.Retire();
+            }
+
+            var anchor = soul.ActiveHalf.GetGlobalHitboxCenter();
+            prompt.SetAnchorGlobal(anchor + Vector2.Up * (DanmakuZHoldPrompt.KeyHalfHeight + 18f));
+            prompt.Tick(delta, held: false, charge01: 0f);
+        }
+
+        Task<bool> SweepAsync(DanmakuVantomCornerWhipHost whip, Vector2 from, Vector2 to, float seconds, bool retract = false)
+        {
+            var elapsed = 0f;
+            return WaitSecondsBounded(seconds, field, enemy, delta =>
+            {
+                elapsed += delta;
+                var t = Mathf.Min(1f, elapsed / seconds);
+                whip.SetSweepTip(from.Lerp(to, t), retract ? 1f - t : 1f);
+                Tick(delta);
+            });
         }
     }
 
@@ -158,17 +247,24 @@ internal static class DanmakuVantomInkBlotPattern
         NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
     }
 
-    private static async Task WaitSecondsBounded(float seconds, DanmakuBulletField field, MonsterModel enemy)
+    private static async Task<bool> WaitSecondsBounded(
+        float seconds, DanmakuBulletField field, MonsterModel enemy, Action<float>? tick = null)
     {
         var elapsed = 0f;
         while (elapsed < seconds)
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
+                return false;
 
-            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+            var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                return false;
+
+            tick?.Invoke(delta);
+            elapsed += delta;
         }
+        return true;
     }
 
     private static bool IsFieldActive(DanmakuBulletField field)

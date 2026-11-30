@@ -31,9 +31,9 @@ internal static class VantomDanmakuMoves
 
     internal const int DismemberDanmakuPatternId = 60;
 
-    internal const int InkBlotDamage = 5;
+    internal const int InkBlotDamage = 12;
 
-    internal const int InkyLanceDamage = 7;
+    internal const int InkyLanceDamage = 16;
 
     internal const int DismemberDamage = 11;
 
@@ -172,10 +172,7 @@ internal static class VantomIntentDisplayPatch
     {
         var machine = __result;
         SetIntents(machine, "INK_BLOT_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkBlotDamage));
-        SetIntents(machine,
-            "INKY_LANCE_MOVE",
-            new SingleAttackIntent(DanmakuVantomLancePattern.TrailInkDamage),
-            new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage));
+        SetIntents(machine, "INKY_LANCE_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage));
     }
 
     internal static void SetLaterDismemberIntent(MonsterMoveStateMachine machine) =>

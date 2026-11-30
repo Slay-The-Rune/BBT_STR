@@ -6,13 +6,14 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat;
 
 /// <summary>大方框内弹跳的圆形战斗框：绿环 + 灵魂圆域夹紧；撞墙带冲量与惯性。</summary>
-internal sealed class DanmakuVantomInkCircleHost
+internal sealed class DanmakuVantomInkCircleHost : IDisposable
 {
     private const int RingPointCount = 48;
 
     private static readonly Color RingColor = new("00ff00");
 
-    private readonly DanmakuArena _arena;
+    private readonly DanmakuSoul[] _souls;
+    private readonly Func<bool> _ownsArenaState = DanmakuPhase.CaptureArenaStateAccess();
 
     private readonly Rect2 _bounds;
 
@@ -24,15 +25,17 @@ internal sealed class DanmakuVantomInkCircleHost
 
     internal float Radius { get; }
 
-    internal DanmakuVantomInkCircleHost(DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null)
+    internal DanmakuVantomInkCircleHost(
+        DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null, DanmakuSoulHalf? half = null)
     {
-        _arena = arena;
+        _souls = arena.Souls.Select(soul => half == DanmakuSoulHalf.Right ? soul.RightHalf : soul)
+            .OfType<DanmakuSoul>().ToArray();
         _bounds = bounds;
         Radius = radius;
         Center = ClampToBounceRange(startCenter ?? bounds.GetCenter());
         _ring = new Line2D
         {
-            Name = "VantomInkCircleRing",
+            Name = half is { } side ? $"VantomInkCircleRing{side}" : "VantomInkCircleRing",
             Width = 8f,
             DefaultColor = RingColor,
             Closed = true,
@@ -45,6 +48,11 @@ internal sealed class DanmakuVantomInkCircleHost
         arena.Interior.AddChildSafely(_ring);
         RebuildRingPoints();
         ApplyToSouls();
+        if (half.HasValue)
+        {
+            foreach (var soul in _souls)
+                soul.SnapToPlayableCenter();
+        }
     }
 
     internal void ApplySlam(Vector2 direction)
@@ -56,7 +64,7 @@ internal sealed class DanmakuVantomInkCircleHost
 
     internal void Tick(float delta)
     {
-        if (delta <= 0f)
+        if (delta <= 0f || Velocity == Vector2.Zero)
             return;
 
         ApplyCruiseInertia(delta);
@@ -105,17 +113,7 @@ internal sealed class DanmakuVantomInkCircleHost
         next = ClampToBounceRange(next);
         ClampMaxSpeed();
 
-        var move = next - Center;
         Center = next;
-        if (move != Vector2.Zero)
-        {
-            foreach (var soul in _arena.Souls)
-            {
-                if (GodotObject.IsInstanceValid(soul.Node))
-                    soul.TranslateBy(move);
-            }
-        }
-
         ApplyToSouls();
         RebuildRingPoints();
 
@@ -123,11 +121,11 @@ internal sealed class DanmakuVantomInkCircleHost
             PlayWallImpact(shakeDegrees, impactSpeed);
     }
 
-    internal void Dispose()
+    public void Dispose()
     {
-        foreach (var soul in _arena.Souls)
+        if (_ownsArenaState())
         {
-            if (GodotObject.IsInstanceValid(soul.Node))
+            foreach (var soul in _souls)
                 soul.ClearCirclePlayable();
         }
 
@@ -192,12 +190,12 @@ internal sealed class DanmakuVantomInkCircleHost
 
     private void ApplyToSouls()
     {
-        foreach (var soul in _arena.Souls)
+        foreach (var soul in _souls)
         {
             if (!GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
-            soul.SetCirclePlayable(Center, Radius);
+            soul.SetCirclePlayable(Center, Radius, carryWithCenter: true);
         }
     }
 
