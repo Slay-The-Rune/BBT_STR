@@ -71,35 +71,30 @@ internal static class DanmakuBulletResolveAction
             BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
     }
 
-    /// <summary>没有弹体的几何碰撞使用同一结算队列，以施放和命中次数区分。</summary>
-    internal static async Task ResolveContactAsync(
-        Creature target, MonsterModel attacker, int damage, string site, uint ordinal,
-        DanmakuHitEffect effect = DanmakuHitEffect.None)
+    /// <summary>没有弹体的几何碰撞使用同一结算队列，以施放和冲撞次数区分。</summary>
+    internal static Task ResolveContactAsync(Creature target, MonsterModel attacker, int damage, string site, uint ordinal)
     {
         if (!UsesActionQueue)
-        {
-            if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage) && effect == DanmakuHitEffect.Wound)
-                await DanmakuKnightToothBullet.ApplyWoundAsync(target);
-            return;
-        }
+            return DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage);
 
         if (RunManager.Instance is not { NetService.IsConnected: true } run
             || target.Player is not { } player || !LocalContext.IsMe(player)
             || target.CombatState is not { } combat || target.IsDead || damage <= 0
             || DanmakuInvulnerability.IsInvulnerable(target))
-            return;
+            return Task.CompletedTask;
 
         if (DanmakuBulletNetworkState.PatternEmission is not { } emission
             || attacker.Creature.CombatId is not uint attackerId)
         {
             MainFile.Logger.Warn($"碰撞 {site} 缺少联机施放或攻击者编号。");
-            return;
+            return Task.CompletedTask;
         }
 
         var hit = new DanmakuBulletResolveNetAction(
             emission.Contact(site, ordinal), combat.RoundNumber, attackerId, damage, 0,
-            effect, ApplyDamage: true, Consumes: false);
+            DanmakuHitEffect.None, ApplyDamage: true, Consumes: false);
         TryEnqueue(run, combat, player, attacker, hit);
+        return Task.CompletedTask;
     }
 
     private static bool TryEnqueue(

@@ -14,7 +14,8 @@ internal static class DanmakuVantomLancePattern
 {
     internal const int PatternId = 59;
 
-    internal const int TrailInkDamage = 9;
+    /// <summary>轨迹墨点伤害与长枪不同，对齐墨迹招式底伤。</summary>
+    internal const int TrailInkDamage = 5;
 
     private const float StartInvulnSeconds = 0.8f;
 
