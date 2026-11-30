@@ -118,7 +118,9 @@ internal static class DanmakuArenaHost
         {
             if (split != null)
             {
-                await split.EnterAsync();
+                var leftShift = DanmakuVantomInkArena.UsesStaggeredSplitFrames(DanmakuPhase.WorkOpenConfig)
+                    ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
+                await split.EnterAsync(leftShift);
             }
             else
             {

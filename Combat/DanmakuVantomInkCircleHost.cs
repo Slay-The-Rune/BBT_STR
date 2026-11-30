@@ -26,7 +26,8 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
     internal float Radius { get; }
 
     internal DanmakuVantomInkCircleHost(
-        DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null, DanmakuSoulHalf? half = null)
+        DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null, DanmakuSoulHalf? half = null,
+        float strokeWidth = 8f)
     {
         _souls = arena.Souls.Select(soul => half == DanmakuSoulHalf.Right ? soul.RightHalf : soul)
             .OfType<DanmakuSoul>().ToArray();
@@ -36,7 +37,7 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
         _ring = new Line2D
         {
             Name = half is { } side ? $"VantomInkCircleRing{side}" : "VantomInkCircleRing",
-            Width = 8f,
+            Width = strokeWidth,
             DefaultColor = RingColor,
             Closed = true,
             JointMode = Line2D.LineJointMode.Round,

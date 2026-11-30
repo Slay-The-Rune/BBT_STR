@@ -25,8 +25,12 @@ internal static class DanmakuVantomInkBlotPattern
     private const float SlamSpreadDegrees = 32f;
     private const float StartingOffsetPx = 32f;
     private const int ColumnDotCount = 5;
-    private const float SweepAcrossSeconds = 0.32f;
+    private const float SplitReactSeconds = 0.63f;
+    private const float FirstSweepSeconds = 0.12f;
+    private const float SweepAcrossSeconds = 0.54f;
     private const float SweepRetractSeconds = 0.36f;
+    private const float SplitRingStrokePx = 4f;
+    private const float SplitRingClearancePx = 2.5f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, InkDotLayout.Lattice);
@@ -52,11 +56,11 @@ internal static class DanmakuVantomInkBlotPattern
 
         var field = arena.BulletField;
         var bounds = arena.BulletCoordinateBounds;
-        field.ConfigureBounds(bounds);
+        var split = arena.SplitSouls;
+        field.ConfigureBounds(split == null ? bounds : bounds.Merge(split.LeftBounds));
         field.BeginSimulation(enemy, arena.LocalSoul);
 
         DanmakuVantomInkCircleHost? circle = null;
-        var split = arena.SplitSouls;
         try
         {
             if (split != null && layout == InkDotLayout.Concentric)
@@ -111,11 +115,17 @@ internal static class DanmakuVantomInkBlotPattern
     {
         var field = arena.BulletField;
         var soul = arena.LocalSoul;
-        var radius = DanmakuVantomInkArena.CircleRadiusPx;
+        var visualRadius = arena.Souls
+            .SelectMany(soul => new[] { soul, soul.RightHalf })
+            .OfType<DanmakuSoul>()
+            .Select(half => half.GetVisibleHeartBoundsInNode().Size.Length() * 0.5f)
+            .DefaultIfEmpty(DanmakuSoul.HitboxSize.Length() * 0.5f)
+            .Max();
+        var radius = visualRadius + SplitRingStrokePx * 0.5f + SplitRingClearancePx;
         using var left = new DanmakuVantomInkCircleHost(arena, split.LeftBounds, radius,
-            split.LeftBounds.GetCenter() + Vector2.Left * StartingOffsetPx, DanmakuSoulHalf.Left);
+            split.LeftBounds.GetCenter() + Vector2.Left * StartingOffsetPx, DanmakuSoulHalf.Left, SplitRingStrokePx);
         using var right = new DanmakuVantomInkCircleHost(arena, split.RightBounds, radius,
-            split.RightBounds.GetCenter() + Vector2.Right * StartingOffsetPx, DanmakuSoulHalf.Right);
+            split.RightBounds.GetCenter() + Vector2.Right * StartingOffsetPx, DanmakuSoulHalf.Right, SplitRingStrokePx);
         SpawnColumn(split.LeftBounds, soul, "vantom.ink.left.column");
         SpawnColumn(split.RightBounds, soul?.RightHalf, "vantom.ink.right.column");
 
@@ -124,7 +134,7 @@ internal static class DanmakuVantomInkBlotPattern
         var promptedSwitch = false;
         try
         {
-            if (!await WaitSecondsBounded(ReactSeconds, field, enemy, Tick))
+            if (!await WaitSecondsBounded(SplitReactSeconds, field, enemy, Tick))
                 return;
 
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
@@ -137,7 +147,7 @@ internal static class DanmakuVantomInkBlotPattern
             var startTip = new Vector2(split.RightBounds.End.X + 110f, firstContact.Y);
             using (var whip = DanmakuVantomCornerWhipHost.CreateInkSweep(arena.Interior, startTip, secondContact))
             {
-                if (!await SweepAsync(whip, startTip, firstContact, AttackImpactWaitSeconds))
+                if (!await SweepAsync(whip, startTip, firstContact, FirstSweepSeconds))
                     return;
 
                 PlaySlamImpact();

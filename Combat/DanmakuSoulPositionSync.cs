@@ -43,6 +43,7 @@ internal static class DanmakuSoulPositionSync
         var binding = new Binding(service);
         _binding = binding;
         service.RegisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        service.RegisterMessageHandler<DanmakuParkedSoulSwitchMessage>(binding.OnParkedSwitch);
         service.Disconnected += binding.OnDisconnected;
     }
 
@@ -59,6 +60,7 @@ internal static class DanmakuSoulPositionSync
 
         _binding = null;
         binding.Service.UnregisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        binding.Service.UnregisterMessageHandler<DanmakuParkedSoulSwitchMessage>(binding.OnParkedSwitch);
         binding.Service.Disconnected -= binding.OnDisconnected;
     }
 
@@ -81,6 +83,14 @@ internal static class DanmakuSoulPositionSync
     {
         _phase = null;
         SetFrameSignalConnected(false);
+    }
+
+    internal static void BroadcastParkedSwitch(bool controlsRightHalf)
+    {
+        EnsureNetHandlerRegistered();
+        if (_binding?.Service is { IsConnected: true } service
+            && RunManager.Instance.DebugOnlyGetState() is { } run)
+            service.SendMessage(new DanmakuParkedSoulSwitchMessage(run.RunLocation, controlsRightHalf));
     }
 
     private static void OnCombatEnded(CombatRoom room)
@@ -189,10 +199,22 @@ internal static class DanmakuSoulPositionSync
 
         internal void OnMessage(DanmakuSoulPositionMessage message, ulong sender)
         {
-            if (ReferenceEquals(_binding, this) && ReferenceEquals(RunManager.Instance?.NetService, Service)
-                && Service.IsConnected)
+            if (IsCurrent())
                 OnMessageReceived(message, sender);
         }
+
+        internal void OnParkedSwitch(DanmakuParkedSoulSwitchMessage message, ulong sender)
+        {
+            if (!IsCurrent() || sender == Service.NetId || RunManager.Instance.DebugOnlyGetState()?.RunLocation != message.Location
+                || DanmakuArenaHost.Arena is not { SplitSouls: { DeathPlayback: null } } arena
+                || arena.TryGetSoulForNetId(sender) is not { ParticipatesInDanmaku: true } soul)
+                return;
+
+            soul.SetControlledHalf(message.ControlsRightHalf);
+        }
+
+        private bool IsCurrent() => ReferenceEquals(_binding, this)
+            && ReferenceEquals(RunManager.Instance?.NetService, Service) && Service.IsConnected;
 
         internal void OnDisconnected(NetErrorInfo _)
         {
