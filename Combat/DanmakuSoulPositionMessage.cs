@@ -15,6 +15,7 @@ internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
     internal float PositionY;
 
     internal uint ShrinkHundredths;
+    internal bool ControlsRightHalf;
 
     public readonly bool ShouldBroadcast => true;
 
@@ -31,6 +32,7 @@ internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
         writer.WriteFloat(PositionX);
         writer.WriteFloat(PositionY);
         writer.WriteUInt(ShrinkHundredths, DanmakuShrinkApplyNetAction.HundredthsBits);
+        writer.WriteBool(ControlsRightHalf);
     }
 
     public void Deserialize(PacketReader reader)
@@ -40,5 +42,6 @@ internal struct DanmakuSoulPositionMessage : INetMessage, IPacketSerializable
         PositionX = reader.ReadFloat();
         PositionY = reader.ReadFloat();
         ShrinkHundredths = reader.ReadUInt(DanmakuShrinkApplyNetAction.HundredthsBits);
+        ControlsRightHalf = reader.ReadBool();
     }
 }

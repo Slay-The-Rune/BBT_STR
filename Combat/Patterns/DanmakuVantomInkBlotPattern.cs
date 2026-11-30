@@ -52,19 +52,24 @@ internal static class DanmakuVantomInkBlotPattern
         field.BeginSimulation(enemy, arena.LocalSoul);
 
         DanmakuVantomInkCircleHost? circle = null;
+        var split = arena.SplitSouls;
         try
         {
-            circle = new DanmakuVantomInkCircleHost(
-                arena,
-                bounds,
-                DanmakuVantomInkArena.CircleRadiusPx);
-            foreach (var soul in arena.Souls)
+            if (split != null)
             {
-                if (GodotObject.IsInstanceValid(soul.Node))
-                    soul.ResetToCenter();
+                SpawnInkDots(field, enemy, arena.LocalSoul, split.LeftBounds, layout, damagePerBullet);
+                SpawnInkDots(field, enemy, arena.LocalSoul?.RightHalf, split.RightBounds, layout, damagePerBullet, rightBox: true);
             }
-
-            SpawnInkDots(field, enemy, arena.LocalSoul, bounds, layout, damagePerBullet);
+            else
+            {
+                circle = new DanmakuVantomInkCircleHost(arena, bounds, DanmakuVantomInkArena.CircleRadiusPx);
+                foreach (var soul in arena.Souls)
+                {
+                    if (GodotObject.IsInstanceValid(soul.Node))
+                        soul.ResetToCenter();
+                }
+                SpawnInkDots(field, enemy, arena.LocalSoul, bounds, layout, damagePerBullet);
+            }
 
             await WaitSecondsBounded(ReactSeconds, field, enemy);
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
@@ -80,7 +85,8 @@ internal static class DanmakuVantomInkBlotPattern
                 return;
 
             PlaySlamImpact();
-            circle.ApplySlam(ComputeSlamDirection(circle, arena.LocalSoul));
+            if (circle != null)
+                circle.ApplySlam(ComputeSlamDirection(circle, arena.LocalSoul));
 
             var elapsed = 0f;
             while (elapsed < BounceSeconds)
@@ -90,13 +96,15 @@ internal static class DanmakuVantomInkBlotPattern
                     return;
 
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-                circle.Tick(dt);
+                circle?.Tick(dt);
                 elapsed += dt;
             }
         }
         finally
         {
             circle?.Dispose();
+            if (split?.DeathPlayback is { } playback)
+                await playback;
             if (IsFieldActive(field))
                 field.EndSimulation();
         }
@@ -108,13 +116,15 @@ internal static class DanmakuVantomInkBlotPattern
         DanmakuSoul? aimSoul,
         Rect2 bounds,
         InkDotLayout layout,
-        int damagePerBullet)
+        int damagePerBullet,
+        bool rightBox = false)
     {
         if (layout == InkDotLayout.Orbiting)
         {
             var orbits = DanmakuVantomInkDotBullet.OrbitingRings(bounds);
             for (var i = 0; i < orbits.Count; i++)
-                field.SpawnAt(DanmakuVantomInkDotBullet.CreateOrbiting(orbits[i], i, damagePerBullet, aimSoul), enemy, "vantom.ink.orbit", (uint)i);
+                field.SpawnAt(DanmakuVantomInkDotBullet.CreateOrbiting(orbits[i], i, damagePerBullet, aimSoul),
+                    enemy, rightBox ? "vantom.ink.right.orbit" : "vantom.ink.orbit", (uint)i);
             return;
         }
 
@@ -122,7 +132,8 @@ internal static class DanmakuVantomInkBlotPattern
             ? DanmakuVantomInkDotBullet.ConcentricRings(bounds)
             : DanmakuVantomInkDotBullet.SquareLattice(bounds, DanmakuVantomInkDotBullet.LatticeSideCount);
         for (var i = 0; i < points.Count; i++)
-            field.SpawnAt(DanmakuVantomInkDotBullet.Create(points[i], i, damagePerBullet, aimSoul), enemy, "vantom.ink.dot", (uint)i);
+            field.SpawnAt(DanmakuVantomInkDotBullet.Create(points[i], i, damagePerBullet, aimSoul),
+                enemy, rightBox ? "vantom.ink.right.dot" : "vantom.ink.dot", (uint)i);
     }
 
     private static Vector2 ComputeSlamDirection(DanmakuVantomInkCircleHost circle, DanmakuSoul? soul)

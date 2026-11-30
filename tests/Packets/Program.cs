@@ -22,7 +22,7 @@ CheckPacket("wide and negative soul coordinates", WithFields("DanmakuSoulPositio
     ("PositionY", -12.125f), ("ShrinkHundredths", 77u)));
 CheckPacket("distinct position axes beyond the old coordinate ceiling", WithFields("DanmakuSoulPositionMessage",
     ("Phase", nextPhase), ("Sequence", 0u), ("PositionX", 409.75f),
-    ("PositionY", 880.5f), ("ShrinkHundredths", 0u)));
+    ("PositionY", 880.5f), ("ShrinkHundredths", 0u), ("ControlsRightHalf", true)));
 CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
     ("Phase", phase), ("Confirmed", false)));
 CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",
