@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 /// <summary>
 /// 战斗框原地顺时针旋到 45° 菱形，再沿竖直对角线竖切（C 形半框 + 缝焰）。
 /// </summary>
-internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
+internal sealed class DanmakuVantomDiamondBoxHost : IVantomSplitHost
 {
     internal const float TargetDegrees = 45f;
 
@@ -90,6 +90,8 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
 
     private float _flameElapsed;
 
+    private bool _horizontal;
+
     private bool _chromeHidden;
 
     private bool _disposed;
@@ -110,9 +112,15 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
 
     internal float Distance => _distance;
 
-    internal float MaxDistance => _maxDistance;
+    public float MaxDistance => _maxDistance;
 
-    internal float SeamX => _arena.Interior.Size.X * 0.5f;
+    internal float Seam => AlongCut(_arena.Interior.Size).X * 0.5f;
+
+    private Vector2 SplitNormal => _horizontal ? Vector2.Down : Vector2.Right;
+
+    private Vector2 AlongCut(Vector2 value) => _horizontal ? new Vector2(value.Y, value.X) : value;
+
+    private float WarnAngleDegrees => _horizontal ? 0f : _warnAngleDeg;
 
     internal void ShowSquare()
     {
@@ -120,7 +128,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
             return;
 
         HideDefaultChrome();
-        _spinFrame = CreateSquareFrame("DiamondSpinFrame");
+        _spinFrame = CreateSquareFrame("DiamondSpinFrame", _arena.Node.Size);
         _arena.Node.AddChildSafely(_spinFrame);
         _arena.Node.MoveChild(_spinFrame, 0);
         SetAngle(0f);
@@ -144,7 +152,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         ApplyFieldBounds();
     }
 
-    internal void BeginWarning()
+    public void BeginWarning()
     {
         if (_disposed || _warnLine != null)
             return;
@@ -156,7 +164,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         ApplyWarningVisual(0f);
     }
 
-    internal void Slash()
+    public void Slash()
     {
         HideWarning();
         SpawnQuickslash();
@@ -164,7 +172,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         _slashElapsed = 0f;
     }
 
-    internal void BeginSplit()
+    public void BeginSplit()
     {
         if (_disposed || _halvesRoot != null)
             return;
@@ -177,7 +185,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         SetDistance(0f);
     }
 
-    internal void SetDistance(float distance)
+    public void SetDistance(float distance)
     {
         if (_disposed || _halvesRoot == null)
             return;
@@ -189,7 +197,20 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         ApplySoulCarry(ddist);
     }
 
-    internal void Tick(float dt)
+    internal void PrepareHorizontalCut()
+    {
+        if (_halvesRoot != null && GodotObject.IsInstanceValid(_halvesRoot))
+            _halvesRoot.Visible = false;
+        FreeHalves();
+        _hearts.Clear();
+        _horizontal = true;
+        if (_spinFrame != null && GodotObject.IsInstanceValid(_spinFrame))
+            _spinFrame.Visible = true;
+        ApplySoulPlayable();
+        ApplyFieldBounds();
+    }
+
+    public void Tick(float dt)
     {
         if (_disposed || dt <= 0f)
             return;
@@ -264,17 +285,9 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
                 }
             }
 
-            soul.SetRotatedRectPlayable(center + new Vector2(sign * _distance, 0f), half, radians);
-            if (_halvesRoot != null && sign != 0f)
-            {
-                var seam = SeamX + sign * _distance;
-                if (sign < 0f)
-                    soul.SetAxisLimitX(null, seam);
-                else
-                    soul.SetAxisLimitX(seam, null);
-            }
-            else
-                soul.SetAxisLimitX(null, null);
+            soul.SetRotatedRectPlayable(center + SplitNormal * (sign * _distance), half, radians);
+            var seam = Seam + sign * _distance;
+            soul.SetSplitAxisLimit(sign > 0f ? seam : null, sign < 0f ? seam : null, _horizontal);
         }
     }
 
@@ -283,7 +296,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         var interior = _arena.Interior.Size;
         var scale = RotatedAabbScale(Mathf.DegToRad(_angleDeg));
         var extra = interior * (scale - 1f) * 0.5f;
-        extra.X += _distance;
+        extra += SplitNormal * _distance;
         _arena.BulletField.ConfigureBounds(new Rect2(-extra, interior + extra * 2f));
     }
 
@@ -294,9 +307,8 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         return Mathf.Max(1f, c + s);
     }
 
-    private Control CreateSquareFrame(string name)
+    private Control CreateSquareFrame(string name, Vector2 size)
     {
-        var size = _arena.Node.Size;
         var frame = new Control
         {
             Name = name,
@@ -336,14 +348,15 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
     private void BuildHalves()
     {
         var node = _arena.Node;
-        var outer = node.Size;
-        var pad = outer.X * 0.28f;
-        var seamInArena = InteriorCenterInArena().X;
+        var outer = AlongCut(node.Size);
+        var pad = Mathf.Max(outer.X, outer.Y) * 0.28f;
+        var seamInArena = outer.X * 0.5f;
         _halvesRoot = new Control
         {
             Name = "VantomDiamondHalves",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = Vector2.Zero,
+            Position = _horizontal ? new Vector2(node.Size.X, 0f) : Vector2.Zero,
+            Rotation = _horizontal ? Mathf.Pi * 0.5f : 0f,
             Size = outer,
             ZIndex = 0,
         };
@@ -366,8 +379,8 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
             Position = new Vector2(seamInArena, -pad),
             Size = new Vector2(outer.X - seamInArena + pad, outer.Y + pad * 2f),
         };
-        _leftDiamond = CreateSquareFrame("LeftDiamond");
-        _rightDiamond = CreateSquareFrame("RightDiamond");
+        _leftDiamond = CreateSquareFrame("LeftDiamond", outer);
+        _rightDiamond = CreateSquareFrame("RightDiamond", outer);
         _leftDiamond.Position = new Vector2(pad, pad);
         _rightDiamond.Position = new Vector2(-seamInArena, pad);
         _leftClip.AddChildSafely(_leftDiamond);
@@ -391,9 +404,9 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         if (_leftClip == null || _rightClip == null)
             return;
 
-        var outer = _arena.Node.Size;
-        var pad = outer.X * 0.28f;
-        var seamInArena = InteriorCenterInArena().X;
+        var outer = AlongCut(_arena.Node.Size);
+        var pad = Mathf.Max(outer.X, outer.Y) * 0.28f;
+        var seamInArena = outer.X * 0.5f;
         _leftClip.Position = new Vector2(-pad - _distance, -pad);
         _rightClip.Position = new Vector2(seamInArena + _distance, -pad);
 
@@ -466,7 +479,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
     private Vector2 FlameScale()
     {
         var raw = 75f;
-        var length = _arena.Interior.Size.Y / raw;
+        var length = AlongCut(_arena.Interior.Size).Y / raw;
         return new Vector2(Mathf.Max(2f, length), 2f);
     }
 
@@ -497,13 +510,13 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
     private void LockHearts()
     {
         _hearts.Clear();
-        var seam = SeamX;
+        var seam = Seam;
         foreach (var soul in _arena.Souls)
         {
             if (!GodotObject.IsInstanceValid(soul.Node) || !soul.ParticipatesInDanmaku)
                 continue;
 
-            var sign = soul.GetHitbox().GetCenter().X < seam ? -1f : 1f;
+            var sign = soul.GetHitbox().GetCenter().Dot(SplitNormal) < seam ? -1f : 1f;
             _hearts.Add((soul, sign));
         }
     }
@@ -516,7 +529,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
                 continue;
 
             if (ddist != 0f)
-                soul.TranslateBy(new Vector2(ddist * sign * HeartCarry, 0f));
+                soul.TranslateBy(SplitNormal * (ddist * sign * HeartCarry));
         }
 
         ApplySoulPlayable();
@@ -585,7 +598,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
     {
         var ease = 1f - Mathf.Pow(1f - t, 3f);
         var spin = ((ease * 15f) - 15f) * _spinFlip;
-        var angle = _warnAngleDeg + spin;
+        var angle = WarnAngleDegrees + spin;
         var blend = Mathf.Clamp(_warnElapsed / (20f / 30f), 0f, 1f);
         var color = Colors.Black.Lerp(new Color(1f, 0.08f, 0.08f, 1f), blend);
         var alpha = Mathf.Min(1f, _warnElapsed * 30f * 0.05f);
@@ -604,7 +617,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
             StretchLine(_flowLine, Mathf.Max(0.2f, t * 90f), thickness);
             _flowLine.RotationDegrees = angle;
             _flowLine.Modulate = Colors.White with { A = alpha };
-            PlaceCentered(_flowLine, new Vector2(SeamX, _arena.Interior.Size.Y * 0.5f));
+            PlaceCentered(_flowLine, _arena.Interior.Size * 0.5f);
             if (_flowMaterial != null)
                 _flowMaterial.SetShaderParameter("tint", color with { A = 1f });
         }
@@ -712,8 +725,8 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
     {
         FreeSlash();
         var origin = WarningCenterInArena();
-        var yScale = _warnAngleDeg > 0f ? -2f : 2f;
-        var xScale = Mathf.Max(1f, _arena.Node.Size.Y / 240f);
+        var yScale = WarnAngleDegrees > 0f ? -2f : 2f;
+        var xScale = Mathf.Max(1f, AlongCut(_arena.Node.Size).Y / 240f);
         _slashSprite = CreateSlashSprite("DiamondQuickslash", DanmakuBoxSplitterAssets.Quickslash(0), 16, xScale, yScale);
         if (_slashSprite != null)
         {
@@ -725,7 +738,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         if (_slashUpper != null)
         {
             _arena.Interior.AddChildSafely(_slashUpper);
-            PlaceCentered(_slashUpper, new Vector2(SeamX, _arena.Interior.Size.Y * 0.5f));
+            PlaceCentered(_slashUpper, _arena.Interior.Size * 0.5f);
         }
     }
 
@@ -744,7 +757,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
             StretchMode = TextureRect.StretchModeEnum.Keep,
             Size = size,
             PivotOffset = size * 0.5f,
-            RotationDegrees = _warnAngleDeg,
+            RotationDegrees = WarnAngleDegrees,
             Scale = new Vector2(xScale, yScale),
             Modulate = Colors.White,
             ZIndex = z,
@@ -764,7 +777,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
         ApplySlashFrame(
             _slashUpper,
             DanmakuBoxSplitterAssets.QuickslashUpper(frame),
-            new Vector2(SeamX, _arena.Interior.Size.Y * 0.5f));
+            _arena.Interior.Size * 0.5f);
 
         if (_slashElapsed > SlashAnimSeconds)
         {
@@ -807,7 +820,7 @@ internal sealed class DanmakuVantomDiamondBoxHost : IDisposable
             return;
 
         var origin = WarningCenterInArena();
-        var angle = _warnAngleDeg;
+        var angle = WarnAngleDegrees;
         var dir = Vector2.FromAngle(Mathf.DegToRad(angle));
         for (var i = 0; i < 16; i++)
         {

@@ -19,7 +19,7 @@ namespace BBT_STR.Patches;
 
 /// <summary>
 /// 墨影幻灵弹幕化：墨迹 <c>id=58</c>、长枪 <c>id=59</c>、肢解 <c>id=60</c>。
-/// 墨迹 5、长枪 5+7、肢解 11；伤口改为受击 +1，意图显示 <c>?</c>。肢解 <c>d=0/1/2</c>。
+/// 墨迹 8、长枪直击 18 / 轨迹墨点 9、肢解 25；肢解受击 +3 伤口，状态意图显示 <c>?</c>。
 /// </summary>
 internal static class VantomDanmakuMoves
 {
@@ -29,11 +29,11 @@ internal static class VantomDanmakuMoves
 
     internal const int DismemberDanmakuPatternId = 60;
 
-    internal const int InkBlotDamage = 5;
+    internal const int InkBlotDamage = 8;
 
-    internal const int InkyLanceDamage = 7;
+    internal const int InkyLanceDamage = 18;
 
-    internal const int DismemberDamage = 11;
+    internal const int DismemberDamage = 25;
 
     internal static async Task RunInkBlot(Vantom vantom, IReadOnlyList<Creature> targets)
     {
@@ -98,7 +98,7 @@ internal static class VantomDanmakuMoves
         DanmakuVantomScytheAim.PinToArenaX(vantom.Creature);
     }
 
-    /// <summary>肢解弹幕化：竖切分框；伤口在斩击 / 墨点命中时加入弃牌堆。</summary>
+    /// <summary>肢解分框时，斩击和喷弹命中都会向弃牌堆加入伤口。</summary>
     internal static Task RunDismember(Vantom vantom, IReadOnlyList<Creature> targets)
     {
         _ = targets;
@@ -161,8 +161,8 @@ internal static class VantomIntentDisplayPatch
         SetIntents("INK_BLOT_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkBlotDamage));
         SetIntents(
             "INKY_LANCE_MOVE",
-            new SingleAttackIntent(DanmakuVantomLancePattern.TrailInkDamage),
-            new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage));
+            new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage),
+            new SingleAttackIntent(DanmakuVantomLancePattern.TrailInkDamage));
         SetIntents(
             "DISMEMBER_MOVE",
             new SingleAttackIntent(VantomDanmakuMoves.DismemberDamage),

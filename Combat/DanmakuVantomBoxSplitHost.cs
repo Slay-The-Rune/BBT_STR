@@ -4,10 +4,20 @@ using MegaCrit.Sts2.Core.Helpers;
 
 namespace BBT_STR.Combat;
 
+internal interface IVantomSplitHost : IDisposable
+{
+    float MaxDistance { get; }
+    void BeginWarning();
+    void Slash();
+    void BeginSplit();
+    void SetDistance(float distance);
+    void Tick(float dt);
+}
+
 /// <summary>
-/// BoxSplitter 竖切视觉：DR 预警线 / 流纹、竖斩刀、C 形左右半框、缝上火焰。
+/// 沿横缝或竖缝预警、劈斩并分开两个半框。
 /// </summary>
-internal sealed class DanmakuVantomBoxSplitHost : IDisposable
+internal sealed class DanmakuVantomBoxSplitHost : IVantomSplitHost
 {
     internal const float MaxDistancePx = 70f;
 
@@ -37,7 +47,9 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
 
     private readonly DanmakuArena _arena;
 
-    private readonly float _seamX;
+    private readonly float _seam;
+
+    private readonly bool _horizontal;
 
     private readonly float _warnAngleDeg;
 
@@ -93,25 +105,23 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
 
     internal DanmakuVantomBoxSplitHost(
         DanmakuArena arena,
-        float seamX,
+        float seam,
         float warnAngleDeg,
         float spinFlip,
+        bool horizontal,
         float maxDistancePx = MaxDistancePx)
     {
         _arena = arena;
-        _seamX = seamX;
+        _seam = seam;
+        _horizontal = horizontal;
         _warnAngleDeg = warnAngleDeg;
         _spinFlip = spinFlip >= 0f ? 1f : -1f;
         _maxDistance = Mathf.Max(1f, maxDistancePx);
     }
 
-    internal float SeamX => _seamX;
+    public float MaxDistance => _maxDistance;
 
-    internal float Distance => _distance;
-
-    internal float MaxDistance => _maxDistance;
-
-    internal void BeginWarning()
+    public void BeginWarning()
     {
         if (_disposed || _warnLine != null)
             return;
@@ -123,7 +133,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         ApplyWarningVisual(0f);
     }
 
-    internal void Slash()
+    public void Slash()
     {
         HideWarning();
         SpawnQuickslash();
@@ -131,7 +141,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         _slashElapsed = 0f;
     }
 
-    internal void BeginSplit()
+    public void BeginSplit()
     {
         if (_disposed || _halvesRoot != null)
             return;
@@ -142,7 +152,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         SetDistance(0f);
     }
 
-    internal void SetDistance(float distance)
+    public void SetDistance(float distance)
     {
         if (_disposed || _halvesRoot == null)
             return;
@@ -154,7 +164,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         ApplySoulCarry(ddist);
     }
 
-    internal void Tick(float dt)
+    public void Tick(float dt)
     {
         if (_disposed || dt <= 0f)
             return;
@@ -182,9 +192,6 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         FreeHalves();
         RestoreDefaultChrome();
     }
-
-    /// <summary>把隐藏默认框的职责交给后续视觉，Dispose 时不再恢复绿框。</summary>
-    internal void ReleaseHiddenChrome() => _chromeHidden = false;
 
     private void TickWarning(float dt)
     {
@@ -218,17 +225,19 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             StretchLine(_flowLine, Mathf.Max(0.2f, t * 90f), thickness);
             _flowLine.RotationDegrees = angle;
             _flowLine.Modulate = Colors.White with { A = alpha };
-            PlaceCentered(_flowLine, new Vector2(_seamX, _arena.Interior.Size.Y * 0.5f));
+            PlaceCentered(_flowLine, WarningCenterInInterior());
             if (_flowMaterial != null)
                 _flowMaterial.SetShaderParameter("tint", color with { A = 1f });
         }
     }
 
-    private Vector2 WarningCenterInArena()
-    {
-        var interior = _arena.Interior;
-        return new Vector2(interior.Position.X + _seamX, interior.Position.Y + interior.Size.Y * 0.5f);
-    }
+    // 分框绘制沿用左、右半框。横斩时把绘制坐标系顺时针转 90°。
+    private Vector2 AlongCut(Vector2 value) => _horizontal ? new Vector2(value.Y, value.X) : value;
+
+    private Vector2 WarningCenterInInterior() =>
+        AlongCut(new Vector2(_seam, AlongCut(_arena.Interior.Size).Y * 0.5f));
+
+    private Vector2 WarningCenterInArena() => _arena.Interior.Position + WarningCenterInInterior();
 
     private void SpawnWorldWarningLine()
     {
@@ -325,7 +334,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         FreeSlash();
         var origin = WarningCenterInArena();
         var yScale = _warnAngleDeg > 0f ? -2f : 2f;
-        var xScale = Mathf.Max(1f, _arena.Node.Size.Y / 240f);
+        var xScale = Mathf.Max(1f, AlongCut(_arena.Node.Size).Y / 240f);
         _slashSprite = CreateSlashSprite("SplitQuickslash", DanmakuBoxSplitterAssets.Quickslash(0), 16, xScale, yScale);
         if (_slashSprite != null)
         {
@@ -337,7 +346,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         if (_slashUpper != null)
         {
             _arena.Interior.AddChildSafely(_slashUpper);
-            PlaceCentered(_slashUpper, new Vector2(_seamX, _arena.Interior.Size.Y * 0.5f));
+            PlaceCentered(_slashUpper, WarningCenterInInterior());
         }
     }
 
@@ -376,7 +385,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         ApplySlashFrame(
             _slashUpper,
             DanmakuBoxSplitterAssets.QuickslashUpper(frame),
-            new Vector2(_seamX, _arena.Interior.Size.Y * 0.5f));
+            WarningCenterInInterior());
 
         if (_slashElapsed > SlashAnimSeconds)
         {
@@ -509,20 +518,22 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         if (!GodotObject.IsInstanceValid(node))
             return;
 
+        var outer = AlongCut(node.Size);
         _halvesRoot = new Control
         {
             Name = "VantomSplitHalves",
             MouseFilter = Control.MouseFilterEnum.Ignore,
-            Position = Vector2.Zero,
-            Size = node.Size,
+            Position = _horizontal ? new Vector2(node.Size.X, 0f) : Vector2.Zero,
+            Rotation = _horizontal ? Mathf.Pi * 0.5f : 0f,
+            Size = outer,
             ZIndex = 0,
         };
         node.AddChildSafely(_halvesRoot);
         node.MoveChild(_halvesRoot, 0);
 
-        var seamInArena = _arena.Interior.Position.X + _seamX;
-        _leftHalf = CreateCHalf("LeftHalf", new Vector2(seamInArena, node.Size.Y), openRight: true);
-        _rightHalf = CreateCHalf("RightHalf", new Vector2(Mathf.Max(1f, node.Size.X - seamInArena), node.Size.Y), openRight: false);
+        var seamInArena = AlongCut(_arena.Interior.Position).X + _seam;
+        _leftHalf = CreateCHalf("LeftHalf", new Vector2(seamInArena, outer.Y), openRight: true);
+        _rightHalf = CreateCHalf("RightHalf", new Vector2(Mathf.Max(1f, outer.X - seamInArena), outer.Y), openRight: false);
         _halvesRoot.AddChildSafely(_leftHalf);
         _halvesRoot.AddChildSafely(_rightHalf);
 
@@ -545,7 +556,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
                 Texture = pixel,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.Scale,
-                Size = new Vector2(2f, node.Size.Y),
+                Size = new Vector2(2f, outer.Y),
                 ZIndex = 4,
                 TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             };
@@ -640,7 +651,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
     private Vector2 FlameScale()
     {
         var raw = 75f;
-        var length = _arena.Interior.Size.Y / raw;
+        var length = AlongCut(_arena.Interior.Size).Y / raw;
         return new Vector2(Mathf.Max(2f, length), 2f);
     }
 
@@ -650,8 +661,8 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             return;
 
         var interior = _arena.Interior;
-        var seamInArena = interior.Position.X + _seamX;
-        var outer = _arena.Node.Size;
+        var seamInArena = AlongCut(interior.Position).X + _seam;
+        var outer = AlongCut(_arena.Node.Size);
         _leftHalf.Position = new Vector2(-_distance, 0f);
         _leftHalf.Size = new Vector2(seamInArena, outer.Y);
         ResizeCHalf(_leftHalf, openRight: true);
@@ -766,7 +777,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             if (!GodotObject.IsInstanceValid(soul.Node) || !soul.ParticipatesInDanmaku)
                 continue;
 
-            var sign = soul.GetHitbox().GetCenter().X < _seamX ? -1f : 1f;
+            var sign = AlongCut(soul.GetHitbox().GetCenter()).X < _seam ? -1f : 1f;
             _hearts.Add((soul, sign));
         }
     }
@@ -780,17 +791,16 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
 
             soul.ConfigurePlayableBounds(HalfBounds(sign));
             if (ddist != 0f)
-                soul.TranslateBy(new Vector2(ddist * sign * HeartCarry, 0f));
+                soul.TranslateBy(AlongCut(new Vector2(ddist * sign * HeartCarry, 0f)));
         }
     }
 
     private Rect2 HalfBounds(float sign)
     {
-        var interior = _arena.Interior.Size;
-        if (sign < 0f)
-            return new Rect2(-_distance, 0f, _seamX, interior.Y);
-
-        return new Rect2(_seamX + _distance, 0f, interior.X - _seamX, interior.Y);
+        var interior = AlongCut(_arena.Interior.Size);
+        var start = sign < 0f ? -_distance : _seam + _distance;
+        var width = sign < 0f ? _seam : interior.X - _seam;
+        return new Rect2(AlongCut(new Vector2(start, 0f)), AlongCut(new Vector2(width, interior.Y)));
     }
 
     private void RestoreSouls()

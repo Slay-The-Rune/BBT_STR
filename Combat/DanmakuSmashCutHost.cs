@@ -50,6 +50,10 @@ internal sealed class DanmakuSmashCutHost
 
     private ShaderMaterial? _material;
 
+    private AudioStreamPlayer? _rumble;
+
+    private float _rumbleVolume;
+
     private bool _started;
 
     private bool _fading;
@@ -84,7 +88,11 @@ internal sealed class DanmakuSmashCutHost
 
         EnsureOverlay();
         DanmakuCombatSounds.PlaySmashBurst();
-        DanmakuCombatSounds.PlaySmashRumble();
+        if (_root != null)
+        {
+            _rumble = DanmakuCombatSounds.StartSmashRumble(_root);
+            _rumbleVolume = _rumble?.VolumeLinear ?? 0f;
+        }
         ApplyPose();
     }
 
@@ -96,7 +104,6 @@ internal sealed class DanmakuSmashCutHost
         _fading = true;
         _fadeFromIntensity = Mathf.Max(_intensity, 0.001f);
         _fadeElapsed = 0f;
-        DanmakuCombatSounds.StopSmashRumble();
     }
 
     internal bool IsFadedOut => _fading && _intensity <= 0.01f;
@@ -115,6 +122,12 @@ internal sealed class DanmakuSmashCutHost
             var t = Mathf.Clamp(_fadeElapsed / FadeSmoothSeconds, 0f, 1f);
             var s = t * t * t * (t * (t * 6f - 15f) + 10f);
             _intensity = _fadeFromIntensity * (1f - s);
+            if (_rumble != null && GodotObject.IsInstanceValid(_rumble))
+            {
+                _rumble.VolumeLinear = _rumbleVolume * (1f - s);
+                if (t >= 1f)
+                    StopRumble();
+            }
         }
         else
         {
@@ -130,7 +143,7 @@ internal sealed class DanmakuSmashCutHost
 
     internal void Dispose()
     {
-        DanmakuCombatSounds.StopSmashRumble();
+        StopRumble();
 
         if (_root != null && GodotObject.IsInstanceValid(_root))
             _root.QueueFree();
@@ -141,6 +154,17 @@ internal sealed class DanmakuSmashCutHost
         _whiteBar = null;
         _material = null;
         _started = false;
+    }
+
+    private void StopRumble()
+    {
+        if (_rumble != null && GodotObject.IsInstanceValid(_rumble))
+        {
+            _rumble.Stop();
+            _rumble.QueueFree();
+        }
+
+        _rumble = null;
     }
 
     private void EnsureOverlay()

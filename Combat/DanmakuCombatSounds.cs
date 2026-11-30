@@ -169,8 +169,6 @@ internal static class DanmakuCombatSounds
 
     private static IAudioHandle? _knightRotatingLineHandle;
 
-    private static IAudioHandle? _smashRumbleHandle;
-
     internal static void Register()
     {
         TryPreload(HurtPath, "hurt");
@@ -195,7 +193,6 @@ internal static class DanmakuCombatSounds
         TryPreload(BoltStickPath, "bolt_stick");
         TryPreload(SlashFireworkPath, "slash_firework");
         TryPreload(SmashBurstPath, "smash_burst");
-        TryPreload(SmashRumblePath, "smash_rumble");
         TryPreload(GreenBlockPath, "green_block");
         TryPreload(PerfectBlockPath, "green_perfect_block");
         TryPreload(ShieldTurnPath, "green_shield_turn");
@@ -338,40 +335,29 @@ internal static class DanmakuCombatSounds
     /// <summary>Smash Cut 切开瞬间，对齐 DR <c>snd_scytheburst</c>。</summary>
     internal static void PlaySmashBurst() => PlaySound(SmashBurstPath);
 
-    /// <summary>横切滑动期间循环，对齐 DR <c>snd_rumble</c>（volume 0.5）。</summary>
-    internal static void PlaySmashRumble()
+    /// <summary>横切滑动期间循环，由滑动画面持有播放器。</summary>
+    internal static AudioStreamPlayer? StartSmashRumble(Node parent)
     {
-        StopSmashRumble();
+        const string resource = "res://BBT_STR/audios/sounds/" + SmashRumbleFileName;
+        var stream = File.Exists(SmashRumblePath) ? AudioStreamWav.LoadFromFile(SmashRumblePath) : null;
+        if (stream == null && ResourceLoader.Exists(resource))
+            stream = GD.Load<AudioStreamWav>(resource)?.Duplicate() as AudioStreamWav;
+        if (stream == null || stream.GetLength() <= 0)
+            return null;
 
-        if (!File.Exists(SmashRumblePath))
-            return;
-
-        var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
-            SmashRumblePath,
-            new AudioPlaybackOptions
-            {
-                Volume = GetScaledSfxVolume(SmashRumbleVolumeMultiplier),
-                AutoPlay = false,
-                UseVanillaRouting = true,
-                UsesLoopParameter = true,
-                Scope = AudioLifecycleScope.Manual,
-                AllowFadeOutOnStop = true,
-                DebugName = "Danmaku/SmashRumble",
-            });
-
-        if (handle is { IsValid: true } && handle.TryPlay() == true)
+        stream.LoopBegin = 0;
+        stream.LoopEnd = Mathf.RoundToInt((float)stream.GetLength() * stream.MixRate);
+        stream.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+        var volume = GetScaledSfxVolume(SmashRumbleVolumeMultiplier);
+        var player = new AudioStreamPlayer
         {
-            _smashRumbleHandle = handle;
-            return;
-        }
-
-        PlaySound(SmashRumblePath, volumeMultiplier: SmashRumbleVolumeMultiplier);
-    }
-
-    internal static void StopSmashRumble()
-    {
-        _smashRumbleHandle?.TryStop(allowFadeOut: true);
-        _smashRumbleHandle = null;
+            Name = "SmashRumble",
+            Stream = stream,
+            VolumeLinear = volume,
+        };
+        parent.AddChild(player);
+        player.Play();
+        return player;
     }
 
     internal static void PlaySoulBreak() => PlaySound(SoulBreakPath);
