@@ -71,11 +71,9 @@ internal sealed class DanmakuSoul
 
     private float _rotatedAngleRadians;
 
-    private float? _axisMinCenter;
+    private float? _axisMinCenterX;
 
-    private float? _axisMaxCenter;
-
-    private bool _horizontalSplit;
+    private float? _axisMaxCenterX;
 
     private Vector2[]? _polygonPlayable;
 
@@ -257,8 +255,8 @@ internal sealed class DanmakuSoul
     {
         _hasRotatedPlayable = false;
         _rotatedAngleRadians = 0f;
-        _axisMinCenter = null;
-        _axisMaxCenter = null;
+        _axisMinCenterX = null;
+        _axisMaxCenterX = null;
     }
 
     internal void SetPolygonPlayable(IReadOnlyList<Vector2> polygon)
@@ -356,12 +354,11 @@ internal sealed class DanmakuSoul
         return DanmakuVineShamblerChompGeometry.IsAgainstWall(polygon, GetPlayableClampWorldRect(), direction, distance);
     }
 
-    /// <summary>按灵魂中心限制它跨越劈斩的分界线。</summary>
-    internal void SetSplitAxisLimit(float? minCenter, float? maxCenter, bool horizontal)
+    /// <summary>竖切半框时限制灵魂不得跨过中缝（中心点 X）。</summary>
+    internal void SetAxisLimitX(float? minCenterX, float? maxCenterX)
     {
-        _axisMinCenter = minCenter;
-        _axisMaxCenter = maxCenter;
-        _horizontalSplit = horizontal;
+        _axisMinCenterX = minCenterX;
+        _axisMaxCenterX = maxCenterX;
         ClampToPlayable();
     }
 
@@ -1535,7 +1532,7 @@ internal sealed class DanmakuSoul
         if (_hasRotatedPlayable)
         {
             ClampToRotatedRect(bounds);
-            ClampSplitAxis(bounds);
+            ClampAxisLimitX(bounds);
             return;
         }
 
@@ -1563,7 +1560,7 @@ internal sealed class DanmakuSoul
                 Node.Position.Y,
                 _playableBounds.Position.Y - bounds.Position.Y,
                 _playableBounds.End.Y - bounds.End.Y));
-        ClampSplitAxis(bounds);
+        ClampAxisLimitX(bounds);
     }
 
     private void ClampToRotatedRect(Rect2 movementBounds)
@@ -1579,20 +1576,18 @@ internal sealed class DanmakuSoul
         Node.Position += world - visualCenter;
     }
 
-    private void ClampSplitAxis(Rect2 movementBounds)
+    private void ClampAxisLimitX(Rect2 movementBounds)
     {
-        if (_axisMinCenter == null && _axisMaxCenter == null)
+        if (_axisMinCenterX == null && _axisMaxCenterX == null)
             return;
 
         var visualCenter = Node.Position + movementBounds.GetCenter();
-        var axis = _horizontalSplit ? Vector2.Down : Vector2.Right;
-        var center = visualCenter.Dot(axis);
-        var limited = center;
-        if (_axisMinCenter is float min)
-            limited = Mathf.Max(limited, min);
-        if (_axisMaxCenter is float max)
-            limited = Mathf.Min(limited, max);
-        Node.Position += axis * (limited - center);
+        var x = visualCenter.X;
+        if (_axisMinCenterX is float min)
+            x = Mathf.Max(x, min);
+        if (_axisMaxCenterX is float max)
+            x = Mathf.Min(x, max);
+        Node.Position += new Vector2(x - visualCenter.X, 0f);
     }
 
     /// <summary>战斗框位移后抵消灵魂随父节点平移，再按新边界夹紧（贴边挤压）。</summary>
