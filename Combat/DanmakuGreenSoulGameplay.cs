@@ -300,6 +300,7 @@ internal static class DanmakuGreenSoulGameplay
             DanmakuCubexLaserBullet.TypeId => false,
             DanmakuShrinkWaveBullet.TypeId => false,
             DanmakuMaggotSurgeBullet.VolumeTypeId => false,
+            DanmakuVantomLanceZone.TypeId => false,
             DanmakuMawlerStrikeBullet.TypeId => false,
             DanmakuNibbitScratchBullet.TypeId => false,
             DanmakuRubyRaiderBullets.FistTypeId => false,

@@ -8,7 +8,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=59</c> 墨水长枪：横切后刺 3 次。
-/// <c>d=1</c> 轨迹墨点；<c>d=2</c> 从左到右轮询对向双触手。
+/// <c>d=1</c> 圆形安全区；<c>d=2</c> 从左到右轮询对向双触手。
 /// </summary>
 internal static class DanmakuVantomLancePattern
 {
@@ -32,20 +32,103 @@ internal static class DanmakuVantomLancePattern
 
     private const float TrailChaseSeconds = 2.6f;
 
+    private const float FirstZoneDelaySeconds = 0.7f;
+    private const float ZoneGapSeconds = 0.5f;
+
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, dropTrailInk: false, dualEqual: false);
+        RunCoreAsync(enemy, damagePerBullet, dualLances: false);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, dropTrailInk: true, dualEqual: false);
+        RunSafeZonesAsync(enemy, damagePerBullet);
 
     internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, dropTrailInk: true, dualEqual: true);
+        RunCoreAsync(enemy, damagePerBullet, dualLances: true);
+
+    private static async Task RunSafeZonesAsync(MonsterModel enemy, int damage)
+    {
+        var arena = DanmakuArenaHost.Arena;
+        if (arena == null)
+            return;
+
+        var field = arena.BulletField;
+        var split = arena.SplitSouls;
+        Rect2[] bounds = split == null ? [arena.BulletCoordinateBounds] : [split.LeftBounds, split.RightBounds];
+        var random = DanmakuPatternRandom.Create("vantom.lance.safe_zones");
+        var angles = bounds.Select(_ => random.NextSingle() * Mathf.Tau).ToArray();
+        var waves = new DanmakuVantomLanceZone[bounds.Length];
+        var smash = new DanmakuSmashCutHost(arena);
+        field.ConfigureBounds(bounds[0].Merge(bounds[^1]));
+        field.BeginSimulation(enemy, arena.LocalSoul);
+        try
+        {
+            if (!await WaitTicking(FirstZoneDelaySeconds, field, enemy, smash)
+                || !await RunWave(0)
+                || !await WaitTicking(ZoneGapSeconds, field, enemy, smash)
+                || !await RunWave(1))
+                return;
+
+            _ = CreatureCmd.TriggerAnim(enemy.Creature, "ATTACK_DOUBLE", 0.4f);
+            if (!await WaitTicking(SmashRampSeconds, field, enemy, smash))
+                return;
+
+            smash.Cut();
+            PlayCutImpact();
+            if (!await WaitTicking(AfterCutSeconds, field, enemy, smash) || !await RunWave(2))
+                return;
+
+            smash.FadeOut();
+            await WaitTicking(SmashFadeSeconds, field, enemy, smash);
+        }
+        finally
+        {
+            smash.Dispose();
+            if (split?.DeathPlayback is { } playback)
+                await playback;
+            if (IsFieldActive(field))
+                field.EndSimulation();
+        }
+
+        async Task<bool> RunWave(int wave)
+        {
+            try
+            {
+                for (var i = 0; i < bounds.Length; i++)
+                {
+                    if (wave > 0)
+                        angles[i] += Mathf.Lerp(Mathf.Pi * 0.5f, Mathf.Pi * 1.5f, random.NextSingle());
+
+                    var zone = new DanmakuVantomLanceZone(bounds[i], angles[i], random);
+                    waves[i] = zone;
+                    field.SpawnAt(zone.CreateBullet(damage), enemy, "vantom.lance.safe_zones", (uint)(wave * bounds.Length + i));
+                }
+
+                DanmakuCombatSounds.PlayAlert();
+                var elapsed = 0f;
+                return await WaitTicking(DanmakuVantomLanceZone.TotalSeconds, field, enemy, smash, delta =>
+                {
+                    var previous = elapsed;
+                    elapsed += delta;
+                    foreach (var zone in waves)
+                        zone.SetElapsed(elapsed);
+
+                    if (previous < DanmakuVantomLanceZone.WarningSeconds && elapsed >= DanmakuVantomLanceZone.WarningSeconds)
+                        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
+                    else if (previous < DanmakuVantomLanceZone.ContactSeconds && elapsed >= DanmakuVantomLanceZone.ContactSeconds)
+                        PlayStabImpact();
+                });
+            }
+            finally
+            {
+                if (IsFieldActive(field))
+                    field.RemoveBulletsWhere(bullet => bullet.VantomLanceZone is { } zone && Array.IndexOf(waves, zone) >= 0);
+            }
+        }
+    }
 
     private static async Task RunCoreAsync(
         MonsterModel enemy,
         int damagePerBullet,
-        bool dropTrailInk,
-        bool dualEqual)
+        bool dualLances)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
@@ -96,7 +179,7 @@ internal static class DanmakuVantomLancePattern
                 foreach (var lane in lanes)
                 {
                     var (lockedX, fromTop) = SnapshotAim(lane);
-                    if (dualEqual)
+                    if (dualLances)
                     {
                         var (leftX, rightX) = DualWaveXs(lane.Bounds, i);
                         stabs.Add((lane, leftX, fromTop));
@@ -124,10 +207,10 @@ internal static class DanmakuVantomLancePattern
                     return;
 
                 PlayStabImpact();
-                if (dropTrailInk)
+                if (dualLances)
                 {
                     foreach (var (lane, x, fromTop) in stabs)
-                        SpawnTrailInk(field, enemy, lane, x, fromTop, dualEqual ? DualDotsPerLance : 4, damagePerBullet);
+                        SpawnTrailInk(field, enemy, lane, x, fromTop, DualDotsPerLance, damagePerBullet);
                 }
 
                 await WaitTicking(
@@ -142,7 +225,7 @@ internal static class DanmakuVantomLancePattern
                     await WaitTicking(StabGapSeconds, field, enemy, smash);
             }
 
-            if (dropTrailInk)
+            if (dualLances)
                 await WaitUntilTrailGone(TrailChaseSeconds, field, enemy, smash);
 
             smash.FadeOut();
@@ -245,23 +328,29 @@ internal static class DanmakuVantomLancePattern
         }
     }
 
-    private static async Task WaitTicking(
+    private static async Task<bool> WaitTicking(
         float seconds,
         DanmakuBulletField field,
         MonsterModel enemy,
-        DanmakuSmashCutHost smash)
+        DanmakuSmashCutHost smash,
+        Action<float>? tick = null)
     {
         var elapsed = 0f;
         while (elapsed < seconds)
         {
             await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
+                return false;
 
             var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                return false;
+
             smash.Tick(dt);
+            tick?.Invoke(dt);
             elapsed += dt;
         }
+        return true;
     }
 
     private static bool IsFieldActive(DanmakuBulletField field)
