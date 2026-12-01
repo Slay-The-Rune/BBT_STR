@@ -33,7 +33,7 @@ internal static class DanmakuVantomLancePattern
     private const float TrailChaseSeconds = 2.6f;
 
     private const float FirstZoneDelaySeconds = 0.7f;
-    private const float ZoneAfterCutSeconds = 0.7f;
+    private const float ZoneAfterCutSeconds = 1.2f;
     private const float ZoneGapSeconds = 0.5f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
