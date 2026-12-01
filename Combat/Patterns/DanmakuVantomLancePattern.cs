@@ -33,6 +33,7 @@ internal static class DanmakuVantomLancePattern
     private const float TrailChaseSeconds = 2.6f;
 
     private const float FirstZoneDelaySeconds = 0.7f;
+    private const float ZoneAfterCutSeconds = 0.7f;
     private const float ZoneGapSeconds = 0.5f;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
@@ -73,7 +74,10 @@ internal static class DanmakuVantomLancePattern
 
             smash.Cut();
             PlayCutImpact();
-            if (!await WaitTicking(AfterCutSeconds, field, enemy, smash) || !await RunWave(2))
+            if (!await WaitTicking(ZoneAfterCutSeconds, field, enemy, smash)
+                || !await RunWave(2)
+                || !await WaitTicking(ZoneGapSeconds, field, enemy, smash)
+                || !await RunWave(3, moving: true))
                 return;
 
             smash.FadeOut();
@@ -88,7 +92,7 @@ internal static class DanmakuVantomLancePattern
                 field.EndSimulation();
         }
 
-        async Task<bool> RunWave(int wave)
+        async Task<bool> RunWave(int wave, bool moving = false)
         {
             try
             {
@@ -97,7 +101,7 @@ internal static class DanmakuVantomLancePattern
                     if (wave > 0)
                         angles[i] += Mathf.Lerp(Mathf.Pi * 0.5f, Mathf.Pi * 1.5f, random.NextSingle());
 
-                    var zone = new DanmakuVantomLanceZone(bounds[i], angles[i], random);
+                    var zone = new DanmakuVantomLanceZone(bounds[i], angles[i], random, moving);
                     waves[i] = zone;
                     field.SpawnAt(zone.CreateBullet(damage), enemy, "vantom.lance.safe_zones", (uint)(wave * bounds.Length + i));
                 }
