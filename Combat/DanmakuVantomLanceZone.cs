@@ -2,9 +2,11 @@ using Godot;
 
 namespace BBT_STR.Combat;
 
-/// <summary>一框一波的安全圈、放射预警和墨水触手，共用同一条时间轴。</summary>
+/// <summary>一框一波的放射预警和墨水触手，可保留安全圈或追踪半魂。</summary>
 internal sealed class DanmakuVantomLanceZone
 {
+    internal enum Motion { Fixed, Drifting, Tracking }
+
     internal const string TypeId = "vantom_lance_zone";
     internal const float WarningSeconds = 0.5f;
     private const float ExtendSeconds = 0.14f;
@@ -30,6 +32,7 @@ internal sealed class DanmakuVantomLanceZone
         uniform vec2 box_size;
         uniform vec2 circle_center;
         uniform float circle_radius;
+        uniform bool has_safe_circle;
         uniform vec4 rim_color;
         uniform float warning;
         uniform float ink;
@@ -40,8 +43,11 @@ internal sealed class DanmakuVantomLanceZone
             float outside = smoothstep(0.0, 1.5, d);
             float rim = 1.0 - smoothstep(1.0, 3.0, abs(d));
             vec4 tint = mix(vec4(0.67, 0.09, 0.19, warning), vec4(0.26, 0.12, 0.29, ink), step(0.001, ink));
-            tint.a *= outside;
-            COLOR = mix(tint, rim_color, rim);
+            if (has_safe_circle) {
+                tint.a *= outside;
+                tint = mix(tint, rim_color, rim);
+            }
+            COLOR = tint;
             COLOR.a *= opacity;
         }
         """;
@@ -49,6 +55,7 @@ internal sealed class DanmakuVantomLanceZone
     private readonly Rect2 _bounds;
     private readonly Vector2 _startCenter;
     private readonly Vector2 _velocity;
+    private readonly DanmakuSoul? _target;
     private readonly Ray[] _rays = new Ray[RayCount];
     private readonly Vector2 _warningRoot;
     private readonly Vector2[] _silhouette = new Vector2[Segments * 2 + 1];
@@ -57,18 +64,25 @@ internal sealed class DanmakuVantomLanceZone
     private ShaderMaterial? _material;
     private Texture2D? _warningRed;
     private Texture2D? _warningYellow;
+    private Vector2 _targetPoint;
 
     internal float Elapsed { get; private set; }
-    private Vector2 Center => _startCenter + _velocity * Mathf.Min(Elapsed, TotalSeconds);
+    internal bool HasSafeCircle { get; }
+    private Vector2 Center => HasSafeCircle
+        ? _startCenter + _velocity * Mathf.Min(Elapsed, TotalSeconds) : _targetPoint;
+    private float TipClearance => HasSafeCircle ? Radius + RimGap : 0f;
 
-    internal DanmakuVantomLanceZone(Rect2 bounds, float centerAngle, Random random, bool moving)
+    internal DanmakuVantomLanceZone(Rect2 bounds, float centerAngle, Random random, Motion motion, DanmakuSoul? target)
     {
         _bounds = bounds;
+        HasSafeCircle = motion != Motion.Tracking;
+        _target = target;
         // 中心最多偏移 74px，正常移速在下一次 0.5s 预警内能走过两次选区的最大中心距。
         var roam = Mathf.Min(74f, Mathf.Min(bounds.Size.X, bounds.Size.Y) * 0.5f - Radius - 16f);
         var offsetRadius = Mathf.Max(0f, roam) * Mathf.Lerp(0.85f, 1f, random.NextSingle());
-        _startCenter = bounds.GetCenter() + Vector2.FromAngle(centerAngle) * offsetRadius;
-        if (moving)
+        _startCenter = bounds.GetCenter() + Vector2.FromAngle(centerAngle) * (HasSafeCircle ? offsetRadius : 0f);
+        _targetPoint = _startCenter;
+        if (motion == Motion.Drifting)
         {
             // 朝框中央斜移，整波保持同一速度。最多走初始偏移半径的距离，给圆周留出框内余量。
             var heading = centerAngle + Mathf.Pi + Mathf.Lerp(-Mathf.Pi / 4f, Mathf.Pi / 4f, random.NextSingle());
@@ -107,6 +121,8 @@ internal sealed class DanmakuVantomLanceZone
     {
         if (!CanHit || !_bounds.Intersects(rect))
             return false;
+        if (!HasSafeCircle)
+            return true;
 
         var overlap = _bounds.Intersection(rect);
         var center = Center;
@@ -122,6 +138,7 @@ internal sealed class DanmakuVantomLanceZone
         _material = new ShaderMaterial { Shader = _zoneShader };
         _material.SetShaderParameter("box_size", _bounds.Size);
         _material.SetShaderParameter("circle_radius", Radius);
+        _material.SetShaderParameter("has_safe_circle", HasSafeCircle);
 
         var node = new Control
         {
@@ -153,6 +170,9 @@ internal sealed class DanmakuVantomLanceZone
     internal void SetElapsed(float elapsed)
     {
         Elapsed = elapsed;
+        if (_target is { ParticipatesInDanmaku: true } target && GodotObject.IsInstanceValid(target.Node) && target.Node.IsInsideTree())
+            _targetPoint = target.GetHitbox().GetCenter().Clamp(_bounds.Position, _bounds.End);
+
         if (_artwork == null || !GodotObject.IsInstanceValid(_artwork))
             return;
 
@@ -180,10 +200,10 @@ internal sealed class DanmakuVantomLanceZone
             foreach (var ray in _rays)
             {
                 var direction = (ray.Root - center).Normalized();
-                canvas.DrawLine(center + direction * (Radius + RimGap), ray.Root, color, 2f, true);
+                canvas.DrawLine(center + direction * TipClearance, ray.Root, color, 2f, true);
             }
 
-            var warningMark = (center + (_warningRoot - center).Normalized() * Radius).Lerp(_warningRoot, 0.57f);
+            var warningMark = (center + (_warningRoot - center).Normalized() * TipClearance).Lerp(_warningRoot, 0.57f);
             if ((Flash ? _warningRed : _warningYellow) is { } icon)
             {
                 var size = icon.GetSize();
@@ -208,7 +228,7 @@ internal sealed class DanmakuVantomLanceZone
     {
         var outward = ray.Root - center;
         var distance = outward.Length();
-        var length = (distance - Radius - RimGap) * reach;
+        var length = (distance - TipClearance) * reach;
         if (length < 3f)
             return;
 

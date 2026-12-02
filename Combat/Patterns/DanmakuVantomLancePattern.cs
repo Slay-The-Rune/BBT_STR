@@ -35,6 +35,8 @@ internal static class DanmakuVantomLancePattern
     private const float FirstZoneDelaySeconds = 0.7f;
     private const float ZoneAfterCutSeconds = 1.2f;
     private const float ZoneGapSeconds = 0.5f;
+    private const int PreCutWaveCount = 2;
+    private const int PostCutWaveCount = 3;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, dualLances: false);
@@ -55,6 +57,8 @@ internal static class DanmakuVantomLancePattern
         var split = arena.SplitSouls;
         Rect2[] bounds = split == null ? [arena.BulletCoordinateBounds] : [split.LeftBounds, split.RightBounds];
         var random = DanmakuPatternRandom.Create("vantom.lance.safe_zones");
+        var beforeCutChase = PickChase(0, PreCutWaveCount);
+        var afterCutChase = PickChase(PreCutWaveCount, PostCutWaveCount);
         var angles = bounds.Select(_ => random.NextSingle() * Mathf.Tau).ToArray();
         var waves = new DanmakuVantomLanceZone[bounds.Length];
         var smash = new DanmakuSmashCutHost(arena);
@@ -63,9 +67,7 @@ internal static class DanmakuVantomLancePattern
         try
         {
             if (!await WaitTicking(FirstZoneDelaySeconds, field, enemy, smash)
-                || !await RunWave(0)
-                || !await WaitTicking(ZoneGapSeconds, field, enemy, smash)
-                || !await RunWave(1))
+                || !await RunWaves(0, PreCutWaveCount, beforeCutChase))
                 return;
 
             _ = CreatureCmd.TriggerAnim(enemy.Creature, "ATTACK_DOUBLE", 0.4f);
@@ -75,9 +77,7 @@ internal static class DanmakuVantomLancePattern
             smash.Cut();
             PlayCutImpact();
             if (!await WaitTicking(ZoneAfterCutSeconds, field, enemy, smash)
-                || !await RunWave(2)
-                || !await WaitTicking(ZoneGapSeconds, field, enemy, smash)
-                || !await RunWave(3, moving: true))
+                || !await RunWaves(PreCutWaveCount, PostCutWaveCount, afterCutChase))
                 return;
 
             smash.FadeOut();
@@ -92,7 +92,23 @@ internal static class DanmakuVantomLancePattern
                 field.EndSimulation();
         }
 
-        async Task<bool> RunWave(int wave, bool moving = false)
+        (int Wave, int Side) PickChase(int first, int count) => split == null
+            ? (-1, -1)
+            : (first + random.Next(count), random.Next(bounds.Length));
+
+        async Task<bool> RunWaves(int first, int count, (int Wave, int Side) chase)
+        {
+            for (var wave = first; wave < first + count; wave++)
+            {
+                if (wave > first && !await WaitTicking(ZoneGapSeconds, field, enemy, smash))
+                    return false;
+                if (!await RunWave(wave, wave == chase.Wave ? chase.Side : -1))
+                    return false;
+            }
+            return true;
+        }
+
+        async Task<bool> RunWave(int wave, int chaseSide)
         {
             try
             {
@@ -101,7 +117,17 @@ internal static class DanmakuVantomLancePattern
                     if (wave > 0)
                         angles[i] += Mathf.Lerp(Mathf.Pi * 0.5f, Mathf.Pi * 1.5f, random.NextSingle());
 
-                    var zone = new DanmakuVantomLanceZone(bounds[i], angles[i], random, moving);
+                    var motion = wave > PreCutWaveCount
+                        ? DanmakuVantomLanceZone.Motion.Drifting : DanmakuVantomLanceZone.Motion.Fixed;
+                    DanmakuSoul? target = null;
+                    if (i == chaseSide)
+                    {
+                        motion = DanmakuVantomLanceZone.Motion.Tracking;
+                        // 每个玩家端瞄自己的对应半魂，伤害仍统一覆盖整个被选中的框。
+                        var soul = arena.LocalSoul ?? arena.Souls.FirstOrDefault(s => s.ParticipatesInDanmaku);
+                        target = i == 0 ? soul : soul?.RightHalf;
+                    }
+                    var zone = new DanmakuVantomLanceZone(bounds[i], angles[i], random, motion, target);
                     waves[i] = zone;
                     field.SpawnAt(zone.CreateBullet(damage), enemy, "vantom.lance.safe_zones", (uint)(wave * bounds.Length + i));
                 }
