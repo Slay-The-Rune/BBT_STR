@@ -120,7 +120,6 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty1Async));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 2, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty2Async));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 3, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty3Async));
-        Register(DanmakuCeremonialBeastPlowPattern.PatternId, 4, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty4Async));
         Register(DanmakuCeremonialBeastCryPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty0Async));
         Register(DanmakuCeremonialBeastCryPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastCryPattern.RunDifficulty1Async));
         Register(DanmakuCeremonialBeastStompPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastStompPattern.RunDifficulty0Async));
