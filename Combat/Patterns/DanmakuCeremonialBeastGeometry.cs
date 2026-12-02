@@ -1,4 +1,5 @@
 using Godot;
+using NumericsVector2 = System.Numerics.Vector2;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -33,8 +34,9 @@ internal static class DanmakuCeremonialBeastGeometry
         var src = DanmakuCeremonialBeastHitShape.SourceTriangles;
         var pieceSource = DanmakuCeremonialBeastHitShape.PieceSource;
         var bary = DanmakuCeremonialBeastHitShape.PieceBary;
-        var min = new Vector2(float.MaxValue, float.MaxValue);
-        var max = new Vector2(float.MinValue, float.MinValue);
+        // 用 SIMD 同时累积两个坐标轴的最小值和最大值。
+        var min = new NumericsVector2(float.MaxValue);
+        var max = new NumericsVector2(float.MinValue);
         for (var v = 0; v < vertices.Length; v++)
         {
             var t = pieceSource[v] * 3;
@@ -43,11 +45,12 @@ internal static class DanmakuCeremonialBeastGeometry
             var b2 = bary[v * 2 + 1];
             var p = a + b1 * (sourceVertices[src[t + 1]] - a) + b2 * (sourceVertices[src[t + 2]] - a);
             vertices[v] = p;
-            min = new Vector2(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y));
-            max = new Vector2(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y));
+            var point = new NumericsVector2(p.X, p.Y);
+            min = NumericsVector2.Min(min, point);
+            max = NumericsVector2.Max(max, point);
         }
 
-        return new Rect2(min, max - min);
+        return new Rect2(min.X, min.Y, max.X - min.X, max.Y - min.Y);
     }
 
     internal static bool Overlaps(ReadOnlySpan<Vector2> vertices, Rect2 rect, out int tested)
