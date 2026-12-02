@@ -8,10 +8,9 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
 {
     private const float BattleGap = 160f;
 
-    private const float OpenSeconds = 0.45f;
     private const float WrapSeconds = 0.22f;
     private const float FlySeconds = 0.26f;
-    private const float PackedBorder = 4f;
+    internal const float PackedBorder = 4f;
     private const float PackedPadding = 6f;
     private const float HoverX = 29f;
     private const float HoverClearance = 36f;
@@ -26,6 +25,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     private readonly List<ParkedHalf> _parked = [];
     private readonly Callable _followHover;
     private SceneTree? _hoverTree;
+    private bool _firstCutPacked;
     private bool _disposed;
 
     internal Creature Boss { get; }
@@ -100,33 +100,52 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         _pairs.Add((left, right));
     }
 
-    internal async Task OpenFromCutAsync(Rect2 packedBox)
+    internal float BeginFirstCutDrop(Vector2 seam, Vector2 landingOffset)
     {
-        var halfSize = new Vector2(packedBox.Size.X * 0.5f, packedBox.Size.Y);
-        var leftStart = new Rect2(packedBox.Position, halfSize);
-        var rightStart = new Rect2(packedBox.Position + Vector2.Right * halfSize.X, halfSize);
-        await AnimateAsync(OpenSeconds, t =>
+        _firstCutPacked = true;
+        _fieldFrames.Hide();
+        _hoverLayer.Show();
+        var toHover = _hoverLayer.GetGlobalTransform().AffineInverse() * _arena.Interior.GetGlobalTransform();
+        foreach (var (left, right) in _pairs)
         {
-            var border = DanmakuArena.FrameBorderWidth;
-            _leftFrame.SetRect(LerpRect(leftStart, LeftBounds.Grow(border), t), border);
-            _rightFrame.SetRect(LerpRect(rightStart, RightBounds.Grow(border), t), border);
-            _leftFrame.InnerEdge.Modulate = _rightFrame.InnerEdge.Modulate = Colors.White with { A = t };
-            foreach (var (left, right) in _pairs)
-            {
-                PlaceOpeningHalf(left, leftStart.End.X, packedBox.GetCenter().Y, LeftBounds, t, isLeft: true);
-                PlaceOpeningHalf(right, rightStart.Position.X, packedBox.GetCenter().Y, RightBounds, t, isLeft: false);
-            }
-        });
+            PackCutHalf(left, LeftBounds, isLeft: true);
+            PackCutHalf(right, RightBounds, isLeft: false);
+        }
+        return _parked.Select(half => half.StartRect.Size.Y).DefaultIfEmpty(0f).Max();
+
+        void PackCutHalf(DanmakuSoul soul, Rect2 bounds, bool isLeft)
+        {
+            if (!IsAttached(soul.Node) || !soul.ParticipatesInDanmaku)
+                return;
+
+            var visual = soul.GetVisibleHeartBoundsInNode();
+            var entry = bounds.GetCenter() - visual.GetCenter();
+            var x = isLeft ? seam.X - visual.End.X - PackedPadding : seam.X - visual.Position.X + PackedPadding;
+            var start = PackedAt(soul, toHover * new Vector2(x, seam.Y - visual.GetCenter().Y));
+            var landing = new Rect2(start.Position + OutwardOffset(landingOffset, isLeft), start.Size);
+            soul.ReparentTo(_hoverLayer);
+            var frame = new DanmakuSplitSoulFrame(_hoverLayer, isLeft);
+            frame.Node.Visible = soul.Node.Visible;
+            _parked.Add(new ParkedHalf(soul, frame, entry, start, landing, isLeft));
+        }
     }
 
-    private static void PlaceOpeningHalf(DanmakuSoul soul, float seamX, float y, Rect2 bounds, float t, bool isLeft)
+    internal void DrawFirstCutDrop(Vector2 offset, float edgeProgress)
     {
-        var visual = soul.GetVisibleHeartBoundsInNode();
-        var x = isLeft ? seamX - visual.End.X : seamX - visual.Position.X;
-        var start = new Vector2(x, y - visual.GetCenter().Y);
-        var end = bounds.GetCenter() - visual.GetCenter();
-        soul.Node.Position = start.Lerp(end, t);
+        if (_disposed || DeathPlayback != null)
+            return;
+
+        foreach (var half in _parked)
+        {
+            var rect = half.StartRect;
+            rect.Position += OutwardOffset(offset, half.IsLeft);
+            PositionPackedHalf(half, rect, 0f);
+            half.Frame.GrowInnerEdge(edgeProgress);
+        }
     }
+
+    private static Vector2 OutwardOffset(Vector2 offset, bool isLeft) =>
+        new(isLeft ? -offset.X : offset.X, offset.Y);
 
     internal async Task ParkAsync()
     {
@@ -134,19 +153,30 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             return;
 
         var border = DanmakuArena.FrameBorderWidth;
-        foreach (var (left, right) in _pairs)
+        if (!_firstCutPacked)
         {
-            ParkHalf(left, LeftBounds.Grow(border), isLeft: true);
-            ParkHalf(right, RightBounds.Grow(border), isLeft: false);
+            foreach (var (left, right) in _pairs)
+            {
+                ParkHalf(left, LeftBounds.Grow(border), isLeft: true);
+                ParkHalf(right, RightBounds.Grow(border), isLeft: false);
+            }
+        }
+        else
+        {
+            foreach (var half in _parked)
+            {
+                half.Soul.ClearHitFlashVisual();
+                half.Frame.GrowInnerEdge(1f);
+            }
         }
 
         _fieldFrames.Hide();
         _arena.Node.Hide();
         _hoverLayer.Show();
-        if (!await AnimateAsync(WrapSeconds, t =>
+        if (!_firstCutPacked && !await AnimateAsync(WrapSeconds, t =>
             {
                 foreach (var half in _parked)
-                    half.Frame.SetRect(LerpRect(half.FullRect, half.PackedRect, t), Mathf.Lerp(border, PackedBorder, t));
+                    half.Frame.SetRect(LerpRect(half.StartRect, half.PackedRect, t), Mathf.Lerp(border, PackedBorder, t));
             }))
             return;
 
@@ -257,6 +287,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             Free(half.Frame.Node);
         }
         _parked.Clear();
+        _firstCutPacked = false;
         _hoverLayer.Hide();
         ApplyMovementBounds();
         _fieldFrames.Show();
@@ -480,7 +511,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
 
     private sealed record ParkedHalf(
         DanmakuSoul Soul, DanmakuSplitSoulFrame Frame, Vector2 FieldPosition,
-        Rect2 FullRect, Rect2 PackedRect, bool IsLeft)
+        Rect2 StartRect, Rect2 PackedRect, bool IsLeft)
     {
         private Vector2 _hoverFrom;
         private Vector2 _hoverTo;

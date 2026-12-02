@@ -10,10 +10,11 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>首次肢解：紧框、必中长刀、固定伤口，切开后进入战斗级双半魂。</summary>
 internal static class DanmakuVantomFirstDismemberPattern
 {
-    private const float PackedPadding = 6f;
     private const float WrapSeconds = 0.28f;
     private const float WarnSeconds = 0.72f;
-    private const float ControlSeconds = 0.9f;
+    private const float DropSeconds = 0.52f;
+    private const float EdgeStartSeconds = 0.17f;
+    private const float EdgeEndSeconds = 0.48f;
 
     internal static async Task RunAsync(Vantom boss)
     {
@@ -35,28 +36,33 @@ internal static class DanmakuVantomFirstDismemberPattern
 
         var center = arena.BulletCoordinateBounds.GetCenter();
         var fullSize = Vector2.One * DanmakuArena.ArenaSize;
-        var fullBox = CenteredBox(center, fullSize);
-        var packedBox = CenteredBox(center, DanmakuSoul.HitboxSize + Vector2.One * (PackedPadding * 2f));
+        var packedBorder = DanmakuSplitSoulSession.PackedBorder;
+        var heartSize = Vector2.Zero;
         foreach (var soul in arena.Souls)
         {
             soul.ClearSpriteRotation();
             soul.ResetArenaScale();
             var heart = soul.GetVisibleHeartBoundsInNode();
             soul.Node.Position = center - heart.GetCenter();
-            var heartBounds = CenteredBox(center, heart.Size);
-            soul.ConfigurePlayableBounds(heartBounds);
-            packedBox = packedBox.Merge(heartBounds.Grow(PackedPadding));
+            soul.ConfigurePlayableBounds(CenteredBox(center, heart.Size));
+            heartSize = heartSize.Max(heart.Size);
         }
+        if (heartSize == Vector2.Zero)
+            heartSize = DanmakuSoul.HitboxSize;
+        var packedSize = heartSize + Vector2.One * (packedBorder * 2f);
 
         var box = new DanmakuSplitSoulFrame(arena.Interior, isLeft: true);
         box.Node.ZIndex = -1;
         using var slash = new DanmakuVantomBoxSplitHost(arena, center.X, -90f, 1f);
+        arena.SoulInputLocked = true;
         try
         {
-            box.SetRect(fullBox, DanmakuArena.FrameBorderWidth);
             if (!await WaitAsync(arena, boss, WrapSeconds, t =>
-                box.SetRect(CenteredBox(center, fullSize.Lerp(packedBox.Size, t)),
-                    DanmakuArena.FrameBorderWidth)))
+                {
+                    var wrap = Mathf.SmoothStep(0f, 1f, t);
+                    box.SetRect(CenteredBox(center, fullSize.Lerp(packedSize, wrap)),
+                        Mathf.Lerp(DanmakuArena.FrameBorderWidth, packedBorder, wrap));
+                }))
                 return;
 
             slash.BeginWarning();
@@ -64,33 +70,26 @@ internal static class DanmakuVantomFirstDismemberPattern
                 return;
 
             DanmakuVantomDismemberPattern.PlaySlashPresentation(
-                boss, settleChargedIdle: true, setClimaxMusic: true, slash.Slash);
+                boss, settleChargedIdle: true, setClimaxMusic: true, () => slash.SlashPackedBox(packedSize.Y));
             DanmakuCombatSounds.PlayKnightBoxBreak();
             box.Node.Hide();
             var split = new DanmakuSplitSoulSession(arena, boss.Creature);
-            var open = split.OpenFromCutAsync(packedBox);
-            var hit = ApplyFirstCutAsync(boss);
-            // 刀落地的短暂特效继续播放，伤口与分离动画同时结算。
-            await WaitAsync(arena, boss, 0.2f, tick: slash.Tick);
-            await Task.WhenAll(open, hit);
-            if (split.DeathPlayback is { } playback)
+            var halfHeight = split.BeginFirstCutDrop(center, DropOffset(1f));
+            var drop = WaitAsync(arena, boss, DropSeconds, t =>
             {
-                await playback;
-                return;
-            }
-
-            if (DanmakuArenaHost.Arena == arena && boss.Creature.IsAlive && !DanmakuDeathPresentationGate.IsBlocking)
-            {
-                if (!DanmakuArenaHost.IsOverlayBlocking())
-                    arena.SetSoulsInputEnabled(true);
-                await WaitAsync(arena, boss, ControlSeconds);
-            }
-
+                var elapsed = t * DropSeconds;
+                var offset = DropOffset(t);
+                split.DrawFirstCutDrop(offset, Mathf.SmoothStep(EdgeStartSeconds, EdgeEndSeconds, elapsed));
+                slash.DrawPackedCutFlames(offset, halfHeight, 1f - Mathf.SmoothStep(0.27f, DropSeconds, elapsed));
+            }, slash.Tick);
+            var hit = ApplyFirstCutAsync(boss, drop);
+            await Task.WhenAll(drop, hit);
             if (split.DeathPlayback is { } death)
                 await death;
         }
         finally
         {
+            arena.SoulInputLocked = false;
             if (GodotObject.IsInstanceValid(box.Node))
                 box.Node.QueueFree();
             if (DanmakuArenaHost.Arena == arena && arena.SplitSouls == null)
@@ -102,7 +101,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         }
     }
 
-    private static async Task ApplyFirstCutAsync(Vantom boss)
+    private static async Task ApplyFirstCutAsync(Vantom boss, Task? drop = null)
     {
         VantomDanmakuMoves.MarkDismembered(boss);
         var players = boss.CombatState?.Players
@@ -124,12 +123,18 @@ internal static class DanmakuVantomFirstDismemberPattern
             DanmakuDeathSource.EndDanmakuDamage(damageGeneration);
         }
 
+        // 伤口卡预览占据画面中央，等小框补完边再弹出。
+        if (drop != null)
+            await drop;
         await CardPileCmd.AddToCombatAndPreview<Wound>(
             players, PileType.Discard, VantomDanmakuMoves.FirstDismemberWounds, null);
     }
 
     private static Rect2 CenteredBox(Vector2 center, Vector2 size) =>
         new(center - size * 0.5f, size);
+
+    // Godot 的 Y 轴向下，二次项让小框越落越快。
+    private static Vector2 DropOffset(float t) => new(62f * t, 20f * t + 102f * t * t);
 
     private static async Task<bool> WaitAsync(
         DanmakuArena arena, Vantom boss, float seconds, Action<float>? progress = null, Action<float>? tick = null)
@@ -138,7 +143,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         while (DanmakuArenaHost.Arena == arena && boss.Creature.IsAlive && !DanmakuDeathPresentationGate.IsBlocking)
         {
             var t = Mathf.Min(1f, elapsed / seconds);
-            progress?.Invoke(t * t * (3f - 2f * t));
+            progress?.Invoke(t);
             if (t >= 1f)
                 return true;
 

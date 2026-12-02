@@ -65,6 +65,8 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
 
     private Control? _rightHalf;
 
+    private Control? _packedCutFlames;
+
     private TextureRect? _flameLeft;
 
     private TextureRect? _flameRight;
@@ -123,11 +125,32 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         ApplyWarningVisual(0f);
     }
 
-    internal void Slash()
+    internal void Slash() => Slash(48f);
+
+    internal void SlashPackedBox(float height)
+    {
+        Slash(height * 0.5f);
+        _packedCutFlames = new Control
+        {
+            Name = "PackedCutFlames",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _arena.Node.AddChildSafely(_packedCutFlames);
+        BuildFlames(_packedCutFlames);
+    }
+
+    internal void DrawPackedCutFlames(Vector2 offset, float height, float alpha)
+    {
+        var center = WarningCenterInArena() + Vector2.Down * offset.Y;
+        var scale = new Vector2(height / 75f, 1f);
+        LayoutFlames(center.X - offset.X, center.X + offset.X, center.Y, scale, alpha);
+    }
+
+    private void Slash(float debrisOffset)
     {
         HideWarning();
         SpawnQuickslash();
-        SpawnDebris();
+        SpawnDebris(debrisOffset);
         _slashElapsed = 0f;
     }
 
@@ -412,7 +435,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         _slashUpper = null;
     }
 
-    private void SpawnDebris()
+    private void SpawnDebris(float originOffset)
     {
         var mark = DanmakuBoxSplitterAssets.SlashMark;
         if (mark == null)
@@ -426,7 +449,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             var speed = (float)GD.RandRange(180.0, 380.0);
             var spread = (20f - speed / 30f) * ((i % 2 == 0) ? 1f : -1f) * (float)GD.RandRange(0.4, 1.0);
             var travel = angle + spread + ((i % 2 == 0) ? 180f : 0f);
-            var offset = dir * 48f * ((i % 2 == 0) ? 1f : -1f);
+            var offset = dir * originOffset * ((i % 2 == 0) ? 1f : -1f);
             var size = mark.GetSize();
             var node = new TextureRect
             {
@@ -526,14 +549,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         _halvesRoot.AddChildSafely(_leftHalf);
         _halvesRoot.AddChildSafely(_rightHalf);
 
-        _flameLeft = CreateFlame("FlameLeft", true);
-        _flameRight = CreateFlame("FlameRight", false);
-        _edgeLeft = CreateEdge("EdgeLeft");
-        _edgeRight = CreateEdge("EdgeRight");
-        _halvesRoot.AddChildSafely(_flameLeft);
-        _halvesRoot.AddChildSafely(_flameRight);
-        _halvesRoot.AddChildSafely(_edgeLeft);
-        _halvesRoot.AddChildSafely(_edgeRight);
+        BuildFlames(_halvesRoot);
 
         var pixel = DanmakuBoxSplitterAssets.WhitePixel;
         if (pixel != null)
@@ -553,6 +569,18 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         }
 
         LayoutHalves();
+    }
+
+    private void BuildFlames(Control parent)
+    {
+        _flameLeft = CreateFlame("FlameLeft", true);
+        _flameRight = CreateFlame("FlameRight", false);
+        _edgeLeft = CreateEdge("EdgeLeft");
+        _edgeRight = CreateEdge("EdgeRight");
+        parent.AddChildSafely(_flameLeft);
+        parent.AddChildSafely(_flameRight);
+        parent.AddChildSafely(_edgeLeft);
+        parent.AddChildSafely(_edgeRight);
     }
 
     private static Control CreateCHalf(string name, Vector2 size, bool openRight)
@@ -607,7 +635,6 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             Size = size,
             PivotOffset = FlameBigPivot(size),
             RotationDegrees = left ? 90f : -90f,
-            Scale = FlameScale(),
             Modulate = new Color(0.55f, 0.55f, 0.55f, 1f),
             ZIndex = 3,
         };
@@ -629,19 +656,11 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
             Size = size,
             PivotOffset = size * 0.5f,
             RotationDegrees = 90f,
-            Scale = FlameScale(),
             Modulate = new Color(0.55f, 0.55f, 0.55f, 1f),
             ZIndex = 3,
         };
         DanmakuBoxSplitterAssets.ApplyNearest(node);
         return node;
-    }
-
-    private Vector2 FlameScale()
-    {
-        var raw = 75f;
-        var length = _arena.Interior.Size.Y / raw;
-        return new Vector2(Mathf.Max(2f, length), 2f);
     }
 
     private void LayoutHalves()
@@ -659,43 +678,34 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         _rightHalf.Size = new Vector2(Mathf.Max(1f, outer.X - seamInArena), outer.Y);
         ResizeCHalf(_rightHalf, openRight: false);
 
-        var showFlames = _distance > 0.5f;
-        var cy = outer.Y * 0.5f;
-        var leftInnerX = seamInArena - _distance;
-        var rightInnerX = seamInArena + _distance;
-        if (_flameLeft != null)
-        {
-            _flameLeft.Visible = showFlames;
-            _flameLeft.Scale = FlameScale();
-            PlaceCentered(_flameLeft, new Vector2(leftInnerX - 1f, cy));
-        }
-
-        if (_flameRight != null)
-        {
-            _flameRight.Visible = showFlames;
-            _flameRight.Scale = FlameScale();
-            PlaceCentered(_flameRight, new Vector2(rightInnerX + 1f, cy));
-        }
-
-        if (_edgeLeft != null)
-        {
-            _edgeLeft.Visible = showFlames;
-            _edgeLeft.Scale = FlameScale();
-            PlaceCentered(_edgeLeft, new Vector2(leftInnerX, cy));
-        }
-
-        if (_edgeRight != null)
-        {
-            _edgeRight.Visible = showFlames;
-            _edgeRight.Scale = FlameScale();
-            PlaceCentered(_edgeRight, new Vector2(rightInnerX, cy));
-        }
+        var flameScale = new Vector2(Mathf.Max(2f, interior.Size.Y / 75f), 2f);
+        LayoutFlames(seamInArena - _distance, seamInArena + _distance, outer.Y * 0.5f,
+            flameScale, _distance > 0.5f ? 1f : 0f);
 
         if (_zeroSeam != null && GodotObject.IsInstanceValid(_zeroSeam))
         {
             _zeroSeam.Visible = _distance < 0.5f;
             _zeroSeam.Position = new Vector2(seamInArena - 1f, 0f);
             _zeroSeam.Size = new Vector2(2f, outer.Y);
+        }
+    }
+
+    private void LayoutFlames(float leftX, float rightX, float y, Vector2 scale, float alpha)
+    {
+        PlaceFlame(_flameLeft, leftX - 1f);
+        PlaceFlame(_flameRight, rightX + 1f);
+        PlaceFlame(_edgeLeft, leftX);
+        PlaceFlame(_edgeRight, rightX);
+
+        void PlaceFlame(TextureRect? flame, float x)
+        {
+            if (flame == null)
+                return;
+
+            flame.Visible = alpha > 0f;
+            flame.Modulate = flame.Modulate with { A = alpha };
+            flame.Scale = scale;
+            PlaceCentered(flame, new Vector2(x, y));
         }
     }
 
@@ -811,8 +821,11 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
     {
         if (_halvesRoot != null && GodotObject.IsInstanceValid(_halvesRoot))
             _halvesRoot.QueueFree();
+        if (_packedCutFlames != null && GodotObject.IsInstanceValid(_packedCutFlames))
+            _packedCutFlames.QueueFree();
 
         _halvesRoot = null;
+        _packedCutFlames = null;
         _leftHalf = null;
         _rightHalf = null;
         _flameLeft = null;
