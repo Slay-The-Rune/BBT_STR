@@ -499,7 +499,7 @@ internal sealed class DanmakuBulletField
             if (data.TypeId == DanmakuCeremonialBeastDeathStarBullet.TypeId)
             {
                 DanmakuSoul? deathStarSoul = null;
-                if (_soul != null && TryPrepareSoulForTick())
+                if (data.DeathStarRuntime?.HeartPath == null && _soul != null && TryPrepareSoulForTick())
                     deathStarSoul = _soul;
                 DanmakuCeremonialBeastDeathStarBullet.TickMotion(data, deltaF, deathStarSoul);
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);

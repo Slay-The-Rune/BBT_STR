@@ -42,8 +42,8 @@ internal static class CeremonialBeastDanmakuMoves
 
     private static readonly ConditionalWeakTable<Creature, Schedule> Schedules = new();
 
-    /// <summary>id=61 依次 0、1、2、3、4，之后 2、3、4 循环。</summary>
-    internal static int PlowDifficultyAt(int run) => run < 5 ? Math.Max(0, run) : 2 + (run - 5) % 3;
+    /// <summary>id=61 依次 0、1、2、3，之后 2、3 循环。</summary>
+    internal static int PlowDifficultyAt(int run) => run < 2 ? Math.Max(0, run) : 2 + run % 2;
 
     /// <summary>
     /// 二阶段一轮是 (62, 63, 64)，<paramref name="slot"/> 依次 0、1、2。

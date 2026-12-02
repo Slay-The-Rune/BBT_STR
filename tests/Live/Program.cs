@@ -29,7 +29,7 @@ public static class LiveCombatProbe
         bool CheckReplicas = false, bool DeathVote = false);
 
     private static readonly Encounter Cubex = new("Cubex", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 4);
-    private static readonly Encounter Beast = new("Beast", "CEREMONIAL_BEAST_BOSS", "CeremonialBeast", 3);
+    private static readonly Encounter Beast = new("Beast", "CEREMONIAL_BEAST_BOSS", "CeremonialBeast", 7);
     private static readonly Encounter[] CombatSuite =
     [
         Cubex,
