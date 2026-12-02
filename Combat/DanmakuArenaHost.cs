@@ -66,7 +66,7 @@ internal static class DanmakuArenaHost
 
     internal static void ResetSouls() => Arena?.ResetSouls();
 
-    private static void Show(bool prepareFrameAppear, bool reveal)
+    private static void Show(bool prepareFrameAppear, bool reveal, float splitFrameWidth)
     {
         if (!TryEnsureAttached())
             return;
@@ -75,7 +75,7 @@ internal static class DanmakuArenaHost
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
 
-        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default);
+        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default, splitFrameWidth);
         _arena!.SyncLayoutToViewport();
         SyncArenaLayerForOrangeBox();
 
@@ -109,7 +109,9 @@ internal static class DanmakuArenaHost
         var split = Arena?.SplitSouls;
         var hasSplit = split != null;
         var fillRoom = !hasSplit && WantsCelesteRoomBeforeReveal();
-        Show(prepareFrameAppear: !hasSplit, reveal: !fillRoom);
+        var wideInk = hasSplit && DanmakuVantomInkArena.UsesStaggeredSplitFrames(DanmakuPhase.WorkOpenConfig);
+        var splitFrameWidth = wideInk ? DanmakuVantomInkArena.SplitFrameWidthPx : DanmakuSplitSoulSession.DefaultFrameWidth;
+        Show(prepareFrameAppear: !hasSplit, reveal: !fillRoom, splitFrameWidth);
         if (Arena is not { } arena)
             return;
 
@@ -118,9 +120,8 @@ internal static class DanmakuArenaHost
         {
             if (split != null)
             {
-                var leftShift = DanmakuVantomInkArena.UsesStaggeredSplitFrames(DanmakuPhase.WorkOpenConfig)
-                    ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
-                await split.EnterAsync(leftShift);
+                var leftShift = wideInk ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
+                await split.EnterAsync(splitFrameWidth, leftShift);
             }
             else
             {
@@ -247,14 +248,14 @@ internal static class DanmakuArenaHost
     }
 
     /// <summary>只读取所属阶段已选定的配置，不再消费进程级尺寸或魂模式请求。</summary>
-    private static void ApplyOpenConfig(DanmakuArenaOpenConfig config)
+    private static void ApplyOpenConfig(DanmakuArenaOpenConfig config, float splitFrameWidth)
     {
         if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
             return;
 
         if (_arena.SplitSouls != null)
         {
-            config = DanmakuArenaOpenConfig.Custom(DanmakuSplitSoulSession.OuterSize)
+            config = DanmakuArenaOpenConfig.Custom(DanmakuSplitSoulSession.ComputeOuterSize(splitFrameWidth))
                 with { SoulColor = DanmakuSoulColor.Red };
             DanmakuArenaOpenSetup.Activate(config);
         }

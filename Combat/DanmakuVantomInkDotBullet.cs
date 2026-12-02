@@ -64,6 +64,7 @@ internal static class DanmakuVantomInkDotBullet
     private static readonly Color RimTint = new(0.82f, 0.74f, 1.05f, 0.55f);
 
     private static readonly Color SpriteLift = new(1.62f, 1.52f, 1.78f, 1f);
+    private static readonly Color ColumnTint = new("533450");
 
     internal const float HoverBobPx = 2.2f;
 
@@ -74,10 +75,12 @@ internal static class DanmakuVantomInkDotBullet
     internal static DanmakuBullet Create(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul) =>
         Create(center, slot, damage, lockedSoul, orbit: null);
 
-    internal static DanmakuBullet CreateColumnDot(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul)
+    internal static DanmakuBullet CreateColumnDot(Vector2 center, float segmentHeight, int slot, int damage, DanmakuSoul? lockedSoul)
     {
         var bullet = Create(center, slot, damage, lockedSoul);
         bullet.Indestructible = true;
+        // 五颗墨点按高度平分同一条墨墙，保留原来的横向命中宽度。
+        bullet.HitboxSize = new Vector2(bullet.HitboxSize.X, segmentHeight);
         return bullet;
     }
 
@@ -202,6 +205,19 @@ internal static class DanmakuVantomInkDotBullet
             PivotOffset = data.VisualSize * 0.5f,
             Position = data.Position,
         };
+
+        if (data.Indestructible)
+        {
+            node.AddChild(new ColorRect
+            {
+                Name = "ColumnWall",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Color = ColumnTint,
+                Position = (data.VisualSize - data.HitboxSize) * 0.5f,
+                Size = data.HitboxSize,
+                PivotOffset = data.HitboxSize * 0.5f,
+            });
+        }
 
         var additive = LoadAdditiveMaterial();
         var haloSize = data.VisualSize * 2.05f;
@@ -416,6 +432,8 @@ internal static class DanmakuVantomInkDotBullet
         node.PivotOffset = data.VisualSize * 0.5f;
         node.Rotation = data.RotationRadians;
         node.Position = data.Position;
+        if (data.Indestructible && node.GetNodeOrNull<ColorRect>("ColumnWall") is { } wall)
+            wall.Rotation = -node.Rotation;
     }
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)

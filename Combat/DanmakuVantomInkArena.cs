@@ -19,6 +19,7 @@ internal static class DanmakuVantomInkArena
 
     internal const float CircleRadiusPx = CircleDiameterPx * 0.5f;
     internal const float SplitLeftShiftPx = 96f;
+    internal const float SplitFrameWidthPx = 420f;
 
     /// <summary>撞墙回落后的巡航速度；低于灵魂 300。</summary>
     internal const float CircleSpeedPxPerSec = 140f;
