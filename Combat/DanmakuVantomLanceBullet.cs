@@ -56,7 +56,7 @@ internal static class DanmakuVantomLanceBullet
         bounds.Size.Y + TipOvershootPx + OffscreenPadPx + ExtraRootPx;
 
     internal static DanmakuBullet Create(
-        Rect2 bounds, float lockedX, bool fromTop, int damage, Transform2D? placement = null)
+        Rect2 bounds, float lockedX, bool fromTop, int damage, Transform2D placement, bool showWarning)
     {
         var height = ComputeSpearHeight(bounds);
         var visualSize = new Vector2(VisualWidthPx, height);
@@ -89,7 +89,8 @@ internal static class DanmakuVantomLanceBullet
                 StartY = startY,
                 StabbedY = stabbedY,
                 Playable = bounds,
-                Placement = placement ?? Transform2D.Identity,
+                Placement = placement,
+                ShowWarning = showWarning,
             },
         };
     }
@@ -106,12 +107,15 @@ internal static class DanmakuVantomLanceBullet
             ClipContents = false,
         };
 
-        node.AddChild(new ColorRect
+        if (data.VantomLanceRuntime is { ShowWarning: true })
         {
-            Name = "Warning",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = WarningTint,
-        });
+            node.AddChild(new ColorRect
+            {
+                Name = "Warning",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Color = WarningTint,
+            });
+        }
 
         node.AddChild(new ColorRect
         {
@@ -777,6 +781,8 @@ internal static class DanmakuVantomLanceBullet
 internal sealed class DanmakuVantomLanceRuntime
 {
     internal bool FromTop { get; init; }
+
+    internal bool ShowWarning { get; init; }
 
     internal float LockedX { get; init; }
 

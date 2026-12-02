@@ -7,8 +7,9 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=59</c> 墨水长枪：横切后刺 3 次。
-/// <c>d=1</c> 圆形安全区；<c>d=2</c> 从左到右轮询对向双触手。
+/// <c>id=59</c> 墨水长枪。
+/// <c>d=0</c> 横切后刺三次，单枪带追踪墨点，仅首刺画警示线。
+/// <c>d=1</c> 圆形安全区。<c>d=2</c> 从左到右轮询对向双触手。
 /// </summary>
 internal static class DanmakuVantomLancePattern
 {
@@ -28,6 +29,7 @@ internal static class DanmakuVantomLancePattern
 
     private const int DualColumnCount = 4;
 
+    private const int SoloDotsPerLance = 4;
     private const int DualDotsPerLance = 2;
 
     private const float TrailChaseSeconds = 2.6f;
@@ -178,6 +180,7 @@ internal static class DanmakuVantomLancePattern
                 new LanceLane(split.LeftBounds, arena.LocalSoul, Transform2D.Identity),
                 new LanceLane(split.RightBounds, arena.LocalSoul?.RightHalf, DanmakuSplitSoulSession.TurnAcross(split.RightBounds)),
             };
+        var dotsPerLance = dualLances ? DualDotsPerLance : SoloDotsPerLance;
         DanmakuSmashCutHost? smash = null;
         try
         {
@@ -221,10 +224,11 @@ internal static class DanmakuVantomLancePattern
                     }
                 }
 
+                var showWarning = dualLances || i == 0;
                 for (var j = 0; j < stabs.Count; j++)
                 {
                     var (lane, x, fromTop) = stabs[j];
-                    field.SpawnAt(DanmakuVantomLanceBullet.Create(lane.Bounds, x, fromTop, damagePerBullet, lane.Placement),
+                    field.SpawnAt(DanmakuVantomLanceBullet.Create(lane.Bounds, x, fromTop, damagePerBullet, lane.Placement, showWarning),
                         enemy, "vantom.lance.stab", (uint)(i * stabs.Count + j));
                 }
 
@@ -237,11 +241,8 @@ internal static class DanmakuVantomLancePattern
                     return;
 
                 PlayStabImpact();
-                if (dualLances)
-                {
-                    foreach (var (lane, x, fromTop) in stabs)
-                        SpawnTrailInk(field, enemy, lane, x, fromTop, DualDotsPerLance, damagePerBullet);
-                }
+                foreach (var (lane, x, fromTop) in stabs)
+                    SpawnTrailInk(field, enemy, lane, x, fromTop, dotsPerLance, damagePerBullet);
 
                 await WaitTicking(
                     DanmakuVantomLanceBullet.HoldSeconds + DanmakuVantomLanceBullet.RetractSeconds,
@@ -255,8 +256,7 @@ internal static class DanmakuVantomLancePattern
                     await WaitTicking(StabGapSeconds, field, enemy, smash);
             }
 
-            if (dualLances)
-                await WaitUntilTrailGone(TrailChaseSeconds, field, enemy, smash);
+            await WaitUntilTrailGone(TrailChaseSeconds, field, enemy, smash);
 
             smash.FadeOut();
             await WaitTicking(SmashFadeSeconds, field, enemy, smash);
