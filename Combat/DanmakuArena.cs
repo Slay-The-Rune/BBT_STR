@@ -944,8 +944,13 @@ internal sealed partial class DanmakuArena
         }
     }
 
+    internal bool SoulInputLocked { get; set; }
+
     internal void SetSoulsInputEnabled(bool enabled)
     {
+        if (enabled && SoulInputLocked)
+            return;
+
         foreach (var soul in _souls.Values)
         {
             soul.SetInputEnabled(enabled && soul.IsBoundToLocalPlayer() && soul.ParticipatesInDanmaku);

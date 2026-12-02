@@ -54,6 +54,12 @@ internal sealed class DanmakuSplitSoulFrame
         _right.Position = new Vector2(width - border, border);
     }
 
+    internal void GrowInnerEdge(float progress)
+    {
+        InnerEdge.Visible = progress > 0f;
+        InnerEdge.Size = new Vector2(BorderWidth, (Node.Size.Y - BorderWidth * 2f) * progress);
+    }
+
     private static ColorRect CreateRect(Color color) => new()
     {
         Color = color,
