@@ -16,6 +16,7 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
     private readonly Func<bool> _ownsArenaState = DanmakuPhase.CaptureArenaStateAccess();
 
     private readonly Rect2 _bounds;
+    private readonly float _bounceImpulse;
 
     private readonly Line2D _ring;
 
@@ -27,11 +28,12 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
 
     internal DanmakuVantomInkCircleHost(
         DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null, DanmakuSoulHalf? half = null,
-        float strokeWidth = 8f)
+        float strokeWidth = 8f, float bounceImpulse = DanmakuVantomInkArena.CircleBounceImpulsePxPerSec)
     {
         _souls = arena.Souls.Select(soul => half == DanmakuSoulHalf.Right ? soul.RightHalf : soul)
             .OfType<DanmakuSoul>().ToArray();
         _bounds = bounds;
+        _bounceImpulse = bounceImpulse;
         Radius = radius;
         Center = ClampToBounceRange(startCenter ?? bounds.GetCenter());
         _ring = new Line2D
@@ -65,8 +67,14 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
 
     internal void Tick(float delta)
     {
+        if (Advance(delta))
+            SyncPresentation();
+    }
+
+    internal bool Advance(float delta)
+    {
         if (delta <= 0f || Velocity == Vector2.Zero)
-            return;
+            return false;
 
         ApplyCruiseInertia(delta);
 
@@ -115,11 +123,15 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
         ClampMaxSpeed();
 
         Center = next;
-        ApplyToSouls();
-        RebuildRingPoints();
-
         if (bounced)
             PlayWallImpact(shakeDegrees, impactSpeed);
+        return true;
+    }
+
+    internal void SyncPresentation()
+    {
+        ApplyToSouls();
+        RebuildRingPoints();
     }
 
     public void Dispose()
@@ -143,7 +155,7 @@ internal sealed class DanmakuVantomInkCircleHost : IDisposable
 
         var tangent = Velocity - n * Velocity.Dot(n);
         var outgoingNormal = -intoWall * DanmakuVantomInkArena.CircleBounceRestitution
-            + DanmakuVantomInkArena.CircleBounceImpulsePxPerSec;
+            + _bounceImpulse;
         Velocity = tangent * DanmakuVantomInkArena.CircleWallTangentKeep + n * outgoingNormal;
     }
 

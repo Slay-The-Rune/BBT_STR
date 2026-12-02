@@ -23,11 +23,15 @@ internal static class DanmakuVantomInkBlotPattern
     private const float BounceSeconds = 7.2f;
 
     private const float SlamSpreadDegrees = 32f;
-    private const float StartingOffsetPx = 32f;
+    private const float LeftStartingOffsetPx = 58f;
+    private const float RightStartingOffsetPx = 70f;
+    private const float SplitBounceImpulsePxPerSec = 140f;
+    private const int SplitSimulationHz = 120;
+    private const float SplitStepSeconds = 1f / SplitSimulationHz;
     private const int ColumnDotCount = 5;
     private const float SplitReactSeconds = 0.63f;
     private const float FirstSweepSeconds = 0.12f;
-    private const float SweepAcrossSeconds = 0.54f;
+    private const float SweepAcrossSeconds = 0.34f;
     private const float SweepRetractSeconds = 0.36f;
     private const float SplitRingStrokePx = 4f;
     private const float SplitRingClearancePx = 2.5f;
@@ -57,7 +61,7 @@ internal static class DanmakuVantomInkBlotPattern
         var field = arena.BulletField;
         var bounds = arena.BulletCoordinateBounds;
         var split = arena.SplitSouls;
-        field.ConfigureBounds(split == null ? bounds : bounds.Merge(split.LeftBounds));
+        field.ConfigureBounds(split == null ? bounds : split.LeftBounds.Merge(split.RightBounds));
         field.BeginSimulation(enemy, arena.LocalSoul);
 
         DanmakuVantomInkCircleHost? circle = null;
@@ -123,64 +127,102 @@ internal static class DanmakuVantomInkBlotPattern
             .Max();
         var radius = visualRadius + SplitRingStrokePx * 0.5f + SplitRingClearancePx;
         using var left = new DanmakuVantomInkCircleHost(arena, split.LeftBounds, radius,
-            split.LeftBounds.GetCenter() + Vector2.Left * StartingOffsetPx, DanmakuSoulHalf.Left, SplitRingStrokePx);
+            split.LeftBounds.GetCenter() + Vector2.Left * LeftStartingOffsetPx, DanmakuSoulHalf.Left,
+            SplitRingStrokePx, SplitBounceImpulsePxPerSec);
         using var right = new DanmakuVantomInkCircleHost(arena, split.RightBounds, radius,
-            split.RightBounds.GetCenter() + Vector2.Right * StartingOffsetPx, DanmakuSoulHalf.Right, SplitRingStrokePx);
+            split.RightBounds.GetCenter() + Vector2.Right * RightStartingOffsetPx, DanmakuSoulHalf.Right,
+            SplitRingStrokePx, SplitBounceImpulsePxPerSec);
         SpawnColumn(split.LeftBounds, soul, "vantom.ink.left.column");
         SpawnColumn(split.RightBounds, soul?.RightHalf, "vantom.ink.right.column");
 
         var startedOnRight = soul?.ControlsRightHalf == true;
         var prompt = soul == null ? null : DanmakuZHoldPrompt.Create(arena.Interior, zIndex: 100, tap: true);
         var promptedSwitch = false;
+        var firstContact = right.Center + Vector2.Right * radius;
+        var secondContact = left.Center + Vector2.Right * radius;
+        var startTip = new Vector2(split.RightBounds.End.X + 110f, firstContact.Y);
+        var windupStep = Mathf.RoundToInt(SplitReactSeconds * SplitSimulationHz);
+        var rightStrikeTime = SplitReactSeconds + FirstSweepSeconds;
+        var leftStrikeTime = rightStrikeTime + SweepAcrossSeconds;
+        var rightStrikeStep = Mathf.RoundToInt(rightStrikeTime * SplitSimulationHz);
+        var leftStrikeStep = Mathf.RoundToInt(leftStrikeTime * SplitSimulationHz);
+        var retractEndStep = Mathf.RoundToInt((leftStrikeTime + SweepRetractSeconds) * SplitSimulationHz);
+        var endStep = Mathf.RoundToInt((leftStrikeTime + BounceSeconds) * SplitSimulationHz);
+        DanmakuVantomCornerWhipHost? whip = null;
         try
         {
-            if (!await WaitSecondsBounded(SplitReactSeconds, field, enemy, Tick))
-                return;
-
-            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
-            await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var firstContact = right.Center + Vector2.Right * radius;
-            var secondContact = left.Center + Vector2.Right * radius;
-            var startTip = new Vector2(split.RightBounds.End.X + 110f, firstContact.Y);
-            using (var whip = DanmakuVantomCornerWhipHost.CreateInkSweep(arena.Interior, startTip, secondContact))
+            // 与 120 Hz 推演使用同一步长，渲染帧率不改变反弹轨迹或两次拍击的相位。
+            var step = 0;
+            var pendingSteps = 0d;
+            while (step < endStep)
             {
-                if (!await SweepAsync(whip, startTip, firstContact, FirstSweepSeconds))
+                await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
 
-                PlaySlamImpact();
-                right.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f + SlamSpreadDegrees)));
-                if (!await SweepAsync(whip, firstContact, secondContact, SweepAcrossSeconds))
+                var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
 
-                PlaySlamImpact();
-                left.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f - SlamSpreadDegrees)));
-                if (!await SweepAsync(whip, secondContact, startTip, SweepRetractSeconds, retract: true))
-                    return;
+                pendingSteps += (double)delta * SplitSimulationHz;
+                var movedLeft = false;
+                var movedRight = false;
+                while (pendingSteps >= 1d && step < endStep)
+                {
+                    pendingSteps -= 1d;
+                    movedLeft |= left.Advance(SplitStepSeconds);
+                    movedRight |= right.Advance(SplitStepSeconds);
+                    step++;
+                    if (step == windupStep)
+                    {
+                        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
+                        _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0f);
+                        whip = DanmakuVantomCornerWhipHost.CreateInkSweep(arena.Interior, startTip, secondContact);
+                    }
+                    else if (step == rightStrikeStep)
+                    {
+                        PlaySlamImpact();
+                        right.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f + SlamSpreadDegrees)));
+                    }
+                    else if (step == leftStrikeStep)
+                    {
+                        PlaySlamImpact();
+                        left.ApplySlam(Vector2.FromAngle(Mathf.DegToRad(180f - SlamSpreadDegrees)));
+                    }
+                    else if (step == retractEndStep)
+                    {
+                        whip?.Dispose();
+                        whip = null;
+                    }
+                }
+
+                if (movedLeft)
+                    left.SyncPresentation();
+                if (movedRight)
+                    right.SyncPresentation();
+                if (whip != null)
+                    PoseWhip(whip, step + (float)pendingSteps);
+                TickPrompt(delta);
             }
-
-            await WaitSecondsBounded(BounceSeconds - SweepRetractSeconds, field, enemy, Tick);
         }
         finally
         {
+            whip?.Dispose();
             prompt?.Free();
         }
 
         void SpawnColumn(Rect2 bounds, DanmakuSoul? aimSoul, string site)
         {
+            var segmentHeight = bounds.Size.Y / ColumnDotCount;
             for (var i = 0; i < ColumnDotCount; i++)
             {
-                var center = new Vector2(bounds.GetCenter().X, bounds.Position.Y + (i + 0.5f) / ColumnDotCount * bounds.Size.Y);
-                field.SpawnAt(DanmakuVantomInkDotBullet.CreateColumnDot(center, i, damage, aimSoul), enemy, site, (uint)i);
+                var center = new Vector2(bounds.GetCenter().X, bounds.Position.Y + (i + 0.5f) * segmentHeight);
+                field.SpawnAt(DanmakuVantomInkDotBullet.CreateColumnDot(center, segmentHeight, i, damage, aimSoul), enemy, site, (uint)i);
             }
         }
 
-        void Tick(float delta)
+        void TickPrompt(float delta)
         {
-            left.Tick(delta);
-            right.Tick(delta);
             if (prompt == null || soul == null || !GodotObject.IsInstanceValid(soul.ActiveHalf.Node)
                 || !soul.ParticipatesInDanmaku)
                 return;
@@ -196,16 +238,23 @@ internal static class DanmakuVantomInkBlotPattern
             prompt.Tick(delta, held: false, charge01: 0f);
         }
 
-        Task<bool> SweepAsync(DanmakuVantomCornerWhipHost whip, Vector2 from, Vector2 to, float seconds, bool retract = false)
+        void PoseWhip(DanmakuVantomCornerWhipHost host, float step)
         {
-            var elapsed = 0f;
-            return WaitSecondsBounded(seconds, field, enemy, delta =>
+            if (step < rightStrikeStep)
             {
-                elapsed += delta;
-                var t = Mathf.Min(1f, elapsed / seconds);
-                whip.SetSweepTip(from.Lerp(to, t), retract ? 1f - t : 1f);
-                Tick(delta);
-            });
+                var t = (step - windupStep) / (rightStrikeStep - windupStep);
+                host.SetSweepTip(startTip.Lerp(firstContact, t));
+            }
+            else if (step < leftStrikeStep)
+            {
+                var t = (step - rightStrikeStep) / (leftStrikeStep - rightStrikeStep);
+                host.SetSweepTip(firstContact.Lerp(secondContact, t));
+            }
+            else
+            {
+                var t = (step - leftStrikeStep) / (retractEndStep - leftStrikeStep);
+                host.SetSweepTip(secondContact.Lerp(startTip, t), 1f - t);
+            }
         }
     }
 

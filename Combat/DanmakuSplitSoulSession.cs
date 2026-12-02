@@ -30,10 +30,15 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
 
     internal Creature Boss { get; }
     internal Rect2 LeftBounds { get; private set; }
-    internal Rect2 RightBounds { get; }
+    internal Rect2 RightBounds { get; private set; }
     internal Task? DeathPlayback { get; private set; }
 
-    internal static Vector2 OuterSize => new(DanmakuArena.ArenaSize * 2f + BattleGap, DanmakuArena.ArenaSize);
+    internal static float DefaultFrameWidth => DanmakuArena.ArenaSize - DanmakuArena.FrameBorderWidth * 2f;
+
+    internal static Vector2 OuterSize => ComputeOuterSize(DefaultFrameWidth);
+
+    internal static Vector2 ComputeOuterSize(float frameWidth) =>
+        new((frameWidth + DanmakuArena.FrameBorderWidth * 2f) * 2f + BattleGap, DanmakuArena.ArenaSize);
 
     // 右框复用纵切和长枪数据，旋转为横向出招。
     internal static Transform2D TurnAcross(Rect2 bounds)
@@ -46,9 +51,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     {
         _arena = arena;
         Boss = boss;
-        var size = Vector2.One * (DanmakuArena.ArenaSize - DanmakuArena.FrameBorderWidth * 2f);
-        LeftBounds = new Rect2(Vector2.Zero, size);
-        RightBounds = new Rect2(new Vector2(DanmakuArena.ArenaSize + BattleGap, 0f), size);
+        SetFieldBounds(DefaultFrameWidth, 0f);
 
         _fieldFrames = new Control { Name = "SplitSoulFrames", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = -1 };
         arena.Interior.AddChild(_fieldFrames);
@@ -193,12 +196,14 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
     }
 
-    internal async Task EnterAsync(float shiftLeftPx)
+    internal async Task EnterAsync(float frameWidth, float shiftLeftPx)
     {
         StopHoverTracking();
-        var nextLeftPosition = Vector2.Left * shiftLeftPx;
-        var leftDelta = nextLeftPosition - LeftBounds.Position;
-        LeftBounds = new Rect2(nextLeftPosition, LeftBounds.Size);
+        var previousLeftCenter = LeftBounds.GetCenter();
+        var previousRightCenter = RightBounds.GetCenter();
+        SetFieldBounds(frameWidth, shiftLeftPx);
+        var leftDelta = LeftBounds.GetCenter() - previousLeftCenter;
+        var rightDelta = RightBounds.GetCenter() - previousRightCenter;
         SetFieldFrames();
 
         _arena.BindSoulsToPlayers();
@@ -206,6 +211,8 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         {
             if (soul.RightHalf != null && soul.Node.GetParent() == _arena.Interior)
                 soul.Node.Position += leftDelta;
+            if (soul.RightHalf is { } right && right.Node.GetParent() == _arena.Interior)
+                right.Node.Position += rightDelta;
             AttachPlayer(soul);
         }
 
@@ -254,7 +261,20 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         ApplyMovementBounds();
         _fieldFrames.Show();
 
-        Vector2 EntryPosition(ParkedHalf half) => half.FieldPosition + (half.IsLeft ? leftDelta : Vector2.Zero);
+        Vector2 EntryPosition(ParkedHalf half)
+        {
+            var bounds = half.IsLeft ? LeftBounds : RightBounds;
+            var visual = half.Soul.GetPlayableClampBoundsInNode();
+            var shifted = half.FieldPosition + (half.IsLeft ? leftDelta : rightDelta);
+            return shifted.Clamp(bounds.Position - visual.Position, bounds.End - visual.End);
+        }
+    }
+
+    private void SetFieldBounds(float frameWidth, float shiftLeftPx)
+    {
+        var size = new Vector2(frameWidth, DefaultFrameWidth);
+        LeftBounds = new Rect2(Vector2.Left * shiftLeftPx, size);
+        RightBounds = new Rect2(Vector2.Right * (frameWidth + DanmakuArena.FrameBorderWidth * 2f + BattleGap), size);
     }
 
     private static Rect2 PackedAt(DanmakuSoul soul, Vector2 position)
