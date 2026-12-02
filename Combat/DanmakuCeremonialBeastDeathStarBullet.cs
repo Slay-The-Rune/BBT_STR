@@ -5,13 +5,7 @@ using MegaCrit.Sts2.Core.Helpers;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// Feint finale: 20 cyan four-point death-stars (ceremonial_beast_death_particle).
-/// Logic pipeline (do not break): one-by-one emerge → heart slots → short hold →
-/// one-by-one launch → softened Newton seek + micro lead. No orbit, no tangential kick.
-/// VFX: stage punch (emerge bloom, heartbeat hold, launch pop, seek trails) — cyan/clean.
-/// Private additive material — never share .tres.
-/// </summary>
+/// <summary>仪式兽四角星。62,1 追踪橙魂，61,3 沿出生时确定的心形轨迹飞行。</summary>
 internal static class DanmakuCeremonialBeastDeathStarBullet
 {
     internal const string TypeId = "ceremonial_beast_death_star";
@@ -19,15 +13,7 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     internal const float DisplayDr = 26f;
     internal const float HitboxScale = 0.75f;
 
-    internal const int StarCount = 20;
-    internal const float HeartLobeRadiusDr = 36f;
-    internal const float HeartLobeSepFrac = 0.92f;
-    internal const float FormationRightOfDeerDr = 22f;
     internal const float EmergeBehindDeerDr = 10f;
-    internal const int EmergeStaggerFrames = 1;
-    internal const float EmergeDurationSec = 0.24f;
-    internal const float FormationHoldSec = 0.35f;
-    internal const int LaunchGapFrames = 1;
     internal const float InitialSeekSpeedDrPerSec = 440f;
     internal const float GravityGDr = 1476000f;
     internal const float GravitySofteningDr = 18f;
@@ -40,11 +26,10 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     /// <summary>Tiny vertical fan on Arm so one Y-lane is not safe.</summary>
     internal const float LaunchYSpreadDr = 18f;
     internal const float OobFadeMarginPx = 220f;
-    internal const float FadeOutSeconds = 10f / 30f;
 
     /// <summary>
     /// id=62 d=1 stars arm at the head, which can sit outside the orange interior.
-    /// The feint fade would remove them before seek carries them in.
+    /// Allow the seeking stars enough time to enter the box.
     /// </summary>
     internal const float ImmediateSeekFadeSeconds = 4f;
 
@@ -55,12 +40,7 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     internal static readonly Color TrailRimBlue = new(0.22f, 0.62f, 1f, 1f);
 
     // --- stage VFX (visual only; motion constants above stay) ---
-    internal const float EmergeScaleOvershoot = 0.38f;
-    internal const float FormationTwinkleAmp = 0.09f;
-    internal const float TwinkleHz = 2.8f;
     /// <summary>Shared heartbeat so both lobes pulse together while holding.</summary>
-    internal const float HeartbeatHz = 1.65f;
-    internal const float HeartbeatBrightAmp = 0.28f;
     internal const float LaunchPunchScale = 0.48f;
     internal const float LaunchPunchSec = 0.11f;
     internal const float BrightnessDecaySec = 0.14f;
@@ -93,7 +73,6 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     internal const float SpeedLineThresholdDr = 900f;
     internal const float NearSoulPopDr = 42f;
     internal const float FxLifeSec = 0.16f;
-    internal const int EmergeSparkCount = 3;
 
     internal const string TexturePath =
         "res://images/vfx/monsters/ceremonial_beast/ceremonial_beast_death_particle.png";
@@ -102,38 +81,6 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
 
     internal static Vector2 VisualSizePx(float pixelScale) =>
         new(DisplayDr * pixelScale, DisplayDr * pixelScale);
-
-    /// <summary>Heart slot offset from deer-behind (Interior-local). Twin-lobe semicircles.</summary>
-    internal static Vector2 HeartSlotLocal(int index, float pixelScale)
-    {
-        var r = HeartLobeRadiusDr * pixelScale;
-        var sep = r * HeartLobeSepFrac;
-        var half = Math.Max(1, StarCount / 2);
-        var lobe = index < half ? 0 : 1;
-        var n = index % half;
-        var ang = half <= 1
-            ? 0f
-            : Mathf.Lerp(-Mathf.Pi * 0.5f, Mathf.Pi * 0.5f, n / (float)(half - 1));
-        var cx = FormationRightOfDeerDr * pixelScale + r;
-        var cy = lobe == 0 ? -sep : sep;
-        return new Vector2(cx + Mathf.Cos(ang) * r, cy + Mathf.Sin(ang) * r);
-    }
-
-    internal static float EmergeDelaySec(int index) =>
-        index * (EmergeStaggerFrames / DanmakuOrangeSoulGameplay.LogicFps);
-
-    /// <summary>
-    /// Absolute launch time: after full emerge wave + brief hold, then one-by-one.
-    /// </summary>
-    internal static float LaunchDelaySec(int index)
-    {
-        var frame = 1f / DanmakuOrangeSoulGameplay.LogicFps;
-        var emergeWaveDone =
-            (StarCount - 1) * EmergeStaggerFrames * frame + EmergeDurationSec;
-        return FormationHoldSec
-            + emergeWaveDone
-            + index * LaunchGapFrames * frame;
-    }
 
     internal static float BaseSpinRadians(int index)
     {
@@ -147,89 +94,43 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
         return (index & 1) == 0 ? mag : -mag;
     }
 
-    internal static DanmakuBullet Create(
-        Vector2 deerBehindLocal,
-        int index,
-        float pixelScale,
-        int damage)
-    {
-        var visual = VisualSizePx(pixelScale);
-        var hit = visual * HitboxScale;
-        var emergeFrom = deerBehindLocal;
-        var slot = deerBehindLocal + HeartSlotLocal(index, pixelScale);
+    internal static DanmakuBullet CreateHeartBurst(
+        Vector2 originLocal, float lobeHeight, int slot, int index, float pixelScale, int damage) =>
+        Create(originLocal, index, pixelScale, damage, new DanmakuCeremonialBeastHeartPath(lobeHeight, slot));
 
-        return new DanmakuBullet
-        {
-            TypeId = TypeId,
-            Position = emergeFrom - visual * 0.5f,
-            Velocity = Vector2.Zero,
-            VisualSize = visual,
-            HitboxSize = hit,
-            TexturePath = TexturePath,
-            GrazePoints = GrazePoints,
-            Indestructible = false,
-            Damage = 0,
-            OutOfBoundsFadeSeconds = FadeOutSeconds,
-            DeathStarRuntime = new DanmakuCeremonialBeastDeathStarRuntime
-            {
-                Index = index,
-                PixelScale = pixelScale,
-                ArmedDamage = Math.Max(1, damage),
-                EmergeFrom = emergeFrom,
-                SlotCenter = slot,
-                EmergeDelaySec = EmergeDelaySec(index),
-                EmergeDurationSec = EmergeDurationSec,
-                LaunchAtSec = LaunchDelaySec(index),
-                Center = emergeFrom,
-                BaseSpinRadians = BaseSpinRadians(index),
-                SpinRateRadPerSec = SpinRateRadPerSec(index),
-                SpinRadians = BaseSpinRadians(index),
-            },
-        };
-    }
-
-    /// <summary>
-    /// Same four-point star and Newton seek as <see cref="Create"/>, without the heart formation.
-    /// Zero emerge and launch delays so the first tick arms at <paramref name="originLocal"/> and tracks the soul.
-    /// <see cref="TickMotion"/> is unchanged. id=61 feint still uses <see cref="Create"/>.
-    /// </summary>
     internal static DanmakuBullet CreateImmediateSeek(
-        Vector2 originLocal,
-        int index,
-        float pixelScale,
-        int damage)
+        Vector2 originLocal, int index, float pixelScale, int damage) =>
+        Create(originLocal, index, pixelScale, damage, heartPath: null);
+
+    private static DanmakuBullet Create(
+        Vector2 originLocal, int index, float pixelScale, int damage, DanmakuCeremonialBeastHeartPath? heartPath)
     {
         var visual = VisualSizePx(pixelScale);
-        var hit = visual * HitboxScale;
+        var spin = BaseSpinRadians(index);
         return new DanmakuBullet
         {
             TypeId = TypeId,
             Position = originLocal - visual * 0.5f,
             Velocity = Vector2.Zero,
             VisualSize = visual,
-            HitboxSize = hit,
+            HitboxSize = visual * HitboxScale,
             TexturePath = TexturePath,
             GrazePoints = GrazePoints,
             Indestructible = false,
             Damage = 0,
-            OutOfBoundsFadeSeconds = ImmediateSeekFadeSeconds,
+            OutOfBoundsFadeSeconds = heartPath.HasValue ? null : ImmediateSeekFadeSeconds,
             DeathStarRuntime = new DanmakuCeremonialBeastDeathStarRuntime
             {
                 Index = index,
                 PixelScale = pixelScale,
                 ArmedDamage = Math.Max(1, damage),
-                EmergeFrom = originLocal,
-                SlotCenter = originLocal,
-                HoldFadeUntilInside = true,
-                EmergeDelaySec = 0f,
-                EmergeDurationSec = 0f,
-                LaunchAtSec = 0f,
+                Origin = originLocal,
+                HeartPath = heartPath,
                 Center = originLocal,
-                AppearAlpha = 1f,
+                AppearAlpha = heartPath.HasValue ? 0f : 1f,
                 VisualScale = 1f,
-                BaseSpinRadians = BaseSpinRadians(index),
                 SpinRateRadPerSec = SpinRateRadPerSec(index),
-                SpinRadians = BaseSpinRadians(index),
+                SpinRadians = spin,
             },
         };
     }
@@ -254,68 +155,11 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
         if (rt.TrailBoostRemaining > 0f)
             rt.TrailBoostRemaining = Mathf.Max(0f, rt.TrailBoostRemaining - delta);
 
-        // Wait for emerge turn.
-        if (t < rt.EmergeDelaySec)
+        if (rt.HeartPath is { } heartPath)
         {
-            rt.Center = rt.EmergeFrom;
-            rt.AppearAlpha = 0f;
-            rt.VisualScale = 0f;
-            rt.SpinRadians = rt.BaseSpinRadians;
-            rt.SpeedPx = 0f;
-            bullet.Damage = 0;
-            bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
-            bullet.RotationRadians = rt.SpinRadians;
+            TickHeartBurst(bullet, rt, heartPath, delta);
             return;
         }
-
-        // Soft bloom onto heart slot (path unchanged).
-        var emergeT = t - rt.EmergeDelaySec;
-        if (emergeT < rt.EmergeDurationSec)
-        {
-            var u = Mathf.Clamp(emergeT / rt.EmergeDurationSec, 0f, 1f);
-            var ease = 1f - Mathf.Pow(1f - u, 3f);
-            var overshoot = 1f + EmergeScaleOvershoot * Mathf.Sin(u * Mathf.Pi);
-            rt.AppearAlpha = Mathf.Clamp(ease * ease, 0f, 1f);
-            rt.VisualScale = Mathf.Clamp(ease * overshoot, 0f, 1f + EmergeScaleOvershoot);
-            rt.SpinRadians = rt.BaseSpinRadians + u * 0.6f * Mathf.Sign(rt.SpinRateRadPerSec);
-            rt.Center = rt.EmergeFrom.Lerp(rt.SlotCenter, ease);
-            // Mid-emerge: energy overflow flash + tiny ring/sparks (SyncVisual).
-            if (u > 0.52f && !rt.DidEmergeBurst)
-            {
-                rt.DidEmergeBurst = true;
-                rt.PendingEmergeBurst = true;
-                rt.Brightness = 1f;
-                DanmakuCeremonialBeastDeathStarSounds.PlaySpawn();
-            }
-
-            rt.SpeedPx = 0f;
-            bullet.Damage = 0;
-            bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
-            bullet.RotationRadians = rt.SpinRadians;
-            return;
-        }
-
-        // Settle on slot until this star's launch turn (no orbit mixing).
-        if (t < rt.LaunchAtSec)
-        {
-            rt.Center = rt.SlotCenter;
-            rt.AppearAlpha = 1f;
-            var twinkle = 0.5f + 0.5f * Mathf.Sin(t * TwinkleHz * Mathf.Tau + rt.Index * 0.7f);
-            var beat = 0.5f + 0.5f * Mathf.Sin(t * HeartbeatHz * Mathf.Tau);
-            rt.VisualScale = 1f
-                + FormationTwinkleAmp * (twinkle - 0.5f) * 2f
-                + 0.04f * (beat - 0.5f) * 2f;
-            // Shared heartbeat brightness (formation charged).
-            rt.ChargePulse = beat;
-            rt.SpinRadians += rt.SpinRateRadPerSec * delta;
-            rt.SpeedPx = 0f;
-            bullet.Damage = 0;
-            bullet.Position = rt.Center - bullet.VisualSize * 0.5f;
-            bullet.RotationRadians = rt.SpinRadians;
-            return;
-        }
-
-        rt.ChargePulse = 0f;
 
         var soulNow = TrySoulHitboxCenter(soul);
 
@@ -331,7 +175,7 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
             bullet.Damage = rt.ArmedDamage;
             rt.AppearAlpha = 1f;
             DanmakuCeremonialBeastDeathStarSounds.PlayFly();
-            var aim = soulNow ?? (rt.SlotCenter + new Vector2(-200f * rt.PixelScale, 0f));
+            var aim = soulNow ?? (rt.Origin + new Vector2(-200f * rt.PixelScale, 0f));
             if (soulNow is { } armSoul)
                 aim = ResolveSeekTarget(rt, armSoul, soul);
             // Micro vertical fan — single Y lane is not a free dodge.
@@ -402,6 +246,30 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     }
 
 
+    private static void TickHeartBurst(
+        DanmakuBullet bullet, DanmakuCeremonialBeastDeathStarRuntime rt,
+        DanmakuCeremonialBeastHeartPath path, float delta)
+    {
+        var age = rt.Elapsed - path.DelaySec;
+        if (age < 0f)
+            return;
+
+        if (age > 0f && age <= delta && path.Slot == 0)
+            DanmakuCeremonialBeastDeathStarSounds.PlaySpawn();
+
+        rt.AppearAlpha = Mathf.Clamp(age / 0.05f, 0f, 1f)
+            * Mathf.Clamp((DanmakuCeremonialBeastHeartPath.DurationSec - age) / DanmakuCeremonialBeastHeartPath.FadeSec, 0f, 1f);
+        rt.Brightness = Mathf.Clamp(1f - age / 0.12f, 0f, 1f);
+        rt.Armed = age >= DanmakuCeremonialBeastHeartPath.EjectSec;
+        bullet.Damage = rt.Armed ? rt.ArmedDamage : 0;
+        var center = rt.Origin + path.OffsetAt(age);
+        rt.SpeedPx = delta > 0f ? center.DistanceTo(rt.Center) / delta : 0f;
+        rt.Center = center;
+        rt.SpinRadians += rt.SpinRateRadPerSec * delta;
+        bullet.Position = center - bullet.VisualSize * 0.5f;
+        bullet.RotationRadians = rt.SpinRadians;
+    }
+
     private static Vector2? TrySoulHitboxCenter(DanmakuSoul? soul)
     {
         if (soul == null || !GodotObject.IsInstanceValid(soul.Node) || !soul.ParticipatesInDanmaku)
@@ -453,23 +321,14 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
         node.CustomMinimumSize = data.VisualSize;
         node.Visible = alpha > 0.01f;
         node.Modulate = new Color(1f, 1f, 1f, alpha);
-        // Immediate-seek stars (id=62 d=1) spawn on the deer, which is drawn at absolute
-        // z 3012. A field-relative z of 0 hides them under the body. Feint stars leave this off.
-        var drawScale = rt.VisualScale;
-        if (rt.HoldFadeUntilInside)
-        {
-            if (drawScale < 0.05f)
-                drawScale = 1f;
-            node.ZAsRelative = false;
-            node.ZIndex = 3018;
-        }
-
-        node.Scale = new Vector2(drawScale, drawScale);
+        // 鹿用绝对绘制层。身后出生的星需要盖过鹿。
+        node.ZAsRelative = false;
+        node.ZIndex = 3018;
+        node.Scale = new Vector2(rt.VisualScale, rt.VisualScale);
         node.Rotation = data.RotationRadians;
         node.PivotOffset = data.VisualSize * 0.5f;
 
         var flash = Mathf.Clamp(rt.Brightness, 0f, 1f);
-        var holdGlow = rt.Armed ? 0f : HeartbeatBrightAmp * rt.ChargePulse;
         var seekPulse = rt.Armed
             ? SeekCorePulseAmp * (0.5f + 0.5f * Mathf.Sin(rt.Elapsed * 16f + rt.Index))
             : 0f;
@@ -485,16 +344,10 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
 
         if (node.GetNodeOrNull("Glow") is TextureRect glow)
         {
-            var glowA = GlowTint.A * alpha * (0.85f + holdGlow + flash * 0.55f + seekPulse);
+            var glowA = GlowTint.A * alpha * (0.85f + flash * 0.55f + seekPulse);
             glow.Modulate = GlowTint with { A = Mathf.Clamp(glowA, 0f, 0.95f) };
-            var gScale = 1f + holdGlow * 0.35f + flash * 0.45f + seekPulse * 0.5f;
+            var gScale = 1f + flash * 0.45f + seekPulse * 0.5f;
             glow.Scale = new Vector2(gScale, gScale);
-        }
-
-        if (rt.PendingEmergeBurst)
-        {
-            rt.PendingEmergeBurst = false;
-            SpawnStageFx(node, data, rt, StageFxKind.Emerge);
         }
 
         if (rt.PendingLaunchFlash)
@@ -517,16 +370,22 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
     internal static bool TickLifetime(DanmakuBullet bullet, Rect2 playableBounds, float delta)
     {
         var rt = bullet.DeathStarRuntime;
-        // GetHitbox parks at (-99999) while unarmed — never feed that to OOB fade.
+        if (rt?.HeartPath is { } path)
+        {
+            if (rt.Elapsed < path.DelaySec + DanmakuCeremonialBeastHeartPath.DurationSec)
+                return false;
+
+            ClearTrails(rt);
+            return true;
+        }
+
         if (rt == null || !rt.Armed)
             return false;
 
         var expanded = playableBounds.Grow(OobFadeMarginPx);
         if (expanded.HasPoint(rt.Center))
         {
-            // id=62 d=1 only. Feint stars leave this false, so a partial fade stays put.
-            if (rt.HoldFadeUntilInside)
-                bullet.FadeOutElapsed = null;
+            bullet.FadeOutElapsed = null;
             return false;
         }
 
@@ -604,14 +463,12 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
 
     private enum StageFxKind
     {
-        Emerge,
         Launch,
         NearSoul,
     }
 
     /// <summary>
-    /// Tiny capped FX: emerge ring+sparks, launch ring, near-soul pop.
-    /// Reuses death-particle texture; no ExplosiveShockwave.
+    /// 咆哮追踪星的起飞与近身光圈。
     /// </summary>
     private static void SpawnStageFx(
         Control node,
@@ -631,13 +488,11 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
 
         var ringMul = kind switch
         {
-            StageFxKind.Emerge => 1.55f,
             StageFxKind.Launch => 1.85f,
             _ => 1.35f,
         };
         var endScale = kind switch
         {
-            StageFxKind.Emerge => 2.2f,
             StageFxKind.Launch => 2.6f,
             _ => 1.9f,
         };
@@ -660,38 +515,6 @@ internal static class DanmakuCeremonialBeastDeathStarBullet
         ring.Rotation = rt.SpinRadians;
         rt.Fx.Add(new DeathStarFxGhost(ring, FxLifeSec, endScale, isRing: true, origin));
 
-        if (kind == StageFxKind.Emerge)
-        {
-            for (var s = 0; s < EmergeSparkCount; s++)
-            {
-                var ang = rt.BaseSpinRadians + s * (Mathf.Tau / EmergeSparkCount);
-                var sparkSize = data.VisualSize * 0.32f;
-                var spark = new TextureRect
-                {
-                    Name = "DeathStarSpark",
-                    MouseFilter = Control.MouseFilterEnum.Ignore,
-                    Texture = texture,
-                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                    StretchMode = TextureRect.StretchModeEnum.Scale,
-                    Size = sparkSize,
-                    PivotOffset = sparkSize * 0.5f,
-                    TopLevel = true,
-                    Material = AdditiveMaterial(),
-                    Modulate = CyanTint with { A = 0.85f },
-                };
-                node.AddChildSafely(spark);
-                spark.GlobalPosition = origin - sparkSize * 0.5f;
-                spark.Rotation = ang;
-                rt.Fx.Add(new DeathStarFxGhost(
-                    spark,
-                    FxLifeSec * 0.85f,
-                    1.4f,
-                    isRing: false,
-                    origin,
-                    ejectAngle: ang,
-                    ejectSpeedPx: 55f * rt.PixelScale));
-            }
-        }
     }
 
     private static void TickFx(Control node, DanmakuCeremonialBeastDeathStarRuntime rt, float alpha)
@@ -1017,34 +840,20 @@ internal sealed class DanmakuCeremonialBeastDeathStarRuntime
     internal int Index { get; init; }
     internal float PixelScale { get; init; }
     internal int ArmedDamage { get; init; }
-    internal Vector2 EmergeFrom { get; init; }
-    internal Vector2 SlotCenter { get; init; }
-    internal float EmergeDelaySec { get; init; }
-    internal float EmergeDurationSec { get; init; }
-    internal float LaunchAtSec { get; init; }
+    internal Vector2 Origin { get; init; }
+    internal DanmakuCeremonialBeastHeartPath? HeartPath { get; init; }
     internal float Elapsed { get; set; }
     internal bool Armed { get; set; }
-
-    /// <summary>
-    /// When set, leaving the expanded box starts the fade, and coming back inside clears it.
-    /// id=61 feint leaves this false.
-    /// </summary>
-    internal bool HoldFadeUntilInside { get; init; }
     internal float AppearAlpha { get; set; }
     internal float VisualScale { get; set; } = 1f;
-    internal float BaseSpinRadians { get; init; }
     internal float SpinRateRadPerSec { get; init; }
     internal float SpinRadians { get; set; }
     /// <summary>1 → 0 punch after arm/seek starts.</summary>
     internal float LaunchPunch { get; set; }
     /// <summary>1 → 0 white→cyan flash (emerge / launch / near-soul).</summary>
     internal float Brightness { get; set; }
-    /// <summary>Formation heartbeat 0..1 while holding.</summary>
-    internal float ChargePulse { get; set; }
     internal float TrailBoostRemaining { get; set; }
     internal float SpeedPx { get; set; }
-    internal bool DidEmergeBurst { get; set; }
-    internal bool PendingEmergeBurst { get; set; }
     internal bool PendingLaunchFlash { get; set; }
     internal bool DidNearSoulPop { get; set; }
     internal bool PendingNearPop { get; set; }

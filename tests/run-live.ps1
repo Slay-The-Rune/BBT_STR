@@ -104,6 +104,43 @@ function Has-Line([string] $log, [string] $pattern) {
     (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern $pattern -Quiet)
 }
 
+function Test-BeastPlow([string] $log) {
+    $trace = Get-Content -LiteralPath $log -Raw
+    $rounds = [regex]::Matches($trace, '(?s)\[BBT plow\] plow start charges=(\d+) cry=False.*?\[BBT plow\] plow done[^\r\n]*')
+    $expected = @(
+        'real real real',
+        'real phantomA real phantomA',
+        'real phantomA real real phantomA',
+        'real phantomA real phantomA'
+    )
+    if ($rounds.Count -ne $expected.Count) {
+        throw "Expected four completed enhanced plow rounds in $log"
+    }
+
+    for ($index = 0; $index -lt $rounds.Count; $index++) {
+        $round = $rounds[$index].Value
+        $bodies = $expected[$index].Split(' ')
+        $beats = [regex]::Matches($round, '\[BBT plow\] plow (flash|charge) (\d+)/(\d+) body=(\w+)')
+        if ($beats.Count -ne 2 * $bodies.Count) {
+            throw "Expected one flash and one charge per beat in $log, plow round $($index + 1)"
+        }
+
+        for ($beat = 0; $beat -lt $bodies.Count; $beat++) {
+            $suffix = "$($beat + 1)/$($bodies.Count) body=$($bodies[$beat])"
+            if (!$beats[2 * $beat].Value.EndsWith("flash $suffix") -or
+                !$beats[2 * $beat + 1].Value.EndsWith("charge $suffix")) {
+                throw "Unexpected plow flash and charge ordering in $log"
+            }
+        }
+
+        $bursts = [regex]::Matches($round, '\[BBT plow\] plow heart stars beat=\d+ count=\d+')
+        $expectedBursts = if ($index -eq 2) { 'beat=2 count=8', 'beat=5 count=8' } else { @() }
+        if (($bursts.Value -join '|') -cne (($expectedBursts | ForEach-Object { "[BBT plow] plow heart stars $_" }) -join '|')) {
+            throw "Unexpected heart-star emissions in $log"
+        }
+    }
+}
+
 function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Process] $player) {
     while ([DateTime]::UtcNow -lt $deadline) {
         if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
@@ -140,6 +177,11 @@ try {
         $checksumPattern = '^BBT_SMOKE checksum '
         if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
             throw "The beast scenario did not execute a queued collision. See $hostLog"
+        }
+        if ($Scenario -eq 'Beast') {
+            Test-BeastPlow $hostLog
+            Test-BeastPlow $guestLog
+            Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         foreach ($pattern in @($healthPattern, $checksumPattern)) {
             $hostRows = @(Select-String -LiteralPath $hostLog -Pattern $pattern | ForEach-Object Line)

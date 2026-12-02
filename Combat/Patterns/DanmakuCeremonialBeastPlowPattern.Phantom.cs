@@ -1,5 +1,6 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
@@ -17,82 +18,74 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
     /// </summary>
     private const float PhantomRestAlpha = 0.48f;
 
-    private const float PhantomTelegraphFog = 1f;
-
     private const float PhantomScale = 0.5f;
-
-    /// <summary>
-    /// 假身相对真身包围盒右下偏移：水平 0.70、垂直 0.42。
-    /// 大约压住真身右下角一截；装进战斗框时再做碰撞缩小。
-    /// 不要在开场前就把假身抬出来。
-    /// </summary>
     private static readonly Vector2 PhantomOffsetFrac = new(0.70f, 0.42f);
 
-    /// <summary>
-    /// d≥4 second phantom: mirror of PhantomOffsetFrac across the real deer horizontal axis
-    /// (same ΔX, opposite ΔY). Existing phantom lower-right → this one upper-right.
-    /// </summary>
-    private static readonly Vector2 PhantomOffsetFracUpper = new(0.70f, -0.42f);
-
-    /// <summary>与 <c>d=2</c> 一样，第一闪之前先等一个短拍。不要改 <c>d=2</c> 那张表。</summary>
-    private const int PhantomLeadFrames = 10;
-
-    private const int PhantomFadeFrames = 8;
-
-    /// <summary>第五闪（或最后一闪）结束后再等的长拍；从淡出结束帧起，不是从接触点起。</summary>
-    private const int PhantomAfterFlashFrames = 15;
-
-    /// <summary>开场咆哮变白帧数（约 0.27s）。</summary>
+    // 咆哮分身的开场由 62,1 独立使用。
     private const int IntroWhiteFrames = 8;
-
-    /// <summary>开场缩半帧数（约 0.73s）；与变白重叠后半段。</summary>
     private const int IntroShrinkFrames = 22;
-
-    /// <summary>假身从真身右下飘出的分裂帧数（约 0.53s）。</summary>
     private const int IntroSplitFrames = 28;
 
+    private const int PlowShrinkFrames = 9;
+    private const int PlowSplitFrames = 10;
+    private const int PlowFlashFrames = 8;
+    private const int PlowWindupFrames = 10;
+    private const int PlowRepelFrames = 6;
+    private const int PlowReturnFrames = 6;
+    private const int PlowFailBounceFrames = 5;
+
     private const string CrySfx = "event:/sfx/enemy/enemy_attacks/ceremonial_beast/ceremonial_beast_shrill";
-
-    private const int PhantomChargeCount = 5;
-
     private const float PhantomMaxRunSec = 48f;
 
-    /// <summary>真、假、真、真、假。true 是分身，不是假动作。</summary>
-    private static readonly bool[] PhantomSequence = [false, true, false, false, true];
+    // true 表示分身出手。每次只预告这一拍的冲锋者。
+    private static readonly bool[] PlowSoloSequence = [false, false, false];
+    private static readonly bool[] PlowCloneSequence = [false, true, false, true];
+    private static readonly bool[] PlowStarSequence = [false, true, false, false, true];
+
+    /// <summary>原作弹回 <c>hspeed = 18 + random(1.5)</c>，单位是 DR 像素 / 逻辑帧，朝入场一侧（往右）。</summary>
+    private const float ChainBounceHSpeedDr = 18f;
+
+    private const float ChainBounceHSpeedRandomDr = 1.5f;
+
+    /// <summary>原作这下把 <c>friction</c> 设成 0.65，否则 18 的横速停不下来。</summary>
+    private const float ChainBounceFrictionDr = 0.65f;
 
     /// <summary>
-    /// 闪白间隔兼接触间隔：约等于前四次接触相对第一次接触的间隔 10,10,15,10。
-    /// 接触节奏由这张表驱动；失败后整表后移，不另写节拍表。
-    /// 闪点：10,20,30,45,55；闪完约 63；第一段位移约 78。
+    /// 拼刀成功后的小段击退，DR 像素，往入场一侧（往右）。
+    /// 不越过开场原位，右边也不再多出框。击退停住之后再缓回开场站位，下一次起手从原位开始。
     /// </summary>
-    private static readonly int[] PhantomBetweenFrames = [10, 10, 15, 10];
+    private const float ChainRepelDr = 80f;
 
-    /// <summary><c>d≥4</c> 真真假假真。true = 分身；第五拍真身假动作。</summary>
-    private static readonly bool[] FeintSequence = [false, false, true, true, false];
+    private const int ChainRepelFrames = 8;
 
-    /// <summary><c>d≥4</c> 长短长短：前四段闪白/接触间隔 15,10,15,10。</summary>
-    private static readonly int[] FeintBetweenFrames = [15, 10, 15, 10];
-
-    /// <summary>第五闪淡出 14 帧（普通预告 8 帧），峰值仍满幅白雾。</summary>
-    private const int FeintFlashFadeFrames = 14;
-
-    /// <summary>假动作短冲帧数；急停后刷身后星。</summary>
-    private const int FeintDashFrames = 8;
-
-    /// <summary>急停后约 12 帧缓回 kidding_x。</summary>
-    private const int FeintReturnFrames = 12;
-
-    /// <summary>假动作开始后约 30 帧窗口，过后结束回合。</summary>
-    /// <summary>假动作放出身后星之后，至少再撑 4 秒弹幕窗，再结束回合（避免 EndSimulation 清星）。</summary>
-    private const float FeintStarsHoldSec = 4f;
+    /// <summary>已经在开场站位上（屏幕像素）。不用再缓一次。</summary>
+    private const float ChainHomeEpsilonPx = 0.75f;
 
     /// <summary>
-    /// d≥4 / feintFinale only: shrink plow wind-up + post-charge recovery (~−30%).
-    /// Does NOT touch FeintSequence / FeintBetweenFrames clash short-long rhythm.
+    /// 拼刀失败时灵魂往左击退，橙魂节点像素（和 40px 的心贴图同一套，不乘 <see cref="PixelScale"/>，也不是 DR 像素）。
+    /// 出去 6 帧、回来 12 帧，缓动照原作心被撞开的那一下。
     /// </summary>
-    private const float FeintPlowTimingScale = 0.7f;
+    private const float ChainSoulKnockbackPx = 28f;
+
+    private const int ChainSoulKickOutFrames = 6;
+
+    private const int ChainSoulKickBackFrames = 12;
+
+    /// <summary>floweryjarona 冲撞时每逻辑帧 <c>y = lerp(y, 目标, 0.4)</c>。</summary>
+    private const float ChainTrackLerp = 0.4f;
+
+    /// <summary>没拼上扣的血。进阶 <c>DeadlyEnemies</c> 用后面那个数。d=0 / d=1 仍走横冲直撞原来的伤害。</summary>
+    private const int ChainFailDamageBase = 18;
+
+    private const int ChainFailDamageAscension = 20;
+
+    private static float ChainFrameSec(int frames) => frames / DrFps;
+
+    private static int ChainFailDamage =>
+        AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, ChainFailDamageAscension, ChainFailDamageBase);
+
     /// <summary>
-    /// 框出现之前只抬鹿。<c>d=3</c> 开场要先播咆哮再缩半分身，这里不提前缩、也不提前放假身。
+    /// 框出现之前先抬高鹿的图层。分身在开框后的咆哮演出里出现。
     /// </summary>
     internal static void PreliftBeast(MonsterModel enemy, int difficulty)
     {
@@ -100,27 +93,20 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         DanmakuCeremonialBeastRig.Prelift(enemy, BeastZ);
     }
 
-    internal static Task RunDifficulty3Async(MonsterModel enemy, int damagePerBullet)
-    {
-        _ = damagePerBullet;
-        return RunPhantomAsync(enemy, feintFinale: false, starDamage: 0);
-    }
+    internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
+        RunPhantomAsync(enemy, PlowSoloSequence, Math.Max(1, damagePerBullet));
 
-    /// <summary><c>d≥4</c> 分身欺诈：预告真真假假真，前四真冲，第五真身假动作 + 12 星。</summary>
-    internal static Task RunDifficulty4Async(MonsterModel enemy, int damagePerBullet) =>
-        RunPhantomAsync(enemy, feintFinale: true, starDamage: damagePerBullet);
+    internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
+        RunPhantomAsync(enemy, PlowCloneSequence, ChainFailDamage);
+
+    internal static Task RunDifficulty3Async(MonsterModel enemy, int damagePerBullet) =>
+        RunPhantomAsync(enemy, PlowStarSequence, ChainFailDamage, starDamage: Math.Max(1, damagePerBullet));
 
     private static Task RunPhantomAsync(
-        MonsterModel enemy, bool feintFinale, int starDamage, bool cryClones = false) =>
+        MonsterModel enemy, bool[] sequence, int failDamage, int starDamage = 0, bool cryClones = false) =>
         RunWithRigAsync(enemy, "phantom skip", (session, player) =>
-            new PhantomRun(session, enemy, player, ChainFailDamage, feintFinale, starDamage, cryClones).RunAsync());
+            new PhantomRun(session, enemy, player, sequence, failDamage, starDamage, cryClones).RunAsync());
 
-    /// <summary>
-    /// <c>d=3</c> 五连撞。开场框、黑滤镜、灰条都是进弹幕阶段时铺好的，这里不重做，也不放慢、不提示 Z。
-    /// 只闪即将冲的那一只，铃在闪白刚亮时响。第五闪淡完再等 15 帧才开始第一次位移；
-    /// 这 15 帧的最后 <see cref="ChargeWindupFrames"/> 帧是缩短后的扬身（Spine 加速），后面几下也一样。
-    /// 接触间隔沿用 <c>d=2</c> 的算法，节拍是 10,10,15,10。撞到任何一只都算。
-    /// </summary>
     private sealed partial class PhantomRun
     {
         private enum Phase
@@ -129,11 +115,11 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             Telegraph,
             Windup,
             Charge,
-            Feint,
             Hitstop,
             Repel,
             Recover,
             Return,
+            Tail,
             Done,
         }
 
@@ -151,29 +137,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private DanmakuCeremonialBeastRig? _phantom;
 
-        /// <summary>d≥4 second phantom (upper-right of real; horizontal mirror of _phantom).</summary>
-        private DanmakuCeremonialBeastRig? _phantomB;
-
-        /// <summary>Per phantom-beat actor (flash+charge); null on real beats.</summary>
-        private DanmakuCeremonialBeastRig?[]? _phantomActors;
-
-        private Vector2 _introSplitSepB;
-
         private readonly int _failDamage;
-
-        private readonly bool _feintFinale;
-
         private readonly int _starDamage;
-
         private readonly bool[] _sequence;
-
-        private readonly int[] _betweenFrames;
-
         private readonly RandomNumberGenerator _rng = new();
-
-        private readonly float _flashEnd;
-
-        private readonly float _firstMoveAt;
 
         private DanmakuCeremonialBeastRig _motion;
 
@@ -193,16 +160,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private int _chargeIndex;
 
-        private bool _contactScheduled;
-
-        private float _nextContactAt;
-
-        private float _moveAt;
-
-        private float _windupStartedAt;
-
-        private float _failGate = -1f;
-
         private float _bounceDr;
 
         private float _bounceDebt;
@@ -219,42 +176,16 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private bool _strong;
 
-        private bool _returnThenWindup;
-
         private bool _failBrakePlayed;
-
-        private int _flashBellsPlayed;
 
         private bool _spineFrozen;
 
         private bool _chargePaceFast;
 
-        private bool _seatLogged;
-
         private bool _cryStarted;
-
-        private float _kiddingX;
-
-        private float _feintStopX;
-
-        private float _feintStartedAt = -1f;
-
-        private bool _feintStarsSpawned;
-
-        private float _feintStarsAt = -1f;
-
-        private bool _feintReturning;
-
         private bool _introSplitSpawned;
-
         private Vector2 _introSplitSep;
-
-        private bool _seatReady;
-
-        /// <summary>Intro 已按魂高坐定后禁止再 AlignPair Y，避免闪白前瞬间上跳。</summary>
-        private bool _pairYLocked;
-
-        private Rect2 _seatInterior;
+        private float _introSplitAt;
 
         private Vector2 _jitter;
 
@@ -263,13 +194,8 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private float _kickTime = -1f;
 
         internal PhantomRun(
-            DanmakuCeremonialBeastPlowSession session,
-            MonsterModel enemy,
-            Creature player,
-            int failDamage,
-            bool feintFinale,
-            int starDamage,
-            bool cryClones = false)
+            DanmakuCeremonialBeastPlowSession session, MonsterModel enemy, Creature player,
+            bool[] sequence, int failDamage, int starDamage, bool cryClones)
         {
             _session = session;
             _arena = session.Arena;
@@ -277,85 +203,21 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _enemy = enemy;
             _player = player;
             _real = session.Rig;
+            _motion = _real;
             _failDamage = failDamage;
-            _feintFinale = feintFinale;
             _starDamage = starDamage;
             _cryClones = cryClones;
-            if (_cryClones
-                && (CryPhantomCount != 6
-                    || CryChargeCount != 6
-                    || CryStarsPerExit != 2))
-            {
-                throw new InvalidOperationException(
-                    "Ceremonial beast id=62 difficulty 1 needs six half-scale phantoms, six charges, and two stars on each clean exit.");
-            }
-
-            _sequence = feintFinale ? FeintSequence : PhantomSequence;
-            _betweenFrames = feintFinale ? FeintBetweenFrames : PhantomBetweenFrames;
-            _motion = _real;
+            _sequence = sequence;
             _rng.Randomize();
-            _flashEnd = FlashEndSec();
-            _firstMoveAt = FirstMoveSec();
-            _phase = Phase.Intro;
+            _phase = cryClones || Array.IndexOf(sequence, true) >= 0 ? Phase.Intro : Phase.Telegraph;
         }
-
-        private float FlashOnset(int index)
-        {
-            var frames = PhantomLeadFrames;
-            for (var i = 0; i < index; i++)
-                frames += _betweenFrames[i];
-            return ChainFrameSec(frames);
-        }
-
-        private float FlashEndSec() =>
-            FlashOnset(PhantomChargeCount - 1)
-            + ChainFrameSec(_feintFinale ? FeintFlashFadeFrames : PhantomFadeFrames);
-
-        private float FirstMoveSec() =>
-            FlashEndSec() + ChainFrameSec(AfterFlashFrames);
-
-        /// <summary>d≥4: ~0.7× shared plow wind-up frames; d=3 keeps ChargeWindupFrames.</summary>
-        private int WindupFrames =>
-            _feintFinale
-                ? Math.Max(1, Mathf.RoundToInt(ChargeWindupFrames * FeintPlowTimingScale))
-                : ChargeWindupFrames;
-
-        private float WindupSec => ChainFrameSec(WindupFrames);
-
-        /// <summary>d≥4: ~0.7× ReturnHomeFrames ease-home; d=3 keeps ReturnSec.</summary>
-        private float HomeReturnSec =>
-            _feintFinale
-                ? ChainFrameSec(Math.Max(1, Mathf.RoundToInt(ReturnHomeFrames * FeintPlowTimingScale)))
-                : ReturnSec;
-
-        private int RepelFrames =>
-            _feintFinale
-                ? Math.Max(1, Mathf.RoundToInt(ChainRepelFrames * FeintPlowTimingScale))
-                : ChainRepelFrames;
-
-        private int FailRecoverFrames =>
-            _feintFinale
-                ? Math.Max(1, Mathf.RoundToInt(ChainFailRecoverFrames * FeintPlowTimingScale))
-                : ChainFailRecoverFrames;
-
-        private int AfterFlashFrames =>
-            _feintFinale
-                ? Math.Max(1, Mathf.RoundToInt(PhantomAfterFlashFrames * FeintPlowTimingScale))
-                : PhantomAfterFlashFrames;
-
-        /// <summary>Feint dash return-home only exists on d≥4; always scaled.</summary>
-        private int FeintHomeReturnFrames =>
-            Math.Max(1, Mathf.RoundToInt(FeintReturnFrames * FeintPlowTimingScale));
-
-        private float WindupAnimScale =>
-            (float)OriginalWindupFrames / WindupFrames;
 
         private void SetMotionChargePace(bool fast)
         {
             if (fast)
             {
                 _chargePaceFast = true;
-                _session.SetSpineTimeScale(_motion, WindupAnimScale);
+                _session.SetSpineTimeScale(_motion, (float)OriginalWindupFrames / PlowWindupFrames);
                 return;
             }
 
@@ -379,7 +241,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             // 缩小时保持灵魂默认高度：先对齐 Y，避免缩完再 AlignPair 瞬移上去。
             AlignRealToSoulHeight();
             PlaceAll();
-            Log($"phantom start intro feint={_feintFinale} failDamage={_failDamage} starDamage={_starDamage} restAlpha={PhantomRestAlpha:0.00} flashEnd={_flashEnd:0.00}s firstMove={_firstMoveAt:0.00}s");
+            Log($"plow start charges={_sequence.Length} cry={_cryClones} starDamage={_starDamage}");
             await LoopAsync();
         }
 
@@ -411,13 +273,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                         TickTelegraph();
                         break;
                     case Phase.Windup:
-                        TickWindup(dt, heart);
+                        TickWindup(dt);
                         break;
                     case Phase.Charge:
                         TickCharge(dt, heart);
-                        break;
-                    case Phase.Feint:
-                        TickFeint(dt);
                         break;
                     case Phase.Hitstop:
                         TickHitstop(dt);
@@ -426,10 +285,13 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                         TickRepel(dt);
                         break;
                     case Phase.Recover:
-                        TickRecover(dt, heart);
+                        TickRecover(dt);
                         break;
                     case Phase.Return:
                         TickReturn(dt);
+                        break;
+                    case Phase.Tail:
+                        TickPlowTail();
                         break;
                 }
 
@@ -439,10 +301,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
         }
 
-        /// <summary>
-        /// 回合开始：播野兽咆哮（Cast），期间快速铺满纯白并逐渐缩到一半；
-        /// 再从真身叠位分裂假身滑到右下，白叠层同时褪尽，然后进入原预告流程。
-        /// </summary>
         private void TickIntro()
         {
             if (_cryClones)
@@ -456,168 +314,42 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 _cryStarted = true;
                 _real.PlayCry();
                 SfxCmd.Play(CrySfx);
-                Log($"phantom intro cry t={_time:0.00}");
             }
 
-            var whiteSec = ChainFrameSec(IntroWhiteFrames);
-            var shrinkSec = ChainFrameSec(IntroShrinkFrames);
-            var splitSec = ChainFrameSec(IntroSplitFrames);
-            var whiteU = whiteSec <= 0.0001f ? 1f : Mathf.Clamp(_time / whiteSec, 0f, 1f);
-            // 前段白闪：smoothstep 再压平一点。
-            whiteU = whiteU * whiteU * (3f - 2f * whiteU);
-            whiteU = Mathf.Clamp(whiteU * 1.15f, 0f, 1f);
-
-            var shrinkU = shrinkSec <= 0.0001f ? 1f : Mathf.Clamp(_time / shrinkSec, 0f, 1f);
-            shrinkU = shrinkU * shrinkU * (3f - 2f * shrinkU);
-            var scale = Mathf.Lerp(1f, PhantomScale, shrinkU);
-            _real.SetVisualScale(scale);
-            _real.SetFogAlpha(whiteU);
-            _real.SetTelegraphFlash(whiteU);
-            AlignRealToSoulHeight();
-
-            if (!_introSplitSpawned && shrinkU >= 0.999f)
+            if (!_introSplitSpawned)
             {
-                _real.SetVisualScale(PhantomScale);
+                var shrink = Smooth01(_time / ChainFrameSec(PlowShrinkFrames));
+                _real.SetVisualScale(Mathf.Lerp(1f, PhantomScale, shrink));
                 AlignRealToSoulHeight();
-                _real.UpdateShape();
-                // restFog=0：假身不用白雾叠层，半透明靠 SetGhostAlpha。
+                if (shrink < 1f)
+                    return;
+
                 var spawned = _real.EnsureHalfPhantom(Vector2.Zero, PhantomScale, 0f);
                 if (spawned == null || !spawned.IsValid)
-                {
-                    // 网格还没就绪就再等一帧，别卡死在 Intro。
-                    PlaceAll();
                     return;
-                }
 
-                // EnsureHalfPhantom 可能按 Zero 偏移生成；记下目标间距，从叠位滑出去。
                 _introSplitSpawned = true;
-                StartIntroCompanion(spawned);
-                _introSplitSep = new Vector2(
-                    _real.Bounds.Size.X * PhantomOffsetFrac.X,
-                    _real.Bounds.Size.Y * PhantomOffsetFrac.Y);
-                _phantom?.Place(0f, 0f);
-                _phantom?.SetFogAlpha(0f);
-                _phantom?.SetGhostAlpha(1f);
-                _phantom?.SetTelegraphFlash(1f);
-                TrySpawnUpperPhantom();
-                _real.SetFogAlpha(1f);
-                _real.SetTelegraphFlash(1f);
-                AlignPairToSoulHeight();
-                Log($"phantom intro split sep=({_introSplitSep.X:0.0},{_introSplitSep.Y:0.0}) sepB=({_introSplitSepB.X:0.0},{_introSplitSepB.Y:0.0})");
+                _introSplitAt = _time;
+                _phantom = spawned;
+                spawned.Lift(BeastZ);
+                spawned.SetGhostAlpha(0f);
+                _introSplitSep = _real.Bounds.Size * PhantomOffsetFrac;
+                Log($"plow clone summoned t={_runTime:0.00}");
             }
 
-            if (_introSplitSpawned && _phantom != null && _phantom.IsValid)
-            {
-                var splitT = Mathf.Max(0f, _time - shrinkSec);
-                var splitU = splitSec <= 0.0001f ? 1f : Mathf.Clamp(splitT / splitSec, 0f, 1f);
-                splitU = splitU * splitU * (3f - 2f * splitU);
-                var sep = _introSplitSep * splitU;
-                var sepB = _introSplitSepB * splitU;
-                _real.Place(0f, 0f);
-                _phantom.Place(sep.X, sep.Y);
-                if (_phantomB != null && _phantomB.IsValid)
-                    _phantomB.Place(sepB.X, sepB.Y);
-                var fade = 1f - splitU;
-                _real.SetFogAlpha(fade);
-                _real.SetTelegraphFlash(fade);
-                _phantom.SetFogAlpha(0f);
-                _phantom.SetGhostAlpha(Mathf.Lerp(1f, PhantomRestAlpha, splitU));
-                _phantom.SetTelegraphFlash(fade);
-                if (_phantomB != null && _phantomB.IsValid)
-                {
-                    _phantomB.SetFogAlpha(0f);
-                    _phantomB.SetGhostAlpha(Mathf.Lerp(1f, PhantomRestAlpha, splitU));
-                    _phantomB.SetTelegraphFlash(fade);
-                    _phantomB.UpdateShape();
-                }
-                _real.UpdateShape();
-                _phantom.UpdateShape();
-
-                if (splitU >= 0.999f)
-                    FinishIntro();
-                return;
-            }
-
-            PlaceAll();
-        }
-
-        private void StartIntroCompanion(DanmakuCeremonialBeastRig spawned)
-        {
-            _phantom = spawned;
-            spawned.Lift(BeastZ);
-            spawned.SetVisualScale(PhantomScale);
-            spawned.SetFogAlpha(0f);
-            spawned.SetGhostAlpha(1f);
-        }
-
-        /// <summary>
-        /// d≥4: spawn second phantom upper-right of real (same |ΔX|, opposite ΔY vs lower-right phantom).
-        /// </summary>
-        private void TrySpawnUpperPhantom()
-        {
-            if (!_feintFinale || _phantomB != null)
+            var clone = _phantom!;
+            var split = Smooth01((_time - _introSplitAt) / ChainFrameSec(PlowSplitFrames));
+            var offset = _introSplitSep * split;
+            clone.Place(offset.X, offset.Y);
+            clone.SetGhostAlpha(PhantomRestAlpha * split);
+            clone.UpdateShape();
+            if (split < 1f)
                 return;
 
-            var spawned = _session.OwnClone(_real.SpawnPhantom(Vector2.Zero));
-            if (spawned == null)
-            {
-                Log($"phantom B spawn failed");
-                return;
-            }
-
-            _phantomB = spawned;
-            spawned.Lift(BeastZ);
-            spawned.SetVisualScale(PhantomScale);
-            spawned.SetFogAlpha(0f);
-            spawned.SetGhostAlpha(1f);
-            spawned.AttachPhantomLook();
-            spawned.SetTelegraphFlash(1f);
-            _introSplitSepB = new Vector2(
-                _real.Bounds.Size.X * PhantomOffsetFracUpper.X,
-                _real.Bounds.Size.Y * PhantomOffsetFracUpper.Y);
-            spawned.Place(0f, 0f);
-            Log($"phantom B spawn sepB=({_introSplitSepB.X:0.0},{_introSplitSepB.Y:0.0})");
-        }
-
-        private void FinishIntro()
-        {
-            if (_phantom != null && _phantom.IsValid)
-            {
-                // Bake tween end sep into phantom home so Place(0,0) sits at final offset.
-                var sep = _introSplitSep;
-                _phantom.ShiftHome(new Vector2(sep.X, sep.Y));
-                _phantom.Place(0f, 0f);
-            }
-
-            if (_phantomB != null && _phantomB.IsValid)
-            {
-                var sepB = _introSplitSepB;
-                _phantomB.ShiftHome(new Vector2(sepB.X, sepB.Y));
-                _phantomB.Place(0f, 0f);
-            }
-
-            _real.SetVisualScale(PhantomScale);
-            _real.SetFogAlpha(0f);
-            _real.SetTelegraphFlash(0f);
-            _real.SetGhostAlpha(1f);
-            _phantom?.SetFogAlpha(0f);
-            _phantom?.SetGhostAlpha(PhantomRestAlpha);
-            _phantom?.SetTelegraphFlash(0f);
-            _phantomB?.SetFogAlpha(0f);
-            _phantomB?.SetGhostAlpha(PhantomRestAlpha);
-            _phantomB?.SetTelegraphFlash(0f);
-            _x = 0f;
-            _y = 0f;
-            // Final soul-height align once, lock Y, then seat X/sep only (TrySeat skips AlignPair).
-            AlignPairToSoulHeight();
-            _pairYLocked = true;
-            TrySeat(force: true);
-            PlaceAll();
-            RollPhantomActors();
-            _time = 0f;
+            clone.ShiftHome(_introSplitSep);
+            clone.Place(0f, 0f);
+            clone.UpdateShape();
             _phase = Phase.Telegraph;
-            _phaseTime = 0f;
-            Log($"phantom intro done companion={_phantom != null} companionB={_phantomB != null} t-reset");
         }
 
         private void TickTelegraph()
@@ -628,36 +360,39 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 return;
             }
 
-            TrySeat(force: false);
-            PlayDueFlashBells();
-            ApplyFog(_time);
-            if (_time < _flashEnd)
-                return;
-
-            ApplyFogRest();
-            // 位移仍钉在第五闪淡完 + 15 帧。扬身只占这 15 帧里的最后 11 帧，Spine 加速，和 d=0/1/2 同一段前摇。
-            var windupAt = _firstMoveAt - WindupSec;
-            if (_time + 0.0001f < windupAt)
-                return;
-
-            // force:false -- with _pairYLocked, skip if already seated; no pre-flash Y snap.
-            TrySeat(force: false);
-            EnterWindup(_firstMoveAt);
+            _motion = _sequence[_chargeIndex] && _phantom is { IsValid: true } ? _phantom : _real;
+            _failBrakePlayed = false;
+            _motion.PlayCharge();
+            SfxCmd.Play(PlowSfx);
+            PlayFlashBell();
+            SetMotionChargePace(true);
+            SetPlowFlash(1f);
+            _phase = Phase.Windup;
+            _phaseTime = 0f;
+            Log($"plow flash {_chargeIndex + 1}/{_sequence.Length} body={BodyName(_motion)} t={_runTime:0.00}");
         }
 
-        private void TickWindup(float dt, Rect2 heart)
+        private void TickWindup(float dt)
         {
-            if (!IsFeintBeat())
-                TrackY(dt, heart);
-            if (_contactScheduled)
-                ReplanMove(heart);
+            _phaseTime += dt;
+            SetPlowFlash(1f - Mathf.Clamp(_phaseTime / ChainFrameSec(PlowFlashFrames), 0f, 1f));
+            if (_phaseTime < ChainFrameSec(PlowWindupFrames))
+                return;
 
-            // 扬身只加速到 ChargeWindupSec。路变短时起手会多等，多出来的时间奔跑循环仍是 1 倍。
-            if (_time + 0.0001f >= _windupStartedAt + WindupSec)
-                SetMotionChargePace(false);
+            SetMotionChargePace(false);
+            _phase = Phase.Charge;
+            _phaseTime = 0f;
+            _prevX = _x;
+            Log($"plow charge {_chargeIndex + 1}/{_sequence.Length} body={BodyName(_motion)} t={_runTime:0.00}");
+        }
 
-            if (_time >= _moveAt)
-                EnterCharge();
+        private void SetPlowFlash(float weight)
+        {
+            _motion.SetTelegraphFlash(weight);
+            if (ReferenceEquals(_motion, _phantom))
+                _motion.SetGhostAlpha(Mathf.Lerp(PhantomRestAlpha, 1f, weight));
+            else
+                _motion.SetFogAlpha(weight * 0.8f);
         }
 
         private void TickCharge(float dt, Rect2 heart)
@@ -683,6 +418,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 _x += overflow;
 
             PlaceAll();
+            SpawnPlowStars();
             ResolveContact(heart);
         }
 
@@ -723,38 +459,18 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         private void TickRepel(float dt)
         {
             _phaseTime += dt;
-            var u = EaseOutCubic(_phaseTime / ChainFrameSec(RepelFrames));
-            _x = Mathf.Lerp(_repelFrom, _repelTo, u);
-            if (_phaseTime < ChainFrameSec(RepelFrames))
-                return;
-
-            _x = _repelTo;
-            BeginReturnHome(thenWindup: !_cryClones && _chargeIndex < PhantomChargeCount && _contactScheduled);
+            var duration = ChainFrameSec(_cryClones ? ChainRepelFrames : PlowRepelFrames);
+            _x = Mathf.Lerp(_repelFrom, _repelTo, EaseOutCubic(_phaseTime / duration));
+            if (_phaseTime >= duration)
+                BeginReturnHome();
         }
 
-        private void TickRecover(float dt, Rect2 heart)
+        private void TickRecover(float dt)
         {
+            _phaseTime += dt;
             IntegrateBounce(dt);
-            if (_bounceDr > 0f)
-                return;
-
-            var ending = _chargeIndex >= PhantomChargeCount || !_contactScheduled;
-            if (!AtHome())
-            {
-                BeginReturnHome(thenWindup: !ending);
-                return;
-            }
-
-            if (ending)
-            {
-                if (_time < Math.Max(0f, _failGate))
-                    return;
-
-                BeginReturnHome(thenWindup: false);
-                return;
-            }
-
-            TryStartWindup(heart);
+            if (_phaseTime >= ChainFrameSec(PlowFailBounceFrames) || _bounceDr <= 0f)
+                BeginReturnHome();
         }
 
         private void TickReturn(float dt)
@@ -769,222 +485,46 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                     _phase = Phase.Done;
                     Log($"cry done t={_time:0.00} charges={_cryCharges}");
                 }
-
                 return;
             }
 
             _phaseTime += dt;
-            // id=62 d=1 zips home so the next flash can start. d=3/d≥4 keep ReturnSec.
-            var homeSec = _cryClones ? ChainFrameSec(CryReturnFrames) : HomeReturnSec;
+            var homeSec = ChainFrameSec(_cryClones ? CryReturnFrames : PlowReturnFrames);
             var u = EaseInOutCubic(_phaseTime / homeSec);
             _x = Mathf.Lerp(_returnFromX, 0f, u);
             _y = Mathf.Lerp(_returnFromY, 0f, u);
-            if (_phaseTime < homeSec)
-                return;
-
-            _x = 0f;
-            _y = 0f;
-            if (_cryClones)
-            {
-                FinishCryCharge();
-                return;
-            }
-
-            if (!_returnThenWindup)
-            {
-                _phase = Phase.Done;
-                Log($"phantom done t={_time:0.00}");
-                return;
-            }
-
-            _returnThenWindup = false;
-            EnterRecover();
-            TryStartWindup(HeartRect());
+            if (_phaseTime >= homeSec)
+                FinishReturn();
         }
 
-        private void EnterWindup(float moveAt)
+        private void TickPlowTail()
         {
-            _motion = BodyForCharge(_chargeIndex);
-            _x = 0f;
-            _y = 0f;
-            _bounceDr = 0f;
-            _bounceDebt = 0f;
-            _failBrakePlayed = false;
-            _windupStartedAt = _time;
-            _moveAt = moveAt;
-            ApplyFogRest();
-            _motion.PlayCharge();
-            SfxCmd.Play(PlowSfx);
-            SetMotionChargePace(true);
-            _phase = Phase.Windup;
-            _phaseTime = 0f;
-            Log($"phantom windup body={BodyName(_motion)} idx={_chargeIndex} moveAt={moveAt:0.00} contact={(_contactScheduled ? _nextContactAt : -1f):0.00} t={_time:0.00}");
+            if (_session.HasStars)
+                return;
+
+            _phase = Phase.Done;
+            Log($"plow done t={_runTime:0.00} charges={_chargeIndex}");
         }
 
-        private void EnterCharge()
+        private void SpawnPlowStars()
         {
-            SetMotionChargePace(false);
-            if (IsFeintBeat())
-            {
-                EnterFeint();
-                return;
-            }
-
-            _phase = Phase.Charge;
-            _phaseTime = 0f;
-            _prevX = _x;
-            Log($"phantom charge body={BodyName(_motion)} x={_x:0.0} y={_y:0.0} t={_time:0.00}");
-        }
-
-        private bool IsFeintBeat() =>
-            _feintFinale && _chargeIndex == PhantomChargeCount - 1;
-
-        private void EnterFeint()
-        {
-            _kiddingX = _x;
-            _feintStopX = _x;
-            _feintStartedAt = _time;
-            _feintStarsSpawned = false;
-            _feintStarsAt = -1f;
-            _feintReturning = false;
-            _phase = Phase.Feint;
-            _phaseTime = 0f;
-            _prevX = _x;
-            Log($"phantom feint start kiddingX={_kiddingX:0.0} t={_time:0.00}");
-        }
-
-        private void TickFeint(float dt)
-        {
-            // 假动作不走进高度追踪：不拐向魂，玩家靠「有没有拐」读假动作。
-            if (!_feintReturning)
-            {
-                _prevX = _x;
-                _x -= ChargeSpeedPx * dt;
-                PlaceAll();
-                if (_time + 0.0001f < _feintStartedAt + ChainFrameSec(FeintDashFrames))
-                    return;
-
-                _feintStopX = _x;
-                _feintReturning = true;
-                _phaseTime = 0f;
-                PlayFailBrake();
-                SpawnFeintStars();
-                _feintStarsAt = _time;
-                Log($"phantom feint stop x={_feintStopX:0.0} starsHold={FeintStarsHoldSec:0.0}s t={_time:0.00}");
-                return;
-            }
-
-            _phaseTime += dt;
-            var returnSec = ChainFrameSec(FeintHomeReturnFrames);
-            var u = returnSec <= 0.0001f ? 1f : Mathf.Clamp(_phaseTime / returnSec, 0f, 1f);
-            u = 1f - (1f - u) * (1f - u);
-            _x = Mathf.Lerp(_feintStopX, _kiddingX, u);
-            PlaceAll();
-
-            // 弹幕窗从放星起算至少 FeintStarsHoldSec；期间保持 Feint，避免过早 Done→EndSimulation 清掉星弹。
-            var holdFrom = _feintStarsAt >= 0f ? _feintStarsAt : _feintStartedAt;
-            if (_time + 0.0001f < holdFrom + FeintStarsHoldSec)
+            if (_starDamage <= 0 || !ReferenceEquals(_motion, _phantom)
+                || !TryBehindLocal(_motion, out var origin))
                 return;
 
-            _chargeIndex = PhantomChargeCount;
-            _contactScheduled = false;
-            BeginReturnHome(thenWindup: false);
-        }
-
-        private void SpawnFeintStars()
-        {
-            if (_feintStarsSpawned)
-                return;
-            _feintStarsSpawned = true;
-
-            if (!_session.IsCurrentSimulation)
-                return;
-
-            // Real at feint stop, phantoms at home (PlaceAll). Charge/soul -X => behind = Bounds.End.X (+X).
-            PlaceAll();
-            if (!_real.IsValid)
-                return;
-            _real.UpdateShape();
-            if (!TryBehindLocal(_real, out var realBehind))
-                return;
-
-            var anchors = new System.Collections.Generic.List<Vector2> { realBehind };
-            if (_phantom != null && _phantom.IsValid)
-            {
-                _phantom.UpdateShape();
-                if (TryBehindLocal(_phantom, out var phantomBehind))
-                    anchors.Add(phantomBehind);
-            }
-
-            if (_phantomB != null && _phantomB.IsValid)
-            {
-                _phantomB.UpdateShape();
-                if (TryBehindLocal(_phantomB, out var phantomBBehind))
-                    anchors.Add(phantomBBehind);
-            }
-
-            var rng = DanmakuPatternRandom.Create("beast.plow-clones.star-layout");
-            var starCount = DanmakuCeremonialBeastDeathStarBullet.StarCount;
-            var counts = new int[anchors.Count];
-            if (anchors.Count == 3)
-            {
-                // Each phantom rear [5,7]; remainder behind real (real gets 6..10 of 20).
-                counts[1] = rng.Next(5, 8);
-                counts[2] = rng.Next(5, 8);
-                if (counts[1] + counts[2] > 14)
-                    counts[2] = 14 - counts[1];
-                counts[0] = starCount - counts[1] - counts[2];
-            }
-            else if (anchors.Count == 2)
-            {
-                counts[1] = rng.Next(7, 13);
-                if (counts[1] > starCount)
-                    counts[1] = starCount;
-                counts[0] = starCount - counts[1];
-            }
-            else
-            {
-                counts[0] = starCount;
-            }
-
-            var assign = new int[starCount];
-            var cursor = 0;
-            for (var a = 0; a < anchors.Count; a++)
-            {
-                for (var k = 0; k < counts[a]; k++)
-                    assign[cursor++] = a;
-            }
-
-            for (var i = starCount - 1; i > 0; i--)
-            {
-                var j = rng.Next(i + 1);
-                (assign[i], assign[j]) = (assign[j], assign[i]);
-            }
-
-            var damage = Math.Max(1, _starDamage);
+            var lobeHeight = Mathf.Min(_arena.BulletCoordinateBounds.Size.Y * 0.30f, 110f);
             var spawned = 0;
-            var perAnchor = new int[anchors.Count];
-            for (var i = 0; i < starCount; i++)
+            for (var i = 0; i < DanmakuCeremonialBeastHeartPath.BurstCount; i++)
             {
-                var ai = assign[i];
-                var bullet = DanmakuCeremonialBeastDeathStarBullet.Create(
-                    anchors[ai],
-                    i,
-                    PixelScale,
-                    damage);
-                if (_session.SpawnStar(bullet, "beast.plow-clones.star", (uint)i))
-                {
+                var serial = _chargeIndex * DanmakuCeremonialBeastHeartPath.BurstCount + i;
+                var bullet = DanmakuCeremonialBeastDeathStarBullet.CreateHeartBurst(
+                    origin, lobeHeight, i, serial, PixelScale, _starDamage);
+                if (_session.SpawnStar(bullet, "beast.plow.heart-star", (uint)serial))
                     spawned++;
-                    perAnchor[ai]++;
-                }
             }
-
-            Log($"phantom feint stars v5 count={spawned} anchors={anchors.Count} split=[{string.Join(",", perAnchor)}] realBehind=({realBehind.X:0.0},{realBehind.Y:0.0}) damage={damage} hold={FeintStarsHoldSec:0.0}s");
+            Log($"plow heart stars beat={_chargeIndex + 1} count={spawned} x={origin.X:0.0} y={origin.Y:0.0} t={_runTime:0.00}");
         }
 
-        /// <summary>
-        /// Interior-local point just behind a deer body (trailing Bounds.End.X + mid-Y + EmergeBehind pad).
-        /// </summary>
         private bool TryBehindLocal(DanmakuCeremonialBeastRig rig, out Vector2 behindLocal)
         {
             behindLocal = default;
@@ -1014,18 +554,15 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             Log($"phantom repel {_repelFrom:0.0}->{_repelTo:0.0}");
         }
 
-        private void EnterRecover()
-        {
-            _phase = Phase.Recover;
-            _phaseTime = 0f;
-        }
-
-        private void EnterReturn(bool endChargeAnim)
+        private void BeginReturnHome()
         {
             _bounceDr = 0f;
             _bounceDebt = 0f;
-            if (endChargeAnim)
-                PlayFailBrake();
+            if (Mathf.Abs(_x) <= ChainHomeEpsilonPx && Mathf.Abs(_y) <= ChainHomeEpsilonPx)
+            {
+                FinishReturn();
+                return;
+            }
 
             _returnFromX = _x;
             _returnFromY = _y;
@@ -1033,109 +570,18 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _phaseTime = 0f;
         }
 
-        private void BeginReturnHome(bool thenWindup)
+        private void FinishReturn()
         {
-            _bounceDr = 0f;
-            _bounceDebt = 0f;
-            if (AtHome())
-            {
-                _x = 0f;
-                _y = 0f;
-                if (_cryClones)
-                {
-                    FinishCryCharge();
-                    return;
-                }
-
-                _returnThenWindup = false;
-                if (thenWindup)
-                {
-                    EnterRecover();
-                    Log($"phantom home hold t={_time:0.00}");
-                    return;
-                }
-
-                if (_failGate >= 0f)
-                    PlayFailBrake();
-
-                _phase = Phase.Done;
-                Log($"phantom done t={_time:0.00} (home)");
-                return;
-            }
-
-            _returnThenWindup = thenWindup;
-            Log($"phantom home {_x:0.0},{_y:0.0} -> 0,0 windup={thenWindup} t={_time:0.00}");
-            EnterReturn(endChargeAnim: !thenWindup && _failGate >= 0f);
-        }
-
-        private bool TryStartWindup(Rect2 heart)
-        {
-            if (_chargeIndex >= PhantomChargeCount || !_contactScheduled || !AtHome())
-                return false;
-
-            _motion = BodyForCharge(_chargeIndex);
             _x = 0f;
             _y = 0f;
-            PlaceAll();
-            if (_time + 0.0001f < WindupReadyAt(heart))
-                return false;
-
-            // 假动作没有接触：_nextContactAt 就是开始位移的那一帧。
-            var travel = IsFeintBeat() ? 0f : TravelTime(heart);
-            var earliestMove = _time + WindupSec;
-            if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
-
-            var moveAt = _nextContactAt - travel;
-            if (moveAt < earliestMove)
+            if (_cryClones)
             {
-                moveAt = earliestMove;
-                var arrive = moveAt + travel;
-                if (arrive > _nextContactAt + 0.0001f)
-                {
-                    Log($"phantom beat slip {arrive - _nextContactAt:0.00}s fail={_failGate >= 0f} travel={travel:0.00} t={_time:0.00}");
-                    _nextContactAt = arrive;
-                }
-            }
-
-            EnterWindup(moveAt);
-            return true;
-        }
-
-        private bool AtHome() =>
-            Mathf.Abs(_x) <= ChainHomeEpsilonPx && Mathf.Abs(_y) <= ChainHomeEpsilonPx;
-
-        private float WindupReadyAt(Rect2 heart)
-        {
-            var travel = IsFeintBeat() ? 0f : TravelTime(heart);
-            var idealMove = _nextContactAt - travel;
-            var windupAt = idealMove - WindupSec;
-            if (_failGate >= 0f)
-                windupAt = Mathf.Max(windupAt, _failGate);
-            else if (windupAt < _time)
-                windupAt = _time;
-
-            return windupAt;
-        }
-
-        private void ReplanMove(Rect2 heart)
-        {
-            var travel = IsFeintBeat() ? 0f : TravelTime(heart);
-            var earliestMove = _windupStartedAt + WindupSec;
-            if (_failGate >= 0f)
-                earliestMove = Mathf.Max(earliestMove, _failGate + WindupSec);
-
-            var ideal = _nextContactAt - travel;
-            if (ideal < earliestMove)
-            {
-                _moveAt = earliestMove;
-                var arrive = earliestMove + travel;
-                if (arrive > _nextContactAt + 0.0001f)
-                    _nextContactAt = arrive;
+                FinishCryCharge();
                 return;
             }
 
-            _moveAt = ideal;
+            _motion.PlayStand();
+            _phase = _chargeIndex >= _sequence.Length ? Phase.Tail : Phase.Telegraph;
         }
 
         private bool TryHit(Rect2 heart)
@@ -1147,6 +593,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 var back = FirstContactBackoff(heart, step);
                 _x += back;
                 PlaceAll();
+                SpawnPlowStars();
                 ResolveContact(heart);
                 return true;
             }
@@ -1155,6 +602,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (idle == null)
                 return false;
 
+            SpawnPlowStars();
             var aborted = _motion;
             _x = 0f;
             _y = 0f;
@@ -1175,7 +623,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             var lead = LeadX(heart);
             var center = heart.GetCenter();
             var point = new Vector2((lead + 20f * PixelScale + center.X) * 0.5f, center.Y);
-            Log($"phantom hit {_chargeIndex}/{PhantomChargeCount} body={BodyName(_motion)} dashing={dashing} push={push:0.0}dr t={_time:0.00}");
+            Log($"phantom hit {_chargeIndex}/{_sequence.Length} body={BodyName(_motion)} dashing={dashing} push={push:0.0}dr t={_time:0.00}");
             if (dashing)
                 BeginParry(point, push);
             else
@@ -1184,8 +632,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void BeginParry(Vector2 point, float pushDr)
         {
-            _failGate = -1f;
-            ScheduleNext();
             _strong = pushDr > StrongDashDr;
             _failBrakePlayed = false;
             DanmakuTensionPoints.AddPercent(ParryTpPercent, _soul.BoundPlayerNetId);
@@ -1207,9 +653,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private void BeginFail()
         {
-            var recover = ChainFrameSec(FailRecoverFrames);
-            _failGate = _time + recover;
-            ScheduleNext(recover);
             _bounceDr = ChainBounceHSpeedDr + _rng.Randf() * ChainBounceHSpeedRandomDr;
             _bounceDebt = 0f;
             NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
@@ -1219,7 +662,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             BeginSoulKick();
             _phase = Phase.Recover;
             _phaseTime = 0f;
-            Log($"phantom fail hspeed={_bounceDr:0.00} gate={_failGate:0.00} damage={_failDamage}");
+            Log($"phantom fail hspeed={_bounceDr:0.00} damage={_failDamage}");
         }
 
         private void PlayFailBrake()
@@ -1229,27 +672,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
             _failBrakePlayed = true;
             _motion.PlayEndCharge();
-        }
-
-        private void ScheduleNext(float extra = 0f)
-        {
-            if (_chargeIndex >= PhantomChargeCount)
-            {
-                _contactScheduled = false;
-                return;
-            }
-
-            var gapIndex = _chargeIndex - 1;
-            if ((uint)gapIndex >= (uint)_betweenFrames.Length)
-            {
-                _contactScheduled = false;
-                return;
-            }
-
-            var beat = ChainFrameSec(_betweenFrames[gapIndex]);
-            _nextContactAt = _time + beat + extra;
-            _contactScheduled = true;
-            Log($"phantom next contact +{beat + extra:0.00}s at {_nextContactAt:0.00}");
         }
 
         private void IntegrateBounce(float dt)
@@ -1302,15 +724,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _y += error * gain;
         }
 
-        private float TravelTime(Rect2 heart)
-        {
-            var gap = LeadGap(heart);
-            if (gap <= 0f)
-                return 0f;
-
-            return gap / ChargeSpeedPx;
-        }
-
         private void BeginSoulKick()
         {
             _kickTime = 0f;
@@ -1345,137 +758,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _session.SetHitShiftX(x);
         }
 
-        /// <summary>
-        /// 只闪即将冲的那一只。淡出窗口外回到休息值：真身雾 0、剪影关掉；分身雾回到 <see cref="PhantomRestAlpha"/>。
-        /// 剪影和调色一起亮，不单靠雾着色器（Spine 经常不吃 <c>CanvasItem.Material</c>）。
-        /// </summary>
-        private void ApplyFog(float time)
-        {
-            var realA = 0f;
-            var phantomGhostA = _phantom != null ? PhantomRestAlpha : 1f;
-            var phantomGhostB = _phantomB != null ? PhantomRestAlpha : 1f;
-            var realFlash = 0f;
-            var phantomFlashA = 0f;
-            var phantomFlashB = 0f;
-            for (var i = 0; i < PhantomChargeCount; i++)
-            {
-                var fadeFrames = _feintFinale && i == PhantomChargeCount - 1
-                    ? FeintFlashFadeFrames
-                    : PhantomFadeFrames;
-                var fade = ChainFrameSec(fadeFrames);
-                if (fade <= 0.0001f)
-                    continue;
-
-                var u = (time - FlashOnset(i)) / fade;
-                if (u < 0f || u >= 1f)
-                    continue;
-
-                var alpha = Mathf.Lerp(PhantomTelegraphFog, 0f, u);
-                var weight = 1f - u;
-                if (ChargesPhantom(i))
-                {
-                    var actor = PhantomForBeat(i);
-                    if (actor != null && ReferenceEquals(actor, _phantomB))
-                    {
-                        phantomGhostB = Mathf.Lerp(PhantomRestAlpha, 1f, weight);
-                        phantomFlashB = weight;
-                    }
-                    else
-                    {
-                        phantomGhostA = Mathf.Lerp(PhantomRestAlpha, 1f, weight);
-                        phantomFlashA = weight;
-                    }
-                }
-                else
-                {
-                    realA = alpha;
-                    realFlash = weight;
-                }
-            }
-
-            _real.SetFogAlpha(realA);
-            _real.SetTelegraphFlash(realFlash);
-            _phantom?.SetFogAlpha(0f);
-            _phantom?.SetGhostAlpha(phantomGhostA);
-            _phantom?.SetTelegraphFlash(phantomFlashA);
-            _phantomB?.SetFogAlpha(0f);
-            _phantomB?.SetGhostAlpha(phantomGhostB);
-            _phantomB?.SetTelegraphFlash(phantomFlashB);
-        }
-
-        private void ApplyFogRest()
-        {
-            _real.SetFogAlpha(0f);
-            _real.SetTelegraphFlash(0f);
-            _real.SetGhostAlpha(1f);
-            _phantom?.SetFogAlpha(0f);
-            _phantom?.SetGhostAlpha(PhantomRestAlpha);
-            _phantom?.SetTelegraphFlash(0f);
-            _phantomB?.SetFogAlpha(0f);
-            _phantomB?.SetGhostAlpha(PhantomRestAlpha);
-            _phantomB?.SetTelegraphFlash(0f);
-        }
-
-        /// <summary>
-        /// 真身 X 仍锁开场原站位，不往框心坐；竖直中心抬到和魂默认初始高度平齐；假身在真身右下方。
-        /// 内底还在拉开时只重挂假身间距。待机动画本身不改站位。第一次起手时记一次结果。
-        /// </summary>
-        private void TrySeat(bool force)
-        {
-            if (_phantom == null || !_phantom.IsValid)
-                return;
-
-            var interior = _arena.Interior.GetGlobalRect();
-            if (interior.Size.X < 64f || interior.Size.Y < 64f)
-                return;
-
-            if (!force && _seatReady && !InteriorMoved(_seatInterior, interior))
-                return;
-
-            // After intro lock: never SeatPairInside — it rebases sep from offsetFrac and
-            // teleports the phantom ~10px up-right off the tween-end seat.
-            if (_pairYLocked)
-            {
-                _seatReady = true;
-                _seatInterior = interior;
-                if (force && !_seatLogged)
-                {
-                    _seatLogged = true;
-                    _real.UpdateShape();
-                    _phantom.UpdateShape();
-                    var real = _real.Bounds;
-                    var phantom = _phantom.Bounds;
-                    Log($"seat locked (no SeatPair rebase) realCenter=({real.GetCenter().X:0.0},{real.GetCenter().Y:0.0}) phantomCenter=({phantom.GetCenter().X:0.0},{phantom.GetCenter().Y:0.0}) sep=({phantom.GetCenter().X - real.GetCenter().X:0.0},{phantom.GetCenter().Y - real.GetCenter().Y:0.0})");
-                }
-
-                return;
-            }
-
-            if (!_real.SeatPairInside(_phantom, interior, PhantomOffsetFrac))
-                return;
-
-            AlignPairToSoulHeight();
-            _real.SeatPairInside(_phantom, interior, PhantomOffsetFrac);
-
-            _seatReady = true;
-            _seatInterior = interior;
-            if (!force || _seatLogged)
-                return;
-
-            _seatLogged = true;
-            _real.UpdateShape();
-            _phantom.UpdateShape();
-            var real2 = _real.Bounds;
-            var phantom2 = _phantom.Bounds;
-            Log($"seat interior=({interior.Position.X:0.0},{interior.Position.Y:0.0}) {interior.Size.X:0.0}x{interior.Size.Y:0.0} realCenter=({real2.GetCenter().X:0.0},{real2.GetCenter().Y:0.0}) realSize=({real2.Size.X:0.0}x{real2.Size.Y:0.0}) phantomCenter=({phantom2.GetCenter().X:0.0},{phantom2.GetCenter().Y:0.0}) sep=({phantom2.GetCenter().X - real2.GetCenter().X:0.0},{phantom2.GetCenter().Y - real2.GetCenter().Y:0.0}) soulY={HeartRect().GetCenter().Y:0.0}");
-        }
-
-        /// <summary>
-        /// 真身包围盒竖直中心抬到和魂默认初始高度（当前逻辑心中心）大致平齐；假身跟同一位移，右下相对关系不变。
-        /// </summary>
-        /// <summary>
-        /// 仅真身：把包围盒竖直中心抬到魂默认初始高度。intro 缩小过程中每帧调用，避免缩完再瞬移。
-        /// </summary>
         private void AlignRealToSoulHeight()
         {
             if (!_real.IsValid)
@@ -1493,93 +775,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             _real.ShiftHome(new Vector2(0f, dy));
             _real.UpdateShape();
         }
-
-        private void AlignPairToSoulHeight()
-        {
-            if (_phantom == null || !_phantom.IsValid || !_real.IsValid)
-                return;
-
-            _real.Place(0f, 0f);
-            _phantom.Place(0f, 0f);
-            _phantomB?.Place(0f, 0f);
-            _real.UpdateShape();
-            _phantom.UpdateShape();
-            _phantomB?.UpdateShape();
-            if (_real.Bounds.Size.Y < 8f)
-                return;
-
-            var dy = HeartRect().GetCenter().Y - _real.Bounds.GetCenter().Y;
-            if (Mathf.Abs(dy) < 0.5f)
-                return;
-
-            var lift = new Vector2(0f, dy);
-            _real.ShiftHome(lift);
-            _phantom.ShiftHome(lift);
-            _phantomB?.ShiftHome(lift);
-            _real.UpdateShape();
-            _phantom.UpdateShape();
-            _phantomB?.UpdateShape();
-        }
-
-        private static bool InteriorMoved(Rect2 a, Rect2 b) =>
-            Mathf.Abs(a.Position.X - b.Position.X) > 0.5f
-            || Mathf.Abs(a.Position.Y - b.Position.Y) > 0.5f
-            || Mathf.Abs(a.Size.X - b.Size.X) > 0.5f
-            || Mathf.Abs(a.Size.Y - b.Size.Y) > 0.5f;
-
-        private void PlayDueFlashBells()
-        {
-            while (_flashBellsPlayed < PhantomChargeCount
-                   && _time + 0.0001f >= FlashOnset(_flashBellsPlayed))
-            {
-                _flashBellsPlayed++;
-                PlayFlashBell();
-            }
-        }
-
-        private void RollPhantomActors()
-        {
-            _phantomActors = new DanmakuCeremonialBeastRig?[PhantomChargeCount];
-            for (var i = 0; i < PhantomChargeCount; i++)
-            {
-                if ((uint)i >= (uint)_sequence.Length || !_sequence[i])
-                    continue;
-
-                _phantomActors[i] = PickRandomLivingPhantom();
-            }
-
-            Log($"phantom actors rolled B={_phantomB != null && _phantomB.IsValid}");
-        }
-
-        private DanmakuCeremonialBeastRig? PickRandomLivingPhantom()
-        {
-            DanmakuCeremonialBeastRig? a = _phantom != null && _phantom.IsValid ? _phantom : null;
-            DanmakuCeremonialBeastRig? b = _phantomB != null && _phantomB.IsValid ? _phantomB : null;
-            if (a == null)
-                return b;
-            if (b == null)
-                return a;
-            return _rng.RandiRange(0, 1) == 0 ? a : b;
-        }
-
-        private DanmakuCeremonialBeastRig? PhantomForBeat(int index)
-        {
-            if (_phantomActors != null
-                && (uint)index < (uint)_phantomActors.Length
-                && _phantomActors[index] != null
-                && _phantomActors[index]!.IsValid)
-                return _phantomActors[index];
-
-            return _phantom != null && _phantom.IsValid ? _phantom : null;
-        }
-
-        private bool ChargesPhantom(int index) =>
-            (uint)index < (uint)_sequence.Length
-            && _sequence[index]
-            && PhantomForBeat(index) != null;
-
-        private DanmakuCeremonialBeastRig BodyForCharge(int index) =>
-            ChargesPhantom(index) ? PhantomForBeat(index)! : _real;
 
         /// <summary>First idle body that overlaps the soul (clash interrupt).</summary>
         private DanmakuCeremonialBeastRig? FirstIdleOverlap(Rect2 heart)
@@ -1606,7 +801,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             }
 
             yield return _phantom;
-            yield return _phantomB;
         }
 
         private void PlaceAll()
@@ -1672,8 +866,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 ? DanmakuOrangeSoulGameplay.DashPushDr * PixelScale * DanmakuOrangeSoulGameplay.LogicFps
                 : 0f;
 
-        private float LeadGap(Rect2 heart) => LeadX(heart) - heart.End.X;
-
         private float LeadX(Rect2 heart) =>
             _motion.TryLeadInBand(heart.Position.Y, heart.End.Y, out var bandLead)
                 ? bandLead
@@ -1708,13 +900,10 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             && _soul.ParticipatesInDanmaku
             && _real.IsValid
             && (_phantom == null || _phantom.IsValid)
-            && (_phantomB == null || _phantomB.IsValid)
             && (!_cryClones || CryRosterAlive());
 
         private string BodyName(DanmakuCeremonialBeastRig rig)
         {
-            if (_phantomB != null && ReferenceEquals(rig, _phantomB))
-                return "phantomB";
             if (_phantom != null && ReferenceEquals(rig, _phantom))
                 return "phantomA";
             return "real";
