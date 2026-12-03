@@ -66,6 +66,7 @@ internal sealed class DanmakuSoul
     internal DanmakuSoul? RightHalf { get; private set; }
     internal bool ControlsRightHalf { get; private set; }
     internal DanmakuSoul ActiveHalf => ControlsRightHalf && RightHalf is { } right ? right : this;
+    internal DanmakuVantomSpinFrame? SpinFrame { get; set; }
 
     private bool _splitSwitchWasDown;
     private bool _showHalfOutline;
@@ -391,6 +392,14 @@ internal sealed class DanmakuSoul
     {
         if (delta == Vector2.Zero || !GodotObject.IsInstanceValid(Node))
             return;
+
+        if (SpinFrame is { } spin)
+        {
+            var bounds = GetPlayableClampWorldRect();
+            var center = bounds.GetCenter();
+            Node.Position += spin.ClampHeart(center + delta, bounds.Size, center.X) - center;
+            return;
+        }
 
         Node.Position += delta;
         ClampToPlayable();
@@ -793,8 +802,9 @@ internal sealed class DanmakuSoul
 
         if (!_hasNetworkTarget)
         {
-            Node.Position = position;
-            _networkDisplayPosition = Node.Position;
+            if (SpinFrame == null)
+                Node.Position = position;
+            _networkDisplayPosition = PositionForNetwork();
             _hasNetworkTarget = true;
         }
 
@@ -810,6 +820,16 @@ internal sealed class DanmakuSoul
         {
             var t = 1f - Mathf.Exp(-DanmakuSoulPositionSync.InterpolationSpeed * (float)delta);
             _networkDisplayPosition = _networkDisplayPosition.Lerp(_networkTargetPosition, t);
+            if (SpinFrame is { } spin)
+            {
+                var active = ActiveHalf;
+                var bounds = active.GetPlayableClampBoundsInNode();
+                var center = spin.OpenPoint(_networkDisplayPosition);
+                active.Node.Position = spin.ClampHeart(center, bounds.Size, center.X) - bounds.GetCenter();
+                ConstrainSpinPair();
+                TickInvulnerabilityFlash(Time.GetTicksMsec());
+                return;
+            }
             Node.Position = _networkDisplayPosition;
             if (_circlePlayableCenter.HasValue)
             {
@@ -818,7 +838,9 @@ internal sealed class DanmakuSoul
             }
         }
 
-        if (RightHalf is { } right)
+        if (SpinFrame != null)
+            ConstrainSpinPair();
+        else if (RightHalf is { } right)
             MirrorHalfPosition(this, right);
         TickInvulnerabilityFlash(Time.GetTicksMsec());
     }
@@ -938,6 +960,8 @@ internal sealed class DanmakuSoul
         var rippleTexture = next._spriteTexture;
         ActiveHalf.GrazeAppear.Reset();
         ControlsRightHalf = right;
+        if (SpinFrame != null && _networkDisplayEnabled && _hasNetworkTarget)
+            _networkDisplayPosition = PositionForNetwork();
         SetHalfOutline(right);
         other.SetHalfOutline(!right);
 
@@ -976,11 +1000,31 @@ internal sealed class DanmakuSoul
 
     private static void MirrorHalfPosition(DanmakuSoul active, DanmakuSoul other)
     {
+        if (active.SpinFrame is { } spin)
+        {
+            var bounds = other.GetPlayableClampBoundsInNode();
+            var mirrored = spin.Mirror(active.GetPlayableClampWorldRect().GetCenter());
+            other.Node.Position = spin.ClampHeart(mirrored, bounds.Size, mirrored.X) - bounds.GetCenter();
+            return;
+        }
+
         var activeCenter = active._circlePlayableCenter ?? active._playableBounds.GetCenter();
         var otherCenter = other._circlePlayableCenter ?? other._playableBounds.GetCenter();
         var offset = active.GetHitbox().GetCenter() - activeCenter;
         var center = otherCenter + new Vector2(-offset.X, offset.Y);
         other.Node.Position = center - other.GetHitboxOffsetInNode() - other.GetEffectiveHitboxSize() * 0.5f;
+    }
+
+    internal Vector2 PositionForNetwork() => SpinFrame is { } spin
+        ? spin.ClosedPoint(ActiveHalf.GetPlayableClampWorldRect().GetCenter())
+        : Node.Position;
+
+    internal void ConstrainSpinPair()
+    {
+        var active = ActiveHalf;
+        active.ClampPlayableAxes();
+        if (RightHalf is { } right)
+            MirrorHalfPosition(active, ControlsRightHalf ? this : right);
     }
 
     /// <summary>沿中线裁成左 / 右半颗心；null 恢复整颗。半魂伤害判定宽度也减半。</summary>
@@ -1731,6 +1775,14 @@ internal sealed class DanmakuSoul
 
     private void ClampPlayableAxes()
     {
+        if (SpinFrame is { } spin)
+        {
+            var rect = GetPlayableClampWorldRect();
+            var center = rect.GetCenter();
+            Node.Position += spin.ClampHeart(center, rect.Size, center.X) - center;
+            return;
+        }
+
         if (_polygonPlayable is { Length: >= 3 })
         {
             ClampPolygonPlayable();

@@ -32,6 +32,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     internal Rect2 LeftBounds { get; private set; }
     internal Rect2 RightBounds { get; private set; }
     internal Task? DeathPlayback { get; private set; }
+    internal DanmakuVantomSpinFrame? SharedFrame { get; private set; }
 
     internal static float DefaultFrameWidth => DanmakuArena.ArenaSize - DanmakuArena.FrameBorderWidth * 2f;
 
@@ -153,12 +154,13 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             return;
 
         var border = DanmakuArena.FrameBorderWidth;
+        var shared = SharedFrame;
         if (!_firstCutPacked)
         {
             foreach (var (left, right) in _pairs)
             {
-                ParkHalf(left, LeftBounds.Grow(border), isLeft: true);
-                ParkHalf(right, RightBounds.Grow(border), isLeft: false);
+                ParkHalf(left, ExitBounds(left, LeftBounds), isLeft: true);
+                ParkHalf(right, ExitBounds(right, RightBounds), isLeft: false);
             }
         }
         else
@@ -171,17 +173,32 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
 
         _fieldFrames.Hide();
-        _arena.Node.Hide();
+        if (shared == null)
+            _arena.Node.Hide();
         _hoverLayer.Show();
         if (!_firstCutPacked && !await AnimateAsync(WrapSeconds, t =>
             {
                 foreach (var half in _parked)
+                {
                     half.Frame.SetRect(LerpRect(half.StartRect, half.PackedRect, t), Mathf.Lerp(border, PackedBorder, t));
+                    if (shared != null)
+                        half.Frame.Node.Modulate = Colors.White with { A = t };
+                }
+                shared?.Fade(1f - t);
             }))
             return;
 
+        if (shared != null)
+        {
+            _arena.Node.Hide();
+            ReleaseSharedFrame();
+        }
         if (await AnimateAsync(FlySeconds, t => MoveParkedHalves(t)))
             StartHoverTracking();
+
+        Rect2 ExitBounds(DanmakuSoul soul, Rect2 bounds) => shared == null
+            ? bounds.Grow(border)
+            : soul.GetPlayableClampWorldRect().Grow(23f);
     }
 
     private void ParkHalf(DanmakuSoul soul, Rect2 bounds, bool isLeft)
@@ -197,6 +214,8 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         soul.Node.Position = toHover * fieldPosition;
         var frame = new DanmakuSplitSoulFrame(_hoverLayer, isLeft);
         frame.Node.Visible = soul.Node.Visible;
+        if (SharedFrame != null)
+            frame.Node.Modulate = Colors.Transparent;
         var packed = PackedAt(soul, soul.Node.Position);
         _parked.Add(new ParkedHalf(soul, frame, fieldPosition, toHover * bounds, packed, isLeft));
     }
@@ -229,6 +248,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     internal async Task EnterAsync(float frameWidth, float shiftLeftPx)
     {
         StopHoverTracking();
+        ReleaseSharedFrame();
         var previousLeftCenter = LeftBounds.GetCenter();
         var previousRightCenter = RightBounds.GetCenter();
         SetFieldBounds(frameWidth, shiftLeftPx);
@@ -299,6 +319,109 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             var shifted = half.FieldPosition + (half.IsLeft ? leftDelta : rightDelta);
             return shifted.Clamp(bounds.Position - visual.Position, bounds.End - visual.End);
         }
+    }
+
+    internal async Task EnterSharedAsync()
+    {
+        StopHoverTracking();
+        _fieldFrames.Hide();
+        _arena.SetDefaultChromeVisible(false);
+        _arena.BindSoulsToPlayers();
+        foreach (var soul in _arena.Souls)
+            AttachPlayer(soul);
+
+        LeftBounds = RightBounds = _arena.BulletCoordinateBounds;
+        var center = LeftBounds.GetCenter();
+        var toHover = _hoverLayer.GetGlobalTransform().AffineInverse() * _arena.Interior.GetGlobalTransform();
+        var flights = _parked.Select(half =>
+        {
+            var start = new Rect2(half.Frame.Node.Position, half.Frame.Node.Size);
+            var packed = start;
+            packed.Position = toHover * center - new Vector2(half.IsLeft ? packed.Size.X : 0f, packed.Size.Y * 0.5f);
+            return (Half: half, Start: start, Packed: packed, Rotation: half.Frame.Node.Rotation);
+        }).ToArray();
+
+        if (flights.Length > 0 && !await AnimateEntryAsync(FlySeconds, t =>
+            {
+                foreach (var flight in flights)
+                    if (IsAttached(flight.Half.Frame.Node))
+                        PositionPackedHalf(flight.Half, LerpRect(flight.Start, flight.Packed, t),
+                            Mathf.Lerp(flight.Rotation, 0f, t));
+            }))
+            return;
+
+        if (flights.Length > 0 && !await AnimateEntryAsync(0.12f, t =>
+            {
+                foreach (var flight in flights)
+                    if (IsAttached(flight.Half.Frame.InnerEdge))
+                        flight.Half.Frame.InnerEdge.Modulate = Colors.White with { A = 1f - t };
+            }))
+            return;
+
+        var frame = SharedFrame = new DanmakuVantomSpinFrame(_arena);
+        var packedSize = flights.Length == 0 ? new Vector2(62f, 39f) : new Vector2(
+            flights.Max(flight => flight.Packed.Size.X) * 2f,
+            flights.Max(flight => flight.Packed.Size.Y));
+        frame.ExpandFrom(packedSize, 0f);
+        foreach (var half in _parked)
+        {
+            if (IsAttached(half.Soul.Node))
+            {
+                half.Soul.ReparentTo(_arena.Interior);
+                half.Soul.Node.Rotation = 0f;
+                half.Soul.Node.PivotOffset = Vector2.Zero;
+            }
+            Free(half.Frame.Node);
+        }
+        _parked.Clear();
+        _firstCutPacked = false;
+        _hoverLayer.Hide();
+
+        if (!await AnimateEntryAsync(WrapSeconds, t =>
+        {
+            frame.ExpandFrom(packedSize, t);
+            foreach (var (left, right) in _pairs)
+            {
+                Place(left, -1f, t);
+                Place(right, 1f, t);
+            }
+        }))
+            return;
+
+        foreach (var (left, right) in _pairs)
+        {
+            left.SpinFrame = right.SpinFrame = frame;
+            left.LatchSplitSwitchKey();
+        }
+        _arena.ConstrainVantomSpinSouls();
+
+        Task<bool> AnimateEntryAsync(float seconds, Action<float> draw) => AnimateAsync(seconds, t =>
+        {
+            draw(t);
+            if (_arena.LocalSoul is { ParticipatesInDanmaku: true } local
+                && local.PollSplitSwitch(_arena.Node.IsVisibleInTree()))
+                DanmakuSoulPositionSync.BroadcastParkedSwitch(local.ControlsRightHalf);
+        });
+
+        void Place(DanmakuSoul soul, float side, float t)
+        {
+            if (!IsAttached(soul.Node) || !soul.ParticipatesInDanmaku)
+                return;
+            var visual = soul.GetPlayableClampBoundsInNode();
+            var offset = Mathf.Lerp(packedSize.X * 0.25f, 54f, t);
+            soul.Node.Position = center + Vector2.Right * side * offset - visual.GetCenter();
+        }
+    }
+
+    private void ReleaseSharedFrame()
+    {
+        if (SharedFrame is not { } frame)
+            return;
+        SharedFrame = null;
+        foreach (var (left, right) in _pairs)
+            left.SpinFrame = right.SpinFrame = null;
+        if (GodotObject.IsInstanceValid(frame.Node))
+            frame.Node.QueueFree();
     }
 
     private void SetFieldBounds(float frameWidth, float shiftLeftPx)
@@ -380,6 +503,14 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
         else
         {
+            if (SharedFrame is { } frame)
+            {
+                var box = frame.Bounds;
+                var size = new Vector2(box.Size.X * 0.5f, box.Size.Y);
+                _leftFrame.SetRect(new Rect2(box.Position, size), DanmakuArena.FrameBorderWidth);
+                _rightFrame.SetRect(new Rect2(box.Position + Vector2.Right * size.X, size), DanmakuArena.FrameBorderWidth);
+                _fieldFrames.Show();
+            }
             plays.Add(new DanmakuVantomDeathMerge(_transitionLayer, _leftFrame, _rightFrame, _pairs).PlayAsync());
         }
 
@@ -403,6 +534,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             return;
 
         _pairs.Remove((left, right));
+        left.SpinFrame = right.SpinFrame = null;
         left.SetRightHalf(null);
         for (var i = _parked.Count - 1; i >= 0; i--)
         {
@@ -466,6 +598,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
 
         _disposed = true;
         StopHoverTracking();
+        ReleaseSharedFrame();
         if (_arena.SplitSouls == this)
             _arena.SplitSouls = null;
 

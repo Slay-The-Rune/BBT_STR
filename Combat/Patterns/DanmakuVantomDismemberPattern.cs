@@ -19,7 +19,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=60</c> 肢解：BoxSplitter 竖切。
-/// <c>d=1</c> 竖切后再鞭打转框、沿竖直对角线斜斩；<c>d=2</c> 全部出框后再一起瞄准射出。
+/// <c>d=1</c> 双半魂共框旋转、六次竖劈；<c>d=2</c> 全部出框后再一起瞄准射出。
 /// </summary>
 internal static class DanmakuVantomDismemberPattern
 {
@@ -41,15 +41,13 @@ internal static class DanmakuVantomDismemberPattern
 
     private const float HomingChaseSeconds = 4.2f;
 
-    private const float BoxSpinSeconds = 0.45f;
-
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         enemy is Vantom vantom && !VantomDanmakuMoves.HasDismembered(vantom)
             ? DanmakuVantomFirstDismemberPattern.RunAsync(vantom)
             : RunCoreAsync(enemy, damagePerBullet, difficulty: 0);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, difficulty: 1);
+        DanmakuVantomSpinDismemberPattern.RunAsync(enemy, damagePerBullet);
 
     internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
         RunCoreAsync(enemy, damagePerBullet, difficulty: 2);
@@ -84,8 +82,6 @@ internal static class DanmakuVantomDismemberPattern
         var warnAngle = (rng.NextInt(0, 2) == 0 ? -90f : 90f) + rng.NextFloat(-12f, 12f);
         var spinFlip = rng.NextInt(0, 2) == 0 ? -1f : 1f;
         var split = new DanmakuVantomBoxSplitHost(arena, seamX, warnAngle, spinFlip);
-        var splitOwned = true;
-        DanmakuVantomDiamondBoxHost? diamond = null;
         var teeth = new List<DanmakuBullet>();
         try
         {
@@ -99,8 +95,8 @@ internal static class DanmakuVantomDismemberPattern
                 arena,
                 damagePerBullet,
                 seamX,
-                settleChargedIdle: difficulty != 1,
-                setClimaxMusic: difficulty != 1,
+                settleChargedIdle: true,
+                setClimaxMusic: true,
                 split.Slash);
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
                 return;
@@ -141,21 +137,7 @@ internal static class DanmakuVantomDismemberPattern
             split.SetDistance(0f);
             DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 0.7f);
             await WaitTicking(0.12f, field, enemy, split.Tick);
-            if (difficulty == 1 && IsFieldActive(field) && !enemy.Creature.IsDead)
-            {
-                field.Clear();
-                teeth.Clear();
-                diamond = new DanmakuVantomDiamondBoxHost(
-                    arena,
-                    (rng.NextInt(0, 2) == 0 ? -90f : 90f) + rng.NextFloat(-12f, 12f),
-                    rng.NextInt(0, 2) == 0 ? -1f : 1f);
-                diamond.ShowSquare();
-                split.ReleaseHiddenChrome();
-                split.Dispose();
-                splitOwned = false;
-                await RunDiamondPhaseAsync(enemy, arena, field, bounds, rng, diamond, teeth, damagePerBullet);
-            }
-            else if (homeAfterExit && IsFieldActive(field) && !enemy.Creature.IsDead)
+            if (homeAfterExit && IsFieldActive(field) && !enemy.Creature.IsDead)
             {
                 field.ConfigureBounds(bounds);
                 if (waitForAllExit)
@@ -173,9 +155,7 @@ internal static class DanmakuVantomDismemberPattern
         }
         finally
         {
-            if (splitOwned)
-                split.Dispose();
-            diamond?.Dispose();
+            split.Dispose();
             field.ConfigureBounds(bounds);
             DanmakuVantomScytheAim.Release(enemy.Creature);
             if (IsFieldActive(field))
@@ -203,89 +183,84 @@ internal static class DanmakuVantomDismemberPattern
         };
         try
         {
-            var cuts = difficulty == 1 ? 2 : 1;
-            for (var cut = 0; cut < cuts; cut++)
+            var seams = lanes.Select(lane => lane.Bounds.GetCenter().X + rng.NextFloat(-34f, 34f)).ToArray();
+            var warnings = new List<ColorRect>(lanes.Length);
+            var slashes = new List<DanmakuBullet>(lanes.Length);
+            try
             {
-                var seams = lanes.Select(lane => lane.Bounds.GetCenter().X + rng.NextFloat(-34f, 34f)).ToArray();
-                var warnings = new List<ColorRect>(lanes.Length);
-                var slashes = new List<DanmakuBullet>(lanes.Length);
-                try
+                for (var i = 0; i < lanes.Length; i++)
+                {
+                    var lane = lanes[i];
+                    var rect = lane.Placement * new Rect2(seams[i] - 2f, lane.Bounds.Position.Y, 4f, lane.Bounds.Size.Y);
+                    var warning = new ColorRect
+                    {
+                        Color = new Color(1f, 0.16f, 0.12f, 0.72f),
+                        Position = rect.Position,
+                        Size = rect.Size,
+                        MouseFilter = Control.MouseFilterEnum.Ignore,
+                    };
+                    arena.Interior.AddChild(warning);
+                    warnings.Add(warning);
+                }
+
+                await WaitTicking(WarnSeconds, field, enemy, _ => { });
+                if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                    return;
+
+                PlaySlashPresentation(enemy, settleChargedIdle: true, setClimaxMusic: true, () =>
                 {
                     for (var i = 0; i < lanes.Length; i++)
                     {
                         var lane = lanes[i];
-                        var rect = lane.Placement * new Rect2(seams[i] - 2f, lane.Bounds.Position.Y, 4f, lane.Bounds.Size.Y);
-                        var warning = new ColorRect
-                        {
-                            Color = new Color(1f, 0.16f, 0.12f, 0.72f),
-                            Position = rect.Position,
-                            Size = rect.Size,
-                            MouseFilter = Control.MouseFilterEnum.Ignore,
-                        };
-                        arena.Interior.AddChild(warning);
-                        warnings.Add(warning);
+                        var rect = lane.Placement * new Rect2(seams[i] - SlashHalfWidthPx,
+                            lane.Bounds.Position.Y, SlashHalfWidthPx * 2f, lane.Bounds.Size.Y);
+                        warnings[i].Position = rect.Position;
+                        warnings[i].Size = rect.Size;
+                        warnings[i].Color = new Color(1f, 0.89f, 0.82f, 0.88f);
+                        if (field.SpawnAt(DanmakuKnightToothBullet.CreateSeamHit(rect, damage),
+                            enemy, "vantom.dismember.seam", (uint)i) is { } slash)
+                            slashes.Add(slash);
                     }
+                });
 
-                    await WaitTicking(WarnSeconds, field, enemy, _ => { });
-                    if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                        return;
-
-                    var lastCut = cut == cuts - 1;
-                    PlaySlashPresentation(enemy, lastCut, lastCut, () =>
-                    {
-                        for (var i = 0; i < lanes.Length; i++)
-                        {
-                            var lane = lanes[i];
-                            var rect = lane.Placement * new Rect2(seams[i] - SlashHalfWidthPx,
-                                lane.Bounds.Position.Y, SlashHalfWidthPx * 2f, lane.Bounds.Size.Y);
-                            warnings[i].Position = rect.Position;
-                            warnings[i].Size = rect.Size;
-                            warnings[i].Color = new Color(1f, 0.89f, 0.82f, 0.88f);
-                            if (field.SpawnAt(DanmakuKnightToothBullet.CreateSeamHit(rect, damage),
-                                enemy, "vantom.dismember.seam", (uint)(cut * lanes.Length + i)) is { } slash)
-                                slashes.Add(slash);
-                        }
-                    });
-
-                    await WaitTicking(0.12f, field, enemy, _ => { });
-                    if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                        return;
-                }
-                finally
-                {
-                    foreach (var slash in slashes)
-                        slash.Consumed = true;
-                    foreach (var warning in warnings)
-                        if (GodotObject.IsInstanceValid(warning))
-                            warning.QueueFree();
-                }
-
-                var teeth = new List<DanmakuBullet>();
-                var home = difficulty >= 2;
-                for (var i = 0; i < lanes.Length; i++)
-                {
-                    var lane = lanes[i];
-                    SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, damage, home, home, lane.Soul, lane.Placement);
-                }
-                DanmakuCombatSounds.PlayChargeShotFire();
-                await WaitTicking(ToothActivateSeconds, field, enemy, _ => { });
-                if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                    return;
-
-                foreach (var tooth in teeth)
-                    DanmakuKnightToothBullet.Activate(tooth);
-
-                if (home)
-                {
-                    await WaitUntilAllOutside(HomingChaseSeconds, field, enemy, _ => { });
-                    foreach (var tooth in teeth)
-                        DanmakuKnightToothBullet.ReleaseAim(tooth);
-                }
-
-                await WaitUntilHomingGone(home ? HomingChaseSeconds : 1.5f, field, enemy, _ => { });
+                await WaitTicking(0.12f, field, enemy, _ => { });
                 if (!IsFieldActive(field) || enemy.Creature.IsDead)
                     return;
             }
+            finally
+            {
+                foreach (var slash in slashes)
+                    slash.Consumed = true;
+                foreach (var warning in warnings)
+                    if (GodotObject.IsInstanceValid(warning))
+                        warning.QueueFree();
+            }
+
+            var teeth = new List<DanmakuBullet>();
+            var home = difficulty >= 2;
+            for (var i = 0; i < lanes.Length; i++)
+            {
+                var lane = lanes[i];
+                SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, damage, home, home, lane.Soul, lane.Placement);
+            }
+            DanmakuCombatSounds.PlayChargeShotFire();
+            await WaitTicking(ToothActivateSeconds, field, enemy, _ => { });
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                return;
+
+            foreach (var tooth in teeth)
+                DanmakuKnightToothBullet.Activate(tooth);
+
+            if (home)
+            {
+                await WaitUntilAllOutside(HomingChaseSeconds, field, enemy, _ => { });
+                foreach (var tooth in teeth)
+                    DanmakuKnightToothBullet.ReleaseAim(tooth);
+            }
+
+            await WaitUntilHomingGone(home ? HomingChaseSeconds : 1.5f, field, enemy, _ => { });
+            if (!IsFieldActive(field) || enemy.Creature.IsDead)
+                return;
         }
         finally
         {
@@ -293,190 +268,6 @@ internal static class DanmakuVantomDismemberPattern
             if (split.DeathPlayback is { } playback)
                 await playback;
             field.EndSimulation();
-        }
-    }
-
-    private static async Task RunDiamondPhaseAsync(
-        MonsterModel enemy,
-        DanmakuArena arena,
-        DanmakuBulletField field,
-        Rect2 bounds,
-        Rng rng,
-        DanmakuVantomDiamondBoxHost diamond,
-        List<DanmakuBullet> teeth,
-        int damagePerBullet)
-    {
-        await WhipAndSpinAsync(enemy, arena, field, diamond);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        diamond.BeginWarning();
-        await WaitTicking(WarnSeconds, field, enemy, diamond.Tick);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        await PlaySlashAsync(
-            enemy,
-            arena,
-            damagePerBullet,
-            diamond.SeamX,
-            settleChargedIdle: true,
-            setClimaxMusic: true,
-            diamond.Slash);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        await WaitTicking(SplitWaitSeconds, field, enemy, diamond.Tick);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        DanmakuCombatSounds.PlayKnightBoxBreak();
-        diamond.BeginSplit();
-        SpawnRadialTeeth(field, enemy, bounds, rng, teeth, damagePerBullet);
-        DanmakuCombatSounds.PlayChargeShotFire();
-
-        await OpenDiamondAndSprayAsync(field, enemy, diamond, teeth, OpenSeconds);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        await WaitTicking(HoldSeconds, field, enemy, diamond.Tick);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        await AnimateDiamondDistanceAsync(
-            diamond.MaxDistance,
-            0f,
-            OpenSeconds,
-            EaseInCubic,
-            field,
-            enemy,
-            diamond);
-        if (!IsFieldActive(field) || enemy.Creature.IsDead)
-            return;
-
-        diamond.SetDistance(0f);
-        DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 0.7f);
-        await WaitTicking(0.18f, field, enemy, diamond.Tick);
-    }
-
-    private static async Task WhipAndSpinAsync(
-        MonsterModel enemy,
-        DanmakuArena arena,
-        DanmakuBulletField field,
-        DanmakuVantomDiamondBoxHost diamond)
-    {
-        using var whip = new DanmakuVantomCornerWhipHost(arena);
-        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
-
-        var elapsed = 0f;
-        while (elapsed < DanmakuVantomCornerWhipHost.TelegraphSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            elapsed += dt;
-            whip.SetTelegraph(elapsed / DanmakuVantomCornerWhipHost.TelegraphSeconds);
-        }
-
-        elapsed = 0f;
-        while (elapsed < DanmakuVantomCornerWhipHost.ExtendSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            elapsed += dt;
-            whip.SetExtend(elapsed / DanmakuVantomCornerWhipHost.ExtendSeconds);
-        }
-
-        whip.SetExtend(1f);
-        DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 1.35f);
-        NGame.Instance?.ScreenShake(
-            ShakeStrength.Medium,
-            ShakeDuration.Short,
-            220f + Rng.Chaotic.NextFloat(-12f, 12f));
-
-        elapsed = 0f;
-        var hold = DanmakuVantomCornerWhipHost.HoldSeconds;
-        var spinSeconds = Mathf.Max(BoxSpinSeconds, hold);
-        while (elapsed < spinSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            elapsed += dt;
-            var t = Mathf.Clamp(elapsed / BoxSpinSeconds, 0f, 1f);
-            diamond.SetAngle(Mathf.Lerp(0f, DanmakuVantomDiamondBoxHost.TargetDegrees, EaseOutCubic(t)));
-            if (elapsed < DanmakuVantomCornerWhipHost.HoldSeconds)
-                whip.SetExtend(1f);
-            else
-            {
-                var retractT = (elapsed - DanmakuVantomCornerWhipHost.HoldSeconds)
-                    / DanmakuVantomCornerWhipHost.RetractSeconds;
-                whip.SetRetract(retractT);
-            }
-        }
-
-        diamond.SetAngle(DanmakuVantomDiamondBoxHost.TargetDegrees);
-        var retractElapsed = Mathf.Max(0f, elapsed - DanmakuVantomCornerWhipHost.HoldSeconds);
-        while (retractElapsed < DanmakuVantomCornerWhipHost.RetractSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            retractElapsed += dt;
-            whip.SetRetract(retractElapsed / DanmakuVantomCornerWhipHost.RetractSeconds);
-        }
-    }
-
-    private static void SpawnRadialTeeth(
-        DanmakuBulletField field,
-        MonsterModel enemy,
-        Rect2 bounds,
-        Rng rng,
-        List<DanmakuBullet> teeth,
-        int damage)
-    {
-        var center = bounds.GetCenter();
-        var scale = bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx;
-        var weight = 0;
-        for (var i = 0; i < DanmakuKnightToothBullet.Count; i++)
-        {
-            if (weight == 0)
-                weight = rng.NextInt(0, 2) == 0 ? rng.NextInt(1, 3) : -rng.NextInt(1, 3);
-
-            var angle = (i + 1) * Mathf.Tau / DanmakuKnightToothBullet.Count;
-            var spawned = field.Spawn(
-                DanmakuKnightToothBullet.CreateRadial(
-                    center,
-                    angle,
-                    weight < 0,
-                    scale,
-                    rng.NextFloat(-0.2f, 0.2f),
-                    damage),
-                enemy, "vantom.dismember.radial");
-            if (spawned != null)
-                teeth.Add(spawned);
-
-            if (Mathf.Abs(weight) == 1)
-                weight = rng.NextInt(1, 3) * -Math.Sign(weight);
-            else
-                weight -= Math.Sign(weight);
         }
     }
 
@@ -606,43 +397,6 @@ internal static class DanmakuVantomDismemberPattern
         }
     }
 
-    private static async Task OpenDiamondAndSprayAsync(
-        DanmakuBulletField field,
-        MonsterModel enemy,
-        DanmakuVantomDiamondBoxHost diamond,
-        List<DanmakuBullet> teeth,
-        float openSeconds)
-    {
-        var elapsed = 0f;
-        var activated = false;
-        while (elapsed < openSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            elapsed += dt;
-            var t = Mathf.Clamp(elapsed / openSeconds, 0f, 1f);
-            diamond.SetDistance(Mathf.Lerp(0f, diamond.MaxDistance, EaseOutCubic(t)));
-            if (!activated && elapsed >= ToothActivateSeconds)
-            {
-                foreach (var tooth in teeth)
-                    DanmakuKnightToothBullet.Activate(tooth);
-                activated = true;
-            }
-        }
-
-        diamond.SetDistance(diamond.MaxDistance);
-        if (!activated)
-        {
-            foreach (var tooth in teeth)
-                DanmakuKnightToothBullet.Activate(tooth);
-        }
-    }
-
     private static async Task PlaySlashAsync(
         MonsterModel enemy,
         DanmakuArena arena,
@@ -735,33 +489,6 @@ internal static class DanmakuVantomDismemberPattern
         }
 
         split.SetDistance(to);
-    }
-
-    private static async Task AnimateDiamondDistanceAsync(
-        float from,
-        float to,
-        float seconds,
-        Func<float, float> ease,
-        DanmakuBulletField field,
-        MonsterModel enemy,
-        DanmakuVantomDiamondBoxHost diamond)
-    {
-        var elapsed = 0f;
-        while (elapsed < seconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            diamond.Tick(dt);
-            elapsed += dt;
-            var t = Mathf.Clamp(elapsed / seconds, 0f, 1f);
-            diamond.SetDistance(Mathf.Lerp(from, to, ease(t)));
-        }
-
-        diamond.SetDistance(to);
     }
 
     private static async Task WaitUntilAllOutside(

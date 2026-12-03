@@ -121,7 +121,11 @@ internal static class VantomDanmakuMoves
 
     /// <summary>首次肢解的判定独立于强化次数。调试覆盖仍可以直接选后续档。</summary>
     internal static Task RunDismember(Vantom vantom) =>
-        DanmakuPhase.RunAsync(() => DismemberAsync(vantom));
+        DanmakuPhase.RunAsync(() => DismemberAsync(vantom),
+            HasDismembered(vantom) && DanmakuPatternResolver.ComputeEffectiveDifficulty(
+                DismemberDanmakuPatternId, DanmakuStrengthenCounter.Count) == 1
+                ? new() { Layout = DanmakuArenaLayout.VantomSpin }
+                : DanmakuArenaOpenConfig.Default);
 
     private static Task DismemberAsync(Vantom vantom)
     {

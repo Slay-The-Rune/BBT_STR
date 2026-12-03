@@ -496,6 +496,13 @@ internal sealed partial class DanmakuArena
 
     internal static Color FrameInteriorFill => InteriorFill;
 
+    internal void ConstrainVantomSpinSouls()
+    {
+        foreach (var soul in Souls)
+            if (soul.SpinFrame != null && soul.ParticipatesInDanmaku)
+                soul.ConstrainSpinPair();
+    }
+
     /// <summary>隐藏或恢复默认绿框与可玩区底色（切开半框自行绘制时用）。</summary>
     internal void SetDefaultChromeVisible(bool visible)
     {

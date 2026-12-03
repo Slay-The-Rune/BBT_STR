@@ -150,7 +150,7 @@ internal static class DanmakuSoulPositionSync
             || localSoul == null || !localSoul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(localSoul.Node))
             return;
 
-        var position = localSoul.Node.Position;
+        var position = localSoul.PositionForNetwork();
         if (!position.IsFinite())
             return;
 

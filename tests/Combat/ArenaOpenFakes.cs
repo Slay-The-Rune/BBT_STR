@@ -33,6 +33,7 @@ namespace BBT_STR.Combat.Patterns
     internal static class DanmakuBlueSoulTestPattern { internal const int PatternId = 999; }
     internal static class DanmakuVineShamblerSwipePattern { internal const int PatternId = 48; }
     internal static class DanmakuVantomInkBlotPattern { internal const int PatternId = 58; }
+    internal static class DanmakuVantomDismemberPattern { internal const int PatternId = 60; }
     internal static class DanmakuCelesteMapPattern
     {
         internal static bool InstantSpawn;

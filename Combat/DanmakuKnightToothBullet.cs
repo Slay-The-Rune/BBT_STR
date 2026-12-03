@@ -45,7 +45,8 @@ internal static class DanmakuKnightToothBullet
         bool waitForAllExit = false,
         DanmakuSoul? lockedSoul = null,
         Vector2? sprayDirection = null,
-        Rect2? exitBounds = null)
+        Rect2? exitBounds = null,
+        bool previewWound = true)
     {
         var visual = DanmakuVantomInkDotBullet.VisualSize;
         var dir = sprayDirection ?? (goLeft ? Vector2.Left : Vector2.Right);
@@ -76,6 +77,7 @@ internal static class DanmakuKnightToothBullet
                 LastAimRadians = dir.Angle() + AimSpriteUpOffsetRadians,
                 SprayDir = dir,
                 ExitBounds = exitBounds,
+                PreviewWound = previewWound,
             },
         };
     }
@@ -119,11 +121,18 @@ internal static class DanmakuKnightToothBullet
     }
 
     /// <summary>肢解受击：弃牌堆 +1 伤口（斩击与墨点共用）。</summary>
-    internal static void GiveWoundOnHit(Creature target) => TaskHelper.RunSafely(ApplyWoundAsync(target));
+    internal static void GiveWoundOnHit(Creature target, bool preview = true) =>
+        TaskHelper.RunSafely(ApplyWoundAsync(target, preview));
 
-    internal static Task ApplyWoundAsync(Creature target) => target.IsDead
-        ? Task.CompletedTask
-        : CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
+    internal static async Task ApplyWoundAsync(Creature target, bool preview = true)
+    {
+        if (target.IsDead)
+            return;
+        if (preview)
+            await CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
+        else if ((target.Player ?? target.PetOwner) is { } player && target.CombatState is { } combat)
+            await CardPileCmd.AddGeneratedCardToCombat(combat.CreateCard<Wound>(player), PileType.Discard, null);
+    }
 
     internal static void Activate(DanmakuBullet bullet)
     {
@@ -366,6 +375,7 @@ internal sealed class DanmakuKnightToothRuntime
     internal Rect2? ExitBounds;
 
     internal bool SeamHit;
+    internal bool PreviewWound = true;
 
     internal bool Active;
 
