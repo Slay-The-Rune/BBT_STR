@@ -64,7 +64,6 @@ internal static class DanmakuVantomInkDotBullet
     private static readonly Color RimTint = new(0.82f, 0.74f, 1.05f, 0.55f);
 
     private static readonly Color SpriteLift = new(1.62f, 1.52f, 1.78f, 1f);
-    private static readonly Color ColumnTint = new("533450");
 
     internal const float HoverBobPx = 2.2f;
 
@@ -79,7 +78,9 @@ internal static class DanmakuVantomInkDotBullet
     {
         var bullet = Create(center, slot, damage, lockedSoul);
         bullet.Indestructible = true;
-        // 五颗墨点按高度平分同一条墨墙，保留原来的横向命中宽度。
+        bullet.VisualSize = new Vector2(VisualSize.X, Mathf.Min(VisualSize.Y, segmentHeight * 1.24f));
+        bullet.Position = center - bullet.VisualSize * 0.5f;
+        // 墨点按高度平分中位线，保留原有横向命中宽度。
         bullet.HitboxSize = new Vector2(bullet.HitboxSize.X, segmentHeight);
         return bullet;
     }
@@ -206,20 +207,8 @@ internal static class DanmakuVantomInkDotBullet
             Position = data.Position,
         };
 
-        if (data.Indestructible)
-        {
-            node.AddChild(new ColorRect
-            {
-                Name = "ColumnWall",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Color = ColumnTint,
-                Position = (data.VisualSize - data.HitboxSize) * 0.5f,
-                Size = data.HitboxSize,
-                PivotOffset = data.HitboxSize * 0.5f,
-            });
-        }
-
         var additive = LoadAdditiveMaterial();
+        var glowStrength = data.Indestructible ? 0.48f : 1f;
         var haloSize = data.VisualSize * 2.05f;
         if (ResourceLoader.Exists(DanmakuBulletAssets.JaxRoundGlow))
         {
@@ -235,7 +224,7 @@ internal static class DanmakuVantomInkDotBullet
                     StretchMode = TextureRect.StretchModeEnum.Scale,
                     Size = haloSize,
                     Position = (data.VisualSize - haloSize) * 0.5f,
-                    Modulate = HaloTint,
+                    Modulate = HaloTint with { A = HaloTint.A * glowStrength },
                     Material = additive,
                 });
                 var coreSize = data.VisualSize * 1.28f;
@@ -248,7 +237,7 @@ internal static class DanmakuVantomInkDotBullet
                     StretchMode = TextureRect.StretchModeEnum.Scale,
                     Size = coreSize,
                     Position = (data.VisualSize - coreSize) * 0.5f,
-                    Modulate = HaloCoreTint,
+                    Modulate = HaloCoreTint with { A = HaloCoreTint.A * glowStrength },
                     Material = additive,
                 });
             }
@@ -432,8 +421,6 @@ internal static class DanmakuVantomInkDotBullet
         node.PivotOffset = data.VisualSize * 0.5f;
         node.Rotation = data.RotationRadians;
         node.Position = data.Position;
-        if (data.Indestructible && node.GetNodeOrNull<ColorRect>("ColumnWall") is { } wall)
-            wall.Rotation = -node.Rotation;
     }
 
     internal static Rect2 GetHitbox(DanmakuBullet bullet)

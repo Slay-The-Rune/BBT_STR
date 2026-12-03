@@ -26,6 +26,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
     private readonly Callable _followHover;
     private SceneTree? _hoverTree;
     private bool _firstCutPacked;
+    private bool _firstCutReachedHover;
     private bool _disposed;
 
     internal Creature Boss { get; }
@@ -145,6 +146,32 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
     }
 
+    internal void DrawFirstCutReturn(Vector2 exitVelocity, float duration, float t)
+    {
+        if (_disposed || DeathPlayback != null)
+            return;
+
+        var toHover = _hoverLayer.GetGlobalTransform().AffineInverse();
+        foreach (var half in _parked)
+        {
+            var rect = half.PackedRect;
+            var velocity = OutwardOffset(exitVelocity, half.IsLeft);
+            UpdateHoverAnchor(half, toHover);
+            var destination = half.HoverAnchor is Vector2 anchor
+                ? anchor - rect.Size * 0.5f
+                : rect.Position + velocity * (duration * 0.25f);
+
+            // 起点切线继承坠落速度，曲线会在划出低弧后自然回升。
+            var ease = t * t * (3f - 2f * t);
+            var tangent = t * (1f - t) * (1f - t);
+            rect.Position = rect.Position.Lerp(destination, ease) + velocity * (duration * tangent);
+            PositionPackedHalf(half, rect, 0f);
+            half.Frame.GrowInnerEdge(1f);
+        }
+
+        _firstCutReachedHover = t >= 1f;
+    }
+
     private static Vector2 OutwardOffset(Vector2 offset, bool isLeft) =>
         new(isLeft ? -offset.X : offset.X, offset.Y);
 
@@ -165,10 +192,13 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
         else
         {
-            foreach (var half in _parked)
+            for (var i = 0; i < _parked.Count; i++)
             {
+                var half = _parked[i];
                 half.Soul.ClearHitFlashVisual();
                 half.Frame.GrowInnerEdge(1f);
+                if (!_firstCutReachedHover)
+                    _parked[i] = half with { PackedRect = new Rect2(half.Frame.Node.Position, half.Frame.Node.Size) };
             }
         }
 
@@ -193,7 +223,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             _arena.Node.Hide();
             ReleaseSharedFrame();
         }
-        if (await AnimateAsync(FlySeconds, t => MoveParkedHalves(t)))
+        if (_firstCutReachedHover || await AnimateAsync(FlySeconds, t => MoveParkedHalves(t)))
             StartHoverTracking();
 
         Rect2 ExitBounds(DanmakuSoul soul, Rect2 bounds) => shared == null
@@ -226,12 +256,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         foreach (var half in _parked)
         {
             var rect = half.PackedRect;
-            if (half.Soul.BoundPlayerNetId is ulong netId
-                && DanmakuPlayerAnchor.TryGetHeadGlobalForNetId(netId) is Vector2 head)
-            {
-                var clearance = HoverClearance + rect.Size.Y * 0.5f;
-                half.HoverAnchor = toHover * head + new Vector2(half.IsLeft ? -HoverX : HoverX, -clearance);
-            }
+            UpdateHoverAnchor(half, toHover);
 
             var rotation = 0f;
             if (half.HoverAnchor is Vector2 anchor)
@@ -242,6 +267,16 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             }
 
             PositionPackedHalf(half, rect, rotation);
+        }
+    }
+
+    private static void UpdateHoverAnchor(ParkedHalf half, Transform2D toHover)
+    {
+        if (half.Soul.BoundPlayerNetId is ulong netId
+            && DanmakuPlayerAnchor.TryGetHeadGlobalForNetId(netId) is Vector2 head)
+        {
+            var clearance = HoverClearance + half.PackedRect.Size.Y * 0.5f;
+            half.HoverAnchor = toHover * head + new Vector2(half.IsLeft ? -HoverX : HoverX, -clearance);
         }
     }
 
@@ -308,6 +343,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
         _parked.Clear();
         _firstCutPacked = false;
+        _firstCutReachedHover = false;
         _hoverLayer.Hide();
         ApplyMovementBounds();
         _fieldFrames.Show();
@@ -375,6 +411,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
         _parked.Clear();
         _firstCutPacked = false;
+        _firstCutReachedHover = false;
         _hoverLayer.Hide();
 
         if (!await AnimateEntryAsync(WrapSeconds, t =>

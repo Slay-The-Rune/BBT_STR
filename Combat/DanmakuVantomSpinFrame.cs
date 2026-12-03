@@ -9,6 +9,9 @@ internal sealed class DanmakuVantomSpinFrame
     private const float WhipImpulse = 4.3f;
     private const float EdgeWidth = 5f;
     private static readonly Rect2 BladeRegion = new(1444f, 320f, 335f, 123f);
+    private static readonly Vector2 BladeSize = new(184f, 68f);
+    // 图集留了透明边。把实际刀尖放在预警和命中共用的坐标原点。
+    private static readonly Vector2 BladeDrawOrigin = -new Vector2(322.5f, 12.5f) * (BladeSize / BladeRegion.Size);
     private readonly DanmakuArena _arena;
     private readonly Vector2 _fullSize;
     private readonly Texture2D? _blade = GD.Load<Texture2D>(DanmakuBulletAssets.VantomAtlas);
@@ -373,7 +376,7 @@ internal sealed class DanmakuVantomSpinFrame
         var tint = Colors.White with { A = _bladeOpacity };
         Node.DrawSetTransform(tip, Mathf.Pi * 0.5f);
         if (_blade != null)
-            Node.DrawTextureRectRegion(_blade, new Rect2(-184f, 0f, 184f, 68f), BladeRegion, tint);
+            Node.DrawTextureRectRegion(_blade, new Rect2(BladeDrawOrigin, BladeSize), BladeRegion, tint);
         else
             Node.DrawColoredPolygon([new(-181f, -18f), new(-162f, 45f), new(-50f, 36f), Vector2.Zero],
                 new Color(0.78f, 0.91f, 0.57f, _bladeOpacity));
