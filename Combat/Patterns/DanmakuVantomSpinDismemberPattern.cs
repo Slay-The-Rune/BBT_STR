@@ -48,6 +48,7 @@ internal static class DanmakuVantomSpinDismemberPattern
         NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.SpineAnimation.GetAnimationState()
             ?.SetAnimation("_tracks/charged_0", loop: true, 1);
         DanmakuVantomScytheAim.Release(enemy.Creature);
+        using var idleBlade = DanmakuVantomScytheAim.HideIdleTailHook(enemy.Creature);
         try
         {
             if (!await WhipAsync(0.58f, null) || !await WhipAsync(0.54f, seams[0])

@@ -12,7 +12,11 @@ internal static class DanmakuVantomFirstDismemberPattern
 {
     private const float WrapSeconds = 0.28f;
     private const float WarnSeconds = 0.72f;
-    private const float DropSeconds = 0.52f;
+    private const float DropSeconds = 0.70f;
+    private const float ReturnSeconds = 0.81f;
+    private const float OutwardPx = 78f;
+    private const float InitialDropPx = 30f;
+    private const float AcceleratedDropPx = 270f;
     private const float EdgeStartSeconds = 0.17f;
     private const float EdgeEndSeconds = 0.48f;
 
@@ -75,15 +79,19 @@ internal static class DanmakuVantomFirstDismemberPattern
             box.Node.Hide();
             var split = new DanmakuSplitSoulSession(arena, boss.Creature);
             var halfHeight = split.BeginFirstCutDrop(center, DropOffset(1f));
-            var drop = WaitAsync(arena, boss, DropSeconds, t =>
+            var exitVelocity = new Vector2(OutwardPx, InitialDropPx + 2f * AcceleratedDropPx) / DropSeconds;
+            var flight = WaitAsync(arena, boss, DropSeconds + ReturnSeconds, t =>
             {
-                var elapsed = t * DropSeconds;
-                var offset = DropOffset(t);
-                split.DrawFirstCutDrop(offset, Mathf.SmoothStep(EdgeStartSeconds, EdgeEndSeconds, elapsed));
-                slash.DrawPackedCutFlames(offset, halfHeight, 1f - Mathf.SmoothStep(0.27f, DropSeconds, elapsed));
-            }, slash.Tick);
-            var hit = ApplyFirstCutAsync(boss, drop);
-            await Task.WhenAll(drop, hit);
+                var elapsed = t * (DropSeconds + ReturnSeconds);
+                var offset = DropOffset(Mathf.Min(elapsed / DropSeconds, 1f));
+                if (elapsed <= DropSeconds)
+                    split.DrawFirstCutDrop(offset, Mathf.SmoothStep(EdgeStartSeconds, EdgeEndSeconds, elapsed));
+                else
+                    split.DrawFirstCutReturn(exitVelocity, ReturnSeconds, Mathf.Min((elapsed - DropSeconds) / ReturnSeconds, 1f));
+                slash.DrawPackedCutFlames(offset, halfHeight, 1f - Mathf.SmoothStep(0.27f, 0.52f, elapsed));
+            }, slash.Tick, aimSeconds: 0.52f);
+            var hit = ApplyFirstCutAsync(boss, flight);
+            await Task.WhenAll(flight, hit);
             if (split.DeathPlayback is { } death)
                 await death;
         }
@@ -101,7 +109,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         }
     }
 
-    private static async Task ApplyFirstCutAsync(Vantom boss, Task? drop = null)
+    private static async Task ApplyFirstCutAsync(Vantom boss, Task? flight = null)
     {
         VantomDanmakuMoves.MarkDismembered(boss);
         var players = boss.CombatState?.Players
@@ -123,9 +131,9 @@ internal static class DanmakuVantomFirstDismemberPattern
             DanmakuDeathSource.EndDanmakuDamage(damageGeneration);
         }
 
-        // 伤口卡预览占据画面中央，等小框补完边再弹出。
-        if (drop != null)
-            await drop;
+        // 伤口卡预览占据画面中央，等小框飞回头顶再弹出。
+        if (flight != null)
+            await flight;
         await CardPileCmd.AddToCombatAndPreview<Wound>(
             players, PileType.Discard, VantomDanmakuMoves.FirstDismemberWounds, null);
     }
@@ -134,10 +142,12 @@ internal static class DanmakuVantomFirstDismemberPattern
         new(center - size * 0.5f, size);
 
     // Godot 的 Y 轴向下，二次项让小框越落越快。
-    private static Vector2 DropOffset(float t) => new(62f * t, 20f * t + 102f * t * t);
+    private static Vector2 DropOffset(float t) =>
+        new(OutwardPx * t, InitialDropPx * t + AcceleratedDropPx * t * t);
 
     private static async Task<bool> WaitAsync(
-        DanmakuArena arena, Vantom boss, float seconds, Action<float>? progress = null, Action<float>? tick = null)
+        DanmakuArena arena, Vantom boss, float seconds, Action<float>? progress = null, Action<float>? tick = null,
+        float aimSeconds = float.PositiveInfinity)
     {
         var elapsed = 0f;
         while (DanmakuArenaHost.Arena == arena && boss.Creature.IsAlive && !DanmakuDeathPresentationGate.IsBlocking)
@@ -150,7 +160,8 @@ internal static class DanmakuVantomFirstDismemberPattern
             var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
             if (DanmakuArenaHost.Arena != arena)
                 return false;
-            DanmakuVantomScytheAim.PinToArenaX(boss.Creature);
+            if (elapsed < aimSeconds)
+                DanmakuVantomScytheAim.PinToArenaX(boss.Creature);
             tick?.Invoke(delta);
             elapsed += delta;
         }

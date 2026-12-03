@@ -28,7 +28,7 @@ internal static class DanmakuVantomInkBlotPattern
     private const float SplitBounceImpulsePxPerSec = 140f;
     private const int SplitSimulationHz = 120;
     private const float SplitStepSeconds = 1f / SplitSimulationHz;
-    private const int ColumnDotCount = 5;
+    private const int ColumnDotCount = 12;
     private const float SplitReactSeconds = 0.63f;
     private const float FirstSweepSeconds = 0.12f;
     private const float SweepAcrossSeconds = 0.34f;

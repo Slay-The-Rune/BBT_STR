@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
@@ -63,6 +64,55 @@ internal static class DanmakuVantomScytheAim
             Backups.Remove(creature);
             if (GodotObject.IsInstanceValid(backup.Tail))
                 backup.Tail.Position = backup.Position;
+        }
+    }
+
+    internal static IDisposable? HideIdleTailHook(Creature creature)
+    {
+        var spine = NCombatRoom.Instance?.GetCreatureNode(creature)?.Visuals.SpineBody;
+        using var skeleton = spine?.GetSkeleton();
+        var hook = skeleton?.FindSlot("tail_hook");
+        return spine != null && hook != null ? new HiddenTailHook(spine.BoundObject, hook) : null;
+    }
+
+    private sealed class HiddenTailHook : IDisposable
+    {
+        private static readonly StringName PoseChanged = "world_transforms_changed";
+        private readonly GodotObject _spine;
+        private readonly MegaSlot _hook;
+        private readonly Callable _hide;
+        private Variant _attachment;
+
+        internal HiddenTailHook(GodotObject spine, MegaSlot hook)
+        {
+            _spine = spine;
+            _hook = hook;
+            _hide = Callable.From<GodotObject>(_ => Hide());
+            _spine.Connect(PoseChanged, _hide);
+            Hide();
+        }
+
+        private void Hide()
+        {
+            var attachment = _hook.BoundObject.Call("get_attachment");
+            if (attachment.AsGodotObject() == null)
+                return;
+
+            // 尾刃的原版溶解材质会自行输出颜色，槽的透明度无法把它隐藏。
+            _attachment = attachment;
+            _hook.BoundObject.Call("set_attachment", default(Variant));
+        }
+
+        public void Dispose()
+        {
+            if (GodotObject.IsInstanceValid(_spine))
+            {
+                if (_spine.IsConnected(PoseChanged, _hide))
+                    _spine.Disconnect(PoseChanged, _hide);
+                if (_attachment.AsGodotObject() != null)
+                    _hook.BoundObject.Call("set_attachment", _attachment);
+            }
+            _hook.Dispose();
         }
     }
 }
