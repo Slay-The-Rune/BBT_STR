@@ -8,24 +8,23 @@ internal sealed class DanmakuVantomSpinFrame
     private const float Drag = 1.65f;
     private const float WhipImpulse = 4.3f;
     private const float EdgeWidth = 5f;
-    private static readonly Color WarningColor = new(1f, 0.24f, 0.19f);
     private static readonly Rect2 BladeRegion = new(1444f, 320f, 335f, 123f);
     private readonly DanmakuArena _arena;
     private readonly Vector2 _fullSize;
     private readonly Texture2D? _blade = GD.Load<Texture2D>(DanmakuBulletAssets.VantomAtlas);
+    private readonly TextureRect _warningFlow;
+    private readonly ShaderMaterial? _flowMaterial;
     private float _halfGap;
     private float _seamX;
     private float _flash;
-    private float _cutFlash;
+    private float _cutAge = -1f;
     private (float Top, float Bottom) _cutSpan;
     private Vector2 _markLocal;
     private Vector2 _markTangent;
     private float? _warningX;
-    private float _warningProgress;
+    private float _warningAge;
     private float _bladeTipY;
     private float _bladeOpacity;
-    private Vector2[] _whip = [];
-    private float _whipWidth;
 
     internal Node2D Node { get; }
     internal Rect2 Bounds { get; private set; }
@@ -43,7 +42,25 @@ internal sealed class DanmakuVantomSpinFrame
         Bounds = arena.BulletCoordinateBounds;
         _fullSize = Bounds.Size;
         Node = new Node2D { Name = "VantomSpinFrame", ZIndex = -1 };
+        DanmakuBoxSplitterAssets.ApplyNearest(Node);
         Node.Draw += Draw;
+        _warningFlow = new TextureRect
+        {
+            Name = "SpinCutWarningFlow",
+            Texture = DanmakuBoxSplitterAssets.PxWhite10,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Rotation = Mathf.Pi * 0.5f,
+            Visible = false,
+        };
+        if (DanmakuBoxSplitterAssets.Flow is { } flow)
+        {
+            _flowMaterial = new ShaderMaterial { Shader = new Shader { Code = DanmakuVantomBoxSplitHost.FlowShaderCode } };
+            _flowMaterial.SetShaderParameter("flow_tex", flow);
+            _warningFlow.Material = _flowMaterial;
+        }
+        Node.AddChild(_warningFlow);
         arena.Interior.AddChild(Node);
     }
 
@@ -61,17 +78,25 @@ internal sealed class DanmakuVantomSpinFrame
         Angle += AngularSpeed * (1f - drag) / Drag;
         AngularSpeed *= drag;
         _flash = Mathf.Max(0f, _flash - delta * 3.7f);
-        _cutFlash = Mathf.Max(0f, _cutFlash - delta * 6f);
+        if (_cutAge >= 0f)
+            _cutAge += delta;
+        if (_warningX != null)
+            _warningAge += delta;
         _arena.ConstrainVantomSpinSouls();
         Node.QueueRedraw();
     }
 
-    internal (Vector2 Contact, Vector2 Tangent) WhipTarget(Vector2 root)
+    internal Vector2 PickWhipFace(Vector2 root, float windupSeconds)
     {
-        var local = (root - Center).Rotated(-Angle);
-        var normal = Mathf.Abs(local.X) > Mathf.Abs(local.Y)
+        var hitAngle = Angle + AngularSpeed * (1f - Mathf.Exp(-Drag * windupSeconds)) / Drag;
+        var local = (root - Center).Rotated(-hitAngle);
+        return Mathf.Abs(local.X) > Mathf.Abs(local.Y)
             ? new Vector2(local.X >= 0f ? 1f : -1f, 0f)
             : new Vector2(0f, local.Y >= 0f ? 1f : -1f);
+    }
+
+    internal (Vector2 Contact, Vector2 Tangent) WhipTarget(Vector2 normal)
+    {
         var tangent = new Vector2(-normal.Y, normal.X);
         var size = Bounds.Size * 0.5f;
         var edge = normal * size - tangent * size * 0.53f;
@@ -88,31 +113,26 @@ internal sealed class DanmakuVantomSpinFrame
         Node.QueueRedraw();
     }
 
-    internal void DrawWhip(Vector2 root, Vector2 tip, Vector2 bend, float width, float wave)
+    internal void Aim(float x, float bladeTipY, float opacity = 1f)
     {
-        _whipWidth = width;
-        _whip = new Vector2[21];
-        for (var i = 0; i < _whip.Length; i++)
-        {
-            var u = (float)i / (_whip.Length - 1);
-            _whip[i] = root.Lerp(tip, u) + bend * (4f * u * (1f - u))
-                + Vector2.Down * (Mathf.Sin(u * 10f - wave) * Mathf.Sin(u * Mathf.Pi) * 14f);
-        }
-        Node.QueueRedraw();
-    }
-
-    internal void HideWhip()
-    {
-        _whip = [];
-        Node.QueueRedraw();
-    }
-
-    internal void Aim(float x, float progress, float bladeTipY, float opacity = 1f)
-    {
+        if (_warningX != x)
+            _warningAge = 0f;
         _warningX = x;
-        _warningProgress = progress;
         _bladeTipY = bladeTipY;
         _bladeOpacity = opacity;
+        var (top, bottom) = CutSpan(x);
+        var time = Mathf.Clamp(_warningAge / 0.42f, 0f, 1f);
+        var width = Mathf.Lerp(30f, 9f, 1f - Mathf.Pow(1f - time, 3f));
+        _warningFlow.Size = new Vector2(Mathf.Max(1f, bottom - top), width);
+        _warningFlow.PivotOffset = _warningFlow.Size * 0.5f;
+        _warningFlow.Position = new Vector2(x, (top + bottom) * 0.5f) - _warningFlow.PivotOffset;
+        _warningFlow.Modulate = new Color(1f, 0.08f, 0.08f, 0.5f + time * 0.5f);
+        if (_flowMaterial != null)
+        {
+            _flowMaterial.SetShaderParameter("tint", new Color(1f, 0.08f, 0.08f, 0.5f + time * 0.5f));
+            _flowMaterial.SetShaderParameter("time", _warningAge * 30f);
+        }
+        _warningFlow.Show();
         Node.QueueRedraw();
     }
 
@@ -123,8 +143,9 @@ internal sealed class DanmakuVantomSpinFrame
         CutCount++;
         _seamX = x;
         _cutSpan = CutSpan(x);
-        _cutFlash = 1f;
+        _cutAge = 0f;
         _warningX = null;
+        _warningFlow.Hide();
         Node.QueueRedraw();
     }
 
@@ -197,6 +218,7 @@ internal sealed class DanmakuVantomSpinFrame
         {
             DrawPiece(Clip(corners, -1f), -_halfGap);
             DrawPiece(Clip(corners, 1f), _halfGap);
+            DrawSeamFlames();
         }
         else
         {
@@ -212,41 +234,66 @@ internal sealed class DanmakuVantomSpinFrame
             Node.DrawCircle(mark, 12f, glow with { A = _flash * 0.45f }, false, 3f, true);
         }
 
-        if (_warningX is float x)
-        {
-            var (top, bottom) = CutSpan(x);
-            var start = new Vector2(x, top);
-            var end = new Vector2(x, bottom);
-            Node.DrawLine(start, end, WarningColor with { A = 0.27f }, 28f, true);
-            var pulse = 0.65f + Mathf.Sin(_warningProgress * 19f) * 0.28f;
-            Node.DrawLine(start, end, WarningColor with { A = pulse }, 3f, true);
-            Node.DrawLine(start + Vector2.Up * 20f, start + Vector2.Up * 10f, WarningColor, 3f, true);
-            Node.DrawCircle(start + Vector2.Up * 5f, 1.8f, WarningColor);
-        }
-
+        if (_cutAge is >= 0f and < 0.27f)
+            DrawQuickslash();
         if (_bladeOpacity > 0f)
             DrawBlade(new Vector2(_warningX ?? _seamX, _bladeTipY));
+    }
 
-        if (_cutFlash > 0f)
+    private void DrawSeamFlames()
+    {
+        if (_halfGap <= 0.5f)
+            return;
+        var frame = Mathf.FloorToInt(_cutAge * 15f);
+        var big = DanmakuBoxSplitterAssets.FlameBig(frame % DanmakuBoxSplitterAssets.FlameBigFrames);
+        var edge = DanmakuBoxSplitterAssets.FlameEdge(frame % DanmakuBoxSplitterAssets.FlameEdgeFrames);
+        var centerY = (_cutSpan.Top + _cutSpan.Bottom) * 0.5f;
+        var length = _cutSpan.Bottom - _cutSpan.Top;
+        var tint = new Color(0.55f, 0.55f, 0.55f, Mathf.Clamp(_halfGap / 12f, 0f, 1f));
+        DrawSide(-1f);
+        DrawSide(1f);
+        Node.DrawSetTransform(Vector2.Zero);
+
+        void DrawSide(float side)
         {
-            var start = new Vector2(_seamX, _cutSpan.Top);
-            var end = new Vector2(_seamX, _cutSpan.Bottom);
-            Node.DrawLine(start, end, new Color(1f, 0.53f, 0.34f, _cutFlash * 0.48f), 15f * _cutFlash, true);
-            Node.DrawLine(start, end, new Color(1f, 0.95f, 0.81f, _cutFlash), 3f, true);
-            for (var i = 0; i < 10; i++)
+            Node.DrawSetTransform(new Vector2(_seamX + side * _halfGap, centerY), -side * Mathf.Pi * 0.5f);
+            if (big != null)
             {
-                var origin = start.Lerp(end, (i + 1f) / 11f);
-                var direction = new Vector2(i % 2 == 0 ? -1f : 1f, (i % 3 - 1) * 0.4f);
-                var spark = origin + direction * ((1f - _cutFlash) * (21f + i * 3f));
-                Node.DrawLine(spark, spark + direction * 10f, new Color(1f, 0.81f, 0.62f, _cutFlash), 2f, true);
+                var height = big.GetHeight() * 1.7f;
+                Node.DrawTextureRect(big, new Rect2(-length * 0.5f, -height, length, height), false, tint);
+            }
+            if (edge != null)
+                Node.DrawTextureRect(edge, new Rect2(-length * 0.5f, -4f, length, 8f), false, tint);
+        }
+    }
+
+    private void DrawQuickslash()
+    {
+        var frame = Mathf.FloorToInt(_cutAge * 30f);
+        var tint = Colors.White with { A = 1f - Mathf.SmoothStep(0.10f, 0.27f, _cutAge) };
+        var length = _cutSpan.Bottom - _cutSpan.Top;
+        var center = new Vector2(_seamX, (_cutSpan.Top + _cutSpan.Bottom) * 0.5f);
+        Node.DrawSetTransform(center, Mathf.Pi * 0.5f);
+        DrawPass(DanmakuBoxSplitterAssets.Quickslash(frame), length + 55f, 2f);
+        DrawPass(DanmakuBoxSplitterAssets.QuickslashUpper(frame), length, 1.6f);
+        if (DanmakuBoxSplitterAssets.SlashMark is { } mark)
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                var side = i % 2 == 0 ? -1f : 1f;
+                var travel = 20f + _cutAge * (175f + i * 26f);
+                var offset = new Vector2(side * (length * 0.48f + travel), (i / 2 - 1.5f) * travel * 0.15f);
+                Node.DrawTextureRect(mark, new Rect2(offset, new Vector2(26f - _cutAge * 55f, 3f)), false, tint);
             }
         }
+        Node.DrawSetTransform(Vector2.Zero);
 
-        for (var i = 1; i < _whip.Length; i++)
+        void DrawPass(Texture2D? texture, float width, float heightScale)
         {
-            var width = Mathf.Lerp(_whipWidth, 2f, (float)i / _whip.Length);
-            Node.DrawLine(_whip[i - 1], _whip[i], new Color(0.25f, 0.27f, 0.32f), width + 3f, true);
-            Node.DrawLine(_whip[i - 1], _whip[i], new Color(0.04f, 0.035f, 0.065f), width, true);
+            if (texture == null)
+                return;
+            var size = new Vector2(width, texture.GetHeight() * heightScale);
+            Node.DrawTextureRect(texture, new Rect2(-size * 0.5f, size), false, tint);
         }
     }
 
@@ -316,8 +363,8 @@ internal sealed class DanmakuVantomSpinFrame
             var b = points[(i + 1) % points.Length];
             var seam = IsCut && Mathf.IsEqualApprox(a.X, _seamX + shift)
                 && Mathf.IsEqualApprox(b.X, _seamX + shift);
-            var color = seam ? new Color(1f, 0.78f, 0.58f, _halfGap / 35f) : DanmakuArena.FrameGreen;
-            Node.DrawLine(a, b, color, seam ? 3f : EdgeWidth, true);
+            if (!seam)
+                Node.DrawLine(a, b, DanmakuArena.FrameGreen, EdgeWidth, true);
         }
     }
 

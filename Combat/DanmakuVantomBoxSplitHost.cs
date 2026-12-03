@@ -20,7 +20,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
     /// <summary>
     /// 框内 hell_surface：<c>spr_pxwhite10_center</c> 作遮罩，<c>spr_knight_bullet_flow</c> dest_alpha 填缝。
     /// </summary>
-    private const string FlowShaderCode =
+    internal const string FlowShaderCode =
         """
         shader_type canvas_item;
         uniform sampler2D flow_tex : repeat_enable, filter_nearest;
@@ -31,7 +31,7 @@ internal sealed class DanmakuVantomBoxSplitHost : IDisposable
         	vec2 uv1 = UV * vec2(12.0, 2.0) + vec2(time, time) * 0.08;
         	vec2 uv2 = UV * vec2(12.0, 2.0) + vec2(-time, -time) * 0.08 + vec2(0.125, 0.125);
         	float m = clamp((texture(flow_tex, uv1).r + texture(flow_tex, uv2).r) * 0.7, 0.0, 1.0);
-        	COLOR = vec4(tint.rgb, mask * m);
+            COLOR = vec4(tint.rgb, mask * m * tint.a);
         }
         """;
 

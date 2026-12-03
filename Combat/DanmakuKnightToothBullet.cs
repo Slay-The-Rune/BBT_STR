@@ -46,9 +46,10 @@ internal static class DanmakuKnightToothBullet
         DanmakuSoul? lockedSoul = null,
         Vector2? sprayDirection = null,
         Rect2? exitBounds = null,
-        bool previewWound = true)
+        bool previewWound = true,
+        bool useSplitterArt = false)
     {
-        var visual = DanmakuVantomInkDotBullet.VisualSize;
+        var visual = useSplitterArt ? new Vector2(35f, 24f) : DanmakuVantomInkDotBullet.VisualSize;
         var dir = sprayDirection ?? (goLeft ? Vector2.Left : Vector2.Right);
         var topFrame = (fast ? FastTopPxPerFrame : SlowTopPxPerFrame) + topJitterPxPerFrame;
         var accelFrame = fast ? FastAccelPxPerFrame2 : SlowAccelPxPerFrame2;
@@ -59,9 +60,10 @@ internal static class DanmakuKnightToothBullet
             Velocity = Vector2.Zero,
             VisualSize = visual,
             HitboxSize = visual * DanmakuVantomInkDotBullet.HitboxScale,
-            TexturePath = DanmakuBulletAssets.VantomAtlas,
+            TexturePath = useSplitterArt ? DanmakuBoxSplitterAssets.ToothTexturePath : DanmakuBulletAssets.VantomAtlas,
             GrazePoints = GrazePoints,
-            Indestructible = false,
+            // 斜切齿弹命中后继续飞行；慢端仍会完整生成这轮放射弹。
+            Indestructible = useSplitterArt,
             Damage = damage,
             OutOfBoundsFadeSeconds = homeAfterExit ? null : FadeOutSeconds,
             RotationRadians = dir.Angle() + AimSpriteUpOffsetRadians,
@@ -78,6 +80,7 @@ internal static class DanmakuKnightToothBullet
                 SprayDir = dir,
                 ExitBounds = exitBounds,
                 PreviewWound = previewWound,
+                UseSplitterArt = useSplitterArt,
             },
         };
     }
@@ -109,15 +112,8 @@ internal static class DanmakuKnightToothBullet
         int damage)
     {
         var dir = Vector2.FromAngle(angleRadians);
-        var bullet = Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage);
-        if (bullet.KnightToothRuntime is { } rt)
-        {
-            rt.SprayDir = dir.LengthSquared() < 0.0001f ? Vector2.Right : dir.Normalized();
-            rt.LastAimRadians = rt.SprayDir.Angle() + AimSpriteUpOffsetRadians;
-            bullet.RotationRadians = rt.LastAimRadians;
-        }
-
-        return bullet;
+        return Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage,
+            sprayDirection: dir, previewWound: false, useSplitterArt: true);
     }
 
     /// <summary>肢解受击：弃牌堆 +1 伤口（斩击与墨点共用）。</summary>
@@ -143,6 +139,12 @@ internal static class DanmakuKnightToothBullet
         rt.Active = true;
     }
 
+    internal static void DisableContact(DanmakuBullet bullet)
+    {
+        if (bullet.KnightToothRuntime is { } runtime)
+            runtime.Active = false;
+    }
+
     internal static bool IsActive(DanmakuBullet bullet) =>
         bullet.TypeId == TypeId && bullet.KnightToothRuntime is { Active: true };
 
@@ -157,6 +159,7 @@ internal static class DanmakuKnightToothBullet
         var rt = bullet.KnightToothRuntime;
         if (rt == null || rt.SeamHit)
             return;
+        rt.ArtAge += delta;
 
         switch (rt.Phase)
         {
@@ -219,6 +222,22 @@ internal static class DanmakuKnightToothBullet
         if (data.KnightToothRuntime?.SeamHit == true)
             return new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
 
+        if (data.KnightToothRuntime?.UseSplitterArt == true)
+        {
+            var tooth = new TextureRect
+            {
+                Name = "SplitterTooth",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.Scale,
+                Size = data.VisualSize,
+                PivotOffset = data.VisualSize * 0.5f,
+            };
+            DanmakuBoxSplitterAssets.ApplyNearest(tooth);
+            SyncVisual(tooth, data);
+            return tooth;
+        }
+
         var node = DanmakuVantomInkDotBullet.CreateVisual(data);
         node.Name = $"Bullet_{TypeId}";
         return node;
@@ -228,6 +247,15 @@ internal static class DanmakuKnightToothBullet
     {
         if (data.KnightToothRuntime?.SeamHit == true)
             return;
+
+        if (data.KnightToothRuntime is { UseSplitterArt: true } runtime && node is TextureRect tooth)
+        {
+            tooth.Texture = DanmakuBoxSplitterAssets.Tooth(runtime.ArtAge >= 0.22f);
+            tooth.Position = data.Position;
+            tooth.Rotation = data.RotationRadians - AimSpriteUpOffsetRadians;
+            tooth.Modulate = Colors.White with { A = DanmakuBulletOutOfBoundsLifetime.GetAlpha(data) };
+            return;
+        }
 
         DanmakuVantomInkDotBullet.SyncVisual(node, data);
         node.Modulate = Colors.White with { A = DanmakuBulletOutOfBoundsLifetime.GetAlpha(data) };
@@ -376,6 +404,8 @@ internal sealed class DanmakuKnightToothRuntime
 
     internal bool SeamHit;
     internal bool PreviewWound = true;
+    internal bool UseSplitterArt;
+    internal float ArtAge;
 
     internal bool Active;
 
