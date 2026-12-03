@@ -108,6 +108,7 @@ internal static class DanmakuArenaHost
         DanmakuPhase.ThrowIfWorkCancelled();
         var split = Arena?.SplitSouls;
         var hasSplit = split != null;
+        var sharedSpin = DanmakuPhase.WorkOpenConfig?.Layout == DanmakuArenaLayout.VantomSpin;
         var fillRoom = !hasSplit && WantsCelesteRoomBeforeReveal();
         var wideInk = hasSplit && DanmakuVantomInkArena.UsesStaggeredSplitFrames(DanmakuPhase.WorkOpenConfig);
         var splitFrameWidth = wideInk ? DanmakuVantomInkArena.SplitFrameWidthPx : DanmakuSplitSoulSession.DefaultFrameWidth;
@@ -121,7 +122,10 @@ internal static class DanmakuArenaHost
             if (split != null)
             {
                 var leftShift = wideInk ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
-                await split.EnterAsync(splitFrameWidth, leftShift);
+                if (sharedSpin)
+                    await split.EnterSharedAsync();
+                else
+                    await split.EnterAsync(splitFrameWidth, leftShift);
             }
             else
             {
@@ -255,8 +259,9 @@ internal static class DanmakuArenaHost
 
         if (_arena.SplitSouls != null)
         {
-            config = DanmakuArenaOpenConfig.Custom(DanmakuSplitSoulSession.ComputeOuterSize(splitFrameWidth))
-                with { SoulColor = DanmakuSoulColor.Red };
+            if (config.Layout != DanmakuArenaLayout.VantomSpin)
+                config = DanmakuArenaOpenConfig.Custom(DanmakuSplitSoulSession.ComputeOuterSize(splitFrameWidth));
+            config = config with { SoulColor = DanmakuSoulColor.Red };
             DanmakuArenaOpenSetup.Activate(config);
         }
 

@@ -25,9 +25,17 @@ internal static class DanmakuArenaOpenSetup
                     or DanmakuVineShamblerSwipePattern.PatternId =>
                     DanmakuArenaOpenConfig.Custom(DanmakuMawlerCorridor.ComputeOuterSize(), allowThinHeight: true),
                 DanmakuVantomInkBlotPattern.PatternId => DanmakuVantomInkArena.OpeningConfig(),
+                DanmakuVantomDismemberPattern.PatternId when difficulty == 1 =>
+                    new() { Layout = DanmakuArenaLayout.VantomSpin },
                 _ when DanmakuCelesteMapPattern.IsMapPattern(id) => new()
                     { Layout = DanmakuArenaLayout.Celeste, SoulColor = DanmakuSoulColor.Blue, InstantCeleste = true },
-                _ => requested with { SoulColor = activeColor ?? requested.SoulColor }
+                _ => requested with
+                {
+                    Layout = requested.Layout == DanmakuArenaLayout.VantomSpin
+                        ? DanmakuArenaLayout.Default
+                        : requested.Layout,
+                    SoulColor = activeColor ?? requested.SoulColor
+                }
             };
         }
 

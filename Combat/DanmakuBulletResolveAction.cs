@@ -72,29 +72,34 @@ internal static class DanmakuBulletResolveAction
     }
 
     /// <summary>没有弹体的几何碰撞使用同一结算队列，以施放和冲撞次数区分。</summary>
-    internal static Task ResolveContactAsync(Creature target, MonsterModel attacker, int damage, string site, uint ordinal)
+    internal static async Task ResolveContactAsync(
+        Creature target, MonsterModel attacker, int damage, string site, uint ordinal,
+        DanmakuHitEffect effect = DanmakuHitEffect.None)
     {
         if (!UsesActionQueue)
-            return DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage);
+        {
+            if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage))
+                await ApplyWoundEffectAsync(target, effect);
+            return;
+        }
 
         if (RunManager.Instance is not { NetService.IsConnected: true } run
             || target.Player is not { } player || !LocalContext.IsMe(player)
             || target.CombatState is not { } combat || target.IsDead || damage <= 0
             || DanmakuInvulnerability.IsInvulnerable(target))
-            return Task.CompletedTask;
+            return;
 
         if (DanmakuBulletNetworkState.PatternEmission is not { } emission
             || attacker.Creature.CombatId is not uint attackerId)
         {
             MainFile.Logger.Warn($"碰撞 {site} 缺少联机施放或攻击者编号。");
-            return Task.CompletedTask;
+            return;
         }
 
         var hit = new DanmakuBulletResolveNetAction(
             emission.Contact(site, ordinal), combat.RoundNumber, attackerId, damage, 0,
-            DanmakuHitEffect.None, ApplyDamage: true, Consumes: false);
+            effect, ApplyDamage: true, Consumes: false);
         TryEnqueue(run, combat, player, attacker, hit);
-        return Task.CompletedTask;
     }
 
     private static bool TryEnqueue(
@@ -183,9 +188,16 @@ internal static class DanmakuBulletResolveAction
 
         var damaged = await DanmakuBulletHit.TryApplyHitAsync(
             target, attacker, hit.Damage, trustNetworkApplyDamage: true);
-        if (damaged && hit.Effect == DanmakuHitEffect.Wound)
-            await DanmakuKnightToothBullet.ApplyWoundAsync(target);
+        if (damaged)
+            await ApplyWoundEffectAsync(target, hit.Effect);
     }
+
+    private static Task ApplyWoundEffectAsync(Creature target, DanmakuHitEffect effect) => effect switch
+    {
+        DanmakuHitEffect.Wound => DanmakuKnightToothBullet.ApplyWoundAsync(target),
+        DanmakuHitEffect.WoundWithoutPreview => DanmakuKnightToothBullet.ApplyWoundAsync(target, preview: false),
+        _ => Task.CompletedTask,
+    };
 
     private static void ApplyImmediate(
         DanmakuBullet bullet,
@@ -233,7 +245,7 @@ internal static class DanmakuBulletResolveAction
             DanmakuAcidGoopBullet.OnHitPlayer(playerNetId);
 
         if (bullet.TypeId == DanmakuKnightToothBullet.TypeId)
-            DanmakuKnightToothBullet.GiveWoundOnHit(target);
+            DanmakuKnightToothBullet.GiveWoundOnHit(target, bullet.KnightToothRuntime?.PreviewWound != false);
 
         // 在异步扣血前立刻上无敌，避免同帧/紧邻帧第二发在 await Damage 完成前再次判伤。
         DanmakuInvulnerability.BeginAfterHit(target);
