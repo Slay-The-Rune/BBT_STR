@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Random;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -15,8 +16,8 @@ internal static class DanmakuVantomSpinDismemberPattern
     private const float FallSeconds = 0.21f;
     private const float RejoinSeconds = 0.44f;
     private const float SplitDistance = 33f;
-    private const int InkDotsPerCut = 2;
-    private const int InkDamage = 5;
+    private const float ToothLaunchSeconds = 7f / 30f;
+    private const int ToothDamage = 5;
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {
@@ -27,6 +28,8 @@ internal static class DanmakuVantomSpinDismemberPattern
         var frame = shared ?? new DanmakuVantomSpinFrame(arena);
         var field = arena.BulletField;
         var hits = new List<Task>(SlashCount);
+        using var whip = new DanmakuVantomSpinWhip(arena.Interior);
+        var rng = new Rng(60u * 17u + 7919u, "bbt_str_vantom_spin_teeth");
         var bounds = arena.BulletCoordinateBounds;
         var seams = new[] { -0.25f, 0.28f, -0.48f, 0.08f, 0.48f, -0.04f }
             .Select(offset => frame.Center.X + frame.Bounds.Size.X * 0.5f * offset).ToArray();
@@ -57,7 +60,7 @@ internal static class DanmakuVantomSpinDismemberPattern
                 if (!await AnimateAsync(FallSeconds, t =>
                     {
                         var (edge, _) = frame.CutSpan(x);
-                        frame.Aim(x, 1f, Mathf.Lerp(suspendedY, edge, t * t));
+                        frame.Aim(x, Mathf.Lerp(suspendedY, edge, t * t));
                     }))
                     return;
 
@@ -68,7 +71,10 @@ internal static class DanmakuVantomSpinDismemberPattern
                 DanmakuCombatSounds.PlayKnightCut();
                 SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_dismember");
                 hits.Add(ResolveSlashAsync(arena, enemy, damage, x, top, bottom, cut));
-                SpawnInk(field, enemy, x, top, bottom, cut);
+                DanmakuCombatSounds.PlayKnightBoxBreak();
+                var teeth = SpawnRadialTeeth(field, enemy, new Vector2(x, (top + bottom) * 0.5f),
+                    bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx, rng, cut);
+                var launched = false;
 
                 var last = cut == SlashCount - 1;
                 if (!await AnimateAsync(RejoinSeconds, t =>
@@ -76,11 +82,17 @@ internal static class DanmakuVantomSpinDismemberPattern
                         // 先快开、再弹回。下一刀在两块还在合拢时就已标出。
                         var gap = t < 0.3f ? 1f - Mathf.Pow(1f - t / 0.3f, 2f) : (1f - t) / 0.7f;
                         frame.Spread(SplitDistance * gap);
+                        if (!launched && t * RejoinSeconds >= ToothLaunchSeconds)
+                        {
+                            launched = true;
+                            foreach (var tooth in teeth)
+                                DanmakuKnightToothBullet.Activate(tooth);
+                            DanmakuCombatSounds.PlayChargeShotFire();
+                        }
                         if (!last && t >= 0.57f)
                         {
                             var lift = (t - 0.57f) / 0.43f;
-                            frame.Aim(seams[cut + 1], lift,
-                                Mathf.Lerp(suspendedY - 24f, suspendedY, lift), lift);
+                            frame.Aim(seams[cut + 1], Mathf.Lerp(suspendedY - 24f, suspendedY, lift), lift);
                         }
                         else
                         {
@@ -91,6 +103,8 @@ internal static class DanmakuVantomSpinDismemberPattern
                     return;
 
                 frame.Join();
+                foreach (var tooth in teeth)
+                    DanmakuKnightToothBullet.DisableContact(tooth);
                 if (!last && !await WhipAsync(0.39f, seams[cut + 1]))
                     return;
             }
@@ -144,20 +158,23 @@ internal static class DanmakuVantomSpinDismemberPattern
             var anchor = DanmakuMonsterAnchor.TryGetVantomWhipRootGlobal(enemy.Creature);
             var root = anchor is Vector2 origin ? arena.Interior.GetGlobalTransform().AffineInverse() * origin
                 : frame.Center + new Vector2(frame.Bounds.Size.X * 0.8f, 12f);
-            var (startContact, startTangent) = frame.WhipTarget(root);
-            if (!await AnimateAsync(seconds * 0.55f, t =>
+            var windup = seconds * 0.55f;
+            var face = frame.PickWhipFace(root, windup);
+            var (startContact, startTangent) = frame.WhipTarget(face);
+            whip.StartSwing(seconds);
+            if (!await AnimateAsync(windup, t =>
                 {
-                    var (contact, tangent) = frame.WhipTarget(root);
+                    var (contact, tangent) = frame.WhipTarget(face);
                     var start = root - (startContact - root).Normalized() * 34f + startTangent * 28f;
                     var lash = Mathf.SmoothStep(0.30f, 1f, t);
                     var tip = start.Lerp(contact - tangent * (1f - lash) * 70f, lash);
-                    frame.DrawWhip(root, tip, tangent * (-55f * Mathf.Sin(t * Mathf.Pi)), 15f, t * 9f);
+                    whip.Aim(root, tip, Mathf.SmoothStep(0f, 0.28f, t));
                     if (warning is float x)
-                        frame.Aim(x, t, suspendedY);
+                        frame.Aim(x, suspendedY);
                 }))
                 return false;
 
-            var (impact, sweep) = frame.WhipTarget(root);
+            var (impact, sweep) = frame.WhipTarget(face);
             frame.AddWhipImpulse(impact, sweep);
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
             DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 0.72f);
@@ -165,11 +182,10 @@ internal static class DanmakuVantomSpinDismemberPattern
             {
                 var retract = Mathf.SmoothStep(0.12f, 1f, t);
                 var tip = (impact + sweep * (75f * Mathf.Sin(t * Mathf.Pi * 0.75f))).Lerp(root, retract);
-                frame.DrawWhip(root, tip, sweep * (44f * t), Mathf.Lerp(15f, 3f, retract), t * 10f + 9f);
+                whip.Aim(root, tip, 1f - retract);
                 if (warning is float x)
-                    frame.Aim(x, t, suspendedY);
+                    frame.Aim(x, suspendedY);
             });
-            frame.HideWhip();
             return complete;
         }
     }
@@ -189,16 +205,25 @@ internal static class DanmakuVantomSpinDismemberPattern
             : Task.CompletedTask;
     }
 
-    private static void SpawnInk(DanmakuBulletField field, MonsterModel enemy, float x, float top, float bottom, int cut)
+    private static List<DanmakuBullet> SpawnRadialTeeth(
+        DanmakuBulletField field, MonsterModel enemy, Vector2 center, float scale, Rng rng, int cut)
     {
-        for (var i = 0; i < InkDotsPerCut; i++)
+        var count = DanmakuKnightToothBullet.Count;
+        var teeth = new List<DanmakuBullet>(count);
+        var weight = 0;
+        for (var i = 0; i < count; i++)
         {
-            var goLeft = (cut + i) % 2 == 0;
-            var y = Mathf.Lerp(top, bottom, (i + 1f) / (InkDotsPerCut + 1));
-            var center = new Vector2(x + (goLeft ? -12f : 12f), y);
-            if (field.SpawnAt(DanmakuKnightToothBullet.Create(center, goLeft, true, 1.65f, 0f, InkDamage, previewWound: false),
-                    enemy, "vantom.dismember.spin.ink", (uint)(cut * InkDotsPerCut + i)) is { } ink)
-                DanmakuKnightToothBullet.Activate(ink);
+            if (weight == 0)
+                weight = rng.NextInt(0, 2) == 0 ? rng.NextInt(1, 3) : -rng.NextInt(1, 3);
+
+            var angle = (i + 1) * Mathf.Tau / count;
+            var tooth = DanmakuKnightToothBullet.CreateRadial(
+                center, angle, weight < 0, scale, rng.NextFloat(-0.2f, 0.2f), ToothDamage);
+            if (field.SpawnAt(tooth, enemy, "vantom.dismember.spin.teeth", (uint)(cut * count + i)) is { } spawned)
+                teeth.Add(spawned);
+
+            weight = Mathf.Abs(weight) == 1 ? -Math.Sign(weight) * rng.NextInt(1, 3) : weight - Math.Sign(weight);
         }
+        return teeth;
     }
 }

@@ -131,7 +131,8 @@ internal static class DanmakuVantomLanceBullet
     }
 
     /// <summary>肢解转框：在任意父节点上挂一条 <c>whip_v2</c>（不走弹列表）。<paramref name="fromTop"/> 为 false 时尖端在控件顶边、向上抽。</summary>
-    internal static NCreatureVisuals? AttachStandaloneWhip(Control parent, Vector2 visualSize, bool fromTop)
+    internal static NCreatureVisuals? AttachStandaloneWhip(
+        Control parent, Vector2 visualSize, bool fromTop, bool alignToSpear = true)
     {
         if (!ResourceLoader.Exists(VisualsScenePath))
             return null;
@@ -153,17 +154,17 @@ internal static class DanmakuVantomLanceBullet
             var spine = GetSpineSpriteNode(visuals);
             if (spine == null)
                 return;
-            EnsurePoseHider(spine, parent, visuals);
+            EnsurePoseHider(spine, alignToSpear ? parent : null, visuals);
             HideAfterPose(spine, visuals);
         };
         parent.AddChildSafely(visuals);
         return visuals;
     }
 
-    internal static bool TryPlayStandaloneAttack(NCreatureVisuals visuals)
+    internal static bool TryPlayStandaloneAttack(NCreatureVisuals visuals, float? seconds = null)
     {
         var spine = GetSpineSpriteNode(visuals);
-        return spine != null && TryStartAttack(spine);
+        return spine != null && TryStartAttack(spine, seconds);
     }
 
     internal static void TickMotion(DanmakuBullet bullet, float delta)
@@ -468,7 +469,7 @@ internal static class DanmakuVantomLanceBullet
         }
     }
 
-    private static bool TryStartAttack(Node spine)
+    private static bool TryStartAttack(Node spine, float? seconds = null)
     {
         try
         {
@@ -483,7 +484,7 @@ internal static class DanmakuVantomLanceBullet
             if (entry == null)
                 return false;
 
-            StretchAttackToStabWindow(entry);
+            StretchAttackToWindow(entry, seconds ?? ExtendSeconds + HoldSeconds + RetractSeconds);
             return true;
         }
         catch (Exception)
@@ -492,7 +493,7 @@ internal static class DanmakuVantomLanceBullet
         }
     }
 
-    private static void StretchAttackToStabWindow(GodotObject? entry)
+    private static void StretchAttackToWindow(GodotObject? entry, float window)
     {
         if (entry == null || !GodotObject.IsInstanceValid(entry) || !entry.HasMethod("get_animation"))
             return;
@@ -503,7 +504,6 @@ internal static class DanmakuVantomLanceBullet
             var duration = anim != null && anim.HasMethod("get_duration")
                 ? anim.Call("get_duration").AsSingle()
                 : 0f;
-            var window = ExtendSeconds + HoldSeconds + RetractSeconds;
             if (entry.HasMethod("set_mix_duration"))
                 entry.Call("set_mix_duration", 0f);
             if (entry.HasMethod("set_loop"))
