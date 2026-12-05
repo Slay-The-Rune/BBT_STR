@@ -50,8 +50,6 @@ internal static partial class DanmakuCeremonialBeastCryPattern
     /// </summary>
     internal const int BeastDrawZ = 3012;
 
-    private const float StarGrazePoints = 1f;
-
     private const float PixelScale = DanmakuOrangeSoulAssets.PixelScale;
 
     /// <summary>第一块的左缘，按内宽的比例。回卷结束读这个锚，不读已经被清掉的子弹。</summary>
@@ -451,7 +449,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
             _entryCam = DanmakuOrangeSoulGameplay.FakeCamXDr;
             _pairAnchorX = bounds.Position.X + bounds.Size.X * PairAnchorFrac + SpawnLeadOuterFrac * outerW;
 
-            DanmakuCryBorderStars.Spawn(_field, bounds, _enemy, _damage, grazePoints: StarGrazePoints);
+            DanmakuCryBorderStars.Spawn(_field, bounds, _enemy, _damage);
 
             var band = ComputeClearBand(bounds.Size.Y);
             var clock = ComputeClockHand(bounds);
@@ -1053,8 +1051,7 @@ internal static partial class DanmakuCeremonialBeastCryPattern
                 loopPeriod,
                 loopOffset,
                 pathSpeedScale,
-                bobPhase,
-                grazePoints: StarGrazePoints), _enemy, "beast.cry.path-star");
+                bobPhase), _enemy, "beast.cry.path-star");
         }
 
         /// <summary>

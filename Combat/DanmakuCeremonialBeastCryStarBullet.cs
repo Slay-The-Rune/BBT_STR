@@ -110,6 +110,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
 {
     internal const string TypeId = "ceremonial_beast_cry_star";
 
+    private const float GrazePoints = 6f;
+
     internal const float HitboxScale = 0.75f;
 
     /// <summary>60 DR。边框星的显示直径也不许超过这个，也就是 3 倍魂高。</summary>
@@ -226,8 +228,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         float extentPx = MidBandExtentPx,
         bool borderBottom = false,
         float borderInset = 0f,
-        float borderXFraction = 0f,
-        float grazePoints = 0f)
+        float borderXFraction = 0f)
     {
         var extent = Mathf.Clamp(extentPx, 8f, MaxDisplayHeightPx);
         var size = new Vector2(extent, extent);
@@ -239,7 +240,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             VisualSize = size,
             HitboxSize = size * HitboxScale,
             TexturePath = TexturePath,
-            GrazePoints = grazePoints,
+            GrazePoints = GrazePoints,
             Indestructible = true,
             Damage = damage,
             DamageSource = damageSource,

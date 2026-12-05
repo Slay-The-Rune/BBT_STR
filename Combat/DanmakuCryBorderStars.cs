@@ -3,13 +3,13 @@ using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
-/// <summary>仪式兽招式共用的边框星：贴当前框边，按招式选择滚屏、上下边和擦弹值。</summary>
+/// <summary>仪式兽招式共用的边框星：贴当前框边，按招式选择滚屏和上下边。</summary>
 internal static class DanmakuCryBorderStars
 {
     internal const float MaxDiameterPx = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
 
     internal static void Spawn(DanmakuBulletField field, Rect2 bounds, MonsterModel enemy, int damage,
-        bool includeTop = true, bool includeBottom = true, bool followsWorld = true, float grazePoints = 0f)
+        bool includeTop = true, bool includeBottom = true, bool followsWorld = true)
     {
         foreach (var star in Layout(bounds.Size, includeTop, includeBottom))
         {
@@ -25,8 +25,7 @@ internal static class DanmakuCryBorderStars
                 extentPx: star.Diameter,
                 borderBottom: star.Bottom,
                 borderInset: star.Inset,
-                borderXFraction: star.X / Mathf.Max(1f, bounds.Size.X),
-                grazePoints: grazePoints), enemy, "beast.border.star");
+                borderXFraction: star.X / Mathf.Max(1f, bounds.Size.X)), enemy, "beast.border.star");
         }
     }
 
