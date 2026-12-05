@@ -71,11 +71,12 @@ internal static class DanmakuBulletResolveAction
             BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
     }
 
-    /// <summary>没有弹体的几何碰撞使用同一结算队列，以施放和冲撞次数区分。</summary>
+    /// <summary>结算几何碰撞伤害，可在有效命中后向弃牌堆加入一张伤口而不弹出预览。</summary>
     internal static async Task ResolveContactAsync(
         Creature target, MonsterModel attacker, int damage, string site, uint ordinal,
-        DanmakuHitEffect effect = DanmakuHitEffect.None)
+        bool addWoundWithoutPreview = false)
     {
+        var effect = addWoundWithoutPreview ? DanmakuHitEffect.WoundWithoutPreview : DanmakuHitEffect.None;
         if (!UsesActionQueue)
         {
             if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage))

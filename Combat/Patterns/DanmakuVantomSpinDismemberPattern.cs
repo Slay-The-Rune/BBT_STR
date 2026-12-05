@@ -44,6 +44,7 @@ internal static class DanmakuVantomSpinDismemberPattern
 
         field.ConfigureBounds(bounds.Grow(80f));
         field.BeginSimulation(enemy, arena.LocalSoul);
+        var simulationGeneration = field.SimulationGeneration;
         using var scythe = DanmakuVantomScytheAim.TakeForSpin(enemy.Creature, arena.Interior);
         var centerReady = new Vector2(frame.Center.X, suspendedY);
         var entry = scythe?.InitialTip ?? centerReady;
@@ -124,7 +125,7 @@ internal static class DanmakuVantomSpinDismemberPattern
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(frame.Node) && frame.Node.IsInsideTree() && frame.IsCut
+            if (OwnsLiveSimulation() && GodotObject.IsInstanceValid(frame.Node) && frame.Node.IsInsideTree() && frame.IsCut
                 && arena.SplitSouls?.DeathPlayback == null)
                 frame.Join();
             if (shared == null)
@@ -134,18 +135,20 @@ internal static class DanmakuVantomSpinDismemberPattern
                         soul.SpinFrame = null;
                 if (GodotObject.IsInstanceValid(frame.Node))
                     frame.Node.QueueFree();
-                if (GodotObject.IsInstanceValid(arena.Node) && arena.Node.IsInsideTree())
+                if (OwnsLiveSimulation())
                     arena.SetDefaultChromeVisible(true);
             }
             if (arena.SplitSouls?.DeathPlayback is { } playback)
                 await playback;
-            if (GodotObject.IsInstanceValid(field.Node) && field.Node.IsInsideTree())
+            if (OwnsLiveSimulation())
             {
                 field.EndSimulation();
                 field.ConfigureBounds(bounds);
             }
             await Task.WhenAll(hits);
         }
+
+        bool OwnsLiveSimulation() => DanmakuArenaHost.IsCurrentArena(arena) && field.IsSimulationLive(simulationGeneration);
 
         async Task<bool> AnimateAsync(float seconds, Action<float> draw)
         {
@@ -155,7 +158,7 @@ internal static class DanmakuVantomSpinDismemberPattern
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-                if (DanmakuArenaHost.Arena != arena || enemy.Creature.IsDead
+                if (!OwnsLiveSimulation() || enemy.Creature.IsDead
                     || !GodotObject.IsInstanceValid(frame.Node) || frame.Node.IsQueuedForDeletion())
                     return false;
                 dt = Mathf.Min(dt, seconds - elapsed);
@@ -215,7 +218,7 @@ internal static class DanmakuVantomSpinDismemberPattern
         var lane = new Rect2(x - SlashHalfWidth, top, SlashHalfWidth * 2f, bottom - top);
         return lane.Intersects(soul.ActiveHalf.GetHitbox())
             ? DanmakuBulletResolveAction.ResolveContactAsync(
-                target, enemy, damage, "vantom.dismember.spin.slash", (uint)cut, DanmakuHitEffect.WoundWithoutPreview)
+                target, enemy, damage, "vantom.dismember.spin.slash", (uint)cut, addWoundWithoutPreview: true)
             : Task.CompletedTask;
     }
 

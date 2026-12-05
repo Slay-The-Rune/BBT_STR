@@ -33,9 +33,9 @@ namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulon
 namespace MegaCrit.Sts2.Core.Models { public sealed record MonsterModel(Creature Creature); }
 namespace MegaCrit.Sts2.Core.Context { public static class LocalContext { public static bool IsMe(Player player) => player.NetId == 20; } }
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
-    public enum NetGameType { Host }
-    public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => true; }
-    public sealed class Network { public NetGameType Type => NetGameType.Host; public bool IsConnected => true; }
+    public enum NetGameType { Host, Singleplayer }
+    public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => type == NetGameType.Host; }
+    public sealed class Network { public NetGameType Type { get; set; } = NetGameType.Host; public bool IsConnected => true; }
 }
 namespace MegaCrit.Sts2.Core.Runs {
     public record struct RunLocation(int Id) : IPacketSerializable {
@@ -146,8 +146,13 @@ namespace BBT_STR.Combat {
     internal static class DanmakuKnightToothBullet
     {
         internal const string TypeId = "tooth";
+        internal static readonly List<(Creature Target, bool Preview)> Wounds = [];
         internal static void GiveWoundOnHit(Creature target, bool preview = true) { }
-        internal static Task ApplyWoundAsync(Creature target, bool preview = true) => Task.CompletedTask;
+        internal static Task ApplyWoundAsync(Creature target, bool preview = true)
+        {
+            Wounds.Add((target, preview));
+            return Task.CompletedTask;
+        }
     }
     internal enum DanmakuFlyconidSporeKind { Frail, Vulnerable }
     internal static class DanmakuFlyconidSporeBullet {
