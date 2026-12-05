@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Random;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 沉睡 Z：对齐 Undertale <c>zzz</c>（见 <c>docs/zsleep.md</c>）—
+/// 沉睡 Z，对齐 Undertale <c>zzz</c>。
 /// 上漂+摩擦、随机横速、sin 横摆、淡入淡出；三只一组错开生成。
 /// </summary>
 internal static class DanmakuEffigyZSleepBullet

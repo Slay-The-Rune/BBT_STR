@@ -9,15 +9,11 @@ namespace BBT_STR.Combat.Patterns;
 internal static partial class DanmakuCeremonialBeastPlowPattern
 {
     /// <summary>
-    /// id=62 difficulty 1. Same roar, whiten, half-scale slide, rest alpha, fog, and bone
-    /// hitboxes as id=61 difficulty 3+. The real body stays at that half scale. Five extra
-    /// phantoms (six total) sit on a regular hex around it. Six short flashes, then charges.
-    /// A dash into a body uses the difficulty 3+ parry. Every charge, parried or a clean exit
-    /// past the box, throws two immediate-seek death stars from behind the real body, same
-    /// anchor as difficulty 4+. A parry sends them once the hitstop and repel are over.
+    /// 62,1 的独立演出。咆哮时闪白并缩半，六个分身围成六边形，逐一闪白和冲撞。
+    /// 冲完或被拼开时，真身背后放出两颗追踪星。拼开时等顿帧和击退结束再发星。
     /// </summary>
     internal static Task RunCryCloneFieldAsync(MonsterModel enemy, int starDamage) =>
-        RunPhantomAsync(enemy, feintFinale: false, starDamage: starDamage, cryClones: true);
+        RunPhantomAsync(enemy, [], failDamage: 0, starDamage: starDamage, cryClones: true);
 
     private sealed partial class PhantomRun
     {
@@ -27,22 +23,19 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
         private const int CryStarsPerExit = 2;
 
-        /// <summary>One flash, same length as a difficulty 3+ telegraph pulse. Then the charge starts.</summary>
+        /// <summary>每次冲撞前白闪 8 帧。</summary>
         private const int CryFlashFrames = 8;
 
         /// <summary>No idle beat between charges. The next flash starts the frame the body is home.</summary>
         private const int CryReadFrames = 0;
 
-        /// <summary>
-        /// Home ease for this fight only. Difficulty 3+ still uses <c>ReturnSec</c> (16 frames).
-        /// Four frames keeps the return visible and the next flash immediate.
-        /// </summary>
+        /// <summary>回位后接下一次白闪。</summary>
         private const int CryReturnFrames = 4;
 
         /// <summary>Same exit pad the locked id=62 rule used: right edge past the box's left edge.</summary>
         private const float CryExitPadPx = 12f;
 
-        /// <summary>Just enough to separate the pair. Same projectile as one difficulty 4+ rear star.</summary>
+        /// <summary>两颗追踪星的纵向间隔。</summary>
         private const float CryStarPairGapPx = 36f;
 
         private const float CryStarHoldSec = 3.2f;
@@ -337,7 +330,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (_motion.IsValid)
                 _motion.PlayStand();
 
-            BeginReturnHome(thenWindup: false);
+            BeginReturnHome();
         }
 
         /// <summary>Keeps trying the two rear stars until they exist, after a clean exit or a parry.</summary>
@@ -456,8 +449,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
             if (locals.Length != CryStarsPerExit || !_real.IsValid)
                 return false;
 
-            // Same interior-local rear point difficulty 4+ uses for one star. Bone world
-            // positions were landing off the bullet field, so the pair never showed up.
+            // 弹场使用框内坐标，先把真身的背部位置换算到框内。
             _real.UpdateShape();
             if (!TryBehindLocal(_real, out var behindLocal))
                 return false;
@@ -478,7 +470,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
                 _cryHold = true;
                 _phase = Phase.Return;
                 _phaseTime = 0f;
-                _returnThenWindup = false;
                 return;
             }
 
