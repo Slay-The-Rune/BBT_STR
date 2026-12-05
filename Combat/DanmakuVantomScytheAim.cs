@@ -15,30 +15,70 @@ internal static class DanmakuVantomScytheAim
 
     private const string TailTargetBone = "tail_target_bone";
     private const string BladeBone = "main_megablade";
+    private const string ChargeTrack = "_tracks/charge_up_3";
+    private const string ChargedTrack = "_tracks/charged_3";
     private const float MaxCorrectionPx = 120f;
     // 刀尖沿 main_megablade 的局部 +X 轴伸出，世界位置随原版挥刀姿势变化。
     private static readonly Vector2 BladeTip = new(1020f, 0f);
 
     private static readonly ConditionalWeakTable<Creature, AimBackup> Backups = new();
 
-    private sealed record AimBackup(Node2D Tail, Vector2 Position);
+    private sealed record AimBackup(Node2D Tail, Vector2 Position, MegaSprite Spine)
+    {
+        internal Callable? TrackAim { get; set; }
+    }
 
-    internal static void PinToArenaX(Creature? creature)
+    internal static void TrackChargedBlade(Creature creature)
+    {
+        if (GetAim(creature) is not { TrackAim: null } aim)
+            return;
+
+        // 蓄力动画的刀尖每帧都在移动，等 Spine 解算后再对准下一次肢解的战斗框。
+        var trackAim = Callable.From<GodotObject>(_ =>
+        {
+            if (!creature.IsAlive || DanmakuArenaHost.Arena == null)
+            {
+                Release(creature);
+                return;
+            }
+
+            using var state = aim.Spine.TryGetAnimationState();
+            var track = state?.GetCurrentAnimationName(1);
+            if (track == ChargedTrack)
+                PinToArenaX(creature, float.PositiveInfinity);
+            else if (track == ChargeTrack)
+                PinToArenaX(creature);
+        });
+        if (aim.Spine.ConnectWorldTransformsChanged(trackAim) == Error.Ok)
+            aim.TrackAim = trackAim;
+    }
+
+    private static AimBackup? GetAim(Creature? creature)
     {
         if (creature == null || !creature.IsAlive)
-            return;
-
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null)
-            return;
+            return null;
+        if (Backups.TryGetValue(creature, out var aim) && GodotObject.IsInstanceValid(aim.Tail))
+            return aim;
 
         var creatureNode = NCombatRoom.Instance?.GetCreatureNode(creature);
         if (creatureNode?.GetSpecialNode<Node2D>(MegatailPath) is not { } tail
             || !GodotObject.IsInstanceValid(tail) || !tail.IsInsideTree()
-            || tail.GetParent() is not Node2D visuals
-            || creatureNode.Visuals.SpineBody is not { } spine
-            || spine.GetGlobalBoneTransform(TailTargetBone) is not { } solvedTarget
-            || spine.GetGlobalBoneTransform(BladeBone) is not { } blade)
+            || creatureNode.Visuals.SpineBody is not { } spine)
+            return null;
+
+        aim = new AimBackup(tail, tail.Position, spine);
+        Backups.AddOrUpdate(creature, aim);
+        return aim;
+    }
+
+    internal static void PinToArenaX(Creature? creature) => PinToArenaX(creature, MaxCorrectionPx);
+
+    private static void PinToArenaX(Creature? creature, float maxCorrection)
+    {
+        if (DanmakuArenaHost.Arena is not { } arena || GetAim(creature) is not { } aim
+            || aim.Tail.GetParent() is not Node2D visuals
+            || aim.Spine.GetGlobalBoneTransform(TailTargetBone) is not { } solvedTarget
+            || aim.Spine.GetGlobalBoneTransform(BladeBone) is not { } blade)
             return;
 
         var toCanvas = visuals.GetGlobalTransformWithCanvas();
@@ -46,15 +86,12 @@ internal static class DanmakuVantomScytheAim
         if (Mathf.IsZeroApprox(pixelsPerUnit))
             return;
 
-        if (!Backups.TryGetValue(creature, out _))
-            Backups.Add(creature, new AimBackup(tail, tail.Position));
-
         var center = arena.Interior.GetGlobalTransformWithCanvas() * arena.BulletCoordinateBounds.GetCenter();
         var tipX = (visuals.GetCanvasTransform() * (blade * BladeTip)).X;
-        var error = Mathf.Clamp(center.X - tipX, -MaxCorrectionPx, MaxCorrectionPx);
+        var error = Mathf.Clamp(center.X - tipX, -maxCorrection, maxCorrection);
         // 两根骨骼来自同一帧，重复调用不会把尚未生效的修正叠加到目标上。
         var targetLocal = visuals.ToLocal(solvedTarget.Origin);
-        tail.Position = tail.Position with { X = targetLocal.X + error / pixelsPerUnit };
+        aim.Tail.Position = aim.Tail.Position with { X = targetLocal.X + error / pixelsPerUnit };
     }
 
     internal static void Release(Creature? creature)
@@ -62,6 +99,8 @@ internal static class DanmakuVantomScytheAim
         if (creature != null && Backups.TryGetValue(creature, out var backup))
         {
             Backups.Remove(creature);
+            if (backup.TrackAim is { } trackAim && GodotObject.IsInstanceValid(backup.Spine.BoundObject))
+                backup.Spine.DisconnectWorldTransformsChanged(trackAim);
             if (GodotObject.IsInstanceValid(backup.Tail))
                 backup.Tail.Position = backup.Position;
         }
@@ -78,13 +117,12 @@ internal static class DanmakuVantomScytheAim
 
         using (state)
         {
-            const string charged = "_tracks/charged_3";
-            var initialTip = state.GetCurrentAnimationName(1) == charged
+            var initialTip = state.GetCurrentAnimationName(1) == ChargedTrack
                 && spine.GetGlobalBoneTransform(BladeBone) is { } blade
                 ? space.GetGlobalTransformWithCanvas().AffineInverse() * (visuals.GetCanvasTransform() * (blade * BladeTip))
                 : (Vector2?)null;
             if (initialTip == null)
-                state.SetAnimation(charged, loop: true, 1);
+                state.SetAnimation(ChargedTrack, loop: true, 1);
             using var track = state.GetCurrent(1);
             track?.SetTimeScale(0f);
             var scythe = new SpinScythe(creature, spine, visuals, tail, space, initialTip);

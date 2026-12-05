@@ -12,7 +12,7 @@ namespace BBT_STR.Combat.Patterns;
 internal static class DanmakuVantomInkSlamPattern
 {
     private const int Slams = 3;
-    private const int DotsPerFan = 2;
+    private const int DotsPerSlam = 4;
     private const int TickRate = 120;
     private const float Step = 1f / TickRate;
     private const float EntryGap = 28f;
@@ -51,8 +51,8 @@ internal static class DanmakuVantomInkSlamPattern
 
         split.MoveFrames(ready.Top, ready.Bottom);
         var field = arena.BulletField;
-        var topInk = new List<DanmakuBullet>(DotsPerFan * Slams);
-        var bottomInk = new List<DanmakuBullet>(DotsPerFan * Slams);
+        var topInk = new List<DanmakuBullet>();
+        var bottomInk = new List<DanmakuBullet>();
         var border = DanmakuArena.FrameBorderWidth;
         var top = ready.Top;
         var bottom = ready.Bottom;
@@ -119,8 +119,9 @@ internal static class DanmakuVantomInkSlamPattern
                 DanmakuCombatSounds.PlayInkletPoolBreak();
                 NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Short, 90f);
                 NGame.Instance?.DoHitStop(ShakeStrength.Weak, ShakeDuration.Short);
-                Spray(topInk, -1, slam);
-                Spray(bottomInk, 1, slam);
+                var topCount = slam % 2 == 0 ? DotsPerSlam - 1 : 1;
+                Spray(topInk, -1, slam, topCount, startIndex: 0);
+                Spray(bottomInk, 1, slam, DotsPerSlam - topCount, startIndex: topCount);
 
                 if (!await AnimateAsync(9) || !await AnimateAsync(26, t =>
                     {
@@ -192,17 +193,17 @@ internal static class DanmakuVantomInkSlamPattern
             return true;
         }
 
-        void Spray(List<DanmakuBullet> ink, int direction, int slam)
+        void Spray(List<DanmakuBullet> ink, int direction, int slam, int count, int startIndex)
         {
             var opening = Mathf.DegToRad(61f);
-            for (var i = 0; i < DotsPerFan; i++)
+            for (var i = 0; i < count; i++)
             {
-                var spread = i / (DotsPerFan - 1f) * 2f - 1f;
+                var spread = count == 1 ? 0f : i / (count - 1f) * 2f - 1f;
                 var angle = spread * opening + Mathf.DegToRad((slam - 1) * 4f);
                 var ray = new Vector2(Mathf.Sin(angle), direction * Mathf.Cos(angle));
                 var speed = 248f + (i * 53 + slam * 41) % 100;
                 var origin = seam + new Vector2(spread * 22f, direction * (border + 10f));
-                var ordinal = (uint)((slam * 2 + (direction > 0 ? 1 : 0)) * DotsPerFan + i);
+                var ordinal = (uint)(slam * DotsPerSlam + startIndex + i);
                 if (DanmakuInkletRain.SpawnSplinter(field, enemy, damage, origin, ray * speed,
                         "vantom.ink.slam.splinter", ordinal, InkScale) is { } bullet)
                     ink.Add(bullet);
