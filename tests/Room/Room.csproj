@@ -13,6 +13,7 @@
         <Compile Include="../../Combat/Celeste/CelesteRoomProgress.cs" />
         <Compile Include="../../Combat/Celeste/CelesteSpawnPlacement.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastGeometry.cs" />
+        <Compile Include="../../Combat/DanmakuCeremonialBeastHeartPath.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastHitShape.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />
         <EmbeddedResource Include="../../BBT_STR/maps/A.bin" LogicalName="A.bin" />

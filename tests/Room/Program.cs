@@ -1,4 +1,5 @@
 using System.Reflection;
+using BBT_STR.Combat;
 using BBT_STR.Combat.Celeste;
 using BBT_STR.Combat.Patterns;
 using Godot;
@@ -130,5 +131,28 @@ var moved = DanmakuCeremonialBeastGeometry.Sample(
 Check(moved.Position.IsEqualApprox(bounds.Position + offset) && moved.Size.IsEqualApprox(bounds.Size)
     && DanmakuCeremonialBeastGeometry.Overlaps(vertices, new Rect2(hit.Position + offset, hit.Size), out _),
     "translation preserves the live shape and its collision result");
+
+var upperStar = new DanmakuCeremonialBeastHeartPath(100f, 0);
+var lowerStar = new DanmakuCeremonialBeastHeartPath(100f, 1);
+var eject = DanmakuCeremonialBeastHeartPath.EjectSec;
+var turn = eject + DanmakuCeremonialBeastHeartPath.TurnSec;
+var tip = turn + DanmakuCeremonialBeastHeartPath.ReturnSec;
+Check(upperStar.OffsetAt(0f) == Vector2.Zero
+    && upperStar.OffsetAt(eject).X > 0f && upperStar.OffsetAt(eject).Y == 0f,
+    "plow stars start from the burst and eject straight right");
+var upperLobe = upperStar.OffsetAt(turn);
+var lowerLobe = lowerStar.OffsetAt(turn);
+Check(upperLobe.X > upperStar.OffsetAt(eject).X && upperLobe.Y < 0f
+    && lowerLobe.IsEqualApprox(new Vector2(upperLobe.X, -upperLobe.Y)),
+    "the two sides of the plow star path form opposite heart lobes");
+var tipPoint = upperStar.OffsetAt(tip);
+Check(tipPoint.X < 0f && Mathf.IsZeroApprox(tipPoint.Y)
+    && lowerStar.OffsetAt(tip).IsEqualApprox(tipPoint)
+    && upperStar.OffsetAt(DanmakuCeremonialBeastHeartPath.DurationSec).X < tipPoint.X,
+    "the heart lobes converge to a left-facing point and continue left");
+Check(upperStar.DelaySec == lowerStar.DelaySec
+    && new DanmakuCeremonialBeastHeartPath(100f, 2).DelaySec > upperStar.DelaySec,
+    "plow stars launch in staggered mirrored pairs");
+
 await BeastPlowSessionProbe.RunAsync(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

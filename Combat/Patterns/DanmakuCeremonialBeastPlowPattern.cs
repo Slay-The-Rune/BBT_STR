@@ -19,18 +19,8 @@ namespace BBT_STR.Combat.Patterns;
 /// 心闪白、转成尖头朝右、变橙魂，框上方出现长按 Z 提示。变完交出操作的那一刻，前缘离心正好是一次满蓄冲刺的距离。
 /// 橙魂冲刺撞上鹿：鹿播原版受伤动画被弹回原位，框立刻拉成橙魂扁框。一直不冲刺，鹿会慢慢顶上来，按意图伤害打中。
 /// </para>
-/// <para><c>d=1</c>：开局就是橙魂扁框，鹿冲一次，撞上与弹回同上。冲之前闪白，每下闪到最白播一次 <c>snd_bell</c>。</para>
-/// <para>
-/// <c>d=2</c> 连撞：开场框、黑幕、灰杆和橙色都走 <c>d=1</c> 这套，不重做。
-/// 节拍和四次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Chain.cs</c>。每次冲完先回到开场站位。
-/// </para>
-/// <para>
-/// <c>d=3</c> 分身：开场先播野兽咆哮（Cast），全身快速变白并缩到 0.5 倍，再分裂假身滑到右下、白叠层褪尽；其后没有慢动作和 Z 提示。分身常驻白雾 0.22。
-/// 顺序和五次冲撞在 <c>DanmakuCeremonialBeastPlowPattern.Phantom.cs</c>。
-/// </para>
-/// <para>
-/// <c>d≥4</c> 分身欺诈：站位与预告框架同 <c>d=3</c>，闪白顺序真真假假真、长短长短短；前四拍真冲（真、真、分身、分身），第五拍真身假动作 + 12 颗身后死亡星。实现见 <c>DanmakuCeremonialBeastPlowPattern.Phantom.cs</c> 的 <c>RunDifficulty4Async</c>。
-/// </para>
+/// <para><c>d=1</c> 冲撞三次。<c>d=2</c> 和 <c>d=3</c> 开场召唤分身，分别冲四次和五次。</para>
+/// <para>每次只在冲撞前闪白，铃声同时响。<c>d=3</c> 分身完成冲撞时，从背后发出沿心形弧线飞行的四角星。</para>
 /// <para>
 /// 鹿的横向位置只由本 pattern 的一个变量决定，原版动画里的整体位移由 <see cref="DanmakuCeremonialBeastRig"/> 清掉。
 /// 放慢用本 pattern 自己的时钟：鹿的位移、场上所有 Spine / 粒子、框内滚屏都按它走；心的 30 帧逻辑、蓄力、按键提示照常。
@@ -90,16 +80,16 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float SlowEaseSec = 0.08f;
 
-    // 红心变橙魂的节奏照建筑师黄魂 CG（Events/ArchitectYellowCg）：闪白 10 帧、停 0.45 秒、转 10 帧、停 14 帧、闪耀（siner 0→42，每秒 52）。
+    // 红心变橙魂沿用建筑师 CG 的闪白、转向和闪耀，缩短两段停顿。
     // 全部真实时间。闪耀走完那一刻变橙魂、交出操作。
 
     private const float FlashWhiteSec = 10f / 30f;
 
-    private const float FlashHoldSec = 0.45f;
+    private const float FlashHoldSec = 0.20f;
 
     private const float TurnSec = 10f / 30f;
 
-    private const float TurnHoldSec = 14f / 30f;
+    private const float TurnHoldSec = 6f / 30f;
 
     private const float ShineSiner = 42f;
 
@@ -111,7 +101,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float ShineStartSec = TurnStartSec + TurnSec + TurnHoldSec;
 
-    /// <summary>放慢开始到交出操作的真实时间（约 2.39 秒）。</summary>
+    /// <summary>放慢开始到交出操作的真实时间（约 1.87 秒）。</summary>
     private const float TransformSec = ShineStartSec + ShineSiner / ShineSinerPerSec;
 
     /// <summary>原作 <c>do_hitstop</c>：强冲刺 8 帧，否则 6 帧。</summary>
@@ -153,28 +143,17 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     private const float GapFrames = 4f;
 
-    /// <summary>
-    /// <c>d=0</c> / <c>d=1</c> 撞上之后，击退缓动之外还坐着的空档。
-    /// 原来 1.1 秒（33 逻辑帧），收成 20 帧（少约 39%）。
-    /// </summary>
-    private const int AfterHitFrames = 20;
+    /// <summary>教学撞开后留一小拍，让开框补间走完。</summary>
+    private const int AfterHitFrames = 4;
 
     private const float AfterHitSec = AfterHitFrames / DrFps;
 
-    /// <summary>
-    /// 冲完回到开场站位的缓动。原来 0.9 秒（27 逻辑帧），收成 16 帧（少约 41%）。
-    /// <c>d=0</c> / <c>d=1</c> 没撞上、<c>d=2</c>、<c>d=3</c> 共用。仍缓动回位，不瞬移。
-    /// 不改 <c>plow_end</c> 的播放速度。
-    /// </summary>
-    private const int ReturnHomeFrames = 16;
+    /// <summary>教学没撞开时的回位缓动。</summary>
+    private const int ReturnHomeFrames = 12;
 
     private const float ReturnSec = ReturnHomeFrames / DrFps;
 
-    /// <summary>
-    /// <c>d=0</c> / <c>d=1</c> 没撞上，回位缓动之后还坐着的空档。
-    /// 原来 0.6 秒（18 逻辑帧），收成 11 帧。
-    /// </summary>
-    private const int AfterMissFrames = 11;
+    private const int AfterMissFrames = 2;
 
     private const float AfterMissSec = AfterMissFrames / DrFps;
 
@@ -213,9 +192,6 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         RunAsync(enemy, damagePerBullet, tutorial: !DanmakuOrangeSoulGameplay.IsActive);
-
-    internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
-        RunAsync(enemy, damagePerBullet, tutorial: false);
 
     /// <summary>开框前计算小框配置，不改写全局请求。</summary>
     internal static DanmakuArenaOpenConfig OpeningConfig() =>
@@ -630,8 +606,7 @@ internal static partial class DanmakuCeremonialBeastPlowPattern
         }
 
         /// <summary>
-        /// <c>d=1</c>：先闪白警告 <see cref="WarnSec"/>，每下闪到最白播一次 <c>snd_bell</c>，再扬身 <see cref="ChargeWindupSec"/>，然后冲。
-        /// <c>d=0</c> 没有这轮闪白，进循环前已经 <see cref="StartCharge"/>。
+        /// 红魂教学进循环前已起手。以橙魂直接进入教学时，先闪白再起手。
         /// </summary>
         private void TickWindup()
         {
