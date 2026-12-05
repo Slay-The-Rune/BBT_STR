@@ -12,7 +12,7 @@ namespace BBT_STR.Combat.Patterns;
 internal static class DanmakuVantomInkSlamPattern
 {
     private const int Slams = 3;
-    private const int DotsPerFan = 9;
+    private const int DotsPerFan = 2;
     private const int TickRate = 120;
     private const float Step = 1f / TickRate;
     private const float EntryGap = 28f;
@@ -21,7 +21,7 @@ internal static class DanmakuVantomInkSlamPattern
     private const float WallBounce = 0.32f;
     private const float InkBounce = 0.26f;
     private const float InkScale = 0.68f;
-    private static readonly Vector2 FrameSize = new(238f, 148f);
+    private static readonly Vector2 FrameSize = new(309.4f, 192.4f);
 
     internal static (Rect2 Top, Rect2 Bottom) EntryFrames(DanmakuArena arena)
     {
