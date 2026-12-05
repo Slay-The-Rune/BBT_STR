@@ -12,7 +12,6 @@ internal static class DanmakuBoxSplitterAssets
     internal const int FlameEdgeFrames = 5;
 
     private const string ResRoot = "res://BBT_STR/images/danmaku/box-splitter";
-    internal const string ToothTexturePath = ResRoot + "/tooth_0.png";
 
     private static readonly Dictionary<string, Texture2D> Cache = new();
 
@@ -23,8 +22,6 @@ internal static class DanmakuBoxSplitterAssets
     internal static Texture2D? SlashMark => Load("slash_mark.png");
 
     internal static Texture2D? Flow => Load("flow_2.png");
-
-    internal static Texture2D? Tooth(bool opened) => Load(opened ? "tooth_1.png" : "tooth_0.png");
 
     internal static Texture2D? Quickslash(int frame) =>
         Load($"quickslash_{Mathf.Clamp(frame, 0, QuickslashFrames - 1)}.png");

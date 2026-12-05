@@ -426,9 +426,16 @@ internal static class DanmakuVantomDismemberPattern
 
         slash();
         DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-        DanmakuCombatSounds.PlayWideSlashLow(0.9f + Rng.Chaotic.NextFloat(0f, 0.4f));
+        PlaySlashImpact();
+    }
+
+    internal static void PlaySlashImpact(bool finale = false)
+    {
+        DanmakuCombatSounds.PlayWideSlashLow(finale ? 0.79f : 0.9f + Rng.Chaotic.NextFloat(0f, 0.4f));
         DanmakuCombatSounds.PlayKnightCut();
         SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_dismember");
+        if (finale)
+            DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 1.45f);
         NCombatRoom.Instance?.RadialBlur(VfxPosition.Left);
         NGame.Instance?.ScreenShake(
             ShakeStrength.Strong,
