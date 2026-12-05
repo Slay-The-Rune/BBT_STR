@@ -25,9 +25,8 @@ internal sealed class DanmakuVantomInkGrip : IDisposable
     private const int BodySegments = 44;
     private const int MaxPoints = 200;
 
-    private static readonly Color Ink = new("0c0712");
-    private static readonly Color Rim = new("8a5c99");
-    private static readonly Color Shine = new(0.78f, 0.66f, 0.92f);
+    private static readonly Color Ink = new("060606");
+    private static readonly Color Shine = new(0.72f, 0.72f, 0.72f);
     private static readonly Color Spot = new("e9e49a");
     private static readonly float[] Spots = [0.24f, 0.47f, 0.69f];
 
@@ -364,11 +363,10 @@ internal sealed class DanmakuVantomInkGrip : IDisposable
     {
         if (end <= start)
             return;
-        // 轮廓和高光在根部淡出，触手才像从本体的墨里长出来，而不是钉在表面。
-        Strip(canvas, start, end, 1f, 3.4f, 0f, Rim with { A = behind ? 0.45f : 0.95f }, 1.4f, false, true);
-        Strip(canvas, start, end, 1f, 0f, 0f, behind ? Ink.Darkened(0.35f) : Ink, 1f, false, false);
+        Strip(canvas, start, end, 1f, 0f, 0f, Ink, 1f, false, false);
+        // 高光在根部淡出，触手才像从本体的墨里长出来，而不是钉在表面。
         if (!behind)
-            Strip(canvas, start, end, 0.2f, 0f, 0.22f, Shine with { A = 0.6f }, 1.4f, true, true);
+            Strip(canvas, start, end, 0.2f, 0f, 0.22f, Shine with { A = 0.45f }, 1.4f, true, true);
     }
 
     private void DrawSpots(Control canvas)
