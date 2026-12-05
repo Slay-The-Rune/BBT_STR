@@ -29,6 +29,9 @@ internal static class DanmakuBulletCollision
         if (DanmakuRubyRaiderBullets.TryGetOrientedHitbox(bullet, out var center, out var size, out var rotation))
             return DanmakuRotatedHitbox.IntersectsAabb(center, size, rotation, soulHitbox);
 
+        if (bullet.KnightToothRuntime is { RotateHitbox: true } ink)
+            return DanmakuRotatedHitbox.IntersectsAabb(ink.Center, bullet.HitboxSize, bullet.RotationRadians, soulHitbox);
+
         return Intersects(bullet.GetHitbox(), soulHitbox);
     }
 
