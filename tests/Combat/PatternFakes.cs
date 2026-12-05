@@ -240,12 +240,19 @@ namespace BBT_STR.Combat.Patterns
     }
     internal class DanmakuCeremonialBeastHitFx { internal void Play(Node n, Vector2 p, bool s, int z) { } internal void Tick(float dt) { } internal void Clear() { } }
     internal enum DanmakuCeremonialBeastCryStarKind { Border, ClockwiseLine, CounterClockwiseLine, Orbit, Conveyor }
-    internal static class DanmakuCryBorderStars { internal static void Spawn(DanmakuBulletField f, Rect2 b, MonsterModel e, int d) { } }
+    internal static class DanmakuCryBorderStars
+    {
+        internal static void Spawn(DanmakuBulletField field, Rect2 bounds, MonsterModel enemy, int damage,
+            float grazePoints = 0f) { }
+    }
     internal static class DanmakuCeremonialBeastCryStarBullet
     {
         internal const float MidBandExtentPx = 20, DrawnSoulHeightPx = 40, HitboxScale = 1, MidBandPaceScale = .88f,
             MidBandYSpeedScale = 1, NonConveyorMotionScale = 1, OrbitRadiusScale = 1, PoseEaseRate = 1,
             ConveyorGapPx = 40, ConveyorSpeedPx = 20, ConveyorSpeedScale = 1;
-        internal static DanmakuBullet Create(params object[] args) => new();
+        internal static DanmakuBullet Create(DanmakuCeremonialBeastCryStarKind kind, Vector2 center, float entryCamXDr,
+            float spin, float spinRate, float bobAmp, float bobOmega, int damage, MonsterModel damageSource,
+            float orbitRadius, float orbitOmega, float orbitPhase, float beltSpeedPxPerSec, float loopPeriod,
+            float loopOffset, float pathSpeedScale, float bobPhase, float grazePoints = 0f) => new();
     }
 }

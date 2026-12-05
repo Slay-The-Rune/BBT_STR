@@ -14,7 +14,7 @@ namespace BBT_STR.Combat;
 /// <item><c>Fixed</c>：不动，只自转。id=62 d=1 的内框边。</item>
 /// <item><c>Border</c>：id=62 d=0，沿当前上下框边跟滚屏循环，接触伤害。</item>
 /// </list>
-/// FIRST=8，不可擦、不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
+/// 星弹不可消。显示高度不超过 <see cref="MaxDisplayHeightPx"/>。
 /// <c>OrbitOmega</c> 正值逆时针、负值顺时针。
 /// </summary>
 internal enum DanmakuCeremonialBeastCryStarKind
@@ -109,9 +109,6 @@ internal sealed class DanmakuCeremonialBeastCryStarRuntime
 internal static class DanmakuCeremonialBeastCryStarBullet
 {
     internal const string TypeId = "ceremonial_beast_cry_star";
-
-    /// <summary>不可擦。擦弹环不给 TP，也不算擦到这颗星。</summary>
-    internal const float GrazePoints = 0f;
 
     internal const float HitboxScale = 0.75f;
 
@@ -229,7 +226,8 @@ internal static class DanmakuCeremonialBeastCryStarBullet
         float extentPx = MidBandExtentPx,
         bool borderBottom = false,
         float borderInset = 0f,
-        float borderXFraction = 0f)
+        float borderXFraction = 0f,
+        float grazePoints = 0f)
     {
         var extent = Mathf.Clamp(extentPx, 8f, MaxDisplayHeightPx);
         var size = new Vector2(extent, extent);
@@ -241,7 +239,7 @@ internal static class DanmakuCeremonialBeastCryStarBullet
             VisualSize = size,
             HitboxSize = size * HitboxScale,
             TexturePath = TexturePath,
-            GrazePoints = GrazePoints,
+            GrazePoints = grazePoints,
             Indestructible = true,
             Damage = damage,
             DamageSource = damageSource,
