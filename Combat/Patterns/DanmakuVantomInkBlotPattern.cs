@@ -43,13 +43,12 @@ internal static class DanmakuVantomInkBlotPattern
         RunCoreAsync(enemy, damagePerBullet, InkDotLayout.Concentric);
 
     internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, InkDotLayout.Orbiting);
+        DanmakuVantomInkSlamPattern.RunAsync(enemy, damagePerBullet);
 
     private enum InkDotLayout
     {
         Lattice,
         Concentric,
-        Orbiting,
     }
 
     private static async Task RunCoreAsync(MonsterModel enemy, int damagePerBullet, InkDotLayout layout)
@@ -267,15 +266,6 @@ internal static class DanmakuVantomInkBlotPattern
         int damagePerBullet,
         bool rightBox = false)
     {
-        if (layout == InkDotLayout.Orbiting)
-        {
-            var orbits = DanmakuVantomInkDotBullet.OrbitingRings(bounds);
-            for (var i = 0; i < orbits.Count; i++)
-                field.SpawnAt(DanmakuVantomInkDotBullet.CreateOrbiting(orbits[i], i, damagePerBullet, aimSoul),
-                    enemy, rightBox ? "vantom.ink.right.orbit" : "vantom.ink.orbit", (uint)i);
-            return;
-        }
-
         var points = layout == InkDotLayout.Concentric
             ? DanmakuVantomInkDotBullet.ConcentricRings(bounds)
             : DanmakuVantomInkDotBullet.SquareLattice(bounds, DanmakuVantomInkDotBullet.LatticeSideCount);

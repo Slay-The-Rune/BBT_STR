@@ -19,7 +19,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=60</c> 肢解：BoxSplitter 竖切。
-/// <c>d=1</c> 双半魂共框旋转、六次竖劈；<c>d=2</c> 全部出框后再一起瞄准射出。
+/// <c>d=1</c> 双半魂共框旋转、六次竖劈。
 /// </summary>
 internal static class DanmakuVantomDismemberPattern
 {
@@ -39,20 +39,15 @@ internal static class DanmakuVantomDismemberPattern
 
     private const float SlashHalfWidthPx = 14f;
 
-    private const float HomingChaseSeconds = 4.2f;
-
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         enemy is Vantom vantom && !VantomDanmakuMoves.HasDismembered(vantom)
             ? DanmakuVantomFirstDismemberPattern.RunAsync(vantom)
-            : RunCoreAsync(enemy, damagePerBullet, difficulty: 0);
+            : RunCoreAsync(enemy, damagePerBullet);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         DanmakuVantomSpinDismemberPattern.RunAsync(enemy, damagePerBullet);
 
-    internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, difficulty: 2);
-
-    private static async Task RunCoreAsync(MonsterModel enemy, int damagePerBullet, int difficulty)
+    private static async Task RunCoreAsync(MonsterModel enemy, int damagePerBullet)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
@@ -60,12 +55,9 @@ internal static class DanmakuVantomDismemberPattern
 
         if (arena.SplitSouls is { } soulSplit)
         {
-            await RunInSplitBoxesAsync(enemy, arena, soulSplit, damagePerBullet, difficulty);
+            await RunInSplitBoxesAsync(enemy, arena, soulSplit, damagePerBullet);
             return;
         }
-
-        var homeAfterExit = difficulty >= 2;
-        var waitForAllExit = difficulty >= 2;
 
         var field = arena.BulletField;
         var bounds = arena.BulletCoordinateBounds;
@@ -75,8 +67,8 @@ internal static class DanmakuVantomDismemberPattern
         DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
 
         var rng = new Rng(
-            unchecked((uint)StringHelper.GetDeterministicHashCode(enemy.Id.Entry) + 60u * 17u + (uint)difficulty * 7919u),
-            $"bbt_str_vantom_dismember_{difficulty}");
+            unchecked((uint)StringHelper.GetDeterministicHashCode(enemy.Id.Entry) + 60u * 17u),
+            "bbt_str_vantom_dismember_0");
         var mid = bounds.GetCenter().X;
         var seamX = Mathf.Clamp(mid + rng.NextFloat(-16f, 16f), 48f, bounds.Size.X - 48f);
         var warnAngle = (rng.NextInt(0, 2) == 0 ? -90f : 90f) + rng.NextFloat(-12f, 12f);
@@ -112,7 +104,7 @@ internal static class DanmakuVantomDismemberPattern
                 0f,
                 bounds.Size.X + split.MaxDistance * 2f,
                 bounds.Size.Y));
-            SpawnTeeth(field, enemy, bounds, seamX, rng, teeth, damagePerBullet, homeAfterExit, waitForAllExit, arena.LocalSoul);
+            SpawnTeeth(field, enemy, bounds, seamX, rng, teeth, damagePerBullet, arena.LocalSoul);
             DanmakuCombatSounds.PlayChargeShotFire();
 
             await OpenAndSprayAsync(field, enemy, split, teeth, OpenSeconds);
@@ -137,21 +129,6 @@ internal static class DanmakuVantomDismemberPattern
             split.SetDistance(0f);
             DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 0.7f);
             await WaitTicking(0.12f, field, enemy, split.Tick);
-            if (homeAfterExit && IsFieldActive(field) && !enemy.Creature.IsDead)
-            {
-                field.ConfigureBounds(bounds);
-                if (waitForAllExit)
-                {
-                    await WaitUntilAllOutside(HomingChaseSeconds, field, enemy, split.Tick);
-                    if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                        return;
-
-                    foreach (var tooth in teeth)
-                        DanmakuKnightToothBullet.ReleaseAim(tooth);
-                }
-
-                await WaitUntilHomingGone(HomingChaseSeconds, field, enemy, split.Tick);
-            }
         }
         finally
         {
@@ -165,7 +142,7 @@ internal static class DanmakuVantomDismemberPattern
 
     // 先把旧版预警与喷墨放进双框，右框转 90°，两半各自有可躲的方向。
     private static async Task RunInSplitBoxesAsync(
-        MonsterModel enemy, DanmakuArena arena, DanmakuSplitSoulSession split, int damage, int difficulty)
+        MonsterModel enemy, DanmakuArena arena, DanmakuSplitSoulSession split, int damage)
     {
         var field = arena.BulletField;
         field.ConfigureBounds(arena.BulletCoordinateBounds);
@@ -173,8 +150,8 @@ internal static class DanmakuVantomDismemberPattern
         DanmakuInvulnerability.GrantSouls(arena.Souls, StartInvulnSeconds);
         DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
         var rng = new Rng(
-            unchecked((uint)StringHelper.GetDeterministicHashCode(enemy.Id.Entry) + 60u * 17u + (uint)difficulty * 7919u),
-            $"bbt_str_vantom_split_dismember_{difficulty}");
+            unchecked((uint)StringHelper.GetDeterministicHashCode(enemy.Id.Entry) + 60u * 17u),
+            "bbt_str_vantom_split_dismember_0");
 
         var lanes = new[]
         {
@@ -237,11 +214,10 @@ internal static class DanmakuVantomDismemberPattern
             }
 
             var teeth = new List<DanmakuBullet>();
-            var home = difficulty >= 2;
             for (var i = 0; i < lanes.Length; i++)
             {
                 var lane = lanes[i];
-                SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, damage, home, home, lane.Soul, lane.Placement);
+                SpawnTeeth(field, enemy, lane.Bounds, seams[i], rng, teeth, damage, lane.Soul, lane.Placement);
             }
             DanmakuCombatSounds.PlayChargeShotFire();
             await WaitTicking(ToothActivateSeconds, field, enemy, _ => { });
@@ -251,14 +227,7 @@ internal static class DanmakuVantomDismemberPattern
             foreach (var tooth in teeth)
                 DanmakuKnightToothBullet.Activate(tooth);
 
-            if (home)
-            {
-                await WaitUntilAllOutside(HomingChaseSeconds, field, enemy, _ => { });
-                foreach (var tooth in teeth)
-                    DanmakuKnightToothBullet.ReleaseAim(tooth);
-            }
-
-            await WaitUntilHomingGone(home ? HomingChaseSeconds : 1.5f, field, enemy, _ => { });
+            await WaitUntilTeethGone(1.5f, field, enemy, _ => { });
             if (!IsFieldActive(field) || enemy.Creature.IsDead)
                 return;
         }
@@ -279,8 +248,6 @@ internal static class DanmakuVantomDismemberPattern
         Rng rng,
         List<DanmakuBullet> teeth,
         int damage,
-        bool homeAfterExit,
-        bool waitForAllExit,
         DanmakuSoul? lockedSoul,
         Transform2D? placement = null)
     {
@@ -288,10 +255,10 @@ internal static class DanmakuVantomDismemberPattern
         var rightCount = DanmakuKnightToothBullet.Count - leftCount;
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            leftCount, goLeft: true, damage, homeAfterExit, waitForAllExit, lockedSoul, placement);
+            leftCount, goLeft: true, damage, lockedSoul, placement);
         SpawnToothColumn(
             field, enemy, bounds, seamX, rng, teeth,
-            rightCount, goLeft: false, damage, homeAfterExit, waitForAllExit, lockedSoul, placement);
+            rightCount, goLeft: false, damage, lockedSoul, placement);
     }
 
     private static void SpawnToothColumn(
@@ -304,8 +271,6 @@ internal static class DanmakuVantomDismemberPattern
         int n,
         bool goLeft,
         int damage,
-        bool homeAfterExit,
-        bool waitForAllExit,
         DanmakuSoul? lockedSoul,
         Transform2D? placement)
     {
@@ -344,8 +309,8 @@ internal static class DanmakuVantomDismemberPattern
                     scale,
                     rng.NextFloat(-0.2f, 0.2f),
                     damage,
-                    homeAfterExit,
-                    waitForAllExit,
+                    homeAfterExit: false,
+                    waitForAllExit: false,
                     lockedSoul,
                     sprayDirection,
                     placement.HasValue ? bounds : null),
@@ -498,30 +463,7 @@ internal static class DanmakuVantomDismemberPattern
         split.SetDistance(to);
     }
 
-    private static async Task WaitUntilAllOutside(
-        float timeoutSeconds,
-        DanmakuBulletField field,
-        MonsterModel enemy,
-        Action<float> tick)
-    {
-        var elapsed = 0f;
-        while (elapsed < timeoutSeconds)
-        {
-            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-            if (!IsFieldActive(field) || enemy.Creature.IsDead)
-                return;
-
-            if (!field.AnyUnconsumed(DanmakuKnightToothBullet.IsStillSpraying))
-                return;
-
-            DanmakuVantomScytheAim.PinToArenaX(enemy.Creature);
-            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
-            tick(dt);
-            elapsed += dt;
-        }
-    }
-
-    private static async Task WaitUntilHomingGone(
+    private static async Task WaitUntilTeethGone(
         float timeoutSeconds,
         DanmakuBulletField field,
         MonsterModel enemy,

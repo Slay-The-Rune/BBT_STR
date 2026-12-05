@@ -1,3 +1,4 @@
+using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
@@ -110,7 +111,8 @@ internal static class DanmakuArenaHost
         var hasSplit = split != null;
         var sharedSpin = DanmakuPhase.WorkOpenConfig?.Layout == DanmakuArenaLayout.VantomSpin;
         var fillRoom = !hasSplit && WantsCelesteRoomBeforeReveal();
-        var wideInk = hasSplit && DanmakuVantomInkArena.UsesStaggeredSplitFrames(DanmakuPhase.WorkOpenConfig);
+        var wideInk = hasSplit && DanmakuVantomInkArena.UsesDifficulty(DanmakuPhase.WorkOpenConfig, 1);
+        var slamInk = hasSplit && DanmakuVantomInkArena.UsesDifficulty(DanmakuPhase.WorkOpenConfig, 2);
         var splitFrameWidth = wideInk ? DanmakuVantomInkArena.SplitFrameWidthPx : DanmakuSplitSoulSession.DefaultFrameWidth;
         Show(prepareFrameAppear: !hasSplit, reveal: !fillRoom, splitFrameWidth);
         if (Arena is not { } arena)
@@ -124,6 +126,8 @@ internal static class DanmakuArenaHost
                 var leftShift = wideInk ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
                 if (sharedSpin)
                     await split.EnterSharedAsync();
+                else if (slamInk)
+                    await split.EnterAsync(splitFrameWidth, 0f, DanmakuVantomInkSlamPattern.EntryFrames(arena));
                 else
                     await split.EnterAsync(splitFrameWidth, leftShift);
             }

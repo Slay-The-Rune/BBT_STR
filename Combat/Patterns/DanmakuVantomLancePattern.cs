@@ -9,7 +9,7 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>
 /// <c>id=59</c> 墨水长枪。
 /// <c>d=0</c> 横切后刺三次，单枪带追踪墨点，仅首刺画警示线。
-/// <c>d=1</c> 圆形安全区。<c>d=2</c> 从左到右轮询对向双触手。
+/// <c>d=1</c> 圆形安全区。
 /// </summary>
 internal static class DanmakuVantomLancePattern
 {
@@ -27,11 +27,6 @@ internal static class DanmakuVantomLancePattern
 
     private const int StabCount = 3;
 
-    private const int DualColumnCount = 4;
-
-    private const int SoloDotsPerLance = 4;
-    private const int DualDotsPerLance = 2;
-
     private const float TrailChaseSeconds = 2.6f;
 
     private const float FirstZoneDelaySeconds = 0.7f;
@@ -41,13 +36,10 @@ internal static class DanmakuVantomLancePattern
     private const int PostCutWaveCount = 3;
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, dualLances: false);
+        RunCoreAsync(enemy, damagePerBullet);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>
         RunSafeZonesAsync(enemy, damagePerBullet);
-
-    internal static Task RunDifficulty2Async(MonsterModel enemy, int damagePerBullet) =>
-        RunCoreAsync(enemy, damagePerBullet, dualLances: true);
 
     private static async Task RunSafeZonesAsync(MonsterModel enemy, int damage)
     {
@@ -158,9 +150,7 @@ internal static class DanmakuVantomLancePattern
     }
 
     private static async Task RunCoreAsync(
-        MonsterModel enemy,
-        int damagePerBullet,
-        bool dualLances)
+        MonsterModel enemy, int damagePerBullet)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
@@ -180,7 +170,6 @@ internal static class DanmakuVantomLancePattern
                 new LanceLane(split.LeftBounds, arena.LocalSoul, Transform2D.Identity),
                 new LanceLane(split.RightBounds, arena.LocalSoul?.RightHalf, DanmakuSplitSoulSession.TurnAcross(split.RightBounds)),
             };
-        var dotsPerLance = dualLances ? DualDotsPerLance : SoloDotsPerLance;
         DanmakuSmashCutHost? smash = null;
         try
         {
@@ -208,28 +197,13 @@ internal static class DanmakuVantomLancePattern
 
                 SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
 
-                var stabs = new List<(LanceLane Lane, float X, bool FromTop)>(lanes.Length * 2);
-                foreach (var lane in lanes)
+                var stabs = lanes.Select(lane => (Lane: lane, Aim: SnapshotAim(lane))).ToArray();
+                for (var j = 0; j < stabs.Length; j++)
                 {
-                    var (lockedX, fromTop) = SnapshotAim(lane);
-                    if (dualLances)
-                    {
-                        var (leftX, rightX) = DualWaveXs(lane.Bounds, i);
-                        stabs.Add((lane, leftX, fromTop));
-                        stabs.Add((lane, rightX, !fromTop));
-                    }
-                    else
-                    {
-                        stabs.Add((lane, lockedX, fromTop));
-                    }
-                }
-
-                var showWarning = dualLances || i == 0;
-                for (var j = 0; j < stabs.Count; j++)
-                {
-                    var (lane, x, fromTop) = stabs[j];
-                    field.SpawnAt(DanmakuVantomLanceBullet.Create(lane.Bounds, x, fromTop, damagePerBullet, lane.Placement, showWarning),
-                        enemy, "vantom.lance.stab", (uint)(i * stabs.Count + j));
+                    var (lane, (x, fromTop)) = stabs[j];
+                    field.SpawnAt(DanmakuVantomLanceBullet.Create(lane.Bounds, x, fromTop, damagePerBullet,
+                            lane.Placement, showWarning: i == 0),
+                        enemy, "vantom.lance.stab", (uint)(i * stabs.Length + j));
                 }
 
                 await WaitTicking(DanmakuVantomLanceBullet.TelegraphSeconds, field, enemy, smash);
@@ -241,8 +215,8 @@ internal static class DanmakuVantomLancePattern
                     return;
 
                 PlayStabImpact();
-                foreach (var (lane, x, fromTop) in stabs)
-                    SpawnTrailInk(field, enemy, lane, x, fromTop, dotsPerLance, damagePerBullet);
+                foreach (var (lane, (x, fromTop)) in stabs)
+                    SpawnTrailInk(field, enemy, lane, x, fromTop, damagePerBullet);
 
                 await WaitTicking(
                     DanmakuVantomLanceBullet.HoldSeconds + DanmakuVantomLanceBullet.RetractSeconds,
@@ -277,10 +251,9 @@ internal static class DanmakuVantomLancePattern
         LanceLane lane,
         float lockedX,
         bool fromTop,
-        int dotCount,
         int damage)
     {
-        var points = DanmakuVantomInkDotBullet.LanceTrailSlots(lane.Bounds, lockedX, dotCount);
+        var points = DanmakuVantomInkDotBullet.LanceTrailSlots(lane.Bounds, lockedX);
         var extendDirection = fromTop ? lane.Placement.Y : -lane.Placement.Y;
         for (var i = 0; i < points.Count; i++)
         {
@@ -296,21 +269,6 @@ internal static class DanmakuVantomLancePattern
                     extendDirection),
                 enemy, "vantom.lance.trail");
         }
-    }
-
-    /// <summary>
-    /// 4 列从左到右：第 0 波 0+1，第 1 波 1+2，第 2 波 2+3。
-    /// </summary>
-    private static (float LeftX, float RightX) DualWaveXs(Rect2 bounds, int waveIndex)
-    {
-        var left = Mathf.Clamp(waveIndex, 0, DualColumnCount - 2);
-        return (ColumnX(bounds, left), ColumnX(bounds, left + 1));
-    }
-
-    private static float ColumnX(Rect2 bounds, int index)
-    {
-        var t = (index + 0.5f) / DualColumnCount;
-        return bounds.Position.X + bounds.Size.X * t;
     }
 
     private static (float LockedX, bool FromTop) SnapshotAim(LanceLane lane)
