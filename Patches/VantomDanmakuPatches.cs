@@ -1,13 +1,14 @@
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
@@ -19,7 +20,7 @@ namespace BBT_STR.Patches;
 
 /// <summary>
 /// 墨影幻灵弹幕化：墨迹 <c>id=58</c>、长枪 <c>id=59</c>、肢解 <c>id=60</c>。
-/// 墨迹 5、长枪 5+7、肢解 11；伤口改为受击 +1，意图显示 <c>?</c>。肢解 <c>d=0/1/2</c>。
+/// 首次肢解必中并固定塞 3 张伤口，随后每次有效受击才塞伤口。
 /// </summary>
 internal static class VantomDanmakuMoves
 {
@@ -29,11 +30,25 @@ internal static class VantomDanmakuMoves
 
     internal const int DismemberDanmakuPatternId = 60;
 
-    internal const int InkBlotDamage = 5;
+    internal const int InkBlotDamage = 12;
 
-    internal const int InkyLanceDamage = 7;
+    internal const int InkyLanceDamage = 16;
 
-    internal const int DismemberDamage = 11;
+    internal const int FirstDismemberWounds = 3;
+
+    private static readonly ConditionalWeakTable<Vantom, MonsterMoveStateMachine> Dismembered = new();
+
+    internal static bool HasDismembered(Vantom vantom) =>
+        Dismembered.TryGetValue(vantom, out var machine) && ReferenceEquals(machine, vantom.MoveStateMachine);
+
+    internal static void MarkDismembered(Vantom vantom)
+    {
+        if (vantom.MoveStateMachine is not { } machine)
+            return;
+
+        Dismembered.AddOrUpdate(vantom, machine);
+        VantomIntentDisplayPatch.SetLaterDismemberIntent(machine);
+    }
 
     internal static async Task RunInkBlot(Vantom vantom, IReadOnlyList<Creature> targets)
     {
@@ -94,21 +109,27 @@ internal static class VantomDanmakuMoves
         var animationState = NCombatRoom.Instance?.GetCreatureNode(vantom.Creature)?.SpineAnimation.GetAnimationState();
         animationState?.SetAnimation("_tracks/charge_up_3", loop: false, 1);
         animationState?.AddAnimation("_tracks/charged_3", 0f, loop: true, 1);
+        DanmakuVantomScytheAim.TrackChargedBlade(vantom.Creature);
         await CreatureCmd.TriggerAnim(vantom.Creature, "CHARGE_UP", 0.15f);
-        DanmakuVantomScytheAim.PinToArenaX(vantom.Creature);
     }
 
-    /// <summary>肢解弹幕化：竖切分框；伤口在斩击 / 墨点命中时加入弃牌堆。</summary>
-    internal static Task RunDismember(Vantom vantom, IReadOnlyList<Creature> targets)
-    {
-        _ = targets;
-        return DanmakuPhase.RunAsync(() => DismemberAsync(vantom, targets));
-    }
+    /// <summary>首次肢解的判定独立于强化次数。调试覆盖仍可以直接选后续档。</summary>
+    internal static Task RunDismember(Vantom vantom) =>
+        DanmakuPhase.RunAsync(() => DismemberAsync(vantom),
+            HasDismembered(vantom) && DanmakuPatternResolver.ComputeEffectiveDifficulty(
+                DismemberDanmakuPatternId, DanmakuStrengthenCounter.Count) == 1
+                ? new() { Layout = DanmakuArenaLayout.VantomSpin }
+                : DanmakuArenaOpenConfig.Default);
 
-    private static Task DismemberAsync(Vantom vantom, IReadOnlyList<Creature> targets)
+    private static Task DismemberAsync(Vantom vantom)
     {
-        _ = targets;
-        return DanmakuPatternResolver.RunForMoveAsync(vantom, DismemberDanmakuPatternId, DismemberDamage);
+        var intent = vantom.NextMove.Intents.OfType<AttackIntent>().Single();
+        // 命中结算会自行应用力量、虚弱等修正，因此这里取意图的基础伤害。
+        var damage = (int)intent.DamageCalc!();
+        if (!HasDismembered(vantom) && !DanmakuDebugOverride.TryPeekConsumed(out _, out _))
+            return DanmakuPatternResolver.ResolveRunner(DismemberDanmakuPatternId, 0)(vantom, damage);
+
+        return DanmakuPatternResolver.RunForMoveAsync(vantom, DismemberDanmakuPatternId, damage);
     }
 }
 
@@ -140,16 +161,11 @@ internal static class VantomInkyLanceDamagePatch
     private static void Postfix(ref int __result) => __result = VantomDanmakuMoves.InkyLanceDamage;
 }
 
-[HarmonyPatch(typeof(Vantom), "DismemberDamage", MethodType.Getter)]
-internal static class VantomDismemberDamagePatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(ref int __result) => __result = VantomDanmakuMoves.DismemberDamage;
-}
-
 [HarmonyPatch(typeof(Vantom), "GenerateMoveStateMachine")]
 internal static class VantomIntentDisplayPatch
 {
+    private const string DismemberMoveId = "DISMEMBER_MOVE";
+
     private static readonly MethodInfo SetIntentsMethod =
         typeof(MoveState).GetProperty(nameof(MoveState.Intents))?.GetSetMethod(nonPublic: true)
         ?? throw new InvalidOperationException("MoveState.Intents setter is missing.");
@@ -158,21 +174,22 @@ internal static class VantomIntentDisplayPatch
     private static void Postfix(ref MonsterMoveStateMachine __result)
     {
         var machine = __result;
-        SetIntents("INK_BLOT_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkBlotDamage));
-        SetIntents(
-            "INKY_LANCE_MOVE",
-            new SingleAttackIntent(DanmakuVantomLancePattern.TrailInkDamage),
-            new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage));
-        SetIntents(
-            "DISMEMBER_MOVE",
-            new SingleAttackIntent(VantomDanmakuMoves.DismemberDamage),
+        SetIntents(machine, "INK_BLOT_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkBlotDamage));
+        SetIntents(machine, "INKY_LANCE_MOVE", new SingleAttackIntent(VantomDanmakuMoves.InkyLanceDamage));
+        SetIntents(machine, DismemberMoveId,
+            new SingleAttackIntent(30), new StatusIntent(VantomDanmakuMoves.FirstDismemberWounds));
+    }
+
+    internal static void SetLaterDismemberIntent(MonsterMoveStateMachine machine) =>
+        SetIntents(machine,
+            DismemberMoveId,
+            new SingleAttackIntent(21),
             new UnknownCountStatusIntent());
 
-        void SetIntents(string moveId, params AbstractIntent[] intents)
-        {
-            if (machine.States.TryGetValue(moveId, out var state) && state is MoveState move)
-                SetIntentsMethod.Invoke(move, [intents]);
-        }
+    private static void SetIntents(MonsterMoveStateMachine machine, string moveId, params AbstractIntent[] intents)
+    {
+        if (machine.States.TryGetValue(moveId, out var state) && state is MoveState move)
+            SetIntentsMethod.Invoke(move, [intents]);
     }
 }
 
@@ -194,12 +211,12 @@ internal static class VantomInkyLanceDanmakuPatch
 internal static class VantomDismemberDanmakuPatch
 {
     [HarmonyPrefix]
-    private static bool Prefix(Vantom __instance, IReadOnlyList<Creature> targets, ref Task __result)
+    private static bool Prefix(Vantom __instance, ref Task __result)
     {
         if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
 
-        __result = VantomDanmakuMoves.RunDismember(__instance, targets);
+        __result = VantomDanmakuMoves.RunDismember(__instance);
         return false;
     }
 }
@@ -216,5 +233,21 @@ internal static class VantomPrepareStrengthenPatch
     {
         await original;
         DanmakuStrengthenCounter.Increment();
+    }
+}
+
+[HarmonyPatch(typeof(Vantom), nameof(Vantom.AfterDeath))]
+internal static class VantomDeathMergePatch
+{
+    [HarmonyPostfix]
+    private static void Postfix(Vantom __instance, Creature creature, bool wasRemovalPrevented, ref Task __result)
+    {
+        if (wasRemovalPrevented || creature != __instance.Creature || !creature.IsDead)
+            return;
+
+        DanmakuVantomScytheAim.Release(creature);
+        var split = DanmakuArenaHost.Arena?.SplitSouls;
+        if (split?.Boss == creature)
+            __result = Task.WhenAll(__result, split.MergeOnBossDeathAsync());
     }
 }

@@ -128,6 +128,8 @@ internal sealed partial class DanmakuArena
 
     internal DanmakuBulletField BulletField => _bulletField;
 
+    internal DanmakuSplitSoulSession? SplitSouls { get; set; }
+
     /// <summary>
     /// 弹幕逻辑坐标系：原点在可玩区左上，尺寸同 <see cref="Interior"/>。
     /// 坐标可小于 0 或大于 Size，表示战斗框（可玩区）外；渲染不裁剪。
@@ -300,6 +302,7 @@ internal sealed partial class DanmakuArena
         if (!_souls.Remove(playerNetId, out var soul))
             return;
 
+        SplitSouls?.RemovePlayer(soul);
         _bulletField?.DetachSoulIfMatches(soul);
 
         if (!GodotObject.IsInstanceValid(soul.Node))
@@ -492,6 +495,13 @@ internal sealed partial class DanmakuArena
     internal static Color FrameGreen => GreenBorder;
 
     internal static Color FrameInteriorFill => InteriorFill;
+
+    internal void ConstrainVantomSpinSouls()
+    {
+        foreach (var soul in Souls)
+            if (soul.SpinFrame != null && soul.ParticipatesInDanmaku)
+                soul.ConstrainSpinPair();
+    }
 
     /// <summary>隐藏或恢复默认绿框与可玩区底色（切开半框自行绘制时用）。</summary>
     internal void SetDefaultChromeVisible(bool visible)
@@ -941,8 +951,13 @@ internal sealed partial class DanmakuArena
         }
     }
 
+    internal bool SoulInputLocked { get; set; }
+
     internal void SetSoulsInputEnabled(bool enabled)
     {
+        if (enabled && SoulInputLocked)
+            return;
+
         foreach (var soul in _souls.Values)
         {
             soul.SetInputEnabled(enabled && soul.IsBoundToLocalPlayer() && soul.ParticipatesInDanmaku);

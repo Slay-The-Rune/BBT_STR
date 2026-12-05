@@ -20,11 +20,17 @@ internal static class DanmakuBulletCollision
 
     internal static bool Intersects(DanmakuBullet bullet, Rect2 soulHitbox)
     {
+        if (bullet.VantomLanceZone is { } zone)
+            return zone.TouchesDanger(soulHitbox);
+
         if (bullet.RubyRaiderRuntime is { FistSpent: true })
             return false;
 
         if (DanmakuRubyRaiderBullets.TryGetOrientedHitbox(bullet, out var center, out var size, out var rotation))
             return DanmakuRotatedHitbox.IntersectsAabb(center, size, rotation, soulHitbox);
+
+        if (bullet.KnightToothRuntime is { RotateHitbox: true } ink)
+            return DanmakuRotatedHitbox.IntersectsAabb(ink.Center, bullet.HitboxSize, bullet.RotationRadians, soulHitbox);
 
         return Intersects(bullet.GetHitbox(), soulHitbox);
     }

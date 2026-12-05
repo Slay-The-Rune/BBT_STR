@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 「长按 Z」按键提示：Z 键帽、往下戳的箭头、蓄力圆环。
+/// Z 键教学提示：键帽、下压箭头，以及长按时的蓄力圆环。
 /// 外观和手感照搬建筑师黄魂 CG（<c>Events/ArchitectYellowCg</c>）的提示：同一张 <c>KeyZ.png</c>、同一个按压着色器和圆环着色器、同一组弹簧参数。
 /// 这里只留通用部分，不带 CG 的出手爆发和粒子。
 /// 时间都吃调用方给的真实 delta，弹幕放慢时提示照常动。
@@ -24,6 +24,7 @@ internal sealed class DanmakuZHoldPrompt
     private const float KeyLoopApproach = 0.32f;
 
     private const float KeyLoopRelease = 0.58f;
+    private const float TapLoopRelease = 0.46f;
 
     private const float KeySpring = 340f;
 
@@ -80,6 +81,7 @@ internal sealed class DanmakuZHoldPrompt
     private readonly ColorRect _ring;
 
     private readonly ShaderMaterial _ringMaterial;
+    private readonly bool _tap;
 
     private Vector2 _anchor;
 
@@ -105,7 +107,9 @@ internal sealed class DanmakuZHoldPrompt
 
     private bool _retiring;
 
-    private DanmakuZHoldPrompt(Node2D root, Sprite2D key, ShaderMaterial keyMaterial, Node2D arrow, ColorRect ring, ShaderMaterial ringMaterial)
+    private DanmakuZHoldPrompt(
+        Node2D root, Sprite2D key, ShaderMaterial keyMaterial, Node2D arrow, ColorRect ring,
+        ShaderMaterial ringMaterial, bool tap)
     {
         _root = root;
         _key = key;
@@ -113,15 +117,16 @@ internal sealed class DanmakuZHoldPrompt
         _arrow = arrow;
         _ring = ring;
         _ringMaterial = ringMaterial;
+        _tap = tap;
     }
 
     /// <summary>淡出完了，可以释放。</summary>
     internal bool IsGone => _retiring && _alpha <= 0.001f;
 
     /// <summary>挂到 <paramref name="parent"/> 下。<paramref name="zIndex"/> 是绝对层级，要压在什么上面由调用方定。</summary>
-    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex)
+    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap = false)
     {
-        var root = new Node2D { Name = "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
+        var root = new Node2D { Name = tap ? "ZTapPrompt" : "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
         parent.AddChildSafely(root);
 
         var keyTex = LoadKeyZ();
@@ -186,7 +191,7 @@ internal sealed class DanmakuZHoldPrompt
         };
         root.AddChild(ring);
 
-        return new DanmakuZHoldPrompt(root, key, keyMaterial, arrow, ring, ringMaterial);
+        return new DanmakuZHoldPrompt(root, key, keyMaterial, arrow, ring, ringMaterial, tap);
     }
 
     /// <summary>键帽中心的全局坐标。</summary>
@@ -232,7 +237,7 @@ internal sealed class DanmakuZHoldPrompt
             var full = charge01 >= 0.999f;
             _glow = full ? 1f + 0.22f * (0.5f + 0.5f * Mathf.Sin(_clock * ChargeFullPulseHz)) : charge01;
             _rumble = full ? ChargeFullRumblePx : charge01 * ChargeRumblePx;
-            Place(charge01, showRing: true);
+            Place(charge01, showRing: !_tap);
             return;
         }
 
@@ -240,7 +245,7 @@ internal sealed class DanmakuZHoldPrompt
         SpringCue(pressTarget, arrowTarget, dt);
         _glow = 0.12f + 0.08f * Mathf.Sin(_clock * 3.2f);
         _rumble = 0f;
-        Place(0f, showRing: true);
+        Place(0f, showRing: !_tap);
     }
 
     /// <summary>开始淡出。之后再 <see cref="Tick"/> 直到 <see cref="IsGone"/>。</summary>
@@ -263,7 +268,7 @@ internal sealed class DanmakuZHoldPrompt
         _arrowT = Mathf.Clamp(_arrowT, -0.15f, 1.25f);
     }
 
-    private static void LoopTargets(float phase, out float pressTarget, out float arrowTarget)
+    private void LoopTargets(float phase, out float pressTarget, out float arrowTarget)
     {
         var cycle = Mathf.PosMod(phase, 1f);
         if (cycle < KeyLoopApproach)
@@ -271,7 +276,7 @@ internal sealed class DanmakuZHoldPrompt
             pressTarget = 0f;
             arrowTarget = 1f;
         }
-        else if (cycle < KeyLoopRelease)
+        else if (cycle < (_tap ? TapLoopRelease : KeyLoopRelease))
         {
             pressTarget = 1f;
             arrowTarget = 1f;

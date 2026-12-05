@@ -33,9 +33,9 @@ namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulon
 namespace MegaCrit.Sts2.Core.Models { public sealed record MonsterModel(Creature Creature); }
 namespace MegaCrit.Sts2.Core.Context { public static class LocalContext { public static bool IsMe(Player player) => player.NetId == 20; } }
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
-    public enum NetGameType { Host }
-    public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => true; }
-    public sealed class Network { public NetGameType Type => NetGameType.Host; public bool IsConnected => true; }
+    public enum NetGameType { Host, Singleplayer }
+    public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => type == NetGameType.Host; }
+    public sealed class Network { public NetGameType Type { get; set; } = NetGameType.Host; public bool IsConnected => true; }
 }
 namespace MegaCrit.Sts2.Core.Runs {
     public record struct RunLocation(int Id) : IPacketSerializable {
@@ -113,9 +113,11 @@ namespace BBT_STR.Combat {
         internal FakeContact? FogmogContact => null;
         internal FakeVines? GraspingVinesRuntime { get; init; }
         internal FakeSpore? FlyconidSporeRuntime { get; init; }
+        internal FakeKnightTooth? KnightToothRuntime { get; init; }
     }
     internal sealed record FakeVines(int ConstrictOnHit);
     internal sealed record FakeSpore(DanmakuFlyconidSporeKind Kind);
+    internal sealed record FakeKnightTooth(bool PreviewWound);
     internal sealed class FakeContact { internal void TryAccept(DanmakuBullet bullet, ulong player, Creature creature) { } }
     internal static class DanmakuArenaHost { internal static FakeArena? Arena { get; set; } }
     internal sealed class FakeArena { internal FakeField BulletField { get; } = new(); }
@@ -141,7 +143,17 @@ namespace BBT_STR.Combat {
     }
     internal static class DanmakuSlimeGoopBullet { internal const string TypeId = "goop"; internal static bool IsStatus(DanmakuBullet b) => true; internal static Task ApplySlimedAsync(Creature c) => Task.CompletedTask; }
     internal static class DanmakuAcidGoopBullet { internal const string TypeId = "acid"; internal static void OnHitPlayer(ulong player) { } }
-    internal static class DanmakuKnightToothBullet { internal const string TypeId = "tooth"; internal static void GiveWoundOnHit(Creature target) { } internal static Task ApplyWoundAsync(Creature target) => Task.CompletedTask; }
+    internal static class DanmakuKnightToothBullet
+    {
+        internal const string TypeId = "tooth";
+        internal static readonly List<(Creature Target, bool Preview)> Wounds = [];
+        internal static void GiveWoundOnHit(Creature target, bool preview = true) { }
+        internal static Task ApplyWoundAsync(Creature target, bool preview = true)
+        {
+            Wounds.Add((target, preview));
+            return Task.CompletedTask;
+        }
+    }
     internal enum DanmakuFlyconidSporeKind { Frail, Vulnerable }
     internal static class DanmakuFlyconidSporeBullet {
         internal const string TypeId = "spore";

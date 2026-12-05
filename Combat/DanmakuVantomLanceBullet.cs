@@ -55,7 +55,8 @@ internal static class DanmakuVantomLanceBullet
     internal static float ComputeSpearHeight(Rect2 bounds) =>
         bounds.Size.Y + TipOvershootPx + OffscreenPadPx + ExtraRootPx;
 
-    internal static DanmakuBullet Create(Rect2 bounds, float lockedX, bool fromTop, int damage)
+    internal static DanmakuBullet Create(
+        Rect2 bounds, float lockedX, bool fromTop, int damage, Transform2D placement, bool showWarning)
     {
         var height = ComputeSpearHeight(bounds);
         var visualSize = new Vector2(VisualWidthPx, height);
@@ -88,6 +89,8 @@ internal static class DanmakuVantomLanceBullet
                 StartY = startY,
                 StabbedY = stabbedY,
                 Playable = bounds,
+                Placement = placement,
+                ShowWarning = showWarning,
             },
         };
     }
@@ -104,12 +107,15 @@ internal static class DanmakuVantomLanceBullet
             ClipContents = false,
         };
 
-        node.AddChild(new ColorRect
+        if (data.VantomLanceRuntime is { ShowWarning: true })
         {
-            Name = "Warning",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = WarningTint,
-        });
+            node.AddChild(new ColorRect
+            {
+                Name = "Warning",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Color = WarningTint,
+            });
+        }
 
         node.AddChild(new ColorRect
         {
@@ -125,7 +131,8 @@ internal static class DanmakuVantomLanceBullet
     }
 
     /// <summary>肢解转框：在任意父节点上挂一条 <c>whip_v2</c>（不走弹列表）。<paramref name="fromTop"/> 为 false 时尖端在控件顶边、向上抽。</summary>
-    internal static NCreatureVisuals? AttachStandaloneWhip(Control parent, Vector2 visualSize, bool fromTop)
+    internal static NCreatureVisuals? AttachStandaloneWhip(
+        Control parent, Vector2 visualSize, bool fromTop, bool alignToSpear = true)
     {
         if (!ResourceLoader.Exists(VisualsScenePath))
             return null;
@@ -147,17 +154,17 @@ internal static class DanmakuVantomLanceBullet
             var spine = GetSpineSpriteNode(visuals);
             if (spine == null)
                 return;
-            EnsurePoseHider(spine, parent, visuals);
+            EnsurePoseHider(spine, alignToSpear ? parent : null, visuals);
             HideAfterPose(spine, visuals);
         };
         parent.AddChildSafely(visuals);
         return visuals;
     }
 
-    internal static bool TryPlayStandaloneAttack(NCreatureVisuals visuals)
+    internal static bool TryPlayStandaloneAttack(NCreatureVisuals visuals, float? seconds = null)
     {
         var spine = GetSpineSpriteNode(visuals);
-        return spine != null && TryStartAttack(spine);
+        return spine != null && TryStartAttack(spine, seconds);
     }
 
     internal static void TickMotion(DanmakuBullet bullet, float delta)
@@ -206,6 +213,12 @@ internal static class DanmakuVantomLanceBullet
         node.Position = data.Position;
 
         var rt = data.VantomLanceRuntime;
+        if (rt != null)
+        {
+            node.Rotation = rt.Placement.Rotation;
+            node.Position = rt.Placement * data.Position;
+        }
+
         var telegraph = rt != null && rt.Elapsed < TelegraphSeconds;
         var showSpear = !telegraph && rt != null;
 
@@ -253,7 +266,8 @@ internal static class DanmakuVantomLanceBullet
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
         var visualCenter = bullet.Position + bullet.VisualSize * 0.5f;
-        return new Rect2(visualCenter - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
+        var hitbox = new Rect2(visualCenter - bullet.HitboxSize * 0.5f, bullet.HitboxSize);
+        return bullet.VantomLanceRuntime is { } rt ? rt.Placement * hitbox : hitbox;
     }
 
     private static void TryAttachClone(Control node, DanmakuBullet data)
@@ -455,7 +469,7 @@ internal static class DanmakuVantomLanceBullet
         }
     }
 
-    private static bool TryStartAttack(Node spine)
+    private static bool TryStartAttack(Node spine, float? seconds = null)
     {
         try
         {
@@ -470,7 +484,7 @@ internal static class DanmakuVantomLanceBullet
             if (entry == null)
                 return false;
 
-            StretchAttackToStabWindow(entry);
+            StretchAttackToWindow(entry, seconds ?? ExtendSeconds + HoldSeconds + RetractSeconds);
             return true;
         }
         catch (Exception)
@@ -479,7 +493,7 @@ internal static class DanmakuVantomLanceBullet
         }
     }
 
-    private static void StretchAttackToStabWindow(GodotObject? entry)
+    private static void StretchAttackToWindow(GodotObject? entry, float window)
     {
         if (entry == null || !GodotObject.IsInstanceValid(entry) || !entry.HasMethod("get_animation"))
             return;
@@ -490,7 +504,6 @@ internal static class DanmakuVantomLanceBullet
             var duration = anim != null && anim.HasMethod("get_duration")
                 ? anim.Call("get_duration").AsSingle()
                 : 0f;
-            var window = ExtendSeconds + HoldSeconds + RetractSeconds;
             if (entry.HasMethod("set_mix_duration"))
                 entry.Call("set_mix_duration", 0f);
             if (entry.HasMethod("set_loop"))
@@ -769,6 +782,8 @@ internal sealed class DanmakuVantomLanceRuntime
 {
     internal bool FromTop { get; init; }
 
+    internal bool ShowWarning { get; init; }
+
     internal float LockedX { get; init; }
 
     internal float StartY { get; init; }
@@ -776,6 +791,8 @@ internal sealed class DanmakuVantomLanceRuntime
     internal float StabbedY { get; init; }
 
     internal Rect2 Playable { get; init; }
+
+    internal Transform2D Placement { get; init; } = Transform2D.Identity;
 
     internal float Elapsed { get; set; }
 

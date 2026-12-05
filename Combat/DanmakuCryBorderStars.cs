@@ -3,7 +3,7 @@ using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
-/// <summary>仪式兽招式共用的边框星：贴当前框边，按招式选择滚屏和上下边，接触伤害、不可擦。</summary>
+/// <summary>仪式兽招式共用的边框星：贴当前框边，按招式选择滚屏和上下边。</summary>
 internal static class DanmakuCryBorderStars
 {
     internal const float MaxDiameterPx = DanmakuCeremonialBeastCryStarBullet.MaxDisplayHeightPx;
