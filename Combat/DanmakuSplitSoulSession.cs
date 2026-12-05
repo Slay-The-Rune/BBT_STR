@@ -280,13 +280,19 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         }
     }
 
-    internal async Task EnterAsync(float frameWidth, float shiftLeftPx)
+    internal async Task EnterAsync(float frameWidth, float shiftLeftPx, (Rect2 Top, Rect2 Bottom)? stacked = null)
     {
         StopHoverTracking();
         ReleaseSharedFrame();
         var previousLeftCenter = LeftBounds.GetCenter();
         var previousRightCenter = RightBounds.GetCenter();
-        SetFieldBounds(frameWidth, shiftLeftPx);
+        if (stacked is { } frames)
+        {
+            (LeftBounds, RightBounds) = frames;
+            _arena.SetDefaultChromeVisible(false);
+        }
+        else
+            SetFieldBounds(frameWidth, shiftLeftPx);
         var leftDelta = LeftBounds.GetCenter() - previousLeftCenter;
         var rightDelta = RightBounds.GetCenter() - previousRightCenter;
         SetFieldFrames();
@@ -299,6 +305,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             if (soul.RightHalf is { } right && right.Node.GetParent() == _arena.Interior)
                 right.Node.Position += rightDelta;
             AttachPlayer(soul);
+            soul.SetMovingSplitNetworkSpace(stacked.HasValue);
         }
 
         var border = DanmakuArena.FrameBorderWidth;
@@ -352,8 +359,34 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         {
             var bounds = half.IsLeft ? LeftBounds : RightBounds;
             var visual = half.Soul.GetPlayableClampBoundsInNode();
-            var shifted = half.FieldPosition + (half.IsLeft ? leftDelta : rightDelta);
+            var shifted = stacked.HasValue ? bounds.GetCenter() - visual.GetCenter()
+                : half.FieldPosition + (half.IsLeft ? leftDelta : rightDelta);
             return shifted.Clamp(bounds.Position - visual.Position, bounds.End - visual.End);
+        }
+    }
+
+    internal void MoveFrames(Rect2 top, Rect2 bottom)
+    {
+        if (_disposed || DeathPlayback != null)
+            return;
+
+        var topDelta = top.Position - LeftBounds.Position;
+        var bottomDelta = bottom.Position - RightBounds.Position;
+        (LeftBounds, RightBounds) = (top, bottom);
+        SetFieldFrames();
+        foreach (var (left, right) in _pairs)
+        {
+            Carry(left, top, topDelta);
+            Carry(right, bottom, bottomDelta);
+        }
+
+        static void Carry(DanmakuSoul half, Rect2 bounds, Vector2 delta)
+        {
+            if (!IsAttached(half.Node) || !half.ParticipatesInDanmaku)
+                return;
+            half.Node.Position += delta;
+            half.ConfigurePlayableBounds(bounds);
+            half.ClampIntoPlayable();
         }
     }
 
@@ -364,7 +397,10 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         _arena.SetDefaultChromeVisible(false);
         _arena.BindSoulsToPlayers();
         foreach (var soul in _arena.Souls)
+        {
             AttachPlayer(soul);
+            soul.SetMovingSplitNetworkSpace(false);
+        }
 
         LeftBounds = RightBounds = _arena.BulletCoordinateBounds;
         var center = LeftBounds.GetCenter();
@@ -649,6 +685,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
 
         foreach (var (left, right) in _pairs)
         {
+            left.SetMovingSplitNetworkSpace(false);
             left.SetRightHalf(null);
             Free(right.Node);
             if (!arenaAlive || !IsAttached(left.Node))
@@ -657,6 +694,7 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             left.Node.Rotation = 0f;
             left.Node.PivotOffset = Vector2.Zero;
             left.SetHorizontalHalf(null);
+            left.ConfigurePlayableBounds(_arena.BulletCoordinateBounds);
             left.SnapToPlayableCenter();
         }
         _pairs.Clear();

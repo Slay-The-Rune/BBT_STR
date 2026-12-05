@@ -56,14 +56,14 @@ internal static class DanmakuVantomInkArena
         AlignCreature = creature
     };
 
-    internal static bool UsesStaggeredSplitFrames(DanmakuArenaOpenConfig? config)
+    internal static bool UsesDifficulty(DanmakuArenaOpenConfig? config, int requestedDifficulty)
     {
         if (DanmakuDebugOverride.TryPeekConsumed(out var id, out var difficulty))
-            return id == DanmakuVantomInkBlotPattern.PatternId && difficulty == 1;
+            return id == DanmakuVantomInkBlotPattern.PatternId && difficulty == requestedDifficulty;
 
         return config?.Layout == DanmakuArenaLayout.VantomInk
             && DanmakuPatternResolver.ComputeEffectiveDifficulty(
-                DanmakuVantomInkBlotPattern.PatternId, DanmakuStrengthenCounter.Count) == 1;
+                DanmakuVantomInkBlotPattern.PatternId, DanmakuStrengthenCounter.Count) == requestedDifficulty;
     }
 
     internal static void ApplyTo(DanmakuArena arena, Creature? creature = null)

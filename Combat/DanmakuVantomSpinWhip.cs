@@ -8,12 +8,14 @@ internal sealed class DanmakuVantomSpinWhip : IDisposable
 {
     private readonly Control _root;
     private readonly NCreatureVisuals? _visuals;
+    private readonly float _transverseScale;
     private Vector2 _base;
     private Vector2 _tip;
     private float _opacity;
 
-    internal DanmakuVantomSpinWhip(Control parent)
+    internal DanmakuVantomSpinWhip(Control parent, float transverseScale = 1.15f)
     {
+        _transverseScale = transverseScale;
         _root = new Control
         {
             Name = "VantomSpinWhip",
@@ -65,7 +67,7 @@ internal sealed class DanmakuVantomSpinWhip : IDisposable
         var direction = source.Normalized();
         var aim = target.Normalized();
         var nativePose = new Transform2D(direction, new Vector2(-direction.Y, direction.X), nativeBase);
-        var anchoredPose = new Transform2D(target / source.Length(), new Vector2(-aim.Y, aim.X) * 1.15f, _base);
+        var anchoredPose = new Transform2D(target / source.Length(), new Vector2(-aim.Y, aim.X) * _transverseScale, _base);
         _visuals.Transform = anchoredPose * nativePose.AffineInverse();
         _root.Modulate = Colors.White with { A = _opacity };
     }

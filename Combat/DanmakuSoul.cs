@@ -786,6 +786,17 @@ internal sealed class DanmakuSoul
 
     internal bool IsNetworkDisplayEnabled => _networkDisplayEnabled;
 
+    private bool _movingSplitNetworkSpace;
+
+    internal void SetMovingSplitNetworkSpace(bool enabled)
+    {
+        if (_movingSplitNetworkSpace == enabled)
+            return;
+
+        _movingSplitNetworkSpace = enabled;
+        _hasNetworkTarget = false;
+    }
+
     internal void SetNetworkDisplayEnabled(bool enabled)
     {
         _networkDisplayEnabled = enabled;
@@ -803,7 +814,7 @@ internal sealed class DanmakuSoul
         if (!_hasNetworkTarget)
         {
             if (SpinFrame == null)
-                Node.Position = position;
+                Node.Position = position + NetworkFrameOrigin;
             _networkDisplayPosition = PositionForNetwork();
             _hasNetworkTarget = true;
         }
@@ -830,7 +841,9 @@ internal sealed class DanmakuSoul
                 TickInvulnerabilityFlash(Time.GetTicksMsec());
                 return;
             }
-            Node.Position = _networkDisplayPosition;
+            Node.Position = _networkDisplayPosition + NetworkFrameOrigin;
+            if (_movingSplitNetworkSpace)
+                ClampPlayableAxes();
             if (_circlePlayableCenter.HasValue)
             {
                 ClampPlayableAxes();
@@ -1017,7 +1030,10 @@ internal sealed class DanmakuSoul
 
     internal Vector2 PositionForNetwork() => SpinFrame is { } spin
         ? spin.ClosedPoint(ActiveHalf.GetPlayableClampWorldRect().GetCenter())
-        : Node.Position;
+        : Node.Position - NetworkFrameOrigin;
+
+    // 甩动时双方按自己的帧时钟移动框，只同步魂在框内的偏移。
+    private Vector2 NetworkFrameOrigin => _movingSplitNetworkSpace ? _playableBounds.Position : Vector2.Zero;
 
     internal void ConstrainSpinPair()
     {
