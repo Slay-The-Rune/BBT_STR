@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 
 internal enum DanmakuHitEffect : byte
 {
-    None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist,
+    None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist, WoundWithoutPreview,
 }
 
 /// <summary>玩家提交自己检测到的命中。结算不依赖接收端是否仍有弹体。</summary>
@@ -32,6 +32,8 @@ internal record struct DanmakuBulletResolveNetAction(
         DanmakuFlyconidSporeBullet.TypeId when bullet.FlyconidSporeRuntime?.Kind == DanmakuFlyconidSporeKind.Frail
             => DanmakuHitEffect.Frail,
         DanmakuAcidGoopBullet.TypeId => DanmakuHitEffect.Acid,
+        DanmakuKnightToothBullet.TypeId when bullet.KnightToothRuntime is { PreviewWound: false }
+            => DanmakuHitEffect.WoundWithoutPreview,
         DanmakuKnightToothBullet.TypeId => DanmakuHitEffect.Wound,
         DanmakuRubyRaiderBullets.FistTypeId => DanmakuHitEffect.RubyFist,
         _ => DanmakuHitEffect.None,

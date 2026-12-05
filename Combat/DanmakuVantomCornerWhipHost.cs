@@ -32,23 +32,35 @@ internal sealed class DanmakuVantomCornerWhipHost : IDisposable
     private bool _disposed;
 
     internal DanmakuVantomCornerWhipHost(DanmakuArena arena)
+        : this(arena.Node, RightCorner(arena), Mathf.Max(420f, arena.Node.Size.Y + DanmakuVantomLanceBullet.OffscreenPadPx))
     {
-        var outer = arena.Node.Size;
-        var corner = new Vector2(outer.X - DanmakuArena.FrameBorderWidth * 0.5f, outer.Y);
-        var length = Mathf.Max(420f, outer.Y + DanmakuVantomLanceBullet.OffscreenPadPx);
-        _stabbedOrigin = corner + new Vector2(0f, 6f);
-        _startOrigin = corner + new Vector2(0f, length);
+    }
+
+    private DanmakuVantomCornerWhipHost(Control parent, Vector2 corner, float length)
+        : this(parent, corner + Vector2.Down * length, corner + Vector2.Down * 6f, length, 0f, "VantomCornerWhip")
+    {
+    }
+
+    internal static DanmakuVantomCornerWhipHost CreateInkSweep(Control parent, Vector2 startTip, Vector2 lastContact) =>
+        new(parent, startTip, lastContact, startTip.DistanceTo(lastContact), -Mathf.Pi * 0.5f, "VantomInkSweep");
+
+    private DanmakuVantomCornerWhipHost(
+        Control parent, Vector2 start, Vector2 end, float length, float rotation, string name)
+    {
+        _startOrigin = start;
+        _stabbedOrigin = end;
 
         var size = new Vector2(DanmakuVantomLanceBullet.VisualWidthPx, length + 80f);
         _root = new Control
         {
-            Name = "VantomCornerWhip",
+            Name = name,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Size = size,
             PivotOffset = new Vector2(size.X * 0.5f, 0f),
+            Rotation = rotation,
             ZIndex = 18,
         };
-        arena.Node.AddChildSafely(_root);
+        parent.AddChildSafely(_root);
         PlaceOrigin(_startOrigin);
 
         _visuals = DanmakuVantomLanceBullet.AttachStandaloneWhip(_root, size, fromTop: false);
@@ -66,6 +78,22 @@ internal sealed class DanmakuVantomCornerWhipHost : IDisposable
         }
 
         _root.Modulate = Colors.White with { A = 0f };
+    }
+
+    private static Vector2 RightCorner(DanmakuArena arena) =>
+        arena.Node.Size - Vector2.Right * (DanmakuArena.FrameBorderWidth * 0.5f);
+
+    internal void SetSweepTip(Vector2 tip, float opacity = 1f)
+    {
+        TryStartAttack();
+        _root.Modulate = Colors.White with { A = opacity };
+        PlaceOrigin(tip);
+        if (_visuals?.GetNodeOrNull<Node2D>(DanmakuMonsterAnchor.VantomSprayBonePath) is { } bone && bone.IsInsideTree()
+            && _root.GetParent() is CanvasItem parent)
+        {
+            var currentTip = parent.GetGlobalTransformWithCanvas().AffineInverse() * bone.GetGlobalTransformWithCanvas().Origin;
+            _root.Position += tip - currentTip;
+        }
     }
 
     internal void SetTelegraph(float t01)

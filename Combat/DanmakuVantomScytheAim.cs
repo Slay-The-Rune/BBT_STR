@@ -1,163 +1,177 @@
 using System.Runtime.CompilerServices;
 using Godot;
-using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 只移动原版 IK 目标 <c>MegatailSlotNode</c>，把 charged 镰刀从玩家头顶水平移到战斗框中心上方。
-/// 不 Drive 刀骨（会把网格藏掉或拉糊）；IK 落在「对准框心」和「对准刀槽」之间。
+/// 用 Spine 已解算的刀尖位置校正 IK 目标，让镰刀跟随本机战斗框的竖切中心线。
 /// </summary>
 internal static class DanmakuVantomScytheAim
 {
     private const string MegatailPath = "Visuals/MegatailSlotNode";
 
-    private const string MegabladeSlotPath = "Visuals/MegabladeSlotNode";
+    private const string TailTargetBone = "tail_target_bone";
+    private const string BladeBone = "main_megablade";
+    private const string ChargeTrack = "_tracks/charge_up_3";
+    private const string ChargedTrack = "_tracks/charged_3";
+    private const float MaxCorrectionPx = 120f;
+    // 刀尖沿 main_megablade 的局部 +X 轴伸出，世界位置随原版挥刀姿势变化。
+    private static readonly Vector2 BladeTip = new(1020f, 0f);
 
     private static readonly ConditionalWeakTable<Creature, AimBackup> Backups = new();
 
-    private sealed class AimBackup
+    private sealed record AimBackup(Node2D Tail, Vector2 Position, MegaSprite Spine)
     {
-        internal Vector2 MegatailLocal;
-
-        internal bool HasMegatail;
-
-        internal bool OffsetsReady;
-
-        internal Vector2 SlotCanvas;
-
-        internal Vector2 TailCanvas;
+        internal Callable? TrackAim { get; set; }
     }
 
-    internal static void PinToArenaX(Creature? creature)
+    internal static void TrackChargedBlade(Creature creature)
+    {
+        if (GetAim(creature) is not { TrackAim: null } aim)
+            return;
+
+        // 蓄力动画的刀尖每帧都在移动，等 Spine 解算后再对准下一次肢解的战斗框。
+        var trackAim = Callable.From<GodotObject>(_ =>
+        {
+            if (!creature.IsAlive || DanmakuArenaHost.Arena == null)
+            {
+                Release(creature);
+                return;
+            }
+
+            using var state = aim.Spine.TryGetAnimationState();
+            var track = state?.GetCurrentAnimationName(1);
+            if (track == ChargedTrack)
+                PinToArenaX(creature, float.PositiveInfinity);
+            else if (track == ChargeTrack)
+                PinToArenaX(creature);
+        });
+        if (aim.Spine.ConnectWorldTransformsChanged(trackAim) == Error.Ok)
+            aim.TrackAim = trackAim;
+    }
+
+    private static AimBackup? GetAim(Creature? creature)
     {
         if (creature == null || !creature.IsAlive)
-            return;
-
-        var arena = DanmakuArenaHost.Arena;
-        if (arena == null || !GodotObject.IsInstanceValid(arena.Node) || !arena.Node.IsInsideTree())
-            return;
+            return null;
+        if (Backups.TryGetValue(creature, out var aim) && GodotObject.IsInstanceValid(aim.Tail))
+            return aim;
 
         var creatureNode = NCombatRoom.Instance?.GetCreatureNode(creature);
-        if (creatureNode == null || !GodotObject.IsInstanceValid(creatureNode))
+        if (creatureNode?.GetSpecialNode<Node2D>(MegatailPath) is not { } tail
+            || !GodotObject.IsInstanceValid(tail) || !tail.IsInsideTree()
+            || creatureNode.Visuals.SpineBody is not { } spine)
+            return null;
+
+        aim = new AimBackup(tail, tail.Position, spine);
+        Backups.AddOrUpdate(creature, aim);
+        return aim;
+    }
+
+    internal static void PinToArenaX(Creature? creature) => PinToArenaX(creature, MaxCorrectionPx);
+
+    private static void PinToArenaX(Creature? creature, float maxCorrection)
+    {
+        if (DanmakuArenaHost.Arena is not { } arena || GetAim(creature) is not { } aim
+            || aim.Tail.GetParent() is not Node2D visuals
+            || aim.Spine.GetGlobalBoneTransform(TailTargetBone) is not { } solvedTarget
+            || aim.Spine.GetGlobalBoneTransform(BladeBone) is not { } blade)
             return;
 
-        var tail = creatureNode.GetSpecialNode<Node2D>(MegatailPath);
-        if (tail == null || !GodotObject.IsInstanceValid(tail) || tail.GetParent() is not Node2D visuals)
+        var toCanvas = visuals.GetGlobalTransformWithCanvas();
+        var pixelsPerUnit = toCanvas.X.X;
+        if (Mathf.IsZeroApprox(pixelsPerUnit))
             return;
 
-        var backup = Backups.GetOrCreateValue(creature);
-        if (!backup.HasMegatail)
-        {
-            backup.MegatailLocal = tail.Position;
-            backup.HasMegatail = true;
-        }
-
-        if (!backup.OffsetsReady && !TryCaptureRest(creatureNode, tail, backup))
-            return;
-
-        var boxX = ArenaCenterX(arena);
-        var tooLeftX = boxX;
-        var tooRightX = backup.TailCanvas.X + (boxX - backup.SlotCanvas.X);
-        var playerX = TryPlayerCanvasX();
-        var targetX = playerX != null
-            ? backup.TailCanvas.X + (boxX - playerX.Value)
-            : Mathf.Lerp(tooLeftX, tooRightX, 0.5f);
-
-        var minX = Mathf.Min(tooLeftX, tooRightX) + 180f;
-        var maxX = Mathf.Max(tooLeftX, tooRightX) - 180f;
-        if (maxX > minX)
-            targetX = Mathf.Clamp(targetX, minX, maxX);
-
-        PlaceAtCanvas(tail, visuals, new Vector2(targetX, backup.TailCanvas.Y));
+        var center = arena.Interior.GetGlobalTransformWithCanvas() * arena.BulletCoordinateBounds.GetCenter();
+        var tipX = (visuals.GetCanvasTransform() * (blade * BladeTip)).X;
+        var error = Mathf.Clamp(center.X - tipX, -maxCorrection, maxCorrection);
+        // 两根骨骼来自同一帧，重复调用不会把尚未生效的修正叠加到目标上。
+        var targetLocal = visuals.ToLocal(solvedTarget.Origin);
+        aim.Tail.Position = aim.Tail.Position with { X = targetLocal.X + error / pixelsPerUnit };
     }
 
     internal static void Release(Creature? creature)
     {
-        if (creature == null)
-            return;
-
-        if (!Backups.TryGetValue(creature, out var backup))
-            return;
-
-        var creatureNode = NCombatRoom.Instance?.GetCreatureNode(creature);
-        var tail = creatureNode?.GetSpecialNode<Node2D>(MegatailPath);
-        if (tail != null && GodotObject.IsInstanceValid(tail) && backup.HasMegatail)
-            tail.Position = backup.MegatailLocal;
-
-        backup.HasMegatail = false;
-        backup.OffsetsReady = false;
+        if (creature != null && Backups.TryGetValue(creature, out var backup))
+        {
+            Backups.Remove(creature);
+            if (backup.TrackAim is { } trackAim && GodotObject.IsInstanceValid(backup.Spine.BoundObject))
+                backup.Spine.DisconnectWorldTransformsChanged(trackAim);
+            if (GodotObject.IsInstanceValid(backup.Tail))
+                backup.Tail.Position = backup.Position;
+        }
     }
 
-    private static float ArenaCenterX(DanmakuArena arena)
+    internal static SpinScythe? TakeForSpin(Creature creature, Control space)
     {
-        var frame = arena.Node;
-        return (frame.GetGlobalTransformWithCanvas() * new Vector2(frame.Size.X * 0.5f, 0f)).X;
-    }
-
-    private static float? TryPlayerCanvasX()
-    {
-        var player = LocalContext.GetMe(CombatManager.Instance?.DebugOnlyGetState());
-        var node = player?.Creature == null ? null : NCombatRoom.Instance?.GetCreatureNode(player.Creature);
-        if (node == null || !GodotObject.IsInstanceValid(node))
+        Release(creature);
+        var node = NCombatRoom.Instance?.GetCreatureNode(creature);
+        if (node?.Visuals.SpineBody is not { } spine || spine.BoundObject is not Node2D visuals
+            || node.GetSpecialNode<Node2D>(MegatailPath) is not { } tail
+            || spine.TryGetAnimationState() is not { } state)
             return null;
 
-        var marker = node.GetNodeOrNull<Node2D>("%CenterPos");
-        marker ??= node.FindChild("CenterPos", recursive: true, owned: false) as Node2D;
-        if (marker == null || !GodotObject.IsInstanceValid(marker) || !marker.IsInsideTree())
-            return null;
-
-        return marker.GetGlobalTransformWithCanvas().Origin.X;
+        using (state)
+        {
+            var initialTip = state.GetCurrentAnimationName(1) == ChargedTrack
+                && spine.GetGlobalBoneTransform(BladeBone) is { } blade
+                ? space.GetGlobalTransformWithCanvas().AffineInverse() * (visuals.GetCanvasTransform() * (blade * BladeTip))
+                : (Vector2?)null;
+            if (initialTip == null)
+                state.SetAnimation(ChargedTrack, loop: true, 1);
+            using var track = state.GetCurrent(1);
+            track?.SetTimeScale(0f);
+            var scythe = new SpinScythe(creature, spine, visuals, tail, space, initialTip);
+            // 长镰越过实心框底色时仍看得见，灵魂在更高层。
+            visuals.ZAsRelative = false;
+            visuals.ZIndex = 1;
+            return scythe;
+        }
     }
 
-    private static bool TryCaptureRest(NCreature creatureNode, Node2D tail, AimBackup backup)
+    internal sealed class SpinScythe(
+        Creature creature, MegaSprite spine, Node2D visuals, Node2D tail, Control space, Vector2? initialTip) : IDisposable
     {
-        tail.Position = backup.MegatailLocal;
+        private readonly Transform2D _rest = tail.Transform;
+        private readonly bool _relativeZ = visuals.ZAsRelative;
+        private readonly int _restZ = visuals.ZIndex;
 
-        var slot = TrySlotCanvas(creatureNode);
-        var tailCanvas = TryCanvas(tail);
-        if (slot == null || tailCanvas == null)
-            return false;
+        internal Vector2? InitialTip { get; } = initialTip;
 
-        backup.SlotCanvas = slot.Value;
-        backup.TailCanvas = tailCanvas.Value;
-        backup.OffsetsReady = true;
-        return true;
-    }
+        internal void Pose(Vector2 tip, float roll = 0f)
+        {
+            if (!GodotObject.IsInstanceValid(tail)
+                || spine.GetGlobalBoneTransform(TailTargetBone) is not { } solvedTarget
+                || spine.GetGlobalBoneTransform(BladeBone) is not { } blade)
+                return;
 
-    private static void PlaceAtCanvas(Node2D node, Node2D parent, Vector2 canvas)
-    {
-        var xform = parent.GetGlobalTransformWithCanvas();
-        if (Mathf.IsZeroApprox(xform.Determinant()))
-            return;
+            // 整条长镰跟随这根控制骨。用上一帧解算的相对刀尖反推控制骨的位置。
+            var bladeInTail = solvedTarget.AffineInverse() * (blade * BladeTip);
+            var tipInSpine = visuals.GetGlobalTransformWithCanvas().AffineInverse()
+                * (space.GetGlobalTransformWithCanvas() * tip);
+            var pose = _rest.RotatedLocal(roll);
+            pose.Origin = tipInSpine - pose.BasisXform(bladeInTail);
+            tail.Transform = pose;
+        }
 
-        node.Position = xform.AffineInverse() * canvas;
-    }
+        public void Dispose()
+        {
+            if (GodotObject.IsInstanceValid(tail))
+                tail.Transform = _rest;
+            if (!GodotObject.IsInstanceValid(visuals))
+                return;
 
-    private static Vector2? TrySlotCanvas(NCreature creatureNode)
-    {
-        if (creatureNode.GetSpecialNode<Node2D>(MegabladeSlotPath) is { } slot
-            && GodotObject.IsInstanceValid(slot)
-            && slot.IsInsideTree())
-            return slot.GetGlobalTransformWithCanvas().Origin;
+            visuals.ZAsRelative = _relativeZ;
+            visuals.ZIndex = _restZ;
+            if (!creature.IsAlive)
+                return;
 
-        if (creatureNode.FindChild("MegabladeSlotNode", recursive: true, owned: false) is CanvasItem found
-            && GodotObject.IsInstanceValid(found)
-            && found.IsInsideTree())
-            return found.GetGlobalTransformWithCanvas().Origin;
-
-        return null;
-    }
-
-    private static Vector2? TryCanvas(Node2D? node)
-    {
-        if (node == null || !GodotObject.IsInstanceValid(node) || !node.IsInsideTree())
-            return null;
-
-        return node.GetGlobalTransformWithCanvas().Origin;
+            using var state = spine.TryGetAnimationState();
+            state?.SetAnimation("_tracks/charged_0", loop: true, 1);
+        }
     }
 }

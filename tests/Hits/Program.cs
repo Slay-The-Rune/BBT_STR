@@ -3,6 +3,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -180,8 +181,24 @@ var contact = queue[^1];
 await contact.ExecuteForTest();
 await contact.ToNetAction().ToGameAction(player).ExecuteForTest();
 Check(DanmakuBulletHit.Damage.Count == 3 && DanmakuBulletHit.Damage[^1] == (target, r1, 12)
-    && !DanmakuBulletNetworkState.HasPending(remote),
+    && DanmakuKnightToothBullet.Wounds.Count == 0 && !DanmakuBulletNetworkState.HasPending(remote),
     "plow contact deals captured damage once through the common queue without a replica");
+
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 60, 1, 21, (attacker, damage) =>
+    DanmakuBulletResolveAction.ResolveContactAsync(
+        target, attacker, damage, "vantom.dismember.spin.slash", 0, addWoundWithoutPreview: true));
+await queue[^1].ExecuteForTest();
+Check(DanmakuBulletHit.Damage.Count == 4 && DanmakuBulletHit.Damage[^1] == (target, r1, 21)
+    && DanmakuKnightToothBullet.Wounds.Count == 1 && DanmakuKnightToothBullet.Wounds[^1] == (target, false),
+    "queued slash contact adds one wound without preview");
+
+run.NetService.Type = NetGameType.Singleplayer;
+await DanmakuBulletResolveAction.ResolveContactAsync(
+    target, r1, 21, "vantom.dismember.spin.slash", 0, addWoundWithoutPreview: true);
+Check(DanmakuBulletHit.Damage.Count == 5 && DanmakuBulletHit.Damage[^1] == (target, r1, 21)
+    && DanmakuKnightToothBullet.Wounds.Count == 2 && DanmakuKnightToothBullet.Wounds[^1] == (target, false),
+    "single-player slash contact adds the same wound without preview");
+run.NetService.Type = NetGameType.Host;
 
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();

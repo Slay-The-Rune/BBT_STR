@@ -1,4 +1,5 @@
 using System.Linq;
+using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -17,6 +18,8 @@ internal static class DanmakuVantomInkArena
     internal const float CircleDiameterPx = 136f;
 
     internal const float CircleRadiusPx = CircleDiameterPx * 0.5f;
+    internal const float SplitLeftShiftPx = 96f;
+    internal const float SplitFrameWidthPx = 420f;
 
     /// <summary>撞墙回落后的巡航速度；低于灵魂 300。</summary>
     internal const float CircleSpeedPxPerSec = 140f;
@@ -52,6 +55,16 @@ internal static class DanmakuVantomInkArena
         OuterSize = ComputeOuterSize(),
         AlignCreature = creature
     };
+
+    internal static bool UsesDifficulty(DanmakuArenaOpenConfig? config, int requestedDifficulty)
+    {
+        if (DanmakuDebugOverride.TryPeekConsumed(out var id, out var difficulty))
+            return id == DanmakuVantomInkBlotPattern.PatternId && difficulty == requestedDifficulty;
+
+        return config?.Layout == DanmakuArenaLayout.VantomInk
+            && DanmakuPatternResolver.ComputeEffectiveDifficulty(
+                DanmakuVantomInkBlotPattern.PatternId, DanmakuStrengthenCounter.Count) == requestedDifficulty;
+    }
 
     internal static void ApplyTo(DanmakuArena arena, Creature? creature = null)
     {

@@ -19,23 +19,33 @@ internal static partial class DanmakuHeartOutlineBurst
 
     internal const float MaxScale = 1.8f;
 
-    internal static async Task PlayAsync(Control parent, Vector2 centerGlobal, int aboveSoulZIndex)
+    internal static async Task PlayAsync(
+        Control parent, Vector2 centerGlobal, int aboveSoulZIndex, Texture2D? texture = null, float rotation = 0f)
     {
-        if (!ResourceLoader.Exists(TexturePath))
+        if (!GodotObject.IsInstanceValid(parent) || !parent.IsInsideTree())
             return;
 
-        var texture = GD.Load<Texture2D>(TexturePath);
+        if (texture == null)
+        {
+            if (!ResourceLoader.Exists(TexturePath))
+                return;
+            texture = GD.Load<Texture2D>(TexturePath);
+        }
+
         var textureSize = texture.GetSize();
         var baseZ = aboveSoulZIndex + 1;
 
         var host = new Control
         {
+            Name = "HeartOutlineBurst",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ZIndex = baseZ,
         };
         parent.AddChildSafely(host);
 
         var main = CreateSprite(texture, textureSize, baseZ);
+        main.PivotOffset = textureSize * 0.5f;
+        main.Rotation = rotation;
         host.AddChildSafely(main);
         PositionSpriteAtCenter(main, centerGlobal, textureSize);
 
@@ -43,6 +53,7 @@ internal static partial class DanmakuHeartOutlineBurst
         for (var i = 0; i < AfterimageLayerCount; i++)
         {
             var layer = new LayerRingEffect(texture, textureSize, i * LayerStaggerSeconds, baseZ + 1 + i);
+            layer.Node.Rotation = rotation;
             host.AddChildSafely(layer.Node);
             layer.SetCenterGlobal(centerGlobal);
             layers[i] = layer;
@@ -53,6 +64,9 @@ internal static partial class DanmakuHeartOutlineBurst
         while (elapsed < totalDuration)
         {
             var delta = await parent.AwaitProcessFrame();
+            if (!GodotObject.IsInstanceValid(host) || host.IsQueuedForDeletion())
+                return;
+
             elapsed += delta;
 
             var mainT = Mathf.Clamp(elapsed / DurationSeconds, 0f, 1f);

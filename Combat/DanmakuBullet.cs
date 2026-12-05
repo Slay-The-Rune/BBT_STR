@@ -108,6 +108,8 @@ internal sealed class DanmakuBullet
     /// <summary>墨影幻灵墨水长枪专用运行时。</summary>
     internal DanmakuVantomLanceRuntime? VantomLanceRuntime { get; init; }
 
+    internal DanmakuVantomLanceZone? VantomLanceZone { get; init; }
+
     /// <summary>骑士竖切齿弹专用运行时。</summary>
     internal DanmakuKnightToothRuntime? KnightToothRuntime { get; init; }
 
@@ -185,6 +187,10 @@ internal sealed class DanmakuBullet
 
     internal void CollectDebugHitboxes(Action<Rect2> add)
     {
+        // 安全圈已经绘出精确边界；外接矩形会把圈内也标成危险区。
+        if (VantomLanceZone != null)
+            return;
+
         if (TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)
         {
             DanmakuVineShamblerGraspingVinesBullet.CollectDebugHitboxes(this, add);

@@ -106,10 +106,8 @@ internal static class DanmakuPatternRegistry
         Register(58, 2, new DanmakuPatternRunner(DanmakuVantomInkBlotPattern.RunDifficulty2Async));
         Register(59, 0, new DanmakuPatternRunner(DanmakuVantomLancePattern.RunDifficulty0Async));
         Register(59, 1, new DanmakuPatternRunner(DanmakuVantomLancePattern.RunDifficulty1Async));
-        Register(59, 2, new DanmakuPatternRunner(DanmakuVantomLancePattern.RunDifficulty2Async));
         Register(60, 0, new DanmakuPatternRunner(DanmakuVantomDismemberPattern.RunDifficulty0Async));
         Register(60, 1, new DanmakuPatternRunner(DanmakuVantomDismemberPattern.RunDifficulty1Async));
-        Register(60, 2, new DanmakuPatternRunner(DanmakuVantomDismemberPattern.RunDifficulty2Async));
         Register(DanmakuCelesteMapPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCelesteMapPattern.RunAsync));
         Register(DanmakuCelesteMapPattern.DebugPatternId, 0, new DanmakuPatternRunner(DanmakuCelesteMapPattern.RunAsync));
         Register(999, 0, new DanmakuPatternRunner(DanmakuBlueSoulTestPattern.RunAsync));

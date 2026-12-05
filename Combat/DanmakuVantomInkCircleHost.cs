@@ -6,15 +6,17 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat;
 
 /// <summary>大方框内弹跳的圆形战斗框：绿环 + 灵魂圆域夹紧；撞墙带冲量与惯性。</summary>
-internal sealed class DanmakuVantomInkCircleHost
+internal sealed class DanmakuVantomInkCircleHost : IDisposable
 {
     private const int RingPointCount = 48;
 
     private static readonly Color RingColor = new("00ff00");
 
-    private readonly DanmakuArena _arena;
+    private readonly DanmakuSoul[] _souls;
+    private readonly Func<bool> _ownsArenaState = DanmakuPhase.CaptureArenaStateAccess();
 
     private readonly Rect2 _bounds;
+    private readonly float _bounceImpulse;
 
     private readonly Line2D _ring;
 
@@ -24,16 +26,20 @@ internal sealed class DanmakuVantomInkCircleHost
 
     internal float Radius { get; }
 
-    internal DanmakuVantomInkCircleHost(DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null)
+    internal DanmakuVantomInkCircleHost(
+        DanmakuArena arena, Rect2 bounds, float radius, Vector2? startCenter = null, DanmakuSoulHalf? half = null,
+        float strokeWidth = 8f, float bounceImpulse = DanmakuVantomInkArena.CircleBounceImpulsePxPerSec)
     {
-        _arena = arena;
+        _souls = arena.Souls.Select(soul => half == DanmakuSoulHalf.Right ? soul.RightHalf : soul)
+            .OfType<DanmakuSoul>().ToArray();
         _bounds = bounds;
+        _bounceImpulse = bounceImpulse;
         Radius = radius;
         Center = ClampToBounceRange(startCenter ?? bounds.GetCenter());
         _ring = new Line2D
         {
-            Name = "VantomInkCircleRing",
-            Width = 8f,
+            Name = half is { } side ? $"VantomInkCircleRing{side}" : "VantomInkCircleRing",
+            Width = strokeWidth,
             DefaultColor = RingColor,
             Closed = true,
             JointMode = Line2D.LineJointMode.Round,
@@ -45,6 +51,11 @@ internal sealed class DanmakuVantomInkCircleHost
         arena.Interior.AddChildSafely(_ring);
         RebuildRingPoints();
         ApplyToSouls();
+        if (half.HasValue)
+        {
+            foreach (var soul in _souls)
+                soul.SnapToPlayableCenter();
+        }
     }
 
     internal void ApplySlam(Vector2 direction)
@@ -56,8 +67,14 @@ internal sealed class DanmakuVantomInkCircleHost
 
     internal void Tick(float delta)
     {
-        if (delta <= 0f)
-            return;
+        if (Advance(delta))
+            SyncPresentation();
+    }
+
+    internal bool Advance(float delta)
+    {
+        if (delta <= 0f || Velocity == Vector2.Zero)
+            return false;
 
         ApplyCruiseInertia(delta);
 
@@ -105,29 +122,23 @@ internal sealed class DanmakuVantomInkCircleHost
         next = ClampToBounceRange(next);
         ClampMaxSpeed();
 
-        var move = next - Center;
         Center = next;
-        if (move != Vector2.Zero)
-        {
-            foreach (var soul in _arena.Souls)
-            {
-                if (GodotObject.IsInstanceValid(soul.Node))
-                    soul.TranslateBy(move);
-            }
-        }
-
-        ApplyToSouls();
-        RebuildRingPoints();
-
         if (bounced)
             PlayWallImpact(shakeDegrees, impactSpeed);
+        return true;
     }
 
-    internal void Dispose()
+    internal void SyncPresentation()
     {
-        foreach (var soul in _arena.Souls)
+        ApplyToSouls();
+        RebuildRingPoints();
+    }
+
+    public void Dispose()
+    {
+        if (_ownsArenaState())
         {
-            if (GodotObject.IsInstanceValid(soul.Node))
+            foreach (var soul in _souls)
                 soul.ClearCirclePlayable();
         }
 
@@ -144,7 +155,7 @@ internal sealed class DanmakuVantomInkCircleHost
 
         var tangent = Velocity - n * Velocity.Dot(n);
         var outgoingNormal = -intoWall * DanmakuVantomInkArena.CircleBounceRestitution
-            + DanmakuVantomInkArena.CircleBounceImpulsePxPerSec;
+            + _bounceImpulse;
         Velocity = tangent * DanmakuVantomInkArena.CircleWallTangentKeep + n * outgoingNormal;
     }
 
@@ -192,12 +203,12 @@ internal sealed class DanmakuVantomInkCircleHost
 
     private void ApplyToSouls()
     {
-        foreach (var soul in _arena.Souls)
+        foreach (var soul in _souls)
         {
             if (!GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
-            soul.SetCirclePlayable(Center, Radius);
+            soul.SetCirclePlayable(Center, Radius, carryWithCenter: true);
         }
     }
 

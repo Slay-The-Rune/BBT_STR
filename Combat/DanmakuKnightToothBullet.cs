@@ -43,10 +43,14 @@ internal static class DanmakuKnightToothBullet
         int damage,
         bool homeAfterExit = false,
         bool waitForAllExit = false,
-        DanmakuSoul? lockedSoul = null)
+        DanmakuSoul? lockedSoul = null,
+        Vector2? sprayDirection = null,
+        Rect2? exitBounds = null,
+        bool previewWound = true,
+        bool rotateHitbox = false)
     {
         var visual = DanmakuVantomInkDotBullet.VisualSize;
-        var dir = goLeft ? Vector2.Left : Vector2.Right;
+        var dir = sprayDirection ?? (goLeft ? Vector2.Left : Vector2.Right);
         var topFrame = (fast ? FastTopPxPerFrame : SlowTopPxPerFrame) + topJitterPxPerFrame;
         var accelFrame = fast ? FastAccelPxPerFrame2 : SlowAccelPxPerFrame2;
         return new DanmakuBullet
@@ -58,7 +62,6 @@ internal static class DanmakuKnightToothBullet
             HitboxSize = visual * DanmakuVantomInkDotBullet.HitboxScale,
             TexturePath = DanmakuBulletAssets.VantomAtlas,
             GrazePoints = GrazePoints,
-            Indestructible = false,
             Damage = damage,
             OutOfBoundsFadeSeconds = homeAfterExit ? null : FadeOutSeconds,
             RotationRadians = dir.Angle() + AimSpriteUpOffsetRadians,
@@ -73,11 +76,32 @@ internal static class DanmakuKnightToothBullet
                 LockedSoul = lockedSoul,
                 LastAimRadians = dir.Angle() + AimSpriteUpOffsetRadians,
                 SprayDir = dir,
+                ExitBounds = exitBounds,
+                PreviewWound = previewWound,
+                RotateHitbox = rotateHitbox,
             },
         };
     }
 
-    internal static DanmakuBullet CreateRadial(
+    internal static DanmakuBullet CreateSeamHit(Rect2 rect, int damage) => new()
+    {
+        TypeId = TypeId,
+        Position = rect.Position,
+        Velocity = Vector2.Zero,
+        VisualSize = rect.Size,
+        HitboxSize = rect.Size,
+        TexturePath = string.Empty,
+        Damage = damage,
+        Indestructible = true,
+        KnightToothRuntime = new DanmakuKnightToothRuntime
+        {
+            Center = rect.GetCenter(),
+            Active = true,
+            SeamHit = true,
+        },
+    };
+
+    internal static DanmakuBullet CreateRadialInk(
         Vector2 center,
         float angleRadians,
         bool fast,
@@ -86,23 +110,25 @@ internal static class DanmakuKnightToothBullet
         int damage)
     {
         var dir = Vector2.FromAngle(angleRadians);
-        var bullet = Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage);
-        if (bullet.KnightToothRuntime is { } rt)
-        {
-            rt.SprayDir = dir.LengthSquared() < 0.0001f ? Vector2.Right : dir.Normalized();
-            rt.LastAimRadians = rt.SprayDir.Angle() + AimSpriteUpOffsetRadians;
-            bullet.RotationRadians = rt.LastAimRadians;
-        }
-
+        var bullet = Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage,
+            sprayDirection: dir, previewWound: false, rotateHitbox: true);
+        bullet.Indestructible = true;
         return bullet;
     }
 
     /// <summary>肢解受击：弃牌堆 +1 伤口（斩击与墨点共用）。</summary>
-    internal static void GiveWoundOnHit(Creature target) => TaskHelper.RunSafely(ApplyWoundAsync(target));
+    internal static void GiveWoundOnHit(Creature target, bool preview = true) =>
+        TaskHelper.RunSafely(ApplyWoundAsync(target, preview));
 
-    internal static Task ApplyWoundAsync(Creature target) => target.IsDead
-        ? Task.CompletedTask
-        : CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
+    internal static async Task ApplyWoundAsync(Creature target, bool preview = true)
+    {
+        if (target.IsDead)
+            return;
+        if (preview)
+            await CardPileCmd.AddToCombatAndPreview<Wound>(target, PileType.Discard, 1, null);
+        else if ((target.Player ?? target.PetOwner) is { } player && target.CombatState is { } combat)
+            await CardPileCmd.AddGeneratedCardToCombat(combat.CreateCard<Wound>(player), PileType.Discard, null);
+    }
 
     internal static void Activate(DanmakuBullet bullet)
     {
@@ -125,7 +151,7 @@ internal static class DanmakuKnightToothBullet
     internal static void TickMotion(DanmakuBullet bullet, float delta)
     {
         var rt = bullet.KnightToothRuntime;
-        if (rt == null)
+        if (rt == null || rt.SeamHit)
             return;
 
         switch (rt.Phase)
@@ -167,6 +193,10 @@ internal static class DanmakuKnightToothBullet
     internal static bool TickLifetime(DanmakuBullet bullet, Rect2 playableBounds, float delta)
     {
         var rt = bullet.KnightToothRuntime;
+        if (rt?.SeamHit == true)
+            return false;
+
+        playableBounds = rt?.ExitBounds ?? playableBounds;
         if (rt is { HomeAfterExit: true })
             return TickHomingLifetime(bullet, rt, playableBounds);
 
@@ -176,12 +206,18 @@ internal static class DanmakuKnightToothBullet
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
         var size = bullet.HitboxSize;
+        if (bullet.KnightToothRuntime is { RotateHitbox: true } ink)
+            return DanmakuRotatedHitbox.GetEnclosingAabb(ink.Center, size, bullet.RotationRadians);
+
         var origin = bullet.KnightToothRuntime?.Center ?? (bullet.Position + bullet.VisualSize * 0.5f);
         return new Rect2(origin - size * 0.5f, size);
     }
 
     internal static Control CreateVisual(DanmakuBullet data)
     {
+        if (data.KnightToothRuntime?.SeamHit == true)
+            return new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+
         var node = DanmakuVantomInkDotBullet.CreateVisual(data);
         node.Name = $"Bullet_{TypeId}";
         return node;
@@ -189,6 +225,9 @@ internal static class DanmakuKnightToothBullet
 
     internal static void SyncVisual(Control node, DanmakuBullet data)
     {
+        if (data.KnightToothRuntime?.SeamHit == true)
+            return;
+
         DanmakuVantomInkDotBullet.SyncVisual(node, data);
         node.Modulate = Colors.White with { A = DanmakuBulletOutOfBoundsLifetime.GetAlpha(data) };
         node.Visible = true;
@@ -332,6 +371,13 @@ internal static class DanmakuKnightToothBullet
 
 internal sealed class DanmakuKnightToothRuntime
 {
+    internal bool RotateHitbox { get; init; }
+
+    internal Rect2? ExitBounds;
+
+    internal bool SeamHit;
+    internal bool PreviewWound = true;
+
     internal bool Active;
 
     internal bool Launched;

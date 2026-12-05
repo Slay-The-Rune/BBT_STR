@@ -1,3 +1,4 @@
+using BBT_STR.Combat.Patterns;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
@@ -66,7 +67,7 @@ internal static class DanmakuArenaHost
 
     internal static void ResetSouls() => Arena?.ResetSouls();
 
-    private static void Show(bool reveal)
+    private static void Show(bool prepareFrameAppear, bool reveal, float splitFrameWidth)
     {
         if (!TryEnsureAttached())
             return;
@@ -75,7 +76,7 @@ internal static class DanmakuArenaHost
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
 
-        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default);
+        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default, splitFrameWidth);
         _arena!.SyncLayoutToViewport();
         SyncArenaLayerForOrangeBox();
 
@@ -83,13 +84,16 @@ internal static class DanmakuArenaHost
             _arena.BulletField.ForceEndSimulation();
 
         var blocking = IsOverlayBlocking();
+        _arena.SplitSouls?.SetOverlayBlocked(blocking);
         if (!blocking)
         {
-            _arena.PrepareFrameAppearVisualState();
+            if (prepareFrameAppear)
+                _arena.PrepareFrameAppearVisualState();
 
             if (reveal)
                 _arena.Node.Visible = true;
-            _arena.PrepareSoulsHidden();
+            if (_arena.SplitSouls == null)
+                _arena.PrepareSoulsHidden();
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);
             DanmakuBackgroundDarkener.Show();
         }
@@ -103,32 +107,51 @@ internal static class DanmakuArenaHost
     internal static async Task ShowWithSoulAppearAsync()
     {
         DanmakuPhase.ThrowIfWorkCancelled();
-        var fillRoom = WantsCelesteRoomBeforeReveal();
-        Show(reveal: !fillRoom);
+        var split = Arena?.SplitSouls;
+        var hasSplit = split != null;
+        var sharedSpin = DanmakuPhase.WorkOpenConfig?.Layout == DanmakuArenaLayout.VantomSpin;
+        var fillRoom = !hasSplit && WantsCelesteRoomBeforeReveal();
+        var wideInk = hasSplit && DanmakuVantomInkArena.UsesDifficulty(DanmakuPhase.WorkOpenConfig, 1);
+        var slamInk = hasSplit && DanmakuVantomInkArena.UsesDifficulty(DanmakuPhase.WorkOpenConfig, 2);
+        var splitFrameWidth = wideInk ? DanmakuVantomInkArena.SplitFrameWidthPx : DanmakuSplitSoulSession.DefaultFrameWidth;
+        Show(prepareFrameAppear: !hasSplit, reveal: !fillRoom, splitFrameWidth);
         if (Arena is not { } arena)
             return;
 
         _openingArena = arena;
         try
         {
-            if (fillRoom && !IsOverlayBlocking())
+            if (split != null)
             {
-                DanmakuCelesteAssets.Preload();
-                arena.BindSoulsToPlayers();
-                DanmakuCelesteRoomHost.TryCreate(arena);
-                if (IsCurrentArena(arena))
-                    arena.Node.Visible = true;
+                var leftShift = wideInk ? DanmakuVantomInkArena.SplitLeftShiftPx : 0f;
+                if (sharedSpin)
+                    await split.EnterSharedAsync();
+                else if (slamInk)
+                    await split.EnterAsync(splitFrameWidth, 0f, DanmakuVantomInkSlamPattern.EntryFrames(arena));
+                else
+                    await split.EnterAsync(splitFrameWidth, leftShift);
+            }
+            else
+            {
+                if (fillRoom && !IsOverlayBlocking())
+                {
+                    DanmakuCelesteAssets.Preload();
+                    arena.BindSoulsToPlayers();
+                    DanmakuCelesteRoomHost.TryCreate(arena);
+                    if (IsCurrentArena(arena))
+                        arena.Node.Visible = true;
+                }
+
+                if (!IsCurrentArena(arena))
+                    return;
+
+                if (IsOverlayBlocking())
+                    await arena.PlaySoulAppearAsync();
+                else
+                    await Task.WhenAll(arena.PlayFrameAppearAsync(), PlaySoulAfterStaggerAsync());
             }
 
-            if (!IsCurrentArena(arena))
-                return;
-
-            if (IsOverlayBlocking())
-                await arena.PlaySoulAppearAsync();
-            else
-                await Task.WhenAll(arena.PlayFrameAppearAsync(), PlaySoulAfterStaggerAsync());
-
-            if (IsCurrentArena(arena) && _arenaWantedVisible)
+            if (IsCurrentArena(arena) && _arenaWantedVisible && split?.DeathPlayback == null)
             {
                 DanmakuTimeStopController.OnArenaReady(arena);
                 if (!IsOverlayBlocking())
@@ -198,9 +221,12 @@ internal static class DanmakuArenaHost
 
     private static async Task PlayDisappearVisualsAsync(DanmakuArena arena)
     {
+        var split = arena.SplitSouls;
         try
         {
-            if (IsOverlayBlocking())
+            if (split != null)
+                await split.ParkAsync();
+            else if (IsOverlayBlocking())
                 await arena.PlaySoulDisappearAsync();
             else
                 await Task.WhenAll(arena.PlaySoulDisappearAsync(), PlayFrameAfterStaggerAsync());
@@ -211,7 +237,7 @@ internal static class DanmakuArenaHost
         }
         finally
         {
-            if (IsCurrentArena(arena) && !_arenaWantedVisible)
+            if (split == null && IsCurrentArena(arena) && !_arenaWantedVisible)
             {
                 arena.ResetLayoutOffset();
                 arena.ResetOuterSize();
@@ -230,10 +256,18 @@ internal static class DanmakuArenaHost
     }
 
     /// <summary>只读取所属阶段已选定的配置，不再消费进程级尺寸或魂模式请求。</summary>
-    private static void ApplyOpenConfig(DanmakuArenaOpenConfig config)
+    private static void ApplyOpenConfig(DanmakuArenaOpenConfig config, float splitFrameWidth)
     {
         if (_arena == null || !GodotObject.IsInstanceValid(_arena.Node))
             return;
+
+        if (_arena.SplitSouls != null)
+        {
+            if (config.Layout != DanmakuArenaLayout.VantomSpin)
+                config = DanmakuArenaOpenConfig.Custom(DanmakuSplitSoulSession.ComputeOuterSize(splitFrameWidth));
+            config = config with { SoulColor = DanmakuSoulColor.Red };
+            DanmakuArenaOpenSetup.Activate(config);
+        }
 
         DanmakuArenaOpenLayout.Apply(_arena, config);
     }
@@ -257,6 +291,7 @@ internal static class DanmakuArenaHost
 
         DanmakuTimeStopController.OnArenaDetached(arena);
         arena.SetSoulsInputEnabled(false);
+        arena.SplitSouls?.Dispose();
         DanmakuInvulnerability.Clear();
         arena.FlushFrameHiddenCallbacks();
         arena.FreeTransitionSouls();
@@ -390,6 +425,7 @@ internal static class DanmakuArenaHost
             return;
 
         var blocking = IsOverlayBlocking();
+        arena.SplitSouls?.SetOverlayBlocked(blocking);
         if (blocking)
         {
             if (_arenaWantedVisible && (arena.Node.Visible || !_hiddenForOverlay))

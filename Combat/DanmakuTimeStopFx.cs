@@ -5,7 +5,7 @@ using MegaCrit.Sts2.Core.Nodes;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 时停特效（对齐 docs/time + AE 思路）：
+/// 时停特效。
 /// <list type="number">
 /// <item>Z 按下瞬间：魂心 Flo Motion（涡旋吸/吐）爆发</item>
 /// <item>Lens 水波外扩为主驱动；反色/彩色化严格仅 Lens 圈内</item>

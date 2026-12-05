@@ -745,7 +745,7 @@ internal sealed class DanmakuBulletField
                 continue;
 
             if (DanmakuShrinkWaveBullet.TouchesSoul(data, soulHitbox))
-                DanmakuShrinkWaveBullet.TryApplyShrinkTouch(data, _soul, netId, soulHitbox);
+                DanmakuShrinkWaveBullet.TryApplyShrinkTouch(data, _soul.ActiveHalf, netId, soulHitbox);
             else
                 DanmakuShrinkWaveBullet.EndShrinkTouch(data, netId);
         }
@@ -773,7 +773,7 @@ internal sealed class DanmakuBulletField
             if (attacker == null)
                 continue;
 
-            DanmakuMaggotXBullet.TickAttach(data, _soul, creature, attacker, delta);
+            DanmakuMaggotXBullet.TickAttach(data, _soul.ActiveHalf, creature, attacker, delta);
             DanmakuBulletVisual.SyncFromData(bulletNode, data);
         }
     }
@@ -787,9 +787,10 @@ internal sealed class DanmakuBulletField
         if (playerNetId is not ulong netId)
             return;
 
+        var activeSoul = _soul.ActiveHalf;
         if (DanmakuInvulnerability.IsInvulnerable(netId, Time.GetTicksMsec()))
         {
-            _soul.GrazeAppear.NotifyGrazing(false);
+            activeSoul.GrazeAppear.NotifyGrazing(false);
             return;
         }
 
@@ -850,10 +851,10 @@ internal sealed class DanmakuBulletField
             DanmakuTensionPoints.AddInternal(totalAwarded, netId);
         }
 
-        _soul.GrazeAppear.NotifyGrazing(isGrazing);
+        activeSoul.GrazeAppear.NotifyGrazing(isGrazing);
 
         if (anyFirstGraze)
-            _soul.GrazeAppear.NotifyFirstGrazeReward();
+            activeSoul.GrazeAppear.NotifyFirstGrazeReward();
     }
 
     private static bool TouchesGraze(DanmakuBullet data, Rect2 mask) => data.TypeId switch
@@ -877,8 +878,9 @@ internal sealed class DanmakuBulletField
     /// </summary>
     private Rect2 SoulRectInField()
     {
-        var local = _soul!.GetHitbox();
-        var soulParent = _soul.Node.GetParent() as CanvasItem;
+        var soul = _soul!.ActiveHalf;
+        var local = soul.GetHitbox();
+        var soulParent = soul.Node.GetParent() as CanvasItem;
         if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))
             return local;
 
@@ -928,7 +930,7 @@ internal sealed class DanmakuBulletField
         if (_soul == null || !TryPrepareSoulForTick())
             return null;
 
-        return _soul.GetTrailSampleCenter().X;
+        return _soul.ActiveHalf.GetTrailSampleCenter().X;
     }
 
     private bool TryPrepareSoulForTick()

@@ -3,7 +3,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 
 namespace BBT_STR.Combat;
 
-internal enum DanmakuArenaLayout { Default, Custom, Orange, BlueTest, Celeste, VantomInk }
+internal enum DanmakuArenaLayout { Default, Custom, Orange, BlueTest, Celeste, VantomInk, VantomSpin }
 internal enum DanmakuOrangeMode { Scroll, FreeFlight, Dive }
 
 /// <summary>阶段创建时提交的不可变配置。首个进入者决定布局，后续招式共享，不再保留待消费槽。</summary>

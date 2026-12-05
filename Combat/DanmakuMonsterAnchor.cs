@@ -57,6 +57,9 @@ internal static class DanmakuMonsterAnchor
     internal static float? TryGetVantomTentacleGlobalY(Creature? creature) =>
         TryGetVantomTentacleGlobal(creature)?.Y;
 
+    internal static Vector2? TryGetVantomWhipRootGlobal(Creature creature) =>
+        TryGetSpecialNodeGlobal(creature, VantomTailSlotPath) ?? TryGetCreatureCenterGlobal(creature);
+
     private static Vector2? TryGetVantomTentacleGlobal(Creature? creature)
     {
         if (creature == null)

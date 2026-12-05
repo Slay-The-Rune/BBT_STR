@@ -333,7 +333,7 @@ internal static class DanmakuInkletRain
                 sprung = 1f;
             else if (born > 0.72f)
                 sprung = Mathf.Lerp(1.16f, 1f, (born - 0.72f) / 0.28f);
-            node.Scale = new Vector2(sprung, sprung);
+            node.Scale = data.VisualSize / ScaledBulletDiameter * sprung;
             node.Rotation = 0f;
             if (node.GetNodeOrNull<CanvasItem>("Glow") is { } splinterGlow)
                 splinterGlow.Modulate = DanmakuInkletBallBullet.InkSphereGlowLive(0.5f + 0.5f * Mathf.Sin(Time.GetTicksMsec() / 1000f * 5.4f));
@@ -557,24 +557,31 @@ internal static class DanmakuInkletRain
 
         var runSeed = RunManager.Instance?.DebugOnlyGetState()?.Rng.Seed ?? 0UL;
         var rng = ball.NetworkKey?.CreateRandom("inklet.rain.burst", runSeed) ?? Random.Shared;
-        var size = new Vector2(ScaledBulletDiameter, ScaledBulletDiameter);
         for (var i = 0; i < BurstCount; i++)
         {
             var angle = i * Mathf.Tau / BurstCount + (rng.NextSingle() - 0.5f) * 0.42f;
             var speed = BurstSpeedMin + rng.NextSingle() * BurstSpeedSpread;
             var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-            var runtime = new DanmakuInkletRuntime
-            {
-                Kind = DanmakuInkletBallKind.Splinter,
-                Center = center + direction * (10f + rng.NextSingle() * 8f),
-                Velocity = direction * speed,
-                Radius = ScaledHitRadius,
-                Number = i,
-                Armed = true,
-                Rain = new DanmakuInkletRainState { Alpha = 1f },
-            };
-            DanmakuInkletBallBullet.TrySpawn(field, runtime, size, ball.Damage, source, "inklet.rain.burst", (uint)i, ball);
+            SpawnSplinter(field, source, ball.Damage, center + direction * (10f + rng.NextSingle() * 8f),
+                direction * speed, "inklet.rain.burst", (uint)i, parent: ball);
         }
+    }
+
+    internal static DanmakuBullet? SpawnSplinter(
+        DanmakuBulletField field, MonsterModel source, int damage, Vector2 center, Vector2 velocity,
+        string site, uint ordinal, float scale = 1f, DanmakuBullet? parent = null)
+    {
+        var runtime = new DanmakuInkletRuntime
+        {
+            Kind = DanmakuInkletBallKind.Splinter,
+            Center = center,
+            Velocity = velocity,
+            Radius = ScaledHitRadius * scale,
+            Number = (int)ordinal,
+            Rain = new DanmakuInkletRainState { Alpha = 1f },
+        };
+        return DanmakuInkletBallBullet.TrySpawn(field, runtime, Vector2.One * (ScaledBulletDiameter * scale),
+            damage, source, site, ordinal, parent);
     }
 
     private static void SpawnShockwave(Vector2 center)

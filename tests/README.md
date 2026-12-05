@@ -25,7 +25,7 @@ powershell -NoProfile -File ./tests/run.ps1 -Sts2Path '<游戏安装目录>' -St
 
 ## Windows 游戏双端回归
 
-联机回归以全员在线为前提，按[联机审查规则](../docs/code-review.md)选择用例。
+联机回归覆盖全员在线且网络波动处于正常范围的场景。
 
 使用 PowerShell 7、完整游戏安装、对应源码导出的模组 PCK 和 RitsuLib 目录。输出目录须尚未创建，至少预留一份游戏所需的磁盘空间。原版 LAN 主机使用 UDP 33771，每次只运行一组。
 

@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// Rotating Slash 演出主机：框内 surface 高光、预警线、扩散圆、世界刀光三角、粒子、框抖。
-/// 对齐 <c>docs/RotatingSlash/EFFECTS.md</c>（无 mod <c>_Draw</c>，用 Polygon2D / TextureRect）。
+/// 使用 <c>Polygon2D</c> 和 <c>TextureRect</c> 绘制。
 /// </summary>
 internal sealed class DanmakuRotatingSlashFxHost
 {

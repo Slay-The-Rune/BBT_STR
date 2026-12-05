@@ -41,6 +41,40 @@ internal static partial class DanmakuSoulDeathAnimation
         FragmentOnly,
     }
 
+    internal static async Task PlaySplitAsync(
+        DanmakuSoul left, DanmakuSoul right, Player? player, PresentationMode mode)
+    {
+        var leftCenter = left.Node.GetGlobalTransform() * left.GetVisibleHeartBoundsInNode().GetCenter();
+        var rightCenter = right.Node.GetGlobalTransform() * right.GetVisibleHeartBoundsInNode().GetCenter();
+        left.SetInputEnabled(false);
+        left.SetDanmakuParticipation(false);
+        left.SetSoulVisible(false);
+        var parent = ResolveAnimationParent(mode);
+        if (parent == null)
+            return;
+
+        DanmakuTimeStopController.ForceEnd();
+        DanmakuSoulTexture.BeginDeathRedPresentation();
+        var shards = new List<ShardEffect>();
+        try
+        {
+            if (mode == PresentationMode.FullWithBlackScreen)
+                DanmakuDeathPresentationHost.ShowBlackScreen();
+
+            DanmakuCombatSounds.PlaySoulApart();
+            shards.AddRange(SpawnShards(parent, leftCenter, player, ShardCount / 2));
+            shards.AddRange(SpawnShards(parent, rightCenter, player, ShardCount / 2));
+            await AnimateShardsAsync(parent, shards);
+        }
+        finally
+        {
+            foreach (var shard in shards)
+                if (GodotObject.IsInstanceValid(shard.Node))
+                    shard.Node.QueueFree();
+            DanmakuSoulTexture.EndDeathRedPresentation();
+        }
+    }
+
     internal static async Task PlayAsync(
         DanmakuSoul soul,
         Player? player,
@@ -164,13 +198,13 @@ internal static partial class DanmakuSoulDeathAnimation
         return sprite;
     }
 
-    private static List<ShardEffect> SpawnShards(Control parent, Vector2 centerGlobal, Player? player)
+    private static List<ShardEffect> SpawnShards(Control parent, Vector2 centerGlobal, Player? player, int count = ShardCount)
     {
         var rng = new Random();
-        var shards = new List<ShardEffect>(ShardCount);
-        var upwardCount = rng.Next(2, 4);
+        var shards = new List<ShardEffect>(count);
+        var upwardCount = count == ShardCount ? rng.Next(2, 4) : rng.Next(1, count);
 
-        for (var i = 0; i < ShardCount; i++)
+        for (var i = 0; i < count; i++)
         {
             var texturePath = ShardTexturePaths[rng.Next(ShardTexturePaths.Length)];
             if (!ResourceLoader.Exists(texturePath))

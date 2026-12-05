@@ -2,7 +2,7 @@ using Godot;
 
 namespace BBT_STR.Combat;
 
-/// <summary>墨迹墨点：点阵 / 同心圆 / 对向公转；长枪轨迹溅射后自机狙。</summary>
+/// <summary>墨迹墨点：点阵 / 同心圆；长枪轨迹溅射后自机狙。</summary>
 internal static class DanmakuVantomInkDotBullet
 {
     internal const string TypeId = "vantom_ink_dot";
@@ -16,16 +16,6 @@ internal static class DanmakuVantomInkDotBullet
     internal const int StaticInnerCount = 4;
 
     internal const int StaticOuterCount = 8;
-
-    internal const int OrbitInnerCount = 3;
-
-    internal const int OrbitOuterCount = 7;
-
-    /// <summary>Godot 2D 正角为画面顺时针。内环 0.22 圈/秒。</summary>
-    internal const float InnerOrbitRevolutionsPerSec = 0.22f;
-
-    /// <summary>外环逆时针 0.13 圈/秒；与内环对向，相对约 0.35 圈/秒。</summary>
-    internal const float OuterOrbitRevolutionsPerSec = 0.13f;
 
     /// <summary>偏长，才看得出哪一端在指灵魂。</summary>
     internal static readonly Vector2 VisualSize = new(34f, 54f);
@@ -71,29 +61,18 @@ internal static class DanmakuVantomInkDotBullet
 
     private static CanvasItemMaterial? _additive;
 
-    internal static DanmakuBullet Create(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul) =>
-        Create(center, slot, damage, lockedSoul, orbit: null);
+    internal static DanmakuBullet CreateColumnDot(Vector2 center, float segmentHeight, int slot, int damage, DanmakuSoul? lockedSoul)
+    {
+        var bullet = Create(center, slot, damage, lockedSoul);
+        bullet.Indestructible = true;
+        bullet.VisualSize = new Vector2(VisualSize.X, Mathf.Min(VisualSize.Y, segmentHeight * 1.24f));
+        bullet.Position = center - bullet.VisualSize * 0.5f;
+        // 墨点按高度平分中位线，保留原有横向命中宽度。
+        bullet.HitboxSize = new Vector2(bullet.HitboxSize.X, segmentHeight);
+        return bullet;
+    }
 
-    internal static DanmakuBullet CreateOrbiting(DanmakuVantomInkOrbitSpawn spawn, int slot, int damage, DanmakuSoul? lockedSoul) =>
-        Create(
-            spawn.Point,
-            slot,
-            damage,
-            lockedSoul,
-            new DanmakuVantomInkOrbitState
-            {
-                Center = spawn.OrbitCenter,
-                Radius = spawn.Radius,
-                AngleRadians = spawn.AngleRadians,
-                AngularVelocityRadians = spawn.AngularVelocityRadians,
-            });
-
-    private static DanmakuBullet Create(
-        Vector2 center,
-        int slot,
-        int damage,
-        DanmakuSoul? lockedSoul,
-        DanmakuVantomInkOrbitState? orbit)
+    internal static DanmakuBullet Create(Vector2 center, int slot, int damage, DanmakuSoul? lockedSoul)
     {
         var visualSize = VisualSize;
         return new DanmakuBullet
@@ -112,29 +91,19 @@ internal static class DanmakuVantomInkDotBullet
                 Rest = center,
                 Slot = slot,
                 LockedSoul = lockedSoul,
-                Orbit = orbit,
             },
         };
     }
 
     /// <summary>
-    /// 长枪轨迹墨点：沿锁定 X 均布。默认每半 2 颗（共 4）；<c>d=2</c> 每触手 2 颗（每半 1）。
+    /// 长枪轨迹墨点：沿锁定 X 均布。每半 2 颗（共 4）。
     /// </summary>
-    internal static IReadOnlyList<Vector2> LanceTrailSlots(Rect2 bounds, float lockedX, int count = 4)
+    internal static IReadOnlyList<Vector2> LanceTrailSlots(Rect2 bounds, float lockedX)
     {
         var halfW = VisualSize.X * 0.5f;
         var x = Mathf.Clamp(lockedX, bounds.Position.X + halfW, bounds.End.X - halfW);
         var top = bounds.Position.Y;
         var h = bounds.Size.Y;
-        if (count <= 2)
-        {
-            return
-            [
-                new Vector2(x, top + h * 0.25f),
-                new Vector2(x, top + h * 0.75f),
-            ];
-        }
-
         return
         [
             new Vector2(x, top + h * 0.125f),
@@ -150,11 +119,12 @@ internal static class DanmakuVantomInkDotBullet
         int damage,
         bool extendDown,
         int splashIndex,
-        DanmakuSoul? lockedSoul)
+        DanmakuSoul? lockedSoul,
+        Vector2? extendDirection = null)
     {
         var visualSize = VisualSize;
-        var extendSign = extendDown ? 1f : -1f;
-        var aim = new Vector2(0f, extendSign).Angle() + AimSpriteUpOffsetRadians;
+        var direction = extendDirection ?? (extendDown ? Vector2.Down : Vector2.Up);
+        var aim = direction.Angle() + AimSpriteUpOffsetRadians;
         return new DanmakuBullet
         {
             TypeId = TypeId,
@@ -173,7 +143,7 @@ internal static class DanmakuVantomInkDotBullet
                 Slot = slot,
                 LockedSoul = lockedSoul,
                 LastAimRadians = aim,
-                TrailExtendSignY = extendSign,
+                TrailExtendDirection = direction,
                 SplashIndex = splashIndex,
                 TrailPhase = DanmakuVantomInkTrailPhase.Inertia,
             },
@@ -181,7 +151,7 @@ internal static class DanmakuVantomInkDotBullet
     }
 
     internal static bool IsLanceTrail(DanmakuBullet bullet) =>
-        bullet.TypeId == TypeId && bullet.VantomInkDotRuntime?.TrailExtendSignY != null;
+        bullet.TypeId == TypeId && bullet.VantomInkDotRuntime?.TrailExtendDirection != null;
 
     internal static Control CreateVisual(DanmakuBullet data)
     {
@@ -196,6 +166,7 @@ internal static class DanmakuVantomInkDotBullet
         };
 
         var additive = LoadAdditiveMaterial();
+        var glowStrength = data.Indestructible ? 0.48f : 1f;
         var haloSize = data.VisualSize * 2.05f;
         if (ResourceLoader.Exists(DanmakuBulletAssets.JaxRoundGlow))
         {
@@ -211,7 +182,7 @@ internal static class DanmakuVantomInkDotBullet
                     StretchMode = TextureRect.StretchModeEnum.Scale,
                     Size = haloSize,
                     Position = (data.VisualSize - haloSize) * 0.5f,
-                    Modulate = HaloTint,
+                    Modulate = HaloTint with { A = HaloTint.A * glowStrength },
                     Material = additive,
                 });
                 var coreSize = data.VisualSize * 1.28f;
@@ -224,7 +195,7 @@ internal static class DanmakuVantomInkDotBullet
                     StretchMode = TextureRect.StretchModeEnum.Scale,
                     Size = coreSize,
                     Position = (data.VisualSize - coreSize) * 0.5f,
-                    Modulate = HaloCoreTint,
+                    Modulate = HaloCoreTint with { A = HaloCoreTint.A * glowStrength },
                     Material = additive,
                 });
             }
@@ -269,25 +240,14 @@ internal static class DanmakuVantomInkDotBullet
             return;
 
         rt.Elapsed += delta;
-        Vector2 center;
-        if (rt.TrailExtendSignY is { } sign)
+        if (rt.TrailExtendDirection is { } direction)
         {
-            TickTrail(bullet, rt, sign, delta);
+            TickTrail(bullet, rt, direction, delta);
             return;
         }
 
-        if (rt.Orbit is { } orbit)
-        {
-            orbit.AngleRadians += orbit.AngularVelocityRadians * delta;
-            center = orbit.Center + Vector2.FromAngle(orbit.AngleRadians) * orbit.Radius;
-            rt.Orbit = orbit;
-        }
-        else
-        {
-            var bob = Mathf.Sin(rt.Elapsed * 5.4f + rt.Slot * 0.7f) * HoverBobPx;
-            center = rt.Rest + new Vector2(0f, bob);
-        }
-
+        var bob = bullet.Indestructible ? 0f : Mathf.Sin(rt.Elapsed * 5.4f + rt.Slot * 0.7f) * HoverBobPx;
+        var center = rt.Rest + new Vector2(0f, bob);
         bullet.Position = center - bullet.VisualSize * 0.5f;
         bullet.RotationRadians = AimRotationTowardSoul(rt, center);
     }
@@ -295,7 +255,7 @@ internal static class DanmakuVantomInkDotBullet
     internal static bool TickLifetime(DanmakuBullet bullet, Rect2 fieldBounds)
     {
         var rt = bullet.VantomInkDotRuntime;
-        if (rt?.TrailExtendSignY == null)
+        if (rt?.TrailExtendDirection == null)
             return false;
 
         var center = bullet.Position + bullet.VisualSize * 0.5f;
@@ -309,17 +269,17 @@ internal static class DanmakuVantomInkDotBullet
         return rt.Elapsed > 4.2f;
     }
 
-    private static void TickTrail(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrail(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         UpdateLaggedSoul(rt, delta);
         rt.PhaseElapsed += delta;
         switch (rt.TrailPhase)
         {
             case DanmakuVantomInkTrailPhase.Inertia:
-                TickTrailInertia(bullet, rt, extendSign, delta);
+                TickTrailInertia(bullet, rt, extendDirection, delta);
                 return;
             case DanmakuVantomInkTrailPhase.Aim:
-                TickTrailAim(bullet, rt, extendSign, delta);
+                TickTrailAim(bullet, rt, extendDirection, delta);
                 return;
             default:
                 TickTrailHome(bullet, rt, delta);
@@ -327,12 +287,12 @@ internal static class DanmakuVantomInkDotBullet
         }
     }
 
-    private static void TickTrailInertia(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrailInertia(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         var u = Mathf.Clamp(rt.PhaseElapsed / TrailInertiaSeconds, 0f, 1f);
         var eased = 1f - (1f - u) * (1f - u) * (1f - u);
-        var center = rt.Rest + new Vector2(0f, extendSign * TrailInertiaPx * eased);
-        ApplyTrailPose(bullet, rt, center, new Vector2(0f, extendSign), delta);
+        var center = rt.Rest + extendDirection * (TrailInertiaPx * eased);
+        ApplyTrailPose(bullet, rt, center, extendDirection, delta);
         if (u < 1f)
             return;
 
@@ -341,12 +301,12 @@ internal static class DanmakuVantomInkDotBullet
         rt.PhaseElapsed = 0f;
     }
 
-    private static void TickTrailAim(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, float extendSign, float delta)
+    private static void TickTrailAim(DanmakuBullet bullet, DanmakuVantomInkDotRuntime rt, Vector2 extendDirection, float delta)
     {
         var bob = Mathf.Sin(rt.PhaseElapsed * 8.2f) * 1.5f;
-        var center = rt.Rest + new Vector2(0f, bob);
+        var center = rt.Rest + extendDirection * bob;
         var toLagged = rt.LastSoulCenter - center;
-        var aimDir = toLagged.LengthSquared() < 16f ? new Vector2(0f, extendSign) : toLagged;
+        var aimDir = toLagged.LengthSquared() < 16f ? extendDirection : toLagged;
         ApplyTrailPose(bullet, rt, center, aimDir, delta);
         if (rt.PhaseElapsed < TrailAimSeconds + rt.SplashIndex * TrailHomingStaggerSeconds)
             return;
@@ -492,18 +452,6 @@ internal static class DanmakuVantomInkDotBullet
         return points;
     }
 
-    internal static IReadOnlyList<DanmakuVantomInkOrbitSpawn> OrbitingRings(Rect2 bounds)
-    {
-        var (center, inner, outer) = RingRadii(bounds);
-        var dots = new List<DanmakuVantomInkOrbitSpawn>(OrbitInnerCount + OrbitOuterCount);
-        // Godot 2D 正角 = 画面顺时针。
-        var innerOmega = InnerOrbitRevolutionsPerSec * Mathf.Tau;
-        var outerOmega = -OuterOrbitRevolutionsPerSec * Mathf.Tau;
-        AppendOrbitRing(dots, center, inner, OrbitInnerCount, innerOmega, -Mathf.Pi * 0.5f);
-        AppendOrbitRing(dots, center, outer, OrbitOuterCount, outerOmega, -Mathf.Pi * 0.5f + Mathf.Pi / OrbitOuterCount);
-        return dots;
-    }
-
     private static (Vector2 Center, float Inner, float Outer) RingRadii(Rect2 bounds)
     {
         var center = bounds.GetCenter();
@@ -519,52 +467,6 @@ internal static class DanmakuVantomInkDotBullet
             points.Add(center + Vector2.FromAngle(angle) * radius);
         }
     }
-
-    private static void AppendOrbitRing(
-        List<DanmakuVantomInkOrbitSpawn> dots,
-        Vector2 center,
-        float radius,
-        int count,
-        float angularVelocity,
-        float phaseRadians)
-    {
-        for (var i = 0; i < count; i++)
-        {
-            var angle = phaseRadians + Mathf.Tau * i / count;
-            dots.Add(new DanmakuVantomInkOrbitSpawn
-            {
-                Point = center + Vector2.FromAngle(angle) * radius,
-                OrbitCenter = center,
-                Radius = radius,
-                AngleRadians = angle,
-                AngularVelocityRadians = angularVelocity,
-            });
-        }
-    }
-}
-
-internal struct DanmakuVantomInkOrbitState
-{
-    internal Vector2 Center;
-
-    internal float Radius;
-
-    internal float AngleRadians;
-
-    internal float AngularVelocityRadians;
-}
-
-internal readonly struct DanmakuVantomInkOrbitSpawn
-{
-    internal Vector2 Point { get; init; }
-
-    internal Vector2 OrbitCenter { get; init; }
-
-    internal float Radius { get; init; }
-
-    internal float AngleRadians { get; init; }
-
-    internal float AngularVelocityRadians { get; init; }
 }
 
 internal sealed class DanmakuVantomInkDotRuntime
@@ -575,16 +477,14 @@ internal sealed class DanmakuVantomInkDotRuntime
 
     internal DanmakuSoul? LockedSoul { get; init; }
 
-    internal DanmakuVantomInkOrbitState? Orbit { get; set; }
-
     internal float Elapsed { get; set; }
 
     internal Vector2 LastSoulCenter { get; set; }
 
     internal float LastAimRadians { get; set; }
 
-    /// <summary>长枪轨迹：+1 随触手向下伸，-1 向上伸；<c>null</c> 为悬停 / 公转墨点。</summary>
-    internal float? TrailExtendSignY { get; init; }
+    /// <summary>长枪溅射的初始方向；<c>null</c> 为悬停墨点。</summary>
+    internal Vector2? TrailExtendDirection { get; init; }
 
     internal int SplashIndex { get; init; }
 
