@@ -112,8 +112,6 @@ internal static class DanmakuVantomSpinDismemberPattern
                     return;
 
                 frame.Join();
-                foreach (var dot in ink)
-                    DanmakuKnightToothBullet.DisableContact(dot);
                 if (!last && !await WhipAsync(0.39f, seams[cut + 1]))
                     return;
             }

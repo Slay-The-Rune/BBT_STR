@@ -33,7 +33,6 @@ internal static class DanmakuKnightToothBullet
     internal const float FastAccelPxPerFrame2 = 0.3f;
 
     private const float AimSpriteUpOffsetRadians = Mathf.Pi * 0.5f;
-    private const float RadialInkScale = 0.70f;
 
     internal static DanmakuBullet Create(
         Vector2 center,
@@ -47,7 +46,8 @@ internal static class DanmakuKnightToothBullet
         DanmakuSoul? lockedSoul = null,
         Vector2? sprayDirection = null,
         Rect2? exitBounds = null,
-        bool previewWound = true)
+        bool previewWound = true,
+        bool rotateHitbox = false)
     {
         var visual = DanmakuVantomInkDotBullet.VisualSize;
         var dir = sprayDirection ?? (goLeft ? Vector2.Left : Vector2.Right);
@@ -78,6 +78,7 @@ internal static class DanmakuKnightToothBullet
                 SprayDir = dir,
                 ExitBounds = exitBounds,
                 PreviewWound = previewWound,
+                RotateHitbox = rotateHitbox,
             },
         };
     }
@@ -110,11 +111,7 @@ internal static class DanmakuKnightToothBullet
     {
         var dir = Vector2.FromAngle(angleRadians);
         var bullet = Create(center, dir.X < 0f, fast, scale, topJitterPxPerFrame, damage,
-            sprayDirection: dir, previewWound: false);
-        bullet.VisualSize *= RadialInkScale;
-        bullet.Position = center - bullet.VisualSize * 0.5f;
-        // 固定命中框包住旋转墨滴的内核，半透明光晕不参与碰撞。
-        bullet.HitboxSize = Vector2.One * (bullet.VisualSize.X * DanmakuVantomInkDotBullet.HitboxScale);
+            sprayDirection: dir, previewWound: false, rotateHitbox: true);
         bullet.Indestructible = true;
         return bullet;
     }
@@ -140,12 +137,6 @@ internal static class DanmakuKnightToothBullet
 
         rt.Launched = true;
         rt.Active = true;
-    }
-
-    internal static void DisableContact(DanmakuBullet bullet)
-    {
-        if (bullet.KnightToothRuntime is { } runtime)
-            runtime.Active = false;
     }
 
     internal static bool IsActive(DanmakuBullet bullet) =>
@@ -215,6 +206,9 @@ internal static class DanmakuKnightToothBullet
     internal static Rect2 GetHitbox(DanmakuBullet bullet)
     {
         var size = bullet.HitboxSize;
+        if (bullet.KnightToothRuntime is { RotateHitbox: true } ink)
+            return DanmakuRotatedHitbox.GetEnclosingAabb(ink.Center, size, bullet.RotationRadians);
+
         var origin = bullet.KnightToothRuntime?.Center ?? (bullet.Position + bullet.VisualSize * 0.5f);
         return new Rect2(origin - size * 0.5f, size);
     }
@@ -377,6 +371,8 @@ internal static class DanmakuKnightToothBullet
 
 internal sealed class DanmakuKnightToothRuntime
 {
+    internal bool RotateHitbox { get; init; }
+
     internal Rect2? ExitBounds;
 
     internal bool SeamHit;
