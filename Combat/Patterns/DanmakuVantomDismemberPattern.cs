@@ -41,7 +41,7 @@ internal static class DanmakuVantomDismemberPattern
 
     internal static Task RunDifficulty0Async(MonsterModel enemy, int damagePerBullet) =>
         enemy is Vantom vantom && !VantomDanmakuMoves.HasDismembered(vantom)
-            ? DanmakuVantomFirstDismemberPattern.RunAsync(vantom)
+            ? DanmakuVantomFirstDismemberPattern.RunAsync(vantom, damagePerBullet)
             : RunCoreAsync(enemy, damagePerBullet);
 
     internal static Task RunDifficulty1Async(MonsterModel enemy, int damagePerBullet) =>

@@ -19,7 +19,6 @@ internal static class DanmakuVantomSpinDismemberPattern
     private const float CutRoll = 0.13f;
     private const float SplitDistance = 33f;
     private const float InkLaunchSeconds = 7f / 30f;
-    private const int InkDamage = 5;
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {
@@ -75,7 +74,7 @@ internal static class DanmakuVantomSpinDismemberPattern
                 hits.Add(ResolveSlashAsync(arena, enemy, damage, x, top, bottom, cut));
                 DanmakuCombatSounds.PlayKnightBoxBreak();
                 var ink = SpawnRadialInk(field, enemy, new Vector2(x, (top + bottom) * 0.5f),
-                    bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx, rng, cut);
+                    bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx, rng, cut, damage);
                 var launched = false;
                 var next = last ? centerReady : new Vector2(seams[cut + 1], suspendedY);
                 var through = new Vector2(x, bottom + 30f);
@@ -221,7 +220,7 @@ internal static class DanmakuVantomSpinDismemberPattern
     }
 
     private static List<DanmakuBullet> SpawnRadialInk(
-        DanmakuBulletField field, MonsterModel enemy, Vector2 center, float scale, Rng rng, int cut)
+        DanmakuBulletField field, MonsterModel enemy, Vector2 center, float scale, Rng rng, int cut, int damage)
     {
         var count = DanmakuKnightToothBullet.Count;
         var ink = new List<DanmakuBullet>(count);
@@ -233,7 +232,7 @@ internal static class DanmakuVantomSpinDismemberPattern
 
             var angle = (i + 1) * Mathf.Tau / count;
             var dot = DanmakuKnightToothBullet.CreateRadialInk(
-                center, angle, weight < 0, scale, rng.NextFloat(-0.2f, 0.2f), InkDamage);
+                center, angle, weight < 0, scale, rng.NextFloat(-0.2f, 0.2f), damage);
             if (field.SpawnAt(dot, enemy, "vantom.dismember.spin.teeth", (uint)(cut * count + i)) is { } spawned)
                 ink.Add(spawned);
 

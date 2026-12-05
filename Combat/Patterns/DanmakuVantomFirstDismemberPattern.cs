@@ -20,12 +20,12 @@ internal static class DanmakuVantomFirstDismemberPattern
     private const float EdgeStartSeconds = 0.17f;
     private const float EdgeEndSeconds = 0.48f;
 
-    internal static async Task RunAsync(Vantom boss)
+    internal static async Task RunAsync(Vantom boss, int damage)
     {
         var arena = DanmakuArenaHost.Arena;
         if (arena == null)
         {
-            await ApplyFirstCutAsync(boss);
+            await ApplyFirstCutAsync(boss, damage);
             return;
         }
 
@@ -90,7 +90,7 @@ internal static class DanmakuVantomFirstDismemberPattern
                     split.DrawFirstCutReturn(exitVelocity, ReturnSeconds, Mathf.Min((elapsed - DropSeconds) / ReturnSeconds, 1f));
                 slash.DrawPackedCutFlames(offset, halfHeight, 1f - Mathf.SmoothStep(0.27f, 0.52f, elapsed));
             }, slash.Tick, aimSeconds: 0.52f);
-            var hit = ApplyFirstCutAsync(boss, flight);
+            var hit = ApplyFirstCutAsync(boss, damage, flight);
             await Task.WhenAll(flight, hit);
             if (split.DeathPlayback is { } death)
                 await death;
@@ -109,7 +109,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         }
     }
 
-    private static async Task ApplyFirstCutAsync(Vantom boss, Task? flight = null)
+    private static async Task ApplyFirstCutAsync(Vantom boss, int damage, Task? flight = null)
     {
         VantomDanmakuMoves.MarkDismembered(boss);
         var players = boss.CombatState?.Players
@@ -121,7 +121,7 @@ internal static class DanmakuVantomFirstDismemberPattern
         try
         {
             // 单次普通攻击结算，绕开躲弹／擦弹判定，仍让力量、虚弱、格挡等照常生效。
-            await DamageCmd.Attack(VantomDanmakuMoves.FirstDismemberDamage)
+            await DamageCmd.Attack(damage)
                 .FromMonster(boss)
                 .WithNoAttackerAnim()
                 .Execute(null);
