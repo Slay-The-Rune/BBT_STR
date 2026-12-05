@@ -68,12 +68,11 @@ internal static class DanmakuVantomInkSlamPattern
         var topLimit = top with { Position = new Vector2(top.Position.X + 40f, outerTop) };
         var bottomLimit = bottom with { Position = new Vector2(bottom.Position.X + 40f, outerBottom) };
         var pending = 0d;
-        var grip = 0f;
-        var extension = 0f;
+        var drive = new InkGripDrive();
         var flash = 0f;
 
-        using var upperWhip = new DanmakuVantomInkGrip(arena.Interior);
-        using var lowerWhip = new DanmakuVantomInkGrip(arena.Interior);
+        using var upperWhip = new DanmakuVantomInkGrip(arena.Interior, -1, trailing: false);
+        using var lowerWhip = new DanmakuVantomInkGrip(arena.Interior, 1, trailing: true);
         using var impact = new DanmakuVantomInkImpact(arena.Interior, seam, FrameSize.X);
         var actor = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature);
         field.ConfigureBounds(screen);
@@ -81,16 +80,14 @@ internal static class DanmakuVantomInkSlamPattern
         var generation = field.SimulationGeneration;
         try
         {
-            if (!await AnimateAsync(38))
+            if (!await AnimateAsync(30))
                 return;
 
             if (enemy is Vantom)
                 _ = CreatureCmd.TriggerAnim(enemy.Creature, "CHARGE_UP", 0f);
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_inky_lance");
-            upperWhip.StartSwing(4.4f);
-            lowerWhip.StartSwing(4.4f);
-            if (!await AnimateAsync(17, t => extension = 1f - (1f - t) * (1f - t))
-                || !await AnimateAsync(22, t => grip = t))
+            if (!await AnimateAsync(17, t => drive.Reach = t)
+                || !await AnimateAsync(30, t => (drive.Wrap, drive.Tension) = (t, 0.3f * t)))
                 return;
 
             for (var slam = 0; slam < Slams; slam++)
@@ -103,16 +100,20 @@ internal static class DanmakuVantomInkSlamPattern
                         var swing = Mathf.Sin(t * Mathf.Pi * 0.5f);
                         top = Slide(startTop, topLimit, swing);
                         bottom = Slide(startBottom, bottomLimit, swing);
+                        (drive.Load, drive.Tension) = (Mathf.SmoothStep(0f, 1f, t), 0.15f);
                     })
                     || !await AnimateAsync(38, t =>
                     {
                         var swing = t * t;
                         top = Slide(topLimit, contactTop, swing);
                         bottom = Slide(bottomLimit, contactBottom, swing);
+                        (drive.Load, drive.Tension) = (1f - Mathf.SmoothStep(0f, 0.5f, t), Mathf.SmoothStep(0.1f, 0.6f, t));
                     }))
                     return;
 
                 flash = 1f;
+                upperWhip.Impact();
+                lowerWhip.Impact();
                 SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_dismember");
                 DanmakuCombatSounds.PlayColonImpact(volumeMultiplier: 1.9f);
                 DanmakuCombatSounds.PlayInkletPoolBreak();
@@ -126,12 +127,13 @@ internal static class DanmakuVantomInkSlamPattern
                         var rebound = Mathf.Sin(t * Mathf.Pi * 0.5f);
                         top = Slide(contactTop, ready.Top, rebound);
                         bottom = Slide(contactBottom, ready.Bottom, rebound);
+                        (drive.Load, drive.Tension) = (0f, 1f - 0.65f * t);
                     }))
                     return;
             }
 
-            if (await AnimateAsync(27, t => grip = 1f - t))
-                await AnimateAsync(95, t => extension = 1f - Mathf.SmoothStep(0f, 0.38f, t));
+            if (await AnimateAsync(30, t => (drive.Wrap, drive.Tension) = (1f - t, 0.35f * (1f - t))))
+                await AnimateAsync(92, t => drive.Retract = Mathf.Min(t / 0.65f, 1f));
         }
         finally
         {
@@ -157,6 +159,16 @@ internal static class DanmakuVantomInkSlamPattern
                     || enemy.Creature.IsDead || split.DeathPlayback != null)
                     return false;
 
+                var root = actor?.Visuals.SpineBody?.GetGlobalBoneTransform("whip_base")?.Origin
+                    ?? DanmakuMonsterAnchor.TryGetVantomWhipRootGlobal(enemy.Creature);
+                var localRoot = seam + Vector2.Right * 370f;
+                if (root is Vector2 anchor)
+                {
+                    if (actor != null)
+                        anchor = anchor.Lerp(actor.VfxSpawnPosition, 0.56f);
+                    localRoot = arena.Interior.GetGlobalTransform().AffineInverse() * anchor;
+                }
+
                 pending += (double)delta * TickRate;
                 while (pending >= 1d && tick < ticks)
                 {
@@ -167,21 +179,14 @@ internal static class DanmakuVantomInkSlamPattern
                     animate?.Invoke(tick / (float)ticks);
                     StepInk(topInk, top, (top.Position - previousTop) * TickRate, -1);
                     StepInk(bottomInk, bottom, (bottom.Position - previousBottom) * TickRate, 1);
+                    upperWhip.Advance(localRoot + new Vector2(18f, -20f), top.Grow(border), drive);
+                    lowerWhip.Advance(localRoot + new Vector2(18f, 20f), bottom.Grow(border), drive);
                     flash = Mathf.Max(0f, flash - Step * 3.7f);
                 }
 
                 split.MoveFrames(top, bottom);
-                var root = actor?.Visuals.SpineBody?.GetGlobalBoneTransform("whip_base")?.Origin
-                    ?? DanmakuMonsterAnchor.TryGetVantomWhipRootGlobal(enemy.Creature);
-                var localRoot = seam + Vector2.Right * 370f;
-                if (root is Vector2 anchor)
-                {
-                    if (actor != null)
-                        anchor = anchor.Lerp(actor.VfxSpawnPosition, 0.56f);
-                    localRoot = arena.Interior.GetGlobalTransform().AffineInverse() * anchor;
-                }
-                upperWhip.Pose(localRoot + Vector2.Up * 10f, top.Grow(border), extension, grip, -1);
-                lowerWhip.Pose(localRoot + Vector2.Down * 10f, bottom.Grow(border), extension, grip, 1);
+                upperWhip.Present();
+                lowerWhip.Present();
                 impact.Pose(flash);
             }
             return true;
