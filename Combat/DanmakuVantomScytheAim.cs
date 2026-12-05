@@ -67,52 +67,73 @@ internal static class DanmakuVantomScytheAim
         }
     }
 
-    internal static IDisposable? HideIdleTailHook(Creature creature)
+    internal static SpinScythe? TakeForSpin(Creature creature, Control space)
     {
-        var spine = NCombatRoom.Instance?.GetCreatureNode(creature)?.Visuals.SpineBody;
-        using var skeleton = spine?.GetSkeleton();
-        var hook = skeleton?.FindSlot("tail_hook");
-        return spine != null && hook != null ? new HiddenTailHook(spine.BoundObject, hook) : null;
+        Release(creature);
+        var node = NCombatRoom.Instance?.GetCreatureNode(creature);
+        if (node?.Visuals.SpineBody is not { } spine || spine.BoundObject is not Node2D visuals
+            || node.GetSpecialNode<Node2D>(MegatailPath) is not { } tail
+            || spine.TryGetAnimationState() is not { } state)
+            return null;
+
+        using (state)
+        {
+            const string charged = "_tracks/charged_3";
+            var initialTip = state.GetCurrentAnimationName(1) == charged
+                && spine.GetGlobalBoneTransform(BladeBone) is { } blade
+                ? space.GetGlobalTransformWithCanvas().AffineInverse() * (visuals.GetCanvasTransform() * (blade * BladeTip))
+                : (Vector2?)null;
+            if (initialTip == null)
+                state.SetAnimation(charged, loop: true, 1);
+            using var track = state.GetCurrent(1);
+            track?.SetTimeScale(0f);
+            var scythe = new SpinScythe(creature, spine, visuals, tail, space, initialTip);
+            // 长镰越过实心框底色时仍看得见，灵魂在更高层。
+            visuals.ZAsRelative = false;
+            visuals.ZIndex = 1;
+            return scythe;
+        }
     }
 
-    private sealed class HiddenTailHook : IDisposable
+    internal sealed class SpinScythe(
+        Creature creature, MegaSprite spine, Node2D visuals, Node2D tail, Control space, Vector2? initialTip) : IDisposable
     {
-        private static readonly StringName PoseChanged = "world_transforms_changed";
-        private readonly GodotObject _spine;
-        private readonly MegaSlot _hook;
-        private readonly Callable _hide;
-        private Variant _attachment;
+        private readonly Transform2D _rest = tail.Transform;
+        private readonly bool _relativeZ = visuals.ZAsRelative;
+        private readonly int _restZ = visuals.ZIndex;
 
-        internal HiddenTailHook(GodotObject spine, MegaSlot hook)
-        {
-            _spine = spine;
-            _hook = hook;
-            _hide = Callable.From<GodotObject>(_ => Hide());
-            _spine.Connect(PoseChanged, _hide);
-            Hide();
-        }
+        internal Vector2? InitialTip { get; } = initialTip;
 
-        private void Hide()
+        internal void Pose(Vector2 tip, float roll = 0f)
         {
-            var attachment = _hook.BoundObject.Call("get_attachment");
-            if (attachment.AsGodotObject() == null)
+            if (!GodotObject.IsInstanceValid(tail)
+                || spine.GetGlobalBoneTransform(TailTargetBone) is not { } solvedTarget
+                || spine.GetGlobalBoneTransform(BladeBone) is not { } blade)
                 return;
 
-            // 尾刃的原版溶解材质会自行输出颜色，槽的透明度无法把它隐藏。
-            _attachment = attachment;
-            _hook.BoundObject.Call("set_attachment", default(Variant));
+            // 整条长镰跟随这根控制骨。用上一帧解算的相对刀尖反推控制骨的位置。
+            var bladeInTail = solvedTarget.AffineInverse() * (blade * BladeTip);
+            var tipInSpine = visuals.GetGlobalTransformWithCanvas().AffineInverse()
+                * (space.GetGlobalTransformWithCanvas() * tip);
+            var pose = _rest.RotatedLocal(roll);
+            pose.Origin = tipInSpine - pose.BasisXform(bladeInTail);
+            tail.Transform = pose;
         }
 
         public void Dispose()
         {
-            if (GodotObject.IsInstanceValid(_spine))
-            {
-                if (_spine.IsConnected(PoseChanged, _hide))
-                    _spine.Disconnect(PoseChanged, _hide);
-                if (_attachment.AsGodotObject() != null)
-                    _hook.BoundObject.Call("set_attachment", _attachment);
-            }
-            _hook.Dispose();
+            if (GodotObject.IsInstanceValid(tail))
+                tail.Transform = _rest;
+            if (!GodotObject.IsInstanceValid(visuals))
+                return;
+
+            visuals.ZAsRelative = _relativeZ;
+            visuals.ZIndex = _restZ;
+            if (!creature.IsAlive)
+                return;
+
+            using var state = spine.TryGetAnimationState();
+            state?.SetAnimation("_tracks/charged_0", loop: true, 1);
         }
     }
 }

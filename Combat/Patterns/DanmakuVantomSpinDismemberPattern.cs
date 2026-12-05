@@ -3,7 +3,6 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Audio;
-using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Random;
 
 namespace BBT_STR.Combat.Patterns;
@@ -15,9 +14,12 @@ internal static class DanmakuVantomSpinDismemberPattern
     private const float SlashHalfWidth = 14f;
     private const float FallSeconds = 0.21f;
     private const float RejoinSeconds = 0.44f;
+    private const float FollowThroughSeconds = 0.105f;
+    private const float RaiseSeconds = 0.29f;
+    private const float CutRoll = 0.13f;
     private const float SplitDistance = 33f;
-    private const float ToothLaunchSeconds = 7f / 30f;
-    private const int ToothDamage = 5;
+    private const float InkLaunchSeconds = 7f / 30f;
+    private const int InkDamage = 5;
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {
@@ -43,72 +45,85 @@ internal static class DanmakuVantomSpinDismemberPattern
 
         field.ConfigureBounds(bounds.Grow(80f));
         field.BeginSimulation(enemy, arena.LocalSoul);
-        NRunMusicController.Instance?.UpdateMusicParameter("vantom_progress", 3f);
-        // 上一回合把原版长镰举到角色上方；共框改用独立的屏幕竖切。
-        NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.SpineAnimation.GetAnimationState()
-            ?.SetAnimation("_tracks/charged_0", loop: true, 1);
-        DanmakuVantomScytheAim.Release(enemy.Creature);
-        using var idleBlade = DanmakuVantomScytheAim.HideIdleTailHook(enemy.Creature);
+        using var scythe = DanmakuVantomScytheAim.TakeForSpin(enemy.Creature, arena.Interior);
+        var centerReady = new Vector2(frame.Center.X, suspendedY);
+        var entry = scythe?.InitialTip ?? centerReady;
         try
         {
-            if (!await WhipAsync(0.58f, null) || !await WhipAsync(0.54f, seams[0])
+            if (!await WhipAsync(0.58f, null, t => scythe?.Pose(entry.Lerp(centerReady, t)))
+                || !await WhipAsync(0.54f, seams[0], t => scythe?.Pose(centerReady.Lerp(new Vector2(seams[0], suspendedY), t)))
                 || !await WhipAsync(0.49f, seams[0]))
                 return;
 
             for (var cut = 0; cut < SlashCount; cut++)
             {
                 var x = seams[cut];
+                var last = cut == SlashCount - 1;
                 if (!await AnimateAsync(FallSeconds, t =>
                     {
                         var (edge, _) = frame.CutSpan(x);
-                        frame.Aim(x, Mathf.Lerp(suspendedY, edge, t * t));
+                        frame.Aim(x);
+                        scythe?.Pose(new Vector2(x, Mathf.Lerp(suspendedY, edge, t * t)), CutRoll * t);
                     }))
                     return;
 
                 var (top, bottom) = frame.CutSpan(x);
                 frame.BeginCut(x);
-                frame.RetractBlade(top, 1f);
-                DanmakuCombatSounds.PlayWideSlashLow();
-                DanmakuCombatSounds.PlayKnightCut();
-                SfxCmd.Play("event:/sfx/enemy/enemy_attacks/vantom/vantom_dismember");
+                if (last)
+                    NRunMusicController.Instance?.UpdateMusicParameter("vantom_progress", 3f);
+                DanmakuVantomDismemberPattern.PlaySlashImpact(finale: last);
                 hits.Add(ResolveSlashAsync(arena, enemy, damage, x, top, bottom, cut));
                 DanmakuCombatSounds.PlayKnightBoxBreak();
-                var teeth = SpawnRadialTeeth(field, enemy, new Vector2(x, (top + bottom) * 0.5f),
+                var ink = SpawnRadialInk(field, enemy, new Vector2(x, (top + bottom) * 0.5f),
                     bounds.Size.Y / DanmakuKnightToothBullet.DrBoxPx, rng, cut);
                 var launched = false;
+                var next = last ? centerReady : new Vector2(seams[cut + 1], suspendedY);
+                var through = new Vector2(x, bottom + 30f);
+                var side = Mathf.Sign(next.X - x);
 
-                var last = cut == SlashCount - 1;
                 if (!await AnimateAsync(RejoinSeconds, t =>
                     {
-                        // 先快开、再弹回。下一刀在两块还在合拢时就已标出。
+                        // 框弹开时刀尖继续贯穿，随后沿侧弧翻回下一条竖切线上方。
                         var gap = t < 0.3f ? 1f - Mathf.Pow(1f - t / 0.3f, 2f) : (1f - t) / 0.7f;
                         frame.Spread(SplitDistance * gap);
-                        if (!launched && t * RejoinSeconds >= ToothLaunchSeconds)
+                        var seconds = t * RejoinSeconds;
+                        if (!launched && seconds >= InkLaunchSeconds)
                         {
                             launched = true;
-                            foreach (var tooth in teeth)
-                                DanmakuKnightToothBullet.Activate(tooth);
+                            foreach (var dot in ink)
+                                DanmakuKnightToothBullet.Activate(dot);
                             DanmakuCombatSounds.PlayChargeShotFire();
                         }
-                        if (!last && t >= 0.57f)
+                        if (seconds < FollowThroughSeconds)
                         {
-                            var lift = (t - 0.57f) / 0.43f;
-                            frame.Aim(seams[cut + 1], Mathf.Lerp(suspendedY - 24f, suspendedY, lift), lift);
+                            var fall = seconds / FollowThroughSeconds;
+                            scythe?.Pose(new Vector2(x, Mathf.Lerp(top, through.Y, 1f - (1f - fall) * (1f - fall))), CutRoll);
                         }
                         else
                         {
-                            frame.RetractBlade(Mathf.Lerp(top, bottom + 26f, Mathf.Min(t * 3.6f, 1f)),
-                                1f - Mathf.SmoothStep(0.24f, 0.57f, t));
+                            var lift = Mathf.SmoothStep(0f, 1f, (seconds - FollowThroughSeconds) / RaiseSeconds);
+                            var tip = through.BezierInterpolate(through + new Vector2(side * 105f, 20f),
+                                next + new Vector2(side * 65f, -48f), next, lift);
+                            scythe?.Pose(tip, Mathf.Lerp(CutRoll, 0f, lift) + side * 0.21f * Mathf.Sin(lift * Mathf.Pi));
+                            if (!last && lift >= 0.76f)
+                                frame.Aim(next.X);
                         }
                     }))
                     return;
 
                 frame.Join();
-                foreach (var tooth in teeth)
-                    DanmakuKnightToothBullet.DisableContact(tooth);
+                foreach (var dot in ink)
+                    DanmakuKnightToothBullet.DisableContact(dot);
                 if (!last && !await WhipAsync(0.39f, seams[cut + 1]))
                     return;
             }
+
+            var aboveScreen = arena.Interior.GetGlobalTransformWithCanvas().AffineInverse() * new Vector2(0f, -36f);
+            await AnimateAsync(0.36f, t =>
+            {
+                var lift = Mathf.SmoothStep(0.32f, 1f, t);
+                scythe?.Pose(centerReady with { Y = Mathf.Lerp(centerReady.Y, aboveScreen.Y, lift) });
+            });
         }
         finally
         {
@@ -154,7 +169,7 @@ internal static class DanmakuVantomSpinDismemberPattern
             return true;
         }
 
-        async Task<bool> WhipAsync(float seconds, float? warning)
+        async Task<bool> WhipAsync(float seconds, float? warning, Action<float>? aimScythe = null)
         {
             var anchor = DanmakuMonsterAnchor.TryGetVantomWhipRootGlobal(enemy.Creature);
             var root = anchor is Vector2 origin ? arena.Interior.GetGlobalTransform().AffineInverse() * origin
@@ -170,8 +185,9 @@ internal static class DanmakuVantomSpinDismemberPattern
                     var lash = Mathf.SmoothStep(0.30f, 1f, t);
                     var tip = start.Lerp(contact - tangent * (1f - lash) * 70f, lash);
                     whip.Aim(root, tip, Mathf.SmoothStep(0f, 0.28f, t));
+                    aimScythe?.Invoke(Mathf.SmoothStep(0f, 1f, t));
                     if (warning is float x)
-                        frame.Aim(x, suspendedY);
+                        frame.Aim(x);
                 }))
                 return false;
 
@@ -185,7 +201,7 @@ internal static class DanmakuVantomSpinDismemberPattern
                 var tip = (impact + sweep * (75f * Mathf.Sin(t * Mathf.Pi * 0.75f))).Lerp(root, retract);
                 whip.Aim(root, tip, 1f - retract);
                 if (warning is float x)
-                    frame.Aim(x, suspendedY);
+                    frame.Aim(x);
             });
             return complete;
         }
@@ -206,11 +222,11 @@ internal static class DanmakuVantomSpinDismemberPattern
             : Task.CompletedTask;
     }
 
-    private static List<DanmakuBullet> SpawnRadialTeeth(
+    private static List<DanmakuBullet> SpawnRadialInk(
         DanmakuBulletField field, MonsterModel enemy, Vector2 center, float scale, Rng rng, int cut)
     {
         var count = DanmakuKnightToothBullet.Count;
-        var teeth = new List<DanmakuBullet>(count);
+        var ink = new List<DanmakuBullet>(count);
         var weight = 0;
         for (var i = 0; i < count; i++)
         {
@@ -218,13 +234,13 @@ internal static class DanmakuVantomSpinDismemberPattern
                 weight = rng.NextInt(0, 2) == 0 ? rng.NextInt(1, 3) : -rng.NextInt(1, 3);
 
             var angle = (i + 1) * Mathf.Tau / count;
-            var tooth = DanmakuKnightToothBullet.CreateRadial(
-                center, angle, weight < 0, scale, rng.NextFloat(-0.2f, 0.2f), ToothDamage);
-            if (field.SpawnAt(tooth, enemy, "vantom.dismember.spin.teeth", (uint)(cut * count + i)) is { } spawned)
-                teeth.Add(spawned);
+            var dot = DanmakuKnightToothBullet.CreateRadialInk(
+                center, angle, weight < 0, scale, rng.NextFloat(-0.2f, 0.2f), InkDamage);
+            if (field.SpawnAt(dot, enemy, "vantom.dismember.spin.teeth", (uint)(cut * count + i)) is { } spawned)
+                ink.Add(spawned);
 
             weight = Mathf.Abs(weight) == 1 ? -Math.Sign(weight) * rng.NextInt(1, 3) : weight - Math.Sign(weight);
         }
-        return teeth;
+        return ink;
     }
 }

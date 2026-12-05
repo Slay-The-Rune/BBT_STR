@@ -8,15 +8,31 @@ internal sealed class DanmakuVantomSpinFrame
     private const float Drag = 1.65f;
     private const float WhipImpulse = 4.3f;
     private const float EdgeWidth = 5f;
-    private static readonly Rect2 BladeRegion = new(1444f, 320f, 335f, 123f);
-    private static readonly Vector2 BladeSize = new(184f, 68f);
-    // 图集留了透明边。把实际刀尖放在预警和命中共用的坐标原点。
-    private static readonly Vector2 BladeDrawOrigin = -new Vector2(322.5f, 12.5f) * (BladeSize / BladeRegion.Size);
+    private const float SlashBlurSeconds = 0.16f;
+    private const string SlashBlurShader = """
+        shader_type canvas_item;
+        uniform sampler2D screen_texture : hint_screen_texture, filter_linear, repeat_disable;
+        uniform float stretch_px;
+        uniform float strength;
+
+        void fragment() {
+            vec3 color = vec3(0.0);
+            for (int i = 0; i < 5; i++) {
+                vec2 offset = vec2(0.0, float(i) * stretch_px * 0.25) * SCREEN_PIXEL_SIZE;
+                color += texture(screen_texture, SCREEN_UV - offset).rgb * (5.0 - float(i)) / 15.0;
+            }
+            vec2 rim = min(UV, 1.0 - UV);
+            float edge_fade = smoothstep(0.0, 0.35, rim.x) * smoothstep(0.0, 0.16, rim.y);
+            COLOR = vec4(color, strength * edge_fade);
+        }
+        """;
     private readonly DanmakuArena _arena;
     private readonly Vector2 _fullSize;
-    private readonly Texture2D? _blade = GD.Load<Texture2D>(DanmakuBulletAssets.VantomAtlas);
     private readonly TextureRect _warningFlow;
     private readonly ShaderMaterial? _flowMaterial;
+    private readonly BackBufferCopy _slashBlurCopy;
+    private readonly ColorRect _slashBlurBand;
+    private readonly ShaderMaterial _slashBlurMaterial;
     private float _halfGap;
     private float _seamX;
     private float _flash;
@@ -26,8 +42,6 @@ internal sealed class DanmakuVantomSpinFrame
     private Vector2 _markTangent;
     private float? _warningX;
     private float _warningAge;
-    private float _bladeTipY;
-    private float _bladeOpacity;
 
     internal Node2D Node { get; }
     internal Rect2 Bounds { get; private set; }
@@ -64,6 +78,17 @@ internal sealed class DanmakuVantomSpinFrame
             _warningFlow.Material = _flowMaterial;
         }
         Node.AddChild(_warningFlow);
+        _slashBlurCopy = new BackBufferCopy
+        {
+            Name = "SpinSlashMotionBlur",
+            CopyMode = BackBufferCopy.CopyModeEnum.Rect,
+            ZIndex = 8,
+            Visible = false,
+        };
+        _slashBlurMaterial = new ShaderMaterial { Shader = new Shader { Code = SlashBlurShader } };
+        _slashBlurBand = new ColorRect { Material = _slashBlurMaterial, MouseFilter = Control.MouseFilterEnum.Ignore };
+        _slashBlurCopy.AddChild(_slashBlurBand);
+        Node.AddChild(_slashBlurCopy);
         arena.Interior.AddChild(Node);
     }
 
@@ -82,7 +107,10 @@ internal sealed class DanmakuVantomSpinFrame
         AngularSpeed *= drag;
         _flash = Mathf.Max(0f, _flash - delta * 3.7f);
         if (_cutAge >= 0f)
+        {
             _cutAge += delta;
+            UpdateSlashBlur();
+        }
         if (_warningX != null)
             _warningAge += delta;
         _arena.ConstrainVantomSpinSouls();
@@ -116,13 +144,11 @@ internal sealed class DanmakuVantomSpinFrame
         Node.QueueRedraw();
     }
 
-    internal void Aim(float x, float bladeTipY, float opacity = 1f)
+    internal void Aim(float x)
     {
         if (_warningX != x)
             _warningAge = 0f;
         _warningX = x;
-        _bladeTipY = bladeTipY;
-        _bladeOpacity = opacity;
         var (top, bottom) = CutSpan(x);
         var time = Mathf.Clamp(_warningAge / 0.42f, 0f, 1f);
         var width = Mathf.Lerp(30f, 9f, 1f - Mathf.Pow(1f - time, 3f));
@@ -149,7 +175,22 @@ internal sealed class DanmakuVantomSpinFrame
         _cutAge = 0f;
         _warningX = null;
         _warningFlow.Hide();
+        _slashBlurBand.Position = new Vector2(x - 93f, _cutSpan.Top - 210f);
+        _slashBlurBand.Size = new Vector2(186f, _cutSpan.Bottom - _cutSpan.Top + 276f);
+        _slashBlurCopy.Rect = new Rect2(_slashBlurBand.Position, _slashBlurBand.Size).Grow(56f);
+        UpdateSlashBlur();
         Node.QueueRedraw();
+    }
+
+    private void UpdateSlashBlur()
+    {
+        _slashBlurCopy.Visible = _cutAge < SlashBlurSeconds;
+        if (!_slashBlurCopy.Visible)
+            return;
+
+        var amount = 1f - Mathf.SmoothStep(0.04f, SlashBlurSeconds, _cutAge);
+        _slashBlurMaterial.SetShaderParameter("strength", 0.86f * amount);
+        _slashBlurMaterial.SetShaderParameter("stretch_px", (16f + 35f * amount) * Node.GetGlobalTransformWithCanvas().Y.Length());
     }
 
     internal void Spread(float gap)
@@ -239,8 +280,6 @@ internal sealed class DanmakuVantomSpinFrame
 
         if (_cutAge is >= 0f and < 0.27f)
             DrawQuickslash();
-        if (_bladeOpacity > 0f)
-            DrawBlade(new Vector2(_warningX ?? _seamX, _bladeTipY));
     }
 
     private void DrawSeamFlames()
@@ -298,13 +337,6 @@ internal sealed class DanmakuVantomSpinFrame
             var size = new Vector2(width, texture.GetHeight() * heightScale);
             Node.DrawTextureRect(texture, new Rect2(-size * 0.5f, size), false, tint);
         }
-    }
-
-    internal void RetractBlade(float tipY, float opacity)
-    {
-        _bladeTipY = tipY;
-        _bladeOpacity = opacity;
-        Node.QueueRedraw();
     }
 
     private float Side(float x) => x < _seamX ? -1f : 1f;
@@ -369,17 +401,5 @@ internal sealed class DanmakuVantomSpinFrame
             if (!seam)
                 Node.DrawLine(a, b, DanmakuArena.FrameGreen, EdgeWidth, true);
         }
-    }
-
-    private void DrawBlade(Vector2 tip)
-    {
-        var tint = Colors.White with { A = _bladeOpacity };
-        Node.DrawSetTransform(tip, Mathf.Pi * 0.5f);
-        if (_blade != null)
-            Node.DrawTextureRectRegion(_blade, new Rect2(BladeDrawOrigin, BladeSize), BladeRegion, tint);
-        else
-            Node.DrawColoredPolygon([new(-181f, -18f), new(-162f, 45f), new(-50f, 36f), Vector2.Zero],
-                new Color(0.78f, 0.91f, 0.57f, _bladeOpacity));
-        Node.DrawSetTransform(Vector2.Zero);
     }
 }
