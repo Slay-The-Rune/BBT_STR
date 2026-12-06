@@ -1,0 +1,103 @@
+# Slay the Rune
+
+Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spire 2. Play cards as usual on your turn. When a supported enemy move starts, control your SOUL to dodge its bullet pattern.
+
+[Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3773807190) · [Report an issue](https://github.com/Slay-The-Rune/BBT_STR/issues/new)
+
+## Prerequisites
+
+The commands below use Windows and PowerShell 7.3 or newer.
+
+- A local Slay the Spire 2 installation. The current minimum is 0.114.0. Use the game assemblies and `release_info.json` from the same installation. [Mod manifest](mod_manifest.json)
+- .NET SDK 9.0.200 or newer. The examples were tested with the .NET 10 SDK. The project targets `net9.0`, and the regression programs need the .NET 9 runtime. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [.NET 9 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
+- Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
+- RitsuLib 0.6.16 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.16 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.16)
+
+## Build and run locally
+
+Close the game, clone the repository, and set `$game` to your own installation directory.
+
+```powershell
+git clone https://github.com/Slay-The-Rune/BBT_STR.git
+Set-Location BBT_STR
+
+$game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'
+dotnet build .\BBT_STR.csproj -c Release "-p:Sts2Path=$game"
+```
+
+The build copies `BBT_STR.dll`, `mod_manifest.json`, and `audios/` into `mods/BBT_STR/` under the game directory. Add `-p:DeployModOnBuild=false` to compile without installing the output.
+
+### Export the resource pack
+
+Export the pack for the first local install and whenever scenes, textures, or localization JSON change. Set `Sts2Path` in [Directory.Build.props](Directory.Build.props) to your game directory so Godot's export build can find the same assemblies. Set `$godot` to your Godot .NET console executable.
+
+```powershell
+$godot = 'C:\Tools\Godot_v4.5.1-stable_mono_win64_console.exe'
+
+if (-not (Test-Path .\BBT_STR.sln)) {
+    dotnet new sln --name BBT_STR --format sln
+    dotnet sln .\BBT_STR.sln add .\BBT_STR.csproj
+}
+
+New-Item -ItemType Directory -Force -Path .\export | Out-Null
+$pack = Join-Path $PWD 'export\BBT_STR.pck'
+
+& $godot --headless --path . --import
+if ($LASTEXITCODE -ne 0) { throw 'Godot import failed.' }
+& $godot --headless --path . --export-pack 'Windows Desktop' $pack
+if ($LASTEXITCODE -ne 0) { throw 'PCK export failed.' }
+
+Copy-Item -LiteralPath $pack -Destination (Join-Path $game 'mods\BBT_STR') -Force
+```
+
+Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune both load, then enter a supported fight. For C# changes, rebuild and restart the game using the existing pack. To stage a build for distribution, run [Prepare-Workshop.ps1](tools/Prepare-Workshop.ps1) to check pack resources and verify the copied files.
+
+## Where to make changes
+
+| Area | Entry points |
+| --- | --- |
+| Mod registration | [MainFile.cs](MainFile.cs) |
+| Enemy move hooks and game version compatibility | [Patches/](Patches/) · [Compatibility/](Compatibility/) |
+| Arena lifecycle and hit settlement | [DanmakuPhase.cs](Combat/DanmakuPhase.cs) · [DanmakuParallelEnemyTurn.cs](Combat/DanmakuParallelEnemyTurn.cs) |
+| Bullet patterns and difficulty variants | [DanmakuPatternRegistry.cs](Combat/DanmakuPatternRegistry.cs) · [Combat/Patterns/](Combat/Patterns/) |
+| Gameplay models | [Cards/](Cards/) · [Relics/](Relics/) · [Powers/](Powers/) · [Events/](Events/) |
+| Godot assets and game text | [BBT_STR/](BBT_STR/) · [Localization tables](BBT_STR/localization/) |
+
+For a new pattern, follow an existing runner and register its `(id, difficulty)` pair. Test it with the console override, then through the enemy move that should trigger it. For player-facing text, keep the keys and format placeholders in sync across `eng`, `zhs`, `zht`, and `jpn`.
+
+## Debugging and tests
+
+Open the in-game developer console with the backtick key on a US keyboard.
+
+| Command | What it does |
+| --- | --- |
+| `dm <id> <difficulty>` | Overrides the next danmaku move. Try `dm 1010 0` for the orange SOUL test pattern. |
+| `sc <color>` | Overrides the next danmaku SOUL color. Try `sc blue`. |
+| `hb` | Toggles hitbox overlays. |
+
+Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
+
+Run the regression suite from the repository root. Passing `-Sts2Path` also runs packet tests against the installed game's serializer.
+
+```powershell
+.\tests\run.ps1 -Sts2Path $game
+```
+
+For multiplayer changes, run the two-client test against the exported pack. It uses a separate copy of the game with fresh profiles. Point `RitsuLibPath` to the folder containing your installed RitsuLib and use a new work directory.
+
+```powershell
+$probe = @{
+    Sts2Path      = $game
+    ModPck        = $pack
+    RitsuLibPath  = 'C:\Path\To\RitsuLib'
+    WorkDirectory = (Join-Path $env:TEMP ('bbt-live-' + [guid]::NewGuid().ToString('N')))
+    Scenario      = 'Combat'
+}
+.\tests\run-live.ps1 @probe
+```
+
+## Contributing
+
+In a pull request, describe the affected encounter or system, how you tested it, and which game version you used. Keep machine-specific paths and local build outputs out of the change.
+
+For a bug report, include the game and mod versions, reproduction steps, and relevant log lines. For multiplayer issues, note which client saw the problem and whether it was the host or a guest.
