@@ -83,7 +83,7 @@ Run the regression suite from the repository root. Passing `-Sts2Path` also runs
 .\tests\run.ps1 -Sts2Path $game
 ```
 
-For multiplayer changes, run the two-client test against the exported pack. It uses a separate copy of the game with fresh profiles. Point `RitsuLibPath` to the folder containing your installed RitsuLib and use a new work directory.
+Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. Point `RitsuLibPath` to the folder containing your installed RitsuLib and use a new work directory.
 
 ```powershell
 $probe = @{
@@ -91,7 +91,7 @@ $probe = @{
     ModPck        = $pack
     RitsuLibPath  = 'C:\Path\To\RitsuLib'
     WorkDirectory = (Join-Path $env:TEMP ('bbt-live-' + [guid]::NewGuid().ToString('N')))
-    Scenario      = 'Combat'
+    Scenario      = 'Bagel'
 }
 .\tests\run-live.ps1 @probe
 ```
