@@ -114,9 +114,10 @@ internal static class MossRoomSaveAndQuitPatch
     private static NErrorPopup? CreateSaveFailedPopup()
     {
         // These strings ship in the DLL even when the installed PCK predates this patch.
-        var language = LocManager.Instance?.Language == "zhs" ? "zhs" : "eng";
-        using var resource = typeof(MossRoomSaveAndQuitPatch).Assembly
-            .GetManifestResourceStream($"BBT_STR/localization/events.{language}.json")!;
+        var language = LocManager.Instance?.Language ?? "eng";
+        var assembly = typeof(MossRoomSaveAndQuitPatch).Assembly;
+        using var resource = assembly.GetManifestResourceStream($"BBT_STR/localization/events.{language}.json")
+            ?? assembly.GetManifestResourceStream("BBT_STR/localization/events.eng.json")!;
         using var strings = JsonDocument.Parse(resource);
         var title = strings.RootElement.GetProperty("BBT_STR_EVENT_MOSS_ROOM.save_failed.title").GetString()!;
         var body = strings.RootElement.GetProperty("BBT_STR_EVENT_MOSS_ROOM.save_failed.body").GetString()!;

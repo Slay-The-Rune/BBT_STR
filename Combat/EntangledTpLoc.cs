@@ -31,6 +31,9 @@ internal static class EntangledTpLoc
 
     internal static void Register()
     {
+        if (LocManager.Instance == null)
+            return;
+
         TryMergeIntoAfflictions();
         if (_localeHooked)
             return;
@@ -60,7 +63,7 @@ internal static class EntangledTpLoc
         try
         {
             var table = LocManager.Instance?.GetTable(AfflictionTable);
-            var entries = LoadEmbedded(CurrentLanguage());
+            var entries = LoadEmbedded(LocManager.Instance?.Language ?? "eng");
             if (table == null || entries == null || entries.Count == 0)
                 return;
 
@@ -88,9 +91,6 @@ internal static class EntangledTpLoc
         using (stream)
             return JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
     }
-
-    private static string CurrentLanguage() =>
-        Achievements.StrAchievementLoc.IsZhs ? "zhs" : "eng";
 
     private static LocString Compose(string key, AbstractModel model, int tpPercent, decimal? turns = null)
     {

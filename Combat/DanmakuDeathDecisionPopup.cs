@@ -4,6 +4,8 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Localization.Fonts;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Runs;
@@ -49,8 +51,6 @@ internal sealed class DanmakuDeathDecisionPopup
     private static readonly Color NormalTextColor = Colors.White;
 
     private static readonly Color HoverTextColor = new("fdfc00");
-
-    private const string MultiplayerRetryDisabledNotice = "精力不足 以后再鸽";
 
     private static readonly Color DisabledTextColor = new(0.55f, 0.55f, 0.55f, 0.75f);
 
@@ -160,9 +160,12 @@ internal sealed class DanmakuDeathDecisionPopup
             _title.Texture = GD.Load<Texture2D>(GameOverTexturePath);
 
         var font = ResourceLoader.Exists(VonwaonFontPath) ? GD.Load<Font>(VonwaonFontPath) : null;
+        var language = LocManager.Instance?.Language;
+        if (language is "jpn" or "zht")
+            font = FontManager.GetSubstituteFont(language, FontType.Regular) ?? font;
 
-        _retryButton = new OptionButton("再战", font, OnRetryPressed, _multiplayerMode);
-        _giveUpButton = new OptionButton("放弃", font, OnGiveUpPressed, _multiplayerMode);
+        _retryButton = new OptionButton(MainFile.Localization.Get("UI.death.retry", "Retry"), font, OnRetryPressed, _multiplayerMode);
+        _giveUpButton = new OptionButton(MainFile.Localization.Get("UI.death.giveUp", "Give Up"), font, OnGiveUpPressed, _multiplayerMode);
         _retryButton.Modulate = Colors.Transparent;
         _giveUpButton.Modulate = Colors.Transparent;
 
@@ -171,7 +174,7 @@ internal sealed class DanmakuDeathDecisionPopup
             _retryDisabledNotice = new Label
             {
                 Name = "RetryDisabledNotice",
-                Text = MultiplayerRetryDisabledNotice,
+                Text = MainFile.Localization.Get("UI.death.multiplayerRetryDisabled", "Multiplayer retries are still in the works."),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 MouseFilter = Control.MouseFilterEnum.Ignore,

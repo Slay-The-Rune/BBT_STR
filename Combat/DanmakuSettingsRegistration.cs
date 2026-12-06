@@ -25,6 +25,8 @@ internal static class DanmakuSettingsRegistration
 
     internal static void RegisterUi()
     {
+        static ModSettingsText Text(string key) => ModSettingsText.I18N(MainFile.Localization, "UI.settings." + key, key);
+
         RitsuLibFramework.RegisterModSettings(
             MainFile.ModId,
             page => page
@@ -33,95 +35,95 @@ internal static class DanmakuSettingsRegistration
                 .AddSection(
                     "danmaku_controls",
                     section => section
-                        .WithTitle(ModSettingsText.Literal("弹幕控制"))
+                        .WithTitle(Text("controls"))
                         .AddKeyBinding(
                             "move_up",
-                            ModSettingsText.Literal("上移"),
+                            Text("moveUp"),
                             BindList(s => s.MoveUp, (s, v) => s.MoveUp = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("所有灵魂共用，可多绑"))
+                            description: Text("moveDescription"))
                         .AddKeyBinding(
                             "move_down",
-                            ModSettingsText.Literal("下移"),
+                            Text("moveDown"),
                             BindList(s => s.MoveDown, (s, v) => s.MoveDown = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("所有灵魂共用，可多绑"))
+                            description: Text("moveDescription"))
                         .AddKeyBinding(
                             "move_left",
-                            ModSettingsText.Literal("左移"),
+                            Text("moveLeft"),
                             BindList(s => s.MoveLeft, (s, v) => s.MoveLeft = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("所有灵魂共用，可多绑"))
+                            description: Text("moveDescription"))
                         .AddKeyBinding(
                             "move_right",
-                            ModSettingsText.Literal("右移"),
+                            Text("moveRight"),
                             BindList(s => s.MoveRight, (s, v) => s.MoveRight = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("所有灵魂共用，可多绑"))
+                            description: Text("moveDescription"))
                         .AddKeyBinding(
                             "jump",
-                            ModSettingsText.Literal("跳跃（蓝魂）"),
+                            Text("jump"),
                             BindList(s => s.Jump, (s, v) => s.Jump = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("默认含 Z / Space；可多绑"))
+                            description: Text("jumpDescription"))
                         .AddKeyBinding(
                             "dash",
-                            ModSettingsText.Literal("冲刺（蓝魂）"),
+                            Text("dash"),
                             BindList(s => s.Dash, (s, v) => s.Dash = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: true,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("允许单独绑定 Shift"))
+                            description: Text("dashDescription"))
                         .AddKeyBinding(
                             "grab",
-                            ModSettingsText.Literal("抓墙（蓝魂）"),
+                            Text("grab"),
                             BindList(s => s.Grab, (s, v) => s.Grab = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("按住贴墙攀爬；默认 X / V"))
+                            description: Text("grabDescription"))
                         .AddKeyBinding(
                             "shoot",
-                            ModSettingsText.Literal("射击（黄魂）"),
+                            Text("shoot"),
                             BindList(s => s.Shoot, (s, v) => s.Shoot = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("默认含 Z；可多绑"))
+                            description: Text("shootDescription"))
                         .AddKeyBinding(
                             "time_stop",
-                            ModSettingsText.Literal("时停（青魂）"),
+                            Text("timeStop"),
                             BindList(s => s.TimeStop, (s, v) => s.TimeStop = NormalizeList(v)),
                             allowMultipleBindings: true,
                             allowModifierCombos: false,
                             allowModifierOnly: false,
                             distinguishModifierSides: false,
-                            description: ModSettingsText.Literal("默认 Z；发动后冻弹/敌/UI 1.8 秒")))
+                            description: Text("timeStopDescription")))
                 .AddSection(
                     "danmaku_display",
                     section => section
-                        .WithTitle(ModSettingsText.Literal("弹幕显示"))
+                        .WithTitle(Text("display"))
                         .AddIntSlider(
                             "mp_soul_opacity",
-                            ModSettingsText.Literal("联机其他灵魂透明度"),
+                            Text("soulOpacity"),
                             new ModSettingsValueBinding<DanmakuSettingsDto, int>(
                                 MainFile.ModId,
                                 DataKey,
@@ -132,7 +134,7 @@ internal static class DanmakuSettingsRegistration
                             maxValue: 10,
                             step: 1,
                             valueFormatter: v => $"{v}/10",
-                            description: ModSettingsText.Literal("0=全透明，10=不透明；H 键仍可完全隐藏"))));
+                            description: Text("soulOpacityDescription"))));
     }
 
     private static ModSettingsValueBinding<DanmakuSettingsDto, List<string>> BindList(

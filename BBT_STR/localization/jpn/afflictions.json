@@ -1,0 +1,10 @@
+{
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "抑圧",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "スキルをプレイするには[blue]{Amount}[/blue]%の[orange]TP[/orange]が必要。",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "スキルをプレイすると{Amount}%のTPを消費する。",
+  "BBT_STR_ENTANGLED_TP.description": "コストが{energyPrefix:energyIcons(1)}増加する。プレイ時は、最終コストの{energyPrefix:energyIcons(1)}につき[blue]{PercentPerEnergy}[/blue]%の[orange]TP[/orange]を追加で消費する。",
+  "BBT_STR_ENTANGLED_TP.powerDescription": "{Amount}ターンの間、アタックのコストが{energyPrefix:energyIcons(1)}増加する。絡みついたアタックをプレイするたび、最終コストの{energyPrefix:energyIcons(1)}につき[blue]{PercentPerEnergy}[/blue]%の[orange]TP[/orange]を追加で消費する。",
+  "BBT_STR_ENTANGLED_TP.cardBadge": "{Amount}%",
+  "BBT_STR_ENTANGLED_TP.cardBadgeCaption": "TP",
+  "BBT_STR_ENTANGLED_TP.preview": "-{Amount}%"
+}
