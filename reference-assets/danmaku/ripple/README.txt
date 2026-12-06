@@ -1,5 +1,7 @@
 白色多环水波扩散动画 RGBA 序列帧
 
+灰度版归档在此处。游戏使用的白色版位于 BBT_STR/images/danmaku/vfx/ripple_rgba_frames/rgba_white_alpha/。
+
 源文件为本次上传的白色多环水波扩散动画.gif。
 每套 9 帧，557 × 313 像素，8 位 RGBA PNG。
 按 frame_0001.png 至 frame_0009.png 播放。
