@@ -8,3 +8,5 @@ obj/
 export/
 builds/
 *.tmp
+/addons/fmod/libs/windows/~*.dll
+/windows/~*.dll
