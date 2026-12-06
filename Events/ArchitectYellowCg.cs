@@ -184,7 +184,7 @@ internal static partial class ArchitectYellowCg
                 await EaseCutoutAsync(0f, 0.45f);
                 ReleaseTime();
                 await HoldAsync(0.2f);
-                Say(architect, "这是怎样的力量！");
+                Say(architect, MainFile.Localization.Get("UI.architect.yellow", "What kind of power is this?!"));
                 await HoldAsync(1.7f);
             }
             finally

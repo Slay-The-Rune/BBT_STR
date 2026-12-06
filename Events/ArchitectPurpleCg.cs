@@ -1076,7 +1076,8 @@ internal static class ArchitectPurpleCg
             if (architect == null || _layer == null)
                 return;
 
-            var bubble = NSpeechBubbleVfx.Create("有趣", architect, 2.6, VfxColor.DarkGray);
+            var line = MainFile.Localization.Get("UI.architect.purple", "Interesting.");
+            var bubble = NSpeechBubbleVfx.Create(line, architect, 2.6, VfxColor.DarkGray);
             if (bubble == null)
                 return;
 

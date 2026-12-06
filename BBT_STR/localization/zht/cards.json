@@ -1,0 +1,13 @@
+{
+  "BBT_STR_CARD_ACT_ITEM_CARD.title": "物品",
+  "BBT_STR_CARD_ACT_ITEM_CARD.description": "消耗32%的[orange]TP[/orange]。\n回復{Heal:diff()}點[gold]生命[/gold]。\n結束你的回合。",
+  "BBT_STR_CARD_ACT_ACCUMULATE_ENERGY_CARD.title": "蓄能",
+  "BBT_STR_CARD_ACT_ACCUMULATE_ENERGY_CARD.description": "消耗16%的[orange]TP[/orange]。\n獲得{Energy:energyIcons()}。\n將此牌放回[gold]手牌[/gold]。",
+  "BBT_STR_CARD_ACT_CARD.title": "行動",
+  "BBT_STR_CARD_ACT_CARD.description": "從[gold]物品[/gold]、[gold]蓄能[/gold]和[gold]下注[/gold]中選擇{Cards:diff()}張，加入[gold]手牌[/gold]。",
+  "BBT_STR_CARD_ACT_CARD.selectionScreenPrompt": "選擇要加入手牌的牌。",
+  "BBT_STR_CARD_ACT_BET_CARD.title": "下注",
+  "BBT_STR_CARD_ACT_BET_CARD.description": "消耗24%的[orange]TP[/orange]。\n下個敵人回合，擦彈獲得的[orange]TP[/orange]增加15%。若未受到傷害，返還24%的[orange]TP[/orange]。",
+  "BBT_STR_CARD_EGG_CARD.title": "蛋",
+  "BBT_STR_CARD_EGG_CARD.description": "不算很重要，也不是不重要。"
+}

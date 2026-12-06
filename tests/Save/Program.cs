@@ -49,6 +49,19 @@ await TaskHelper.LastTask;
 Check(menu.CloseCount == 0 && modal.OpenModal != null, "no write confirmation stays in menu and reports failure");
 Check(modal.OpenModal?.Title == "保存失败", "Chinese failure text comes from DLL without PCK");
 Check(saves.SubscriberCount == 0, "no-write path releases callback");
+foreach (var (language, title) in new[]
+         {
+             ("jpn", "セーブできませんでした"),
+             ("zht", "儲存失敗"),
+             ("fra", "Could not save the run"),
+         })
+{
+    LocManager.Instance.Language = language;
+    modal.OpenModal = null;
+    Check(!Press(menu), $"intercepts the Moss event in {language}");
+    await TaskHelper.LastTask;
+    Check(modal.OpenModal?.Title == title, $"shows the embedded failure text in {language}");
+}
 saves.SuppressWrite = false;
 
 var failingWrite = new TaskCompletionSource();

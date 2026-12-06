@@ -1,0 +1,14 @@
+{
+  "BBT_STR_POWER_ACT_POWER.title": "行動",
+  "BBT_STR_POWER_ACT_POWER.description": "你的回合開始時，將1張[gold]行動[/gold]加入[gold]手牌[/gold]。",
+  "BBT_STR_POWER_ACT_POWER.smartDescription": "你的回合開始時，將1張[gold]行動[/gold]加入[gold]手牌[/gold]。",
+  "BBT_STR_POWER_BET_POWER.title": "下注",
+  "BBT_STR_POWER_BET_POWER.description": "下個敵人回合，擦過敵方彈幕獲得的[orange]TP[/orange]增加15%。\n若該回合未受傷，在你的下個回合開始時返還24%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_BET_POWER.smartDescription": "下個敵人回合，擦過敵方彈幕獲得的[orange]TP[/orange]增加15%。\n若該回合未受傷，在你的下個回合開始時返還24%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "壓迫",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "打出技能牌時，消耗[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "打出技能牌時，消耗[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_POWER_FREEZE_POWER.title": "凍結",
+  "BBT_STR_POWER_FREEZE_POWER.description": "每累積相當於生命上限[blue]10%[/blue]的凍結，攻擊時便視為少了[blue]1[/blue]點[gold]力量[/gold]。\n凍結層數達到當前生命值時，目標立即死亡。",
+  "BBT_STR_POWER_FREEZE_POWER.smartDescription": "目前有[blue]{Amount}[/blue]層凍結。\n每累積相當於生命上限[blue]10%[/blue]的凍結，攻擊時便視為少了[blue]1[/blue]點[gold]力量[/gold]。凍結層數達到當前生命值時，目標立即死亡。"
+}

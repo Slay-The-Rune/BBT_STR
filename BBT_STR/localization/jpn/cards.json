@@ -1,0 +1,13 @@
+{
+  "BBT_STR_CARD_ACT_ITEM_CARD.title": "アイテム",
+  "BBT_STR_CARD_ACT_ITEM_CARD.description": "32%の[orange]TP[/orange]を消費。\n[gold]HP[/gold]を{Heal:diff()}回復する。\nターンを終了する。",
+  "BBT_STR_CARD_ACT_ACCUMULATE_ENERGY_CARD.title": "エナジーチャージ",
+  "BBT_STR_CARD_ACT_ACCUMULATE_ENERGY_CARD.description": "16%の[orange]TP[/orange]を消費。\n{Energy:energyIcons()}を得る。\nこのカードを[gold]手札[/gold]に戻す。",
+  "BBT_STR_CARD_ACT_CARD.title": "こうどう",
+  "BBT_STR_CARD_ACT_CARD.description": "[gold]アイテム[/gold]、[gold]エナジーチャージ[/gold]、[gold]賭け[/gold]の中から{Cards:diff()}枚選び、[gold]手札[/gold]に加える。",
+  "BBT_STR_CARD_ACT_CARD.selectionScreenPrompt": "手札に加えるカードを選択。",
+  "BBT_STR_CARD_ACT_BET_CARD.title": "賭け",
+  "BBT_STR_CARD_ACT_BET_CARD.description": "24%の[orange]TP[/orange]を消費。\n次の敵ターン中、弾をかすめて得る[orange]TP[/orange]が15%増加する。ダメージを受けなければ、24%の[orange]TP[/orange]が戻る。",
+  "BBT_STR_CARD_EGG_CARD.title": "タマゴ",
+  "BBT_STR_CARD_EGG_CARD.description": "たいして大事ではないけど、そうでもない。"
+}

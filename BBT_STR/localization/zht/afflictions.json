@@ -1,0 +1,10 @@
+{
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.title": "壓迫",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.description": "打出技能牌時，消耗[blue]{Amount}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_AFFLICTION_OPPRESSION_AFFLICTION.extraCardText": "打出技能牌時，消耗{Amount}% TP。",
+  "BBT_STR_ENTANGLED_TP.description": "耗能增加{energyPrefix:energyIcons(1)}。打出時，以最終耗能計算，每{energyPrefix:energyIcons(1)}額外消耗[blue]{PercentPerEnergy}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_ENTANGLED_TP.powerDescription": "在{Amount}回合內，攻擊牌的耗能增加{energyPrefix:energyIcons(1)}。打出受糾纏的攻擊牌時，以最終耗能計算，每{energyPrefix:energyIcons(1)}額外消耗[blue]{PercentPerEnergy}[/blue]%的[orange]TP[/orange]。",
+  "BBT_STR_ENTANGLED_TP.cardBadge": "{Amount}%",
+  "BBT_STR_ENTANGLED_TP.cardBadgeCaption": "TP",
+  "BBT_STR_ENTANGLED_TP.preview": "-{Amount}%"
+}

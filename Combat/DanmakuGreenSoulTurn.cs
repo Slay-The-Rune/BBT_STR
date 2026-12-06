@@ -207,8 +207,10 @@ internal static class DanmakuGreenSoulTurn
         }
 
         var sequence = string.Join(" → ", parts);
-        var you = _soloNetId == LocalContext.NetId ? "你的回合 · " : "独战 · ";
-        return $"{you}{sequence}  {currentIndex + 1}/{alive.Count}";
+        var title = _soloNetId == LocalContext.NetId
+            ? MainFile.Localization.Get("UI.solo.yourTurn", "Your turn")
+            : MainFile.Localization.Get("UI.solo.title", "Solo round");
+        return $"{title} · {sequence}  {currentIndex + 1}/{alive.Count}";
     }
 
     private static string DisplayName(Player player)

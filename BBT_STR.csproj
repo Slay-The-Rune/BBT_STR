@@ -75,6 +75,12 @@
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\eng\*.json">
             <LogicalName>BBT_STR/localization/%(Filename).eng.json</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\jpn\*.json">
+            <LogicalName>BBT_STR/localization/%(Filename).jpn.json</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\zht\*.json">
+            <LogicalName>BBT_STR/localization/%(Filename).zht.json</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\maps\A.bin">
             <LogicalName>BBT_STR/maps/A.bin</LogicalName>
         </EmbeddedResource>

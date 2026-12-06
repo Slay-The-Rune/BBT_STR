@@ -1,0 +1,7 @@
+{
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2Hint": "[gold]X[/gold]を押しっぱなしにすると、[red]タマシイ[/red]がゆっくり動くかも…",
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti": "[gold]X[/gold]を押しっぱなしにすると、[red]タマシイ[/red]がゆっくり動くかも…\n[gold]H[/gold]でほかのプレイヤーの[red]タマシイ[/red]の表示を切り替えられる…",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.name": "弾幕テスト用ダミー",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.intro.soulDemand": "[red]タマシイ[/red]をよこせ！",
+  "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.moves.PLACEHOLDER_DAMAGE.title": "???"
+}

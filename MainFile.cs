@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Modding;
 using STS2RitsuLib;
 using STS2RitsuLib.Data;
 using STS2RitsuLib.Interop;
+using STS2RitsuLib.Utils;
 using STS2RitsuLib.Utils.Persistence;
 
 namespace BBT_STR;
@@ -22,6 +23,8 @@ public partial class MainFile : Node
 
     public static MegaCrit.Sts2.Core.Logging.Logger Logger { get; } =
         new(ModId, MegaCrit.Sts2.Core.Logging.LogType.Generic);
+
+    internal static I18N Localization { get; private set; } = null!;
 
     public static void Initialize()
     {
@@ -35,9 +38,10 @@ public partial class MainFile : Node
             ModId,
             $"{ModId}_i18n",
             fileSystemFolders: null,
-            resourceFolders: ["BBT_STR/localization"],
+            resourceFolders: ["BBT_STR/localization", "BBT_STR/localization/str_achievements", "BBT_STR/localization/str_ui"],
             pckFolders: File.Exists(pckPath) ? [pckPath] : null,
             resourceAssembly: assembly);
+        Localization = i18N;
         StrAchievementLoc.Register(i18N);
         EntangledTpLoc.Register();
         RitsuLibFramework.RegisterI18NLocTableBridge(ModId, i18N, "cards", replaceExisting: true);

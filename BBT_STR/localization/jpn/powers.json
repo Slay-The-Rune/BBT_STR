@@ -1,0 +1,14 @@
+{
+  "BBT_STR_POWER_ACT_POWER.title": "こうどう",
+  "BBT_STR_POWER_ACT_POWER.description": "自分のターン開始時、[gold]こうどう[/gold]を1枚[gold]手札[/gold]に加える。",
+  "BBT_STR_POWER_ACT_POWER.smartDescription": "自分のターン開始時、[gold]こうどう[/gold]を1枚[gold]手札[/gold]に加える。",
+  "BBT_STR_POWER_BET_POWER.title": "賭け",
+  "BBT_STR_POWER_BET_POWER.description": "次の敵ターン中、敵の弾をかすめて得る[orange]TP[/orange]が15%増加する。\nダメージを受けなければ、自分の次のターン開始時に24%の[orange]TP[/orange]が戻る。",
+  "BBT_STR_POWER_BET_POWER.smartDescription": "次の敵ターン中、敵の弾をかすめて得る[orange]TP[/orange]が15%増加する。\nダメージを受けなければ、自分の次のターン開始時に24%の[orange]TP[/orange]が戻る。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.title": "抑圧",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.description": "スキルをプレイするには[blue]{Amount}[/blue]%の[orange]TP[/orange]が必要。",
+  "BBT_STR_POWER_TP_SUPPRESS_POWER.smartDescription": "スキルをプレイするには[blue]{Amount}[/blue]%の[orange]TP[/orange]が必要。",
+  "BBT_STR_POWER_FREEZE_POWER.title": "凍結",
+  "BBT_STR_POWER_FREEZE_POWER.description": "凍結が最大HPの[blue]10%[/blue]分たまるごとに、攻撃時に[gold]筋力[/gold]が[blue]1[/blue]低いものとしてダメージを計算する。\n凍結が現在のHPに達すると即死する。",
+  "BBT_STR_POWER_FREEZE_POWER.smartDescription": "凍結が[blue]{Amount}[/blue]たまっている。\n凍結が最大HPの[blue]10%[/blue]分たまるごとに、攻撃時に[gold]筋力[/gold]が[blue]1[/blue]低いものとしてダメージを計算する。凍結が現在のHPに達すると即死する。"
+}
