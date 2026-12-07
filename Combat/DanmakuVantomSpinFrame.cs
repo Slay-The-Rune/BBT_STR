@@ -226,9 +226,9 @@ internal sealed class DanmakuVantomSpinFrame
 
     internal Vector2 Mirror(Vector2 point)
     {
-        var local = (ClosedPoint(point) - Center).Rotated(-Angle);
-        local.X = -local.X;
-        return OpenPoint(Center + local.Rotated(Angle));
+        // 以屏幕上的竖直中线镜像，框的转角只参与边界限制。
+        var offset = ClosedPoint(point) - Center;
+        return OpenPoint(Center + new Vector2(-offset.X, offset.Y));
     }
 
     internal Vector2 ClampHeart(Vector2 point, Vector2 size, float previousX)
