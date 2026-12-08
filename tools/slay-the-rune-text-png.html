@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slay the Rune · 文字 PNG 工具</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #12141a;
+    --panel: #1b1e26;
+    --field: #14161d;
+    --line: #333845;
+    --ink: #f4f4f6;
+    --muted: #a6aab9;
+    --accent: #ffcc8a;
+    --error: #ff9fa5;
+    font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button, select, input, textarea {
+    border: 1px solid var(--line); border-radius: 7px; background: var(--field);
+  }
+  button, select { cursor: pointer; }
+  button { padding: 0.46rem 0.7rem; white-space: nowrap; }
+  button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+  button:disabled { opacity: 0.46; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type="number"], select, textarea { width: 100%; min-width: 0; padding: 0.44rem 0.58rem; }
+  input[type="number"] { font-variant-numeric: tabular-nums; }
+  input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+  textarea { display: block; min-height: 6.6rem; resize: vertical; }
+  .page { width: min(1560px, 100%); padding: clamp(14px, 3vw, 42px); margin-inline: auto; }
+  .masthead { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 1.45rem; }
+  .product { margin: 0 0 3px; color: var(--accent); font: 600 0.83rem/1.5 "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(1.55rem, 2.4vw, 2.1rem); line-height: 1.23; }
+  h2 { font-size: 1rem; }
+  .download { padding: 0.6rem 1.05rem; border-color: var(--accent); background: var(--accent); color: #23180d; font-weight: 700; }
+  .download:hover:not(:disabled) { background: #ffdbac; }
+  .workspace { display: grid; grid-template-columns: minmax(300px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .panel { min-width: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+  .controls section { display: grid; gap: 9px; padding: 14px; }
+  .controls section + section { border-top: 1px solid var(--line); }
+  label.field { display: grid; gap: 4px; align-content: start; }
+  .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .font-row { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+  .hint, .status { color: var(--muted); font-size: 0.86rem; }
+  .status { min-height: 1.3em; overflow-wrap: anywhere; }
+  .error { color: var(--error); }
+  .align { display: grid; grid-template-columns: 2rem 1fr; gap: 5px 9px; align-items: center; }
+  .segments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .segments button { padding-inline: 0.25rem; }
+  .segments button[aria-pressed="true"] { background: #352b23; border-color: #c38e58; color: var(--accent); }
+  details summary { color: var(--accent); cursor: pointer; }
+  details p { margin-top: 7px; }
+  .preview { position: sticky; top: 14px; overflow: hidden; }
+  .toolbar, .preview-footer { padding: 10px 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+  .view-options { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .view-options label { display: flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .view-options select { width: auto; padding: 0.25rem 0.47rem; }
+  .viewport {
+    height: clamp(365px, 63vh, 850px); overflow: auto;
+    background: radial-gradient(circle at 1px 1px, #292e39 1px, transparent 1px) 0 0 / 18px 18px, #101217;
+    border-block: 1px solid var(--line);
+  }
+  .surface { box-sizing: content-box; min-width: calc(100% - 32px); min-height: calc(100% - 32px); width: max-content; height: max-content; display: grid; place-items: center; padding: 16px; }
+  .frame { position: relative; outline: 1px solid #474a53; background: #000; }
+  canvas { display: block; background: #000; cursor: grab; touch-action: none; }
+  canvas.pixel { image-rendering: pixelated; }
+  canvas.dragging { cursor: grabbing; }
+  .guide { position: absolute; pointer-events: none; opacity: 0.62; }
+  .guide.x { inset-block: 0; border-left: 1px dashed var(--accent); }
+  .guide.y { inset-inline: 0; border-top: 1px dashed var(--accent); }
+  .preview-footer { min-height: 43px; }
+  #readout { font: 0.83rem/1.5 "Cascadia Mono", Consolas, monospace; }
+  [hidden] { display: none !important; }
+  @media (max-width: 820px) {
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .preview { grid-row: 1; position: static; }
+    .viewport { height: clamp(190px, 36vh, 400px); }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="masthead">
+    <div>
+      <p class="product">SLAY THE RUNE</p>
+      <h1>文字 PNG 工具</h1>
+    </div>
+    <button class="download" id="download" type="button" disabled>导出 PNG</button>
+  </header>
+  <div class="workspace">
+    <div class="panel controls">
+      <section aria-labelledby="text-label">
+        <h2><label id="text-label" for="message">文字</label></h2>
+        <textarea id="message" spellcheck="false" rows="3" placeholder="输入文字，按 Enter 换行">SLAY THE RUNE
+THE DARK WORLD</textarea>
+        <div class="row font-row">
+          <label class="field">字体
+            <select id="font" aria-describedby="font-status">
+              <option value="system">系统等宽</option>
+              <option value="jve">8bitoperator JVE</option>
+              <option value="logo">deltarune-logo-font</option>
+              <option value="custom">自定义字体</option>
+            </select>
+          </label>
+          <button id="import-font" type="button">导入字体…</button>
+          <input id="font-file" type="file" accept=".ttf,.otf,.woff,.woff2" tabindex="-1" hidden>
+        </div>
+        <p class="status" id="font-status" role="status"></p>
+        <div class="row">
+          <label class="field">字号 (px)
+            <input id="font-size" type="number" min="1" step="1" value="108" inputmode="numeric">
+          </label>
+          <label class="field">行高 (%)
+            <input id="line-height" type="number" min="1" step="1" value="120" inputmode="numeric">
+          </label>
+        </div>
+      </section>
+
+      <section aria-labelledby="canvas-label">
+        <h2 id="canvas-label">画布与定位</h2>
+        <div class="row">
+          <label class="field">宽 (px)<input id="width" type="number" min="1" step="1" value="1280" inputmode="numeric"></label>
+          <label class="field">高 (px)<input id="height" type="number" min="1" step="1" value="720" inputmode="numeric"></label>
+          <label class="field">X (px)<input id="x" type="number" step="1" value="640"></label>
+          <label class="field">Y (px)<input id="y" type="number" step="1" value="360"></label>
+        </div>
+        <div class="align">
+          <span id="horizontal-label">水平</span>
+          <div class="segments" role="group" aria-labelledby="horizontal-label">
+            <button type="button" data-axis="x" data-align="0" aria-pressed="false">左</button>
+            <button type="button" data-axis="x" data-align="0.5" aria-pressed="true">中</button>
+            <button type="button" data-axis="x" data-align="1" aria-pressed="false">右</button>
+          </div>
+          <span id="vertical-label">垂直</span>
+          <div class="segments" role="group" aria-labelledby="vertical-label">
+            <button type="button" data-axis="y" data-align="0" aria-pressed="false">上</button>
+            <button type="button" data-axis="y" data-align="0.5" aria-pressed="true">中</button>
+            <button type="button" data-axis="y" data-align="1" aria-pressed="false">下</button>
+          </div>
+        </div>
+        <button id="center" type="button">水平与垂直居中</button>
+        <p class="hint">X/Y 从左上角计。对齐时会先贴到对应边缘或中心，再输入坐标或拖动微调。</p>
+      </section>
+
+      <section aria-labelledby="pixel-label">
+        <h2 id="pixel-label">像素与导出</h2>
+        <div class="row">
+          <label class="field">渲染模式
+            <select id="mode" aria-describedby="pixel-hint">
+              <option value="binary">纯黑白像素</option>
+              <option value="scaled">像素整倍放大</option>
+              <option value="smooth">平滑边缘</option>
+            </select>
+          </label>
+          <label class="field" id="scale-field" hidden>放大倍数
+            <input id="scale" type="number" min="2" step="1" value="3" inputmode="numeric" aria-describedby="pixel-hint">
+          </label>
+        </div>
+        <p class="hint" id="pixel-hint"></p>
+        <details>
+          <summary>加载字体与使用说明</summary>
+          <p class="hint">自行获取字体文件后，先选 8bitoperator JVE 或 deltarune-logo-font，再点击「导入字体…」。支持 TTF、OTF、WOFF 和 WOFF2。工具会按名称尝试读取已安装的 Windows 字体。在「系统等宽」下导入会自动切到「自定义字体」。</p>
+          <p class="hint">字体文件只在本页使用，关闭或刷新后须重新导入。部分字体只提供特定字符或大小写，缺字会使用系统回退字形。</p>
+          <p class="hint">PNG 保持画布原始分辨率。按 Enter 新建一行，超出画布的文字会被裁切。选中画布后可用方向键移动 1 px，按住 Shift 移动 10 px。</p>
+          <p class="hint">宽高可按像素输入正整数。单边上限为 32,767 px，总像素上限为 67,108,864，实际可用尺寸也取决于浏览器。</p>
+        </details>
+      </section>
+    </div>
+
+    <section class="panel preview" aria-labelledby="preview-label">
+      <div class="toolbar">
+        <h2 id="preview-label">预览</h2>
+        <div class="view-options">
+          <label>缩放
+            <select id="zoom">
+              <option value="fit">适合窗口</option>
+              <option value="0.25">25%</option>
+              <option value="0.5">50%</option>
+              <option value="1">100%</option>
+              <option value="2">200%</option>
+              <option value="4">400%</option>
+            </select>
+          </label>
+          <label><input id="guides" type="checkbox" checked> 定位线</label>
+        </div>
+      </div>
+      <div class="viewport" id="viewport">
+        <div class="surface">
+          <div class="frame">
+            <canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="文字画布预览，可拖动，或用方向键移动"></canvas>
+            <div class="guide x" id="guide-x" aria-hidden="true" hidden></div>
+            <div class="guide y" id="guide-y" aria-hidden="true" hidden></div>
+          </div>
+        </div>
+      </div>
+      <div class="preview-footer">
+        <p id="readout" class="hint"></p>
+        <p id="notice" class="status" role="status"></p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+
+const byId = id => document.getElementById(id);
+const fields = {
+  width: byId("width"), height: byId("height"), x: byId("x"), y: byId("y"),
+  message: byId("message"), font: byId("font"), size: byId("font-size"),
+  lineHeight: byId("line-height"), mode: byId("mode"), scale: byId("scale")
+};
+const canvas = byId("canvas");
+const viewport = byId("viewport");
+const download = byId("download");
+const context = canvas.getContext("2d", { alpha: false });
+const mask = document.createElement("canvas");
+const maskContext = mask.getContext("2d", { willReadFrequently: true });
+const fallback = 'Consolas, "Microsoft YaHei", monospace';
+const localFontNames = {
+  jve: ["8bitoperator JVE", "8bitoperator JVE Regular", "8bitoperator-JVE", "8bitoperator-JVE-Regular", "8bitoperator JVE Mono", "8bitoperator JVE Mono Regular", "8bitoperatorJVEMono", "8bitoperatorJVEMono-Regular"],
+  logo: ["deltarune-logo-font", "deltarune-logo-font Regular", "Deltarune Logo Font", "Deltarune Logo Font Regular", "DeltaruneLogoFont", "DeltaruneLogoFont-Regular"]
+};
+const align = { x: 0.5, y: 0.5 };
+const alignmentButtons = document.querySelectorAll("[data-axis]");
+const fonts = new Map();
+const searches = new Map();
+const imports = new Map();
+const importErrors = new Map();
+const MAX_SIDE = 32767;
+const MAX_PIXELS = 64 * 1024 * 1024;
+const dimensions = { width: canvas.width, height: canvas.height };
+let fontSerial = 0;
+let framePending = false;
+let lastRender = null;
+let renderError = "";
+let encoding = false;
+let checkedSize = "";
+let drag = null;
+
+function setNotice(message, error = false) {
+  const notice = byId("notice");
+  notice.textContent = message;
+  notice.classList.toggle("error", error);
+}
+
+function updateFontStatus() {
+  const slot = fields.font.value;
+  const loaded = fonts.get(slot);
+  const problem = importErrors.get(slot);
+  let message = "使用 Windows 系统等宽字体，可导入本地字体。";
+  if (slot !== "system") {
+    if (imports.has(slot)) {
+      message = "正在读取字体…";
+    } else if (loaded) {
+      message = "已加载 · " + loaded.label;
+    } else if (searches.get(slot) === "pending") {
+      message = "正在查找 Windows 已安装字体…";
+    } else {
+      message = "请选择字体文件。预览暂用系统等宽字体。";
+    }
+  }
+  const status = byId("font-status");
+  status.textContent = problem ? problem + " " + message : message;
+  status.classList.toggle("error", Boolean(problem));
+}
+
+function selectFont() {
+  const slot = fields.font.value;
+  const candidates = localFontNames[slot];
+  if (candidates && !fonts.has(slot) && !searches.has(slot)) {
+    searches.set(slot, "pending");
+    const sources = candidates.map(name => 'local("' + name + '")').join(", ");
+    const face = new FontFace("LocalFace" + ++fontSerial, sources);
+    face.load().then(() => {
+      if (!fonts.has(slot)) {
+        document.fonts.add(face);
+        fonts.set(slot, { face, label: "Windows 已安装字体" });
+      }
+    }).catch(() => {
+      // Manual import remains available when local font names do not match.
+    }).finally(() => {
+      searches.set(slot, "finished");
+      updateFontStatus();
+      queueRender();
+    });
+  }
+  updateFontStatus();
+  queueRender();
+}
+
+const fontFile = byId("font-file");
+byId("import-font").addEventListener("click", () => fontFile.click());
+fontFile.addEventListener("change", async () => {
+  const file = fontFile.files[0];
+  fontFile.value = "";
+  if (!file) return;
+  const slot = fields.font.value === "system" ? "custom" : fields.font.value;
+  fields.font.value = slot;
+  const attempt = Symbol();
+  imports.set(slot, attempt);
+  importErrors.delete(slot);
+  updateFontStatus();
+  queueRender();
+  try {
+    if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) throw new Error("unsupported font extension");
+    const face = new FontFace("LocalFace" + ++fontSerial, await file.arrayBuffer());
+    await face.load();
+    if (imports.get(slot) !== attempt) return;
+    const previous = fonts.get(slot);
+    if (previous) document.fonts.delete(previous.face);
+    document.fonts.add(face);
+    fonts.set(slot, { face, label: file.name });
+  } catch {
+    if (imports.get(slot) === attempt) importErrors.set(slot, "字体读取失败，请选择有效的 TTF、OTF、WOFF 或 WOFF2 文件。");
+  } finally {
+    if (imports.get(slot) === attempt) imports.delete(slot);
+    updateFontStatus();
+    queueRender();
+  }
+});
+fields.font.addEventListener("change", selectFont);
+
+function integer(field, label, min = -Number.MAX_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) {
+  const value = field.valueAsNumber;
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    let range = "整数";
+    if (max !== Number.MAX_SAFE_INTEGER) range = min + " 至 " + max + " 的整数";
+    throw new Error("「" + label + "」须为" + range + "。");
+  }
+  return value;
+}
+
+function settings() {
+  const width = integer(fields.width, "宽", 1, MAX_SIDE);
+  const height = integer(fields.height, "高", 1, MAX_SIDE);
+  if (width * height > MAX_PIXELS) throw new Error("画布最多支持 67,108,864 像素，请缩小宽或高。");
+  const mode = fields.mode.value;
+  const scale = mode === "scaled" ? integer(fields.scale, "放大倍数", 2, MAX_SIDE) : 1;
+  const size = integer(fields.size, "字号", 1, MAX_SIDE);
+  const baseSize = Math.max(1, Math.round(size / scale));
+  const leading = integer(fields.lineHeight, "行高", 1, 10000);
+  const slot = fields.font.value;
+  const font = fonts.get(slot);
+  return {
+    width, height, mode, scale, baseSize, slot, font,
+    x: integer(fields.x, "X"), y: integer(fields.y, "Y"),
+    lines: fields.message.value.replace(/\t/g, "    ").split("\n"),
+    fontCSS: baseSize + "px " + (font ? font.face.family + ", " : "") + fallback,
+    step: Math.max(1, Math.round(baseSize * leading / 100))
+  };
+}
+
+function resize(bitmap, width, height) {
+  if (bitmap.width !== width) bitmap.width = width;
+  if (bitmap.height !== height) bitmap.height = height;
+}
+
+function paintMask(config) {
+  maskContext.font = config.fontCSS;
+  maskContext.direction = "ltr";
+  const blank = maskContext.measureText("Hg");
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  const rows = [];
+  config.lines.forEach((text, index) => {
+    const metric = maskContext.measureText(text);
+    const baseline = index * config.step;
+    const width = metric.actualBoundingBoxLeft + metric.actualBoundingBoxRight;
+    if (!text.trim() || metric.actualBoundingBoxAscent + metric.actualBoundingBoxDescent <= 0) {
+      top = Math.min(top, baseline - blank.actualBoundingBoxAscent);
+      bottom = Math.max(bottom, baseline + blank.actualBoundingBoxDescent);
+      return;
+    }
+    const lineLeft = -Math.round(width * align.x);
+    left = Math.min(left, lineLeft);
+    right = Math.max(right, lineLeft + width);
+    top = Math.min(top, baseline - metric.actualBoundingBoxAscent);
+    bottom = Math.max(bottom, baseline + metric.actualBoundingBoxDescent);
+    rows.push({ text, x: lineLeft + metric.actualBoundingBoxLeft, baseline });
+  });
+  if (!rows.length) return;
+
+  // Keep the logical pixel grid anchored at X/Y even when the clip cuts a pixel.
+  const shiftY = -Math.round(top + (bottom - top) * align.y);
+  const { x, y, width, height, scale } = config;
+  const startX = Math.max(Math.floor(left) - 2, Math.floor(-x / scale));
+  const startY = Math.max(Math.floor(top + shiftY) - 2, Math.floor(-y / scale));
+  const endX = Math.min(Math.ceil(right) + 2, Math.ceil((width - x) / scale));
+  const endY = Math.min(Math.ceil(bottom + shiftY) + 2, Math.ceil((height - y) / scale));
+  if (endX <= startX || endY <= startY) return;
+
+  resize(mask, endX - startX, endY - startY);
+  maskContext.clearRect(0, 0, mask.width, mask.height);
+  maskContext.font = config.fontCSS;
+  maskContext.direction = "ltr";
+  maskContext.fillStyle = "#fff";
+  for (const row of rows) {
+    maskContext.fillText(row.text, row.x - startX, row.baseline + shiftY - startY);
+  }
+
+  if (config.mode === "smooth") {
+    // Tint color-font glyphs white while retaining their edge alpha.
+    maskContext.globalCompositeOperation = "source-in";
+    maskContext.fillRect(0, 0, mask.width, mask.height);
+    maskContext.globalCompositeOperation = "source-over";
+  } else {
+    // Threshold the browser's antialiased text coverage to one bit.
+    const stripHeight = Math.max(1, Math.floor(262144 / mask.width));
+    for (let y = 0; y < mask.height; y += stripHeight) {
+      const strip = maskContext.getImageData(0, y, mask.width, Math.min(stripHeight, mask.height - y));
+      for (let i = 0; i < strip.data.length; i += 4) {
+        const white = strip.data[i + 3] >= 128;
+        strip.data[i] = strip.data[i + 1] = strip.data[i + 2] = strip.data[i + 3] = white ? 255 : 0;
+      }
+      maskContext.putImageData(strip, 0, y);
+    }
+  }
+  context.imageSmoothingEnabled = false;
+  context.drawImage(mask, x + startX * scale, y + startY * scale, mask.width * scale, mask.height * scale);
+}
+
+function render() {
+  framePending = false;
+  lastRender = null;
+  renderError = "";
+  const mode = fields.mode.value;
+  byId("scale-field").hidden = mode !== "scaled";
+  const hint = byId("pixel-hint");
+  if (mode === "binary") hint.textContent = "关闭边缘平滑，PNG 只含纯黑与纯白。";
+  if (mode === "smooth") hint.textContent = "白色文字使用抗锯齿，边缘会出现过渡灰阶。";
+  if (mode === "scaled") hint.textContent = "先生成纯黑白像素，再用整数倍最近邻放大。";
+  try {
+    const config = settings();
+    if (!context || !maskContext) throw new Error("浏览器无法创建画布，请用 Windows 版 Edge 或 Chrome 打开。");
+    resize(canvas, config.width, config.height);
+    context.fillStyle = "#000";
+    context.fillRect(0, 0, config.width, config.height);
+    const sizeKey = config.width + "x" + config.height;
+    if (checkedSize !== sizeKey) {
+      checkedSize = "";
+      if (context.getImageData(config.width - 1, config.height - 1, 1, 1).data[3] !== 255) {
+        throw new Error("当前浏览器无法分配此画布，请缩小画布。");
+      }
+      checkedSize = sizeKey;
+    }
+    paintMask(config);
+    canvas.classList.toggle("pixel", config.mode !== "smooth");
+    lastRender = config;
+    if (mode === "scaled") {
+      hint.textContent += " 基础字号 " + config.baseSize + " px × " + config.scale + "，实际 " + config.baseSize * config.scale + " px。";
+    }
+    if (!encoding) {
+      const needsFont = config.slot !== "system" && !config.font;
+      setNotice(needsFont ? "加载所选字体后即可导出。" : "拖动预览可移动文字");
+    }
+  } catch (error) {
+    renderError = error.message || "无法绘制，请检查输入或缩小画布。";
+    setNotice(renderError, true);
+  }
+  updateView();
+  updateDownload();
+}
+
+function queueRender() {
+  if (framePending) return;
+  framePending = true;
+  updateDownload();
+  requestAnimationFrame(render);
+}
+
+function updateView() {
+  const zoom = byId("zoom").value;
+  const factor = zoom === "fit"
+    ? Math.max(0.00001, Math.min(4, (viewport.clientWidth - 32) / canvas.width, (viewport.clientHeight - 32) / canvas.height))
+    : Number(zoom);
+  canvas.style.width = Math.max(1, canvas.width * factor) + "px";
+  canvas.style.height = Math.max(1, canvas.height * factor) + "px";
+  const guides = byId("guides").checked && lastRender;
+  for (const [axis, size, position] of [["x", canvas.width, "left"], ["y", canvas.height, "top"]]) {
+    const guide = byId("guide-" + axis);
+    const coordinate = lastRender?.[axis];
+    guide.hidden = !guides || coordinate < 0 || coordinate > size;
+    if (!guide.hidden) guide.style[position] = coordinate / size * 100 + "%";
+  }
+  byId("readout").textContent = canvas.width + " × " + canvas.height + " px  ·  " + (Math.round(factor * 1000) / 10) + "%";
+}
+
+function updateDownload() {
+  const slot = fields.font.value;
+  download.disabled = encoding || framePending || Boolean(renderError) || !lastRender
+    || imports.has(slot) || (slot !== "system" && !fonts.has(slot));
+}
+
+function anchor(axis, fraction) {
+  align[axis] = fraction;
+  const size = fields[axis === "x" ? "width" : "height"].valueAsNumber;
+  if (Number.isSafeInteger(size) && size > 0) fields[axis].value = Math.round(size * fraction);
+  for (const button of alignmentButtons) {
+    if (button.dataset.axis === axis) button.setAttribute("aria-pressed", Number(button.dataset.align) === fraction);
+  }
+}
+
+for (const button of alignmentButtons) {
+  button.addEventListener("click", () => {
+    anchor(button.dataset.axis, Number(button.dataset.align));
+    queueRender();
+  });
+}
+byId("center").addEventListener("click", () => {
+  anchor("x", 0.5);
+  anchor("y", 0.5);
+  queueRender();
+});
+
+for (const [dimension, axis] of [["width", "x"], ["height", "y"]]) {
+  fields[dimension].addEventListener("input", () => {
+    const size = fields[dimension].valueAsNumber;
+    if (Number.isSafeInteger(size) && size > 0) {
+      if (fields[axis].valueAsNumber === Math.round(dimensions[dimension] * align[axis])) {
+        fields[axis].value = Math.round(size * align[axis]);
+      }
+      dimensions[dimension] = size;
+    }
+    queueRender();
+  });
+}
+for (const key of ["x", "y", "message", "size", "lineHeight", "mode", "scale"]) {
+  fields[key].addEventListener("input", queueRender);
+}
+byId("zoom").addEventListener("change", updateView);
+byId("guides").addEventListener("change", updateView);
+new ResizeObserver(updateView).observe(viewport);
+
+canvas.addEventListener("pointerdown", event => {
+  if (!event.isPrimary || event.button !== 0 || !lastRender) return;
+  const rect = canvas.getBoundingClientRect();
+  drag = {
+    id: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+    x: lastRender.x, y: lastRender.y, ratioX: canvas.width / rect.width, ratioY: canvas.height / rect.height
+  };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", event => {
+  if (event.pointerId !== drag?.id) return;
+  fields.x.value = drag.x + Math.round((event.clientX - drag.clientX) * drag.ratioX);
+  fields.y.value = drag.y + Math.round((event.clientY - drag.clientY) * drag.ratioY);
+  queueRender();
+});
+canvas.addEventListener("lostpointercapture", () => {
+  drag = null;
+  canvas.classList.remove("dragging");
+});
+canvas.addEventListener("keydown", event => {
+  const direction = { ArrowLeft: ["x", -1], ArrowRight: ["x", 1], ArrowUp: ["y", -1], ArrowDown: ["y", 1] }[event.key];
+  if (!direction || !lastRender) return;
+  event.preventDefault();
+  const [axis, sign] = direction;
+  const current = fields[axis].valueAsNumber;
+  if (Number.isSafeInteger(current)) {
+    fields[axis].value = current + sign * (event.shiftKey ? 10 : 1);
+    queueRender();
+  }
+});
+
+download.addEventListener("click", () => {
+  if (download.disabled || !lastRender) return;
+  const { lines, width, height } = lastRender;
+  const title = (lines.find(line => line.trim()) || "text")
+    .trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").replace(/\s+/g, "-");
+  const fileName = Array.from(title).slice(0, 60).join("") + "-" + width + "x" + height + ".png";
+  encoding = true;
+  updateDownload();
+  setNotice("正在编码 PNG…");
+  function finish(blob) {
+    encoding = false;
+    updateDownload();
+    if (!blob) {
+      setNotice("浏览器无法导出此尺寸的 PNG，请缩小画布后重试。", true);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    if (!renderError) setNotice("已生成 · " + width + " × " + height + " PNG");
+  }
+  try {
+    canvas.toBlob(finish, "image/png");
+  } catch {
+    finish(null);
+  }
+});
+
+selectFont();
+</script>
+</body>
+</html>
