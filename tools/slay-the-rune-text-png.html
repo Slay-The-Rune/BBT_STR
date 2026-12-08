@@ -294,6 +294,70 @@ function selectFont() {
   queueRender();
 }
 
+function sfntChecksum(view) {
+  let sum = 0;
+  let offset = 0;
+  for (; offset + 4 <= view.byteLength; offset += 4) {
+    sum = (sum + view.getUint32(offset)) >>> 0;
+  }
+  for (let shift = 24; offset < view.byteLength; offset++, shift -= 8) {
+    sum = (sum + view.getUint8(offset) * 2 ** shift) >>> 0;
+  }
+  return sum;
+}
+
+function repairLegacyTrueType(buffer) {
+  const font = new DataView(buffer);
+  if (font.byteLength < 12 || font.getUint32(0) !== 0x00010000) return false;
+  const tableCount = font.getUint16(4);
+  const directoryEnd = 12 + 16 * tableCount;
+  if (directoryEnd > font.byteLength) return false;
+  const tables = new Map();
+  for (let entry = 12; entry < directoryEnd; entry += 16) {
+    const tag = String.fromCharCode(...new Uint8Array(buffer, entry, 4));
+    const offset = font.getUint32(entry + 8);
+    const length = font.getUint32(entry + 12);
+    if (offset < directoryEnd || offset + length > font.byteLength || tables.has(tag)) return false;
+    tables.set(tag, { entry, offset, length });
+  }
+  const cmapTable = tables.get("cmap");
+  const head = tables.get("head");
+  const maxp = tables.get("maxp");
+  if (!cmapTable || cmapTable.length < 4 || !head || head.length < 54 || !maxp || maxp.length < 6) return false;
+  const glyphCount = font.getUint16(maxp.offset + 4);
+  if (!glyphCount) return false;
+  const cmap = new DataView(buffer, cmapTable.offset, cmapTable.length);
+  const recordsEnd = 4 + 8 * cmap.getUint16(2);
+  if (cmap.getUint16(0) !== 0 || recordsEnd > cmap.byteLength) return false;
+
+  // Some old fonts map the required U+FFFF terminal segment to a nonexistent
+  // glyph. Point it to glyph 0 (missing glyph) and keep normal character mappings.
+  const repairs = new Set();
+  for (let record = 4; record < recordsEnd; record += 8) {
+    const base = cmap.getUint32(record + 4);
+    if (base < recordsEnd || base + 2 > cmap.byteLength) return false;
+    if (cmap.getUint16(base) !== 4) continue;
+    if (base + 16 > cmap.byteLength) return false;
+    const length = cmap.getUint16(base + 2);
+    const segmentsX2 = cmap.getUint16(base + 6);
+    if (!segmentsX2 || segmentsX2 % 2 || 16 + 4 * segmentsX2 > length || base + length > cmap.byteLength) return false;
+    const lastEnd = base + 14 + segmentsX2 - 2;
+    const lastStart = lastEnd + 2 + segmentsX2;
+    if (cmap.getUint16(lastEnd) !== 0xffff || cmap.getUint16(lastStart) !== 0xffff) continue;
+    const delta = lastStart + segmentsX2;
+    const glyph = (0xffff + cmap.getUint16(delta)) & 0xffff;
+    if (cmap.getUint16(delta + segmentsX2) === 0 && glyph >= glyphCount) repairs.add(delta);
+  }
+  if (!repairs.size) return false;
+
+  for (const delta of repairs) cmap.setUint16(delta, 1);
+  font.setUint32(cmapTable.entry + 4, sfntChecksum(cmap));
+  const adjustment = head.offset + 8;
+  font.setUint32(adjustment, 0);
+  font.setUint32(adjustment, (0xb1b0afba - sfntChecksum(font)) >>> 0);
+  return true;
+}
+
 const fontFile = byId("font-file");
 byId("import-font").addEventListener("click", () => fontFile.click());
 fontFile.addEventListener("change", async () => {
@@ -309,13 +373,15 @@ fontFile.addEventListener("change", async () => {
   queueRender();
   try {
     if (!/\.(ttf|otf|woff2?)$/i.test(file.name)) throw new Error("unsupported font extension");
-    const face = new FontFace("LocalFace" + ++fontSerial, await file.arrayBuffer());
+    const buffer = await file.arrayBuffer();
+    const repaired = repairLegacyTrueType(buffer);
+    const face = new FontFace("LocalFace" + ++fontSerial, buffer);
     await face.load();
     if (imports.get(slot) !== attempt) return;
     const previous = fonts.get(slot);
     if (previous) document.fonts.delete(previous.face);
     document.fonts.add(face);
-    fonts.set(slot, { face, label: file.name });
+    fonts.set(slot, { face, label: file.name + (repaired ? " · 已修正旧版字形表" : "") });
   } catch {
     if (imports.get(slot) === attempt) importErrors.set(slot, "字体读取失败，请选择有效的 TTF、OTF、WOFF 或 WOFF2 文件。");
   } finally {
