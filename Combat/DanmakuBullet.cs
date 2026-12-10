@@ -12,13 +12,19 @@ internal sealed class DanmakuBullet
 
     internal required Vector2 Position { get; set; }
 
-    internal required Vector2 Velocity { get; init; }
+    internal required Vector2 Velocity { get; set; }
+
+    internal Vector2 Acceleration { get; init; }
 
     internal required Vector2 VisualSize { get; set; }
 
     internal required Vector2 HitboxSize { get; set; }
 
     internal required string TexturePath { get; set; }
+
+    internal Texture2D? TextureOverride { get; init; }
+
+    internal bool EllipticalHitbox { get; init; }
 
     internal bool FlipHorizontal { get; init; }
 
@@ -188,7 +194,7 @@ internal sealed class DanmakuBullet
     internal void CollectDebugHitboxes(Action<Rect2> add)
     {
         // 安全圈已经绘出精确边界；外接矩形会把圈内也标成危险区。
-        if (VantomLanceZone != null)
+        if (VantomLanceZone != null || EllipticalHitbox)
             return;
 
         if (TypeId == DanmakuVineShamblerGraspingVinesBullet.TypeId)

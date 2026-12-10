@@ -1,5 +1,6 @@
 using BBT_STR.Monsters;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
 
 namespace BBT_STR.Combat;
@@ -37,6 +38,7 @@ internal static class DanmakuMonsterKinds
             Mawler => true,
             VineShambler => true,
             SlitheringStrangler => true,
+            Tunneler { CombatState.Encounter: TunnelerWeak } => true,
             Vantom => true,
             Byrdonis => true,
             Inklet => true,

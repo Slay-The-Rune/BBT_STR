@@ -23,6 +23,9 @@ internal static class DanmakuBulletCollision
         if (bullet.VantomLanceZone is { } zone)
             return zone.TouchesDanger(soulHitbox);
 
+        if (bullet.EllipticalHitbox)
+            return IntersectsEllipse(bullet.GetHitbox(), soulHitbox);
+
         if (bullet.RubyRaiderRuntime is { FistSpent: true })
             return false;
 
@@ -33,6 +36,13 @@ internal static class DanmakuBulletCollision
             return DanmakuRotatedHitbox.IntersectsAabb(ink.Center, bullet.HitboxSize, bullet.RotationRadians, soulHitbox);
 
         return Intersects(bullet.GetHitbox(), soulHitbox);
+    }
+
+    internal static bool IntersectsEllipse(Rect2 ellipse, Rect2 rect)
+    {
+        var center = ellipse.GetCenter();
+        var closest = center.Clamp(rect.Position, rect.End);
+        return ((closest - center) / (ellipse.Size * 0.5f)).LengthSquared() <= 1f;
     }
 
 

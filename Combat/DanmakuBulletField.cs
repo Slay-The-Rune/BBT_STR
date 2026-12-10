@@ -668,7 +668,9 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
-            data.Position += data.Velocity * deltaF;
+            var velocityChange = data.Acceleration * deltaF;
+            data.Position += (data.Velocity + velocityChange * 0.5f) * deltaF;
+            data.Velocity += velocityChange;
             DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
             if (IsOffScreen(data))

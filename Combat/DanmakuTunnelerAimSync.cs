@@ -1,0 +1,105 @@
+using BBT_STR.Combat.Patterns;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace BBT_STR.Combat;
+
+internal record struct DanmakuTunnelerAimMessage(DanmakuNetworkPhaseId Phase, int Pattern, uint Wave, Vector2 Target)
+    : INetMessage, IPacketSerializable
+{
+    public readonly bool ShouldBroadcast => false;
+    public readonly bool ShouldBuffer => false;
+    public readonly NetTransferMode Mode => NetTransferMode.Reliable;
+    public readonly LogLevel LogLevel => LogLevel.Debug;
+
+    public readonly void Serialize(PacketWriter writer)
+    {
+        writer.Write(Phase);
+        writer.WriteInt(Pattern);
+        writer.WriteUInt(Wave, 2);
+        writer.WriteFloat(Target.X);
+        writer.WriteFloat(Target.Y);
+    }
+
+    public void Deserialize(PacketReader reader) => this = new(reader.Read<DanmakuNetworkPhaseId>(),
+        reader.ReadInt(), reader.ReadUInt(2), new Vector2(reader.ReadFloat(), reader.ReadFloat()));
+}
+
+/// <summary>Clients may interpolate the chase locally. The host fixes the displayed warning and hitbox together.</summary>
+internal static class DanmakuTunnelerAimSync
+{
+    private static readonly Dictionary<(DanmakuNetworkPhaseId Phase, int Pattern, uint Wave), Vector2> Targets = [];
+    private static INetGameService? _service;
+
+    internal static void EnsureNetHandlerRegistered()
+    {
+        var service = RunManager.Instance?.NetService;
+        if (ReferenceEquals(_service, service))
+            return;
+
+        ClearNetHandlerBinding();
+        if (service?.Type.IsMultiplayer() != true)
+            return;
+
+        _service = service;
+        service.RegisterMessageHandler<DanmakuTunnelerAimMessage>(Receive);
+    }
+
+    internal static void ClearNetHandlerBinding()
+    {
+        _service?.UnregisterMessageHandler<DanmakuTunnelerAimMessage>(Receive);
+        _service = null;
+        Targets.Clear();
+    }
+
+    internal static async Task<Vector2> LockAsync(MonsterModel enemy, Rect2 bounds, Vector2 target, int pattern, int wave)
+    {
+        EnsureNetHandlerRegistered();
+        if (_service is not { } service || DanmakuNetworkPhase.Current is not { } phase)
+            return target;
+
+        var key = (Phase: phase.Id, Pattern: pattern, Wave: (uint)wave);
+        if (service.Type == NetGameType.Host)
+        {
+            var normalized = ((target - bounds.Position) / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+            service.SendMessage(new DanmakuTunnelerAimMessage(key.Phase, key.Pattern, key.Wave, normalized));
+            return bounds.Position + normalized * bounds.Size;
+        }
+
+        var elapsed = 0f;
+        while (ReferenceEquals(_service, service) && ReferenceEquals(DanmakuNetworkPhase.Current, phase) && service.IsConnected)
+        {
+            DanmakuTunnelerPattern.ThrowIfAttackerDied(enemy);
+            if (Targets.Remove(key, out var normalized))
+                return bounds.Position + normalized * bounds.Size;
+
+            elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
+            if (elapsed >= 8f)
+                throw new TimeoutException($"No Tunneler aim received for pattern {pattern}, strike {wave + 1}.");
+        }
+
+        throw new OperationCanceledException("Tunneler's network phase ended before aim was locked.");
+    }
+
+    private static void Receive(DanmakuTunnelerAimMessage message, ulong sender)
+    {
+        if (_service is not INetClientGameService { NetClient: { } client } || sender != client.HostNetId
+            || CombatManager.Instance?.DebugOnlyGetState() is not { } combat
+            || message.Pattern is not (DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId)
+            || message.Wave >= 3 || !message.Target.IsFinite()
+            || message.Target.X is < 0f or > 1f || message.Target.Y is < 0f or > 1f
+            || (DanmakuNetworkPhase.Current?.Id != message.Phase && !DanmakuNetworkPhase.CanReceiveNext(combat, message.Phase)))
+            return;
+
+        var current = DanmakuNetworkPhase.Current?.Id;
+        foreach (var key in Targets.Keys.Where(key => key.Phase != current && key.Phase != message.Phase).ToArray())
+            Targets.Remove(key);
+        Targets.TryAdd((message.Phase, message.Pattern, message.Wave), message.Target);
+    }
+}
