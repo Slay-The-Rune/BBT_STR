@@ -147,6 +147,7 @@ internal sealed class DanmakuSoul
     private DanmakuSoulHalf? _horizontalHalf;
 
     private TextureRect? _sprite;
+    private Node2D? _groundPose;
 
     /// <summary>过场把心尖转到指定方向时锁定几何中心，避免脚底对齐在旋转时跳动。</summary>
     private bool _lockSpriteCenter;
@@ -242,6 +243,35 @@ internal sealed class DanmakuSoul
     internal DanmakuGrazeAppearVisual GrazeAppear => _grazeAppear;
 
     internal void ConfigurePlayableBounds(Rect2 bounds) => _playableBounds = bounds;
+
+    /// <summary>Applies a render-only ground projection, keeping input, hitboxes and packets in arena space.</summary>
+    internal void SetGroundProjection(Vector2 projectedCenter, float scale, int depth)
+    {
+        if (_groundPose == null)
+        {
+            _groundPose = new Node2D { Name = "GroundPose", ZAsRelative = false };
+            Node.AddChild(_groundPose);
+            var heart = _sprite ?? Node.GetNodeOrNull<Control>("FallbackHeart");
+            heart?.Reparent(_groundPose, keepGlobalTransform: false);
+            _grazeAppear.Node.Reparent(_groundPose, keepGlobalTransform: false);
+        }
+
+        var localCenter = GetHitbox().GetCenter() - Node.Position;
+        _groundPose.Scale = Vector2.One * scale;
+        _groundPose.Position = projectedCenter - Node.Position - localCenter * scale;
+        _groundPose.ZIndex = depth;
+    }
+
+    internal void ClearGroundProjection()
+    {
+        if (_groundPose == null)
+            return;
+
+        foreach (var child in _groundPose.GetChildren())
+            child.Reparent(Node, keepGlobalTransform: false);
+        _groundPose.QueueFree();
+        _groundPose = null;
+    }
 
     /// <summary>可玩区，坐标系与魂节点的父节点一致。橙魂用它锁横向并夹纵向。</summary>
     internal Rect2 PlayableBounds => _playableBounds;
@@ -1419,7 +1449,7 @@ internal sealed class DanmakuSoul
     private Vector2 GetGlobalHitboxCenterInternal()
     {
         var local = GetHitbox();
-        return Node.GetGlobalTransformWithCanvas() * (local.GetCenter() - Node.Position);
+        return (_groundPose ?? (CanvasItem)Node).GetGlobalTransformWithCanvas() * (local.GetCenter() - Node.Position);
     }
 
     private void SetGlobalHitboxCenterInternal(Vector2 center)

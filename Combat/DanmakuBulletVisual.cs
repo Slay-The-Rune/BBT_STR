@@ -430,16 +430,19 @@ internal static class DanmakuBulletVisual
 
         SyncFromData(node, data);
 
-        if (ResourceLoader.Exists(data.TexturePath))
+        var texture = data.TextureOverride;
+        if (texture == null && !string.IsNullOrEmpty(data.TexturePath) && ResourceLoader.Exists(data.TexturePath))
+            texture = GD.Load<Texture2D>(data.TexturePath);
+        if (texture != null)
         {
-            var texture = GD.Load<Texture2D>(data.TexturePath);
             var sprite = new TextureRect
             {
                 Name = "Sprite",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Texture = texture,
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Keep,
+                StretchMode = data.TextureOverride == null ? TextureRect.StretchModeEnum.Keep : TextureRect.StretchModeEnum.Scale,
+                Position = data.TextureOverride == null ? Vector2.Zero : (data.HitboxSize - data.VisualSize) * 0.5f,
                 Size = data.VisualSize,
             };
             node.AddChildSafely(sprite);

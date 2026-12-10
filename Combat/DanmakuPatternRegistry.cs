@@ -138,5 +138,7 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuRubyRaiderTrackPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderTrackPattern.RunDifficulty1Async));
         Register(DanmakuRubyRaiderHoundPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuRubyRaiderHoundPattern.RunDifficulty0Async));
         Register(DanmakuRubyRaiderHoundPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuRubyRaiderHoundPattern.RunDifficulty1Async));
+        Register(DanmakuTunnelerBitePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuTunnelerBitePattern.RunAsync));
+        Register(DanmakuTunnelerFromBelowPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuTunnelerFromBelowPattern.RunAsync));
     }
 }
