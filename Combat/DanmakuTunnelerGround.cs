@@ -1,5 +1,4 @@
 using Godot;
-using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
@@ -26,7 +25,6 @@ internal sealed class DanmakuTunnelerGround : IDisposable
 
     private float _perspective;
     private Rect2? _danger;
-    private float _warningStrength;
     private bool _striking;
     private static Texture2D? _warnRed;
     private static Texture2D? _warnYellow;
@@ -102,32 +100,18 @@ internal sealed class DanmakuTunnelerGround : IDisposable
 
     internal bool HasTrail => _trail.Count > 0;
 
-    internal void LeaveTrail(MonsterModel enemy, Vector2 logical, int damage)
+    internal void LeaveTrail(Vector2 logical)
     {
-        var bullet = new DanmakuBullet
-        {
-            TypeId = "tunneler_trail",
-            Position = logical - TrailSize * 0.5f,
-            Velocity = Vector2.Zero,
-            VisualSize = TrailSize,
-            HitboxSize = TrailSize,
-            TexturePath = string.Empty,
-            Indestructible = true,
-            Damage = damage,
-            GrazePoints = 0f,
-        };
         _trail.Add(new TrailMark
         {
             Logical = logical,
             BornMsec = Time.GetTicksMsec(),
-            Hit = _arena.BulletField.Spawn(bullet, enemy, "tunneler.below.trail"),
         });
     }
 
-    internal void SetDanger(Rect2? danger, float strength = 0f, bool striking = false)
+    internal void SetDanger(Rect2? danger, bool striking = false)
     {
         _danger = danger;
-        _warningStrength = strength;
         _striking = striking;
     }
 
@@ -140,7 +124,6 @@ internal sealed class DanmakuTunnelerGround : IDisposable
             if (_trail[i].Age < TrailSeconds)
                 continue;
 
-            RemoveTrailHit(_trail[i]);
             _trail.RemoveAt(i);
         }
 
@@ -236,26 +219,15 @@ internal sealed class DanmakuTunnelerGround : IDisposable
 
     private static Color WithAlpha(Color color, float alpha) => new(color.R, color.G, color.B, alpha);
 
-    private void RemoveTrailHit(TrailMark mark)
-    {
-        if (mark.Hit == null)
-            return;
-
-        _arena.BulletField.RemoveBulletsWhere(bullet => ReferenceEquals(bullet, mark.Hit));
-    }
-
     private sealed class TrailMark
     {
         internal required Vector2 Logical { get; init; }
         internal required ulong BornMsec { get; init; }
         internal float Age { get; set; }
-        internal DanmakuBullet? Hit { get; init; }
     }
 
     public void Dispose()
     {
-        foreach (var mark in _trail)
-            RemoveTrailHit(mark);
         _trail.Clear();
 
         foreach (var soul in _arena.Souls)
