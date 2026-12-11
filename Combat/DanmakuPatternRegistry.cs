@@ -101,6 +101,11 @@ internal static class DanmakuPatternRegistry
         Register(51, 0, new DanmakuPatternRunner(DanmakuBygoneEffigySleepPattern.RunAsync));
         Register(52, 0, new DanmakuPatternRunner(DanmakuBygoneEffigySlashPattern.RunDifficulty0Async));
         Register(52, 1, new DanmakuPatternRunner(DanmakuBygoneEffigySlashPattern.RunDifficulty1Async));
+        foreach (var pattern in new[] { DanmakuExoskeletonScore.SkitterId, DanmakuExoskeletonScore.MandiblesId })
+        {
+            Register(pattern, 0, (enemy, damage) => DanmakuExoskeletonPattern.PreviewAsync(enemy, damage, pattern, 0));
+            Register(pattern, 1, (enemy, damage) => DanmakuExoskeletonPattern.PreviewAsync(enemy, damage, pattern, 1));
+        }
         Register(52, 2, new DanmakuPatternRunner(DanmakuBygoneEffigySlashPattern.RunDifficulty2Async));
         Register(58, 0, new DanmakuPatternRunner(DanmakuVantomInkBlotPattern.RunDifficulty0Async));
         Register(58, 1, new DanmakuPatternRunner(DanmakuVantomInkBlotPattern.RunDifficulty1Async));

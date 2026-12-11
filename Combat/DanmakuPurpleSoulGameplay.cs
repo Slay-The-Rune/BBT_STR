@@ -100,6 +100,9 @@ internal static class DanmakuPurpleSoulGameplay
         return true;
     }
 
+    internal static Vector2 PointInBounds(Rect2 bounds, DanmakuPurpleSoulMode mode, int column, int row) =>
+        DanmakuPurpleSoulMotion.Point(mode, TravelFor(mode, bounds), column, row);
+
     internal static void Tick(DanmakuSoul soul, double delta)
     {
         if (!IsActive || soul.ScriptedMotion || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer())
