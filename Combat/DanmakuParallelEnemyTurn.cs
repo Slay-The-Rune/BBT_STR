@@ -25,6 +25,7 @@ internal static class DanmakuParallelEnemyTurn
         if (!DanmakuCombatGate.IsDanmakuCombat(combat))
             return snapshot;
 
+        DanmakuExoskeletonTurn.Snapshot(combat);
         var headbutt = snapshot.Any(enemy => enemy.IsAlive && DanmakuMonsterKinds.IsBowlbugHeadbutt(enemy.Monster));
         var parallel = snapshot.Where(enemy => enemy.IsAlive && (DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster)
             || (headbutt && DanmakuMonsterKinds.IsSlumberingBeetle(enemy.Monster)))).ToArray();

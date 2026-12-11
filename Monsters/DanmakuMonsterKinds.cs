@@ -43,6 +43,7 @@ internal static class DanmakuMonsterKinds
             Mawler => true,
             VineShambler => true,
             SlitheringStrangler => true,
+            Exoskeleton => DanmakuExoskeletonTurn.IsEncounter(monster.CombatState),
             Tunneler { CombatState.Encounter: TunnelerWeak } => true,
             ThievingHopper => true,
             BowlbugRock => true,

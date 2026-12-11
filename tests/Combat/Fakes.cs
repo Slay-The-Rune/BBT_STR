@@ -313,7 +313,12 @@ namespace BBT_STR.Combat {
     internal static class DanmakuYellowSoulGameplay { internal static void Reset() { } }
     internal static class DanmakuCyanSoulGameplay { internal static void Reset() { } }
     internal static class DanmakuGreenSoulGameplay { internal static void Reset() { } }
-    internal static class DanmakuPurpleSoulGameplay { internal static void Reset() { } }
+    internal static class DanmakuPurpleSoulGameplay
+    {
+        internal static void SetMode(DanmakuPurpleSoulMode mode) { }
+        internal static void Reset() { }
+    }
+    internal static class DanmakuExoskeletonTurn { internal static void Snapshot(ICombatState combat) { } }
     internal static class DanmakuInkletSlip { internal static void Clear() { } }
     internal static class DanmakuInvulnerability { internal static void ResetHitDuration() { } }
 }
