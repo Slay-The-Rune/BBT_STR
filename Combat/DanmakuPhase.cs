@@ -452,6 +452,7 @@ internal static class DanmakuPhase
         DanmakuCyanSoulGameplay.Reset();
         DanmakuOrangeSoulGameplay.Reset();
         DanmakuGreenSoulGameplay.Reset();
+        DanmakuPurpleSoulGameplay.Reset();
         DanmakuInkletSlip.Clear();
         if (stampOrange && arena != null)
             foreach (var soul in arena.Souls)

@@ -12,6 +12,7 @@
         <Compile Include="../../Combat/DanmakuArenaOpenLayout.cs" />
         <Compile Include="../../Combat/DanmakuArenaOpenSetup.cs" />
         <Compile Include="../../Combat/DanmakuSoulColor.cs" />
+        <Compile Include="../../Combat/DanmakuPurpleSoulMotion.cs" />
         <Compile Include="../../Combat/DanmakuMawlerCorridor.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuMawlerStrikePattern.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowPattern.cs" />

@@ -484,6 +484,19 @@ internal sealed class DanmakuSoul
         ClampToPlayable();
     }
 
+    /// <summary>夹紧用的心形中心（节点坐标 + 可见心包围中心）。</summary>
+    internal Vector2 GetPlayableClampCenter() =>
+        Node.Position + GetPlayableClampBoundsInNode().GetCenter();
+
+    /// <summary>把可见心中心放到框内坐标。紫魂用它粘在轨道上。</summary>
+    internal void PlacePlayableClampCenter(Vector2 center)
+    {
+        if (!GodotObject.IsInstanceValid(Node) || ScriptedMotion)
+            return;
+
+        Node.Position = center - GetPlayableClampBoundsInNode().GetCenter();
+    }
+
     internal void ApplyArenaShrinkFraction(float fraction)
     {
         if (fraction <= 0f || _arenaShrinkFraction >= MaxArenaShrinkFraction)
@@ -1644,11 +1657,16 @@ internal sealed class DanmakuSoul
                 DanmakuCyanSoulGameplay.Tick(this, delta);
             else if (DanmakuOrangeSoulGameplay.IsActive)
                 DanmakuOrangeSoulGameplay.Tick(this, delta);
+            else if (DanmakuPurpleSoulGameplay.IsActive)
+                DanmakuPurpleSoulGameplay.Tick(this, delta);
             else
                 TickMovement(delta);
         }
 
-        if (!ScriptedMotion && HasPolygonPlayable && !DanmakuBlueSoulGameplay.IsActive && !DanmakuOrangeSoulGameplay.IsActive)
+        if (!ScriptedMotion && HasPolygonPlayable
+            && !DanmakuBlueSoulGameplay.IsActive
+            && !DanmakuOrangeSoulGameplay.IsActive
+            && !DanmakuPurpleSoulGameplay.IsActive)
             ClampPolygonPlayable();
 
         TickDuckVisual(delta);
@@ -1660,6 +1678,7 @@ internal sealed class DanmakuSoul
             right.GrazeAppear.TickFade(delta);
         }
         DanmakuYellowSoulGameplay.Tick(this, delta);
+        DanmakuPurpleSoulGameplay.Maintain();
         TryDebugSimulateBulletHit();
     }
 

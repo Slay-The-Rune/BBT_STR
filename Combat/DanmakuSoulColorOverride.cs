@@ -98,6 +98,13 @@ internal static class DanmakuSoulColorOverride
             return;
         }
 
+        if (DanmakuDebugOverride.TryPeekConsumed(out patternId, out _)
+            && patternId is DanmakuPurpleSoulGameplay.RailsPatternId or DanmakuPurpleSoulGameplay.GridPatternId)
+        {
+            _active = DanmakuSoulColor.Purple;
+            return;
+        }
+
         _active = requestedColor ?? _pending;
         _pending = null;
     }

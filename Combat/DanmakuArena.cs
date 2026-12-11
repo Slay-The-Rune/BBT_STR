@@ -986,6 +986,7 @@ internal sealed partial class DanmakuArena
             DanmakuSoulPositionSync.Begin(this);
             DanmakuSoulVisibility.Begin(this);
             DanmakuGreenSoulGameplay.OnPhaseEntered();
+            DanmakuPurpleSoulGameplay.OnPhaseEntered();
         }
         else
         {
