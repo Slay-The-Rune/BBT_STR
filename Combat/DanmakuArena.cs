@@ -719,6 +719,22 @@ internal sealed partial class DanmakuArena
     internal void SetOuterSize(Vector2 size, bool allowThinHeight = false, bool allowTight = false) =>
         SetOuterSize(size.X, size.Y, allowThinHeight, allowTight);
 
+    internal void SetOuterSizeAroundCenter(Vector2 size, Vector2 center)
+    {
+        var previousOrigin = Node.Position + _interior.Position;
+        SetOuterSize(size);
+        PinTopLeft(center - OuterSize * 0.5f);
+        var shift = previousOrigin - (Node.Position + _interior.Position);
+        foreach (var soul in _souls.Values)
+        {
+            if (!GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            soul.ShiftPlayableBy(shift);
+            soul.ClampIntoPlayable();
+        }
+    }
+
     private void ApplyOuterSizeToNodes()
     {
         var sizeVec = new Vector2(_outerWidth, _outerHeight);

@@ -29,6 +29,8 @@ internal sealed class DanmakuBullet
 
     internal bool EllipticalHitbox { get; init; }
 
+    internal DanmakuSpinyToadSpike? SpinyToadSpike { get; init; }
+
     internal bool FlipHorizontal { get; init; }
 
     /// <summary>擦弹 TP 常量（内部 0～250 刻度；首次进入 + 持续每帧 1/30，不耗尽）。</summary>
@@ -164,6 +166,7 @@ internal sealed class DanmakuBullet
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
+            DanmakuSpinyToadSpike.TypeId => SpinyToadSpike!.GetHitbox(this),
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.GetHitbox(this),
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.GetHitbox(this),
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.GetHitbox(this),

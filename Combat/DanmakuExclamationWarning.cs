@@ -49,6 +49,13 @@ internal static class DanmakuExclamationWarning
         return interior == null ? Task.CompletedTask : PlayAsync(interior, spec);
     }
 
+    internal static ActiveWarning? TryShow(Control parent, Spec spec) =>
+        GodotObject.IsInstanceValid(parent)
+        && spec.DurationSeconds > 0f
+        && TryLoadTextures(out var frame0, out var frame1, out var size)
+            ? CreateActiveWarning(parent, spec, frame0, frame1, size)
+            : null;
+
     internal static async Task PlayAllAsync(Control parent, IReadOnlyList<Spec> specs)
     {
         if (specs.Count == 0 || !GodotObject.IsInstanceValid(parent))
@@ -190,7 +197,7 @@ internal static class DanmakuExclamationWarning
             Size = size,
         };
 
-    private sealed class ActiveWarning
+    internal sealed class ActiveWarning : IDisposable
     {
         private readonly Control _host;
         private readonly TextureRect _icon;
@@ -246,7 +253,7 @@ internal static class DanmakuExclamationWarning
             return true;
         }
 
-        internal void Dispose()
+        public void Dispose()
         {
             if (GodotObject.IsInstanceValid(_host))
                 _host.QueueFree();

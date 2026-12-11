@@ -26,6 +26,9 @@ internal static class DanmakuBulletCollision
         if (bullet.EllipticalHitbox)
             return IntersectsEllipse(bullet.GetHitbox(), soulHitbox);
 
+        if (bullet.SpinyToadSpike is { } spike)
+            return spike.Touches(bullet, soulHitbox);
+
         if (bullet.RubyRaiderRuntime is { FistSpent: true })
             return false;
 
