@@ -14,6 +14,7 @@ internal static class DanmakuBulletParticipation
             DanmakuMaggotSurgeBullet.VolumeTypeId => DanmakuMaggotSurgeBullet.CanDamage(bullet),
             DanmakuMaggotXBullet.TypeId => false,
             DanmakuFlyconidSporeBullet.TypeId => true,
+            DanmakuBulletResolveNetAction.WeakSpitTypeId => true,
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.IsHitActive(bullet),
             DanmakuSlimeGoopBullet.TypeId => DanmakuSlimeGoopBullet.CanTouch(bullet),
             DanmakuSlimeTwigBullet.TypeId => DanmakuSlimeTwigBullet.IsActive(bullet),

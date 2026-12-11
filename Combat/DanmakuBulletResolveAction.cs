@@ -1,4 +1,5 @@
 ﻿using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -6,6 +7,7 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -38,12 +40,17 @@ internal static class DanmakuBulletResolveAction
         if (target.IsDead || bullet.HitPlayerNetIds.Contains(playerNetId))
             return;
 
+        if (bullet.SharedHitPlayers is { } shared
+            && (shared.Contains(playerNetId) || (bullet.Damage > 0 && DanmakuInvulnerability.IsInvulnerable(target))))
+            return;
+
         if (UsesActionQueue)
         {
             RequestEnqueue(bullet, playerNetId, target, attacker);
             return;
         }
 
+        bullet.SharedHitPlayers?.Add(playerNetId);
         BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
         ApplyImmediate(bullet, playerNetId, target, attacker);
     }
@@ -68,7 +75,10 @@ internal static class DanmakuBulletResolveAction
             DanmakuBulletResolveNetAction.EffectFor(bullet), applyDamage,
             !bullet.Indestructible && !DanmakuRubyRaiderBullets.PersistsOnSoulHit(bullet));
         if (TryEnqueue(run, combat, player, attacker, hit))
+        {
+            bullet.SharedHitPlayers?.Add(playerNetId);
             BBT_STR.Achievements.StrAchievementTracker.NotifyBulletCollision(playerNetId);
+        }
     }
 
     /// <summary>结算几何碰撞伤害，可在有效命中后向弃牌堆加入一张伤口而不弹出预览。</summary>
@@ -169,6 +179,11 @@ internal static class DanmakuBulletResolveAction
         }
 
         var attacker = network.FindSource(combat, hit.Attacker);
+        if (hit.Effect == DanmakuHitEffect.Weak)
+        {
+            await ApplyWeakAsync(target, attacker?.Creature);
+            return;
+        }
         if (hit.Effect is DanmakuHitEffect.Frail or DanmakuHitEffect.Vulnerable)
         {
             var kind = hit.Effect == DanmakuHitEffect.Frail
@@ -199,6 +214,9 @@ internal static class DanmakuBulletResolveAction
         DanmakuHitEffect.WoundWithoutPreview => DanmakuKnightToothBullet.ApplyWoundAsync(target, preview: false),
         _ => Task.CompletedTask,
     };
+
+    private static Task ApplyWeakAsync(Creature target, Creature? source) =>
+        PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null);
 
     private static void ApplyImmediate(
         DanmakuBullet bullet,
@@ -233,6 +251,12 @@ internal static class DanmakuBulletResolveAction
             DanmakuFlyconidSporeBullet.OnHitPlayer(bullet, target);
             if (bullet.Damage <= 0)
                 return;
+        }
+
+        if (bullet.TypeId == DanmakuBulletResolveNetAction.WeakSpitTypeId)
+        {
+            TaskHelper.RunSafely(ApplyWeakAsync(target, attacker.Creature));
+            return;
         }
 
         DanmakuSlitheringStrangler.TryApplyContact(bullet, target, alreadyConsumed: false);

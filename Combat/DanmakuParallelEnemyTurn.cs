@@ -25,7 +25,9 @@ internal static class DanmakuParallelEnemyTurn
         if (!DanmakuCombatGate.IsDanmakuCombat(combat))
             return snapshot;
 
-        var parallel = snapshot.Where(enemy => enemy.IsAlive && DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster)).ToArray();
+        var headbutt = snapshot.Any(enemy => enemy.IsAlive && DanmakuMonsterKinds.IsBowlbugHeadbutt(enemy.Monster));
+        var parallel = snapshot.Where(enemy => enemy.IsAlive && (DanmakuMonsterKinds.IsDanmakuMonster(enemy.Monster)
+            || (headbutt && DanmakuMonsterKinds.IsSlumberingBeetle(enemy.Monster)))).ToArray();
         Plans.Add(turnState, new(combat, api.GetCancellation(turnState), parallel));
         if (parallel.Length < 2)
             return snapshot;

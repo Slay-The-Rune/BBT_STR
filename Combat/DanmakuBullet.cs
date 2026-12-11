@@ -53,6 +53,9 @@ internal sealed class DanmakuBullet
     /// <summary>已触发碰撞的玩家（一弹一判；不可消弹时保留）。</summary>
     internal HashSet<ulong> HitPlayerNetIds { get; } = [];
 
+    /// <summary>Optional hit budget shared by several projectiles in one cast.</summary>
+    internal HashSet<ulong>? SharedHitPlayers { get; init; }
+
     /// <summary>该弹是否曾进入 grazemask（首次进入后才开始计擦弹）。</summary>
     internal bool HasEnteredGrazeMask { get; set; }
 
