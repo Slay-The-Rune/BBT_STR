@@ -40,6 +40,7 @@ internal static class DanmakuMonsterKinds
             SlitheringStrangler => true,
             Tunneler { CombatState.Encounter: TunnelerWeak } => true,
             ThievingHopper => true,
+            SpinyToad => true,
             Vantom => true,
             Byrdonis => true,
             Inklet => true,

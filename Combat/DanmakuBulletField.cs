@@ -92,6 +92,22 @@ internal sealed class DanmakuBulletField
             if (data.Consumed)
                 continue;
 
+            if (data.SpinyToadSpike is { } spike)
+            {
+                if (data.Damage > 0)
+                {
+                    if (addOriented != null)
+                    {
+                        var (spikeCenter, spikeSize, spikeAngle) = spike.GetSweptHitbox(data);
+                        addOriented(spikeCenter, spikeSize, spikeAngle);
+                    }
+                    else
+                        add(data.GetHitbox());
+                }
+
+                continue;
+            }
+
             if (addOriented != null
                 && DanmakuRubyRaiderBullets.TryGetOrientedHitbox(data, out var center, out var size, out var rotation))
             {
@@ -321,6 +337,16 @@ internal sealed class DanmakuBulletField
                 // 雾菇从框外开始冲撞，位置由 runner 搬移；不得被普通弹的越界规则提前清掉。
                 // 命中、格挡、动作结束和眼睛死亡均由 Contact 控制回收。
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
+            if (data.SpinyToadSpike is { } spike)
+            {
+                if (spike.Tick(data, deltaF, fieldBounds))
+                    RemoveAt(i, bulletNode);
+                else
+                    spike.SyncVisual(bulletNode, data);
+
                 continue;
             }
 

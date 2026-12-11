@@ -36,6 +36,7 @@ internal static class DanmakuBulletVisual
             DanmakuVantomLanceBullet.TypeId => DanmakuVantomLanceBullet.CreateVisual(data),
             DanmakuVantomLanceZone.TypeId => data.VantomLanceZone!.CreateVisual(),
             DanmakuKnightToothBullet.TypeId => DanmakuKnightToothBullet.CreateVisual(data),
+            DanmakuSpinyToadSpike.TypeId => data.SpinyToadSpike!.CreateVisual(data),
             DanmakuGreenSpearBullet.TypeId => DanmakuGreenSpearBullet.CreateVisual(data),
             DanmakuVineShamblerGraspingVinesBullet.TypeId => DanmakuVineShamblerGraspingVinesBullet.CreateVisual(data),
             DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.CreateVisual(data),
