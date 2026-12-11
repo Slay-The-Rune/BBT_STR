@@ -16,6 +16,9 @@ internal sealed class DanmakuBullet
 
     internal Vector2 Acceleration { get; init; }
 
+    /// <summary>离屏清除的额外边距。框外起跳、会冲出框顶的抛物线用它，避免进框前被删掉。</summary>
+    internal float CullMargin { get; init; }
+
     internal required Vector2 VisualSize { get; set; }
 
     internal required Vector2 HitboxSize { get; set; }

@@ -8,6 +8,8 @@ namespace BBT_STR.Combat;
 
 internal sealed class DanmakuTunnelerVisuals : IDisposable
 {
+    internal enum Presentation { Free, Grounded, Leap }
+
     private const string AtlasPath = "res://animations/monsters/tunneler/tunneler.png";
 
     private static Texture2D? _atlas;
@@ -55,7 +57,8 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         return ImageTexture.CreateFromImage(chunk);
     }
 
-    internal static DanmakuTunnelerVisuals? Create(DanmakuArena arena, MonsterModel enemy, bool clippedLeap = false)
+    internal static DanmakuTunnelerVisuals? Create(DanmakuArena arena, MonsterModel enemy,
+        Presentation presentation = Presentation.Free)
     {
         if (enemy is not Tunneler
             || NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.Visuals.GetCurrentBody() is not { } body
@@ -63,14 +66,19 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
             || body.Duplicate((int)Node.DuplicateFlags.UseInstantiation) is not Node2D actor)
             return null;
 
-        actor.Name = clippedLeap ? "TunnelerLeapVisuals" : "TunnelerDanmakuVisuals";
+        actor.Name = presentation switch
+        {
+            Presentation.Grounded => "TunnelerBiteVisuals",
+            Presentation.Leap => "TunnelerLeapVisuals",
+            _ => "TunnelerDanmakuVisuals",
+        };
         actor.Hide();
         Control? clip = null;
-        if (clippedLeap)
+        if (presentation != Presentation.Free)
         {
             clip = new Control
             {
-                Name = "TunnelerLeapClip",
+                Name = presentation == Presentation.Leap ? "TunnelerLeapClip" : "TunnelerBiteClip",
                 Size = new Vector2(1400f, 900f),
                 ClipContents = true,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -83,7 +91,7 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         {
             using var resource = body.Call("get_skeleton_data_res");
             actor.Call("set_skeleton_data_res", resource).Dispose();
-            return new DanmakuTunnelerVisuals(arena, body, actor, clip);
+            return new DanmakuTunnelerVisuals(arena, body, actor, clip, presentation != Presentation.Leap);
         }
         catch
         {
@@ -95,7 +103,7 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         }
     }
 
-    private DanmakuTunnelerVisuals(DanmakuArena arena, Node2D original, Node2D actor, Control? groundClip)
+    private DanmakuTunnelerVisuals(DanmakuArena arena, Node2D original, Node2D actor, Control? groundClip, bool hideOriginal)
     {
         _original = original;
         _actor = actor;
@@ -107,7 +115,7 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         _normalScale = actorTransform.Scale.Abs();
         HomePosition = actorTransform.Origin;
         _actor.ZAsRelative = false;
-        if (groundClip == null)
+        if (hideOriginal)
         {
             _originalVisibility = original.Visible;
             _original.Hide();
@@ -124,6 +132,9 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
     internal void SetVisible(bool visible) => _actor.Visible = visible;
 
     internal void PlaceLeap(Vector2 ground, float depthScale, float belowGround, int depth)
+        => PlaceAtGround(ground, Vector2.Down * (belowGround * depthScale), depthScale, faceRight: false, depth);
+
+    internal void PlaceAtGround(Vector2 ground, Vector2 offset, float size, bool faceRight, int depth, float pitch = 0f)
     {
         if (_groundClip is not { } clip)
             return;
@@ -131,10 +142,11 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         // Clip the emerging body at the mound's ground line while leaving it free to rise above the arena.
         var line = new Vector2(clip.Size.X * 0.5f, clip.Size.Y - 8f);
         clip.Position = ground - line;
-        Place(line + Vector2.Down * (belowGround * depthScale), depthScale, faceRight: false, depth);
+        Place(line + offset, size, faceRight, depth);
+        _actor.Rotation = pitch;
     }
 
-    internal void Play(string animation, float seconds = 0f)
+    internal void Play(string animation, float seconds = 0f, float mixSeconds = 0f)
     {
         using var state = _spine.GetAnimationState();
         state?.SetAnimation(animation, loop: seconds <= 0f);
@@ -144,7 +156,7 @@ internal sealed class DanmakuTunnelerVisuals : IDisposable
         using var entry = state?.GetCurrent(0);
         if (entry != null)
         {
-            entry.SetMixDuration(0f);
+            entry.SetMixDuration(mixSeconds);
             entry.SetTimeScale(entry.GetAnimationDuration() / seconds);
         }
     }

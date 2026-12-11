@@ -123,7 +123,7 @@ internal static class MossRoomRunState
             return false;
 
         var synchronizer = runManager.EventSynchronizer;
-        if (synchronizer.Events.Count == 0)
+        if (!synchronizer.Events.Any())
             return false;
 
         var localEvent = synchronizer.GetLocalEvent();

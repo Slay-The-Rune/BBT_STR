@@ -1,6 +1,7 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -13,7 +14,20 @@ internal static class DanmakuTunnelerFromBelowPattern
     private const float EmergeSeconds = 0.15f;
     private const float ContactSeconds = 0.22f;
     private const float RetreatSeconds = 0.11f;
+    private const float GroundFrameScale = 1.4f;
+    private const float NearEdgeViewportRatio = 0.93f;
     private const string EmergeSfx = "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_hidden_attack";
+
+    internal static DanmakuArenaOpenConfig OpeningConfig()
+    {
+        var size = Vector2.One * (DanmakuArena.ArenaSize * GroundFrameScale);
+        var viewport = NGame.Instance?.GetViewportRect().Size ?? new Vector2(1920f, 1080f);
+        // During the attack, the center foreground is open below the usual hand reserve.
+        var handLimit = viewport.Y - DanmakuArena.HandReservedBottomPx - 8f;
+        var nearEdge = viewport.Y * NearEdgeViewportRatio;
+        var offset = DanmakuArena.ComputeOffsetLeavingBottomGap(viewport, size, handLimit - nearEdge);
+        return DanmakuArenaOpenConfig.Custom(size, layoutOffset: offset);
+    }
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {
@@ -29,7 +43,7 @@ internal static class DanmakuTunnelerFromBelowPattern
         try
         {
             using var dirt = DanmakuTunnelerVisuals.Create(arena, enemy);
-            using var leap = DanmakuTunnelerVisuals.Create(arena, enemy, clippedLeap: true);
+            using var leap = DanmakuTunnelerVisuals.Create(arena, enemy, DanmakuTunnelerVisuals.Presentation.Leap);
             using var ground = new DanmakuTunnelerGround(arena, bounds);
             await DanmakuTunnelerPattern.Animate(enemy, 0.35f, t => ground.SetPerspective(Smooth(t)));
             var position = bounds.Position + new Vector2(bounds.Size.X * 0.5f, bounds.Size.Y * 0.76f);
@@ -47,9 +61,9 @@ internal static class DanmakuTunnelerFromBelowPattern
                     var aim = target == null ? bounds.GetCenter() : Aim(bounds, target);
                     var speed = bounds.Size.X * Mathf.Lerp(0.68f, 1.05f, Mathf.Sin(t * Mathf.Pi));
                     position = position.MoveToward(aim, speed * dt);
-                    if (t >= trailAt)
+                    while (t >= trailAt && trailAt <= 1f)
                     {
-                        ground.LeaveTrail(position);
+                        ground.LeaveTrail(enemy, position, damage);
                         trailAt += 0.065f;
                     }
 
@@ -61,16 +75,16 @@ internal static class DanmakuTunnelerFromBelowPattern
                 position = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, position, PatternId, round);
                 var area = new Rect2(position - radius, radius * 2f);
                 DanmakuCombatSounds.PlayAlert();
-                var fadeAt = 0f;
+                var linkAt = 0f;
                 await DanmakuTunnelerPattern.Animate(enemy, TelegraphSeconds, t =>
                 {
-                    if (t >= fadeAt)
+                    var mound = chaseEnd.Lerp(position, Mathf.Min(1f, t * 5f));
+                    while (linkAt <= 0.22f && t >= linkAt)
                     {
-                        ground.FadeTrailStep();
-                        fadeAt += 0.12f;
+                        ground.LeaveTrail(enemy, mound, damage);
+                        linkAt += 0.045f;
                     }
 
-                    var mound = chaseEnd.Lerp(position, Mathf.Min(1f, t * 5f));
                     ground.SetMound(mound, Mathf.Sin(t * Mathf.Tau * 5f) * Mathf.Lerp(2f, 6f, t), showEyes: t > 0.25f);
                     ground.SetDanger(area, 0.5f + 0.5f * Mathf.Cos(t * Mathf.Tau * 2f));
                     ground.Update();
@@ -98,7 +112,7 @@ internal static class DanmakuTunnelerFromBelowPattern
                 });
 
                 ground.SetDanger(area, striking: true);
-                await DanmakuTunnelerPattern.ContactAsync(field, enemy, area, damage, 4, ContactSeconds, ellipse: true, t =>
+                await DanmakuTunnelerPattern.ContactAsync(field, enemy, area, damage, 4, ContactSeconds, ellipse: false, t =>
                 {
                     leap?.PlaceLeap(origin, depthScale, 26f - 44f * Mathf.Sin(t * Mathf.Pi), depth);
                     ground.Update();
@@ -114,6 +128,8 @@ internal static class DanmakuTunnelerFromBelowPattern
             }
 
             await DanmakuTunnelerPattern.Animate(enemy, 0.30f, t => ground.SetPerspective(1f - Smooth(t)));
+            while (ground.HasTrail)
+                await DanmakuTunnelerPattern.Animate(enemy, 0.05f, _ => ground.Update());
         }
         catch (OperationCanceledException) when (!enemy.Creature.IsAlive)
         {

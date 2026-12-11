@@ -28,7 +28,11 @@ internal static class TunnelerDanmakuPatches
 
         tunneler.IsStunned = false;
         var damage = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, deadlyDamage, normalDamage);
-        result = DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(tunneler, pattern, damage));
+        var openingPattern = DanmakuDebugOverride.TryPeekPending(out var overrideId, out _) ? overrideId : pattern;
+        var opening = openingPattern == DanmakuTunnelerFromBelowPattern.PatternId
+            ? DanmakuTunnelerFromBelowPattern.OpeningConfig()
+            : null;
+        result = DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(tunneler, pattern, damage), opening);
         return false;
     }
 }
