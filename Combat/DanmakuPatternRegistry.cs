@@ -115,6 +115,8 @@ internal static class DanmakuPatternRegistry
         Register(1000, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
         Register(1001, 0, new DanmakuPatternRunner(DanmakuGreenSoulTestPattern.RunAsync));
         Register(DanmakuOrangeSoulTestPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuOrangeSoulTestPattern.RunAsync));
+        Register(DanmakuPurpleSoulGameplay.RailsPatternId, 0, new DanmakuPatternRunner(DanmakuPurpleSoulTestPattern.RunRailsAsync));
+        Register(DanmakuPurpleSoulGameplay.GridPatternId, 0, new DanmakuPatternRunner(DanmakuPurpleSoulTestPattern.RunGridAsync));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty0Async));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 1, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty1Async));
         Register(DanmakuCeremonialBeastPlowPattern.PatternId, 2, new DanmakuPatternRunner(DanmakuCeremonialBeastPlowPattern.RunDifficulty2Async));
