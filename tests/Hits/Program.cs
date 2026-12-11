@@ -200,6 +200,35 @@ Check(DanmakuBulletHit.Damage.Count == 5 && DanmakuBulletHit.Damage[^1] == (targ
     "single-player slash contact adds the same wound without preview");
 run.NetService.Type = NetGameType.Host;
 
+var weakHits = new HashSet<ulong>();
+var headbuttHits = new HashSet<ulong>();
+var beforeBowlbug = queue.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 100, 0, 16, (attacker, damage) =>
+{
+    var emission = DanmakuBulletNetworkState.PatternEmission!;
+    for (uint i = 0; i < 2; i++)
+    {
+        var stone = new DanmakuBullet { Damage = damage, SharedHitPlayers = headbuttHits, Indestructible = true };
+        stone.NetworkKey = emission.At("stone", i, stone);
+        DanmakuBulletResolveAction.TryResolveHit(stone, player.NetId, target, attacker);
+        var spit = new DanmakuBullet
+        {
+            TypeId = DanmakuBulletResolveNetAction.WeakSpitTypeId, SharedHitPlayers = weakHits, Indestructible = true,
+        };
+        spit.NetworkKey = emission.At("spit", i, spit);
+        DanmakuBulletResolveAction.TryResolveHit(spit, player.NetId, target, attacker);
+    }
+    return Task.CompletedTask;
+});
+Check(queue.Count == beforeBowlbug + 2, "a headbutt cast submits only one damage hit and one silk debuff per player");
+await queue[beforeBowlbug].ExecuteForTest();
+await queue[beforeBowlbug + 1].ExecuteForTest();
+Check(DanmakuBulletHit.Damage.Count == 6 && DanmakuBulletHit.Damage[^1] == (target, r1, 16),
+    "only the damaging projectile deals headbutt damage");
+Check(MegaCrit.Sts2.Core.Commands.PowerCmd.Applied.SequenceEqual(
+    [(typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower), target, 1m, r1.Creature)]),
+    "the queued silk spit applies one Weak with the firing creature as its source");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

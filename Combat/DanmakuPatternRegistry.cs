@@ -85,6 +85,7 @@ internal static class DanmakuPatternRegistry
         Register(28, 3, new DanmakuPatternRunner(DanmakuFogmogFogPattern.RunDifficulty3Async));
         Register(33, 0, new DanmakuPatternRunner(DanmakuMawlerClawPattern.RunDifficulty0Async));
         Register(34, 0, new DanmakuPatternRunner(DanmakuMawlerRipPattern.RunDifficulty0Async));
+        Register(DanmakuBowlbugHeadbuttPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuBowlbugHeadbuttPattern.RunAsync));
         Register(DanmakuVineShamblerSwipePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerSwipePattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerGraspingVinesPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerGraspingVinesPattern.RunDifficulty0Async));
         Register(DanmakuVineShamblerChompPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuVineShamblerChompPattern.RunDifficulty0Async));

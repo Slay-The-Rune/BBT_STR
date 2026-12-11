@@ -14,6 +14,11 @@ internal static class DanmakuMonsterKinds
         monster is Inklet
         || monster?.GetType().Name.Contains("Inklet", StringComparison.Ordinal) == true;
 
+    internal static bool IsBowlbugHeadbutt(MonsterModel? monster) =>
+        monster is BowlbugRock { SpawnedThisTurn: false, NextMove.Id: "HEADBUTT_MOVE" };
+
+    internal static bool IsSlumberingBeetle(MonsterModel? monster) => monster is SlumberingBeetle;
+
     internal static bool IsDanmakuMonster(MonsterModel? monster) =>
         monster switch
         {
@@ -40,6 +45,7 @@ internal static class DanmakuMonsterKinds
             SlitheringStrangler => true,
             Tunneler { CombatState.Encounter: TunnelerWeak } => true,
             ThievingHopper => true,
+            BowlbugRock => true,
             SpinyToad => true,
             Vantom => true,
             Byrdonis => true,

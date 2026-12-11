@@ -31,6 +31,17 @@ namespace MegaCrit.Sts2.Core.Entities.Creatures {
 }
 namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulong NetId, Creature Creature); }
 namespace MegaCrit.Sts2.Core.Models { public sealed record MonsterModel(Creature Creature); }
+namespace MegaCrit.Sts2.Core.Models.Powers { public sealed class WeakPower { } }
+namespace MegaCrit.Sts2.Core.Commands {
+    public static class PowerCmd {
+        public static readonly List<(Type Power, Creature Target, decimal Amount, Creature? Source)> Applied = [];
+        public static Task Apply<T>(GameActions.Multiplayer.ThrowingPlayerChoiceContext context,
+            Creature target, decimal amount, Creature? source, object? card) {
+            Applied.Add((typeof(T), target, amount, source));
+            return Task.CompletedTask;
+        }
+    }
+}
 namespace MegaCrit.Sts2.Core.Context { public static class LocalContext { public static bool IsMe(Player player) => player.NetId == 20; } }
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
     public enum NetGameType { Host, Singleplayer }
@@ -66,6 +77,7 @@ namespace MegaCrit.Sts2.Core.GameActions {
     }
 }
 namespace MegaCrit.Sts2.Core.GameActions.Multiplayer {
+    public sealed class ThrowingPlayerChoiceContext { }
     public interface INetAction { GameAction ToGameAction(Player player); }
     public sealed class ActionQueueSet {
         public event Action<GameAction>? ActionEnqueued;
@@ -110,6 +122,7 @@ namespace BBT_STR.Combat {
         internal bool Consumed { get; set; }
         internal bool Indestructible { get; set; }
         internal HashSet<ulong> HitPlayerNetIds { get; } = [];
+        internal HashSet<ulong>? SharedHitPlayers { get; init; }
         internal FakeContact? FogmogContact => null;
         internal FakeVines? GraspingVinesRuntime { get; init; }
         internal FakeSpore? FlyconidSporeRuntime { get; init; }

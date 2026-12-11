@@ -7,7 +7,7 @@ namespace BBT_STR.Combat;
 
 internal enum DanmakuHitEffect : byte
 {
-    None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist, WoundWithoutPreview,
+    None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist, WoundWithoutPreview, Weak,
 }
 
 /// <summary>玩家提交自己检测到的命中。结算不依赖接收端是否仍有弹体。</summary>
@@ -21,6 +21,8 @@ internal record struct DanmakuBulletResolveNetAction(
     bool ApplyDamage,
     bool Consumes) : INetAction, IPacketSerializable
 {
+    internal const string WeakSpitTypeId = "bowlbug_silk_spit";
+
     internal bool SafeConsume => Consumes && !ApplyDamage;
 
     internal static DanmakuHitEffect EffectFor(DanmakuBullet bullet) => bullet.TypeId switch
@@ -36,6 +38,7 @@ internal record struct DanmakuBulletResolveNetAction(
             => DanmakuHitEffect.WoundWithoutPreview,
         DanmakuKnightToothBullet.TypeId => DanmakuHitEffect.Wound,
         DanmakuRubyRaiderBullets.FistTypeId => DanmakuHitEffect.RubyFist,
+        WeakSpitTypeId => DanmakuHitEffect.Weak,
         _ => DanmakuHitEffect.None,
     };
 
