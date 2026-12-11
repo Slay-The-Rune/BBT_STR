@@ -9,8 +9,13 @@ internal static class DanmakuTunnelerFromBelowPattern
 {
     internal const int PatternId = 111;
 
-    private const float ChaseSeconds = 1.10f;
-    private const float TelegraphSeconds = 0.55f;
+    private const float ReadSeconds = 0.22f;
+    private const float PredictionSeconds = 0.78f;
+    private const float MaximumLead = DanmakuSoul.MoveSpeedPxPerSec * PredictionSeconds;
+    private const float BurrowSpeed = DanmakuSoul.MoveSpeedPxPerSec * 0.75f;
+    private const float MinimumTravelSeconds = 0.58f;
+    private const float SettleSeconds = 0.16f;
+    private const float TrailSpacing = 26f;
     private const float EmergeSeconds = 0.15f;
     private const float ContactSeconds = 0.22f;
     private const float RetreatSeconds = 0.11f;
@@ -52,41 +57,38 @@ internal static class DanmakuTunnelerFromBelowPattern
             for (var round = 0; round < 3; round++)
             {
                 var target = DanmakuTunnelerPattern.PickTarget(arena, random);
-                var trailAt = 0f;
-                var previousTime = 0f;
-                await DanmakuTunnelerPattern.Animate(enemy, ChaseSeconds, t =>
+                var sampleStart = target?.GetTrailSampleCenter() ?? bounds.GetCenter();
+                await DanmakuTunnelerPattern.Animate(enemy, ReadSeconds, t =>
                 {
-                    var dt = (t - previousTime) * ChaseSeconds;
-                    previousTime = t;
-                    var aim = target == null ? bounds.GetCenter() : Aim(bounds, target);
-                    var speed = bounds.Size.X * Mathf.Lerp(0.68f, 1.05f, Mathf.Sin(t * Mathf.Pi));
-                    position = position.MoveToward(aim, speed * dt);
-                    while (t >= trailAt && trailAt <= 1f)
-                    {
-                        ground.LeaveTrail(enemy, position, damage);
-                        trailAt += 0.065f;
-                    }
-
-                    ground.SetMound(position, Mathf.Sin(t * Mathf.Tau * 5f) * 1.6f);
+                    ground.SetMound(position, Mathf.Sin(t * Mathf.Tau * 2f) * 2.5f);
                     ground.Update();
                 });
 
-                var chaseEnd = position;
-                position = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, position, PatternId, round);
+                // Commit the ground mark from the sampled momentum before the mound starts moving.
+                var start = position;
+                var aim = PredictLanding(bounds, target, sampleStart);
+                position = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, round);
                 var area = new Rect2(position - radius, radius * 2f);
+                ground.SetDanger(area);
                 DanmakuCombatSounds.PlayAlert();
-                var linkAt = 0f;
-                await DanmakuTunnelerPattern.Animate(enemy, TelegraphSeconds, t =>
+
+                var distance = start.DistanceTo(position);
+                var travelSeconds = Mathf.Max(MinimumTravelSeconds, distance / BurrowSpeed);
+                var nextTrail = TrailSpacing;
+                await DanmakuTunnelerPattern.Animate(enemy, travelSeconds, t =>
                 {
-                    var mound = chaseEnd.Lerp(position, Mathf.Min(1f, t * 5f));
-                    while (linkAt <= 0.22f && t >= linkAt)
+                    while (nextTrail <= distance * t)
                     {
-                        ground.LeaveTrail(enemy, mound, damage);
-                        linkAt += 0.045f;
+                        ground.LeaveTrail(start.Lerp(position, (nextTrail - TrailSpacing) / distance));
+                        nextTrail += TrailSpacing;
                     }
 
-                    ground.SetMound(mound, Mathf.Sin(t * Mathf.Tau * 5f) * Mathf.Lerp(2f, 6f, t), showEyes: t > 0.25f);
-                    ground.SetDanger(area, 0.5f + 0.5f * Mathf.Cos(t * Mathf.Tau * 2f));
+                    ground.SetMound(start.Lerp(position, t), Mathf.Sin(t * Mathf.Tau * 5f) * 1.6f);
+                    ground.Update();
+                });
+                await DanmakuTunnelerPattern.Animate(enemy, SettleSeconds, t =>
+                {
+                    ground.SetMound(position, Mathf.Sin(t * Mathf.Tau * 2f) * 5f, showEyes: true);
                     ground.Update();
                 });
 
@@ -144,9 +146,13 @@ internal static class DanmakuTunnelerFromBelowPattern
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);
 
-    private static Vector2 Aim(Rect2 bounds, DanmakuSoul soul)
+    private static Vector2 PredictLanding(Rect2 bounds, DanmakuSoul? target, Vector2 sampleStart)
     {
-        var lead = (DanmakuSlimeAim.Velocity(soul) * 0.08f).LimitLength(26f);
-        return DanmakuSlimeAim.ClampInside(bounds, soul.GetTrailSampleCenter() + lead, 14f);
+        if (target == null || !target.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(target.Node))
+            return bounds.GetCenter();
+
+        var current = target.GetTrailSampleCenter();
+        var lead = ((current - sampleStart) * (PredictionSeconds / ReadSeconds)).LimitLength(MaximumLead);
+        return DanmakuSlimeAim.ClampInside(bounds, current + lead, 14f);
     }
 }
