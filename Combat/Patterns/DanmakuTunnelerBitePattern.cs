@@ -8,10 +8,22 @@ internal static class DanmakuTunnelerBitePattern
 {
     internal const int PatternId = 110;
 
-    private const float TelegraphSeconds = 0.55f;
-    private const float LungeSeconds = 0.16f;
-    private const float ContactSeconds = 0.16f;
-    private const float RecoverSeconds = 0.34f;
+    private const float FlatHeightRatio = 0.66f;
+    private const float FlattenSeconds = 0.35f;
+    private const float RestoreSeconds = 0.30f;
+    private const float BurrowSeconds = 0.42f;
+    private const float TunnelSeconds = 0.64f;
+    private const float EmergeSeconds = 0.47f;
+    private const float DigSeconds = 2.15f;
+    private const int DirtCount = 12;
+    private const float DigLead = 0.12f;
+    private const float DigSpan = 0.82f;
+    private const float Gravity = 980f;
+    private const float CullMargin = 640f;
+    private const float SpineAboveFeet = 26f;
+    private const float OutsideGap = 148f;
+    private static readonly Vector2 StandingOffset = Vector2.Up * SpineAboveFeet;
+    private const string BurrowSfx = "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_burrow";
     private const string AttackSfx = "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_attack";
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
@@ -19,76 +31,36 @@ internal static class DanmakuTunnelerBitePattern
         if (DanmakuArenaHost.Arena is not { } arena)
             return;
 
-        var bounds = arena.BulletCoordinateBounds;
         var field = arena.BulletField;
         var random = DanmakuPatternRandom.Create("tunneler.bite");
-        var side = random.Next(2) == 0 ? -1 : 1;
-        var warning = new Node2D { Name = "TunnelerBiteWarning", ZIndex = 1, Visible = false };
-        var zone = new Rect2();
-        var flash = 0f;
-        warning.Draw += () =>
-        {
-            warning.DrawRect(zone, new Color(0.94f, 0.11f, 0.16f, 0.14f + 0.27f * flash));
-            warning.DrawRect(zone, new Color(1f, 0.29f, 0.31f, 0.65f + 0.3f * flash), false, 2f);
-        };
-        arena.Interior.AddChild(warning);
+        var originalSize = arena.OuterSize;
+        var originalOffset = arena.LayoutOffset;
+        Node2D? mound = null;
         field.BeginSimulation(enemy, arena.LocalSoul);
         var generation = field.SimulationGeneration;
 
         try
         {
-            using var actor = DanmakuTunnelerVisuals.Create(arena, enemy);
-            var width = bounds.Size.X * 0.4f;
-            var height = Mathf.Min(100f, bounds.Size.Y);
+            await TweenHeight(arena, field, enemy, originalSize.Y * FlatHeightRatio, FlattenSeconds);
 
-            for (var round = 0; round < 3; round++, side = -side)
+            using (var actor = DanmakuTunnelerVisuals.Create(arena, enemy, DanmakuTunnelerVisuals.Presentation.Grounded))
             {
-                var target = DanmakuTunnelerPattern.PickTarget(arena, random);
-                var aim = target?.GetTrailSampleCenter() ?? bounds.GetCenter();
-                var targetY = (await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, round)).Y;
-                var y = Mathf.Clamp(targetY, bounds.Position.Y + height * 0.5f, bounds.End.Y - height * 0.5f);
-                var edge = side < 0 ? bounds.Position.X : bounds.End.X;
-                zone = new Rect2(side < 0 ? edge : edge - width, y - height * 0.5f, width, height);
-                var rest = new Vector2(edge + side * 106f, y + 72f);
-                var outside = rest + new Vector2(side * 76f, 0f);
-                var facingRight = side < 0;
-
-                actor?.Play("idle_loop");
-                actor?.Place(outside, 1f, facingRight, 3);
-                actor?.SetVisible(true);
-                await DanmakuTunnelerPattern.Animate(enemy, 0.20f, t => actor?.Place(outside.Lerp(rest, EaseOut(t)), 1f, facingRight, 3));
-
-                var rocks = random.Next(4, 6);
-                var thrown = 0;
-                warning.Show();
-                DanmakuCombatSounds.PlayAlert();
-                await DanmakuTunnelerPattern.Animate(enemy, TelegraphSeconds, t =>
+                var bounds = arena.BulletCoordinateBounds;
+                var stand = new Vector2(bounds.End.X + OutsideGap, bounds.End.Y - SpineAboveFeet);
+                if (actor != null)
                 {
-                    flash = 0.5f + 0.5f * Mathf.Cos(t * Mathf.Tau * 3f);
-                    warning.QueueRedraw();
-                    var scrape = new Vector2(Mathf.Sin(t * Mathf.Tau * 3f) * side * 7f, Mathf.Abs(Mathf.Sin(t * Mathf.Tau * 3f)) * 9f);
-                    actor?.Place(rest + scrape, 1f, facingRight, 3);
+                    mound = CreateMound(arena);
+                    actor.Play("idle_loop");
+                    await TravelUnderground(actor, mound, enemy, actor.HomePosition, stand, faceRightAtStart: false);
+                }
 
-                    while (thrown < rocks && t >= 0.10f + thrown * 0.17f)
-                    {
-                        ThrowDirt(field, enemy, damage, random, edge, y, side, thrown);
-                        thrown++;
-                    }
-                });
+                await Dig(field, enemy, damage, random, bounds, stand, actor);
 
-                actor?.Play("attack", LungeSeconds + ContactSeconds + RecoverSeconds);
-                SfxCmd.Play(AttackSfx);
-                var bite = rest - new Vector2(side * 90f, 0f);
-                await DanmakuTunnelerPattern.Animate(enemy, LungeSeconds, t => actor?.Place(rest.Lerp(bite, EaseOut(t)), 1f, facingRight, 3));
-                flash = 1f;
-                warning.QueueRedraw();
-                await DanmakuTunnelerPattern.ContactAsync(field, enemy, zone, damage, 3, ContactSeconds, ellipse: false);
-                warning.Hide();
-                await DanmakuTunnelerPattern.Animate(enemy, RecoverSeconds, t => actor?.Place(bite.Lerp(rest, EaseOut(t)), 1f, facingRight, 3));
-
-                var exit = round == 2 && actor != null ? actor.HomePosition : outside;
-                await DanmakuTunnelerPattern.Animate(enemy, 0.39f, t => actor?.Place(rest.Lerp(exit, EaseOut(t)), 1f, facingRight, 3));
+                if (actor != null && mound != null)
+                    await TravelUnderground(actor, mound, enemy, stand, actor.HomePosition, faceRightAtStart: true);
             }
+
+            await TweenHeight(arena, field, enemy, originalSize.Y, RestoreSeconds);
         }
         catch (OperationCanceledException) when (!enemy.Creature.IsAlive)
         {
@@ -96,33 +68,169 @@ internal static class DanmakuTunnelerBitePattern
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(warning))
+            if (GodotObject.IsInstanceValid(mound))
             {
-                warning.Hide();
-                warning.QueueFree();
+                mound!.Hide();
+                mound.QueueFree();
             }
+
+            if (GodotObject.IsInstanceValid(arena.Node)
+                && !Mathf.IsEqualApprox(arena.OuterSize.Y, originalSize.Y))
+            {
+                var down = arena.SetOuterHeightKeepBottom(originalSize.Y);
+                ShiftFrame(arena, field, -down);
+            }
+
+            if (GodotObject.IsInstanceValid(arena.Node))
+                arena.ApplyLayoutOffset(originalOffset);
 
             if (field.SimulationGeneration == generation)
                 field.EndSimulation();
         }
     }
 
-    private static float EaseOut(float t) => 1f - (1f - t) * (1f - t);
-
-    private static void ThrowDirt(DanmakuBulletField field, MonsterModel enemy, int damage, Random random, float edge, float y, int side, int index)
+    private static async Task TweenHeight(DanmakuArena arena, DanmakuBulletField field, MonsterModel enemy, float height, float seconds)
     {
-        var large = index % 3 == 1;
+        var from = arena.OuterSize.Y;
+        await DanmakuTunnelerPattern.Animate(enemy, seconds, t =>
+        {
+            var down = arena.SetOuterHeightKeepBottom(Mathf.Lerp(from, height, Smooth(t)));
+            ShiftFrame(arena, field, -down);
+        });
+    }
+
+    private static void ShiftFrame(DanmakuArena arena, DanmakuBulletField field, float dy)
+    {
+        if (Mathf.IsZeroApprox(dy))
+            return;
+
+        foreach (var soul in arena.Souls)
+        {
+            if (!GodotObject.IsInstanceValid(soul.Node))
+                continue;
+
+            soul.ShiftInteriorPosition(dy);
+            soul.ClampIntoPlayable();
+        }
+
+        field.ForEachUnconsumed(bullet =>
+        {
+            if (bullet.TypeId == "tunneler_dirt")
+                bullet.Position += new Vector2(0f, dy);
+        });
+    }
+
+    private static Node2D CreateMound(DanmakuArena arena)
+    {
+        var mound = new Node2D { Name = "TunnelerBiteMound", ZAsRelative = false, ZIndex = 3, Visible = false };
+        mound.AddChild(new Sprite2D
+        {
+            Name = "Wake",
+            Texture = DanmakuTunnelerVisuals.DirtBack,
+            Scale = new Vector2(0.29f, 0.22f),
+        });
+        mound.AddChild(new Sprite2D
+        {
+            Texture = DanmakuTunnelerVisuals.DirtBack,
+            Position = new Vector2(0f, -6f),
+            Scale = new Vector2(0.42f, 0.42f),
+        });
+        mound.AddChild(new Sprite2D
+        {
+            Texture = DanmakuTunnelerVisuals.DirtTop,
+            Position = new Vector2(0f, 5f),
+            Scale = new Vector2(0.42f, 0.42f),
+        });
+        arena.Interior.AddChild(mound);
+        return mound;
+    }
+
+    private static async Task TravelUnderground(DanmakuTunnelerVisuals actor, Node2D mound, MonsterModel enemy,
+        Vector2 from, Vector2 to, bool faceRightAtStart)
+    {
+        var entry = from - StandingOffset;
+        var exit = to - StandingOffset;
+        actor.PlaceAtGround(entry, StandingOffset, 1f, faceRightAtStart, 4);
+        actor.SetVisible(true);
+        actor.Play("burrow", BurrowSeconds, mixSeconds: 0.06f);
+        SfxCmd.Play(BurrowSfx);
+        await DanmakuTunnelerPattern.Animate(enemy, BurrowSeconds);
+        actor.SetVisible(false);
+
+        var wake = mound.GetNode<Sprite2D>("Wake");
+        mound.Show();
+        await DanmakuTunnelerPattern.Animate(enemy, TunnelSeconds, t =>
+        {
+            var travel = Smooth(t);
+            mound.Position = SurfaceAt(travel);
+            var compression = 0.72f + 0.16f * Mathf.Sin(t * Mathf.Pi);
+            mound.Scale = new Vector2(1f + 0.11f * Mathf.Sin(t * Mathf.Pi), compression);
+            mound.Modulate = Colors.White;
+            wake.Position = (SurfaceAt(Smooth(Mathf.Max(0f, t - 0.20f))) - mound.Position) / mound.Scale;
+            wake.Modulate = new Color(1f, 1f, 1f, 0.65f * Mathf.Sin(t * Mathf.Pi));
+        });
+
+        // Turn while buried. The body emerges at the same ground point where the wake stops.
+        var faceRight = !faceRightAtStart;
+        actor.PlaceAtGround(exit, Vector2.Down * 190f, 1f, faceRight, 4);
+        actor.Play("idle_loop");
+        actor.SetVisible(true);
+        SfxCmd.Play(BurrowSfx);
+        await DanmakuTunnelerPattern.Animate(enemy, EmergeSeconds, t =>
+        {
+            const float crestAt = 0.70f;
+            var rise = t < crestAt
+                ? Mathf.Lerp(190f, StandingOffset.Y - 12f, Smooth(t / crestAt))
+                : Mathf.Lerp(StandingOffset.Y - 12f, StandingOffset.Y, Smooth((t - crestAt) / (1f - crestAt)));
+            var lean = (faceRight ? 1f : -1f) * 0.09f * Mathf.Sin(t * Mathf.Pi);
+            actor.PlaceAtGround(exit, new Vector2(0f, rise), 1f, faceRight, 4, lean);
+            var lift = Mathf.Sin(t * Mathf.Pi);
+            mound.Scale = new Vector2(1f + 0.18f * lift, 0.72f + 0.20f * lift);
+            mound.Modulate = new Color(1f, 1f, 1f, 1f - Smooth(t));
+        });
+        mound.Hide();
+
+        Vector2 SurfaceAt(float t) => entry.Lerp(exit, t) + Vector2.Down * (14f * Mathf.Sin(t * Mathf.Pi));
+    }
+
+    private static async Task Dig(DanmakuBulletField field, MonsterModel enemy, int damage, Random random, Rect2 bounds,
+        Vector2 stand, DanmakuTunnelerVisuals? actor)
+    {
+        var thrown = 0;
+        SfxCmd.Play(AttackSfx);
+        await DanmakuTunnelerPattern.Animate(enemy, DigSeconds, t =>
+        {
+            var scrape = new Vector2(Mathf.Sin(t * Mathf.Tau * 3f) * 9f, Mathf.Abs(Mathf.Sin(t * Mathf.Tau * 2.2f)) * 6f);
+            actor?.PlaceAtGround(stand - StandingOffset, StandingOffset + scrape * Mathf.Sin(t * Mathf.Pi), 1f, faceRight: true, 4);
+            var slot = DigLead + thrown * (DigSpan / DirtCount);
+            while (thrown < DirtCount && t >= slot)
+            {
+                ThrowDirt(field, enemy, damage, random, bounds, stand);
+                thrown++;
+                slot = DigLead + thrown * (DigSpan / DirtCount);
+            }
+        });
+    }
+
+    private static void ThrowDirt(DanmakuBulletField field, MonsterModel enemy, int damage, Random random, Rect2 bounds, Vector2 stand)
+    {
+        var large = random.Next(3) == 1;
         var size = large ? new Vector2(24f, 22f) : new Vector2(15f, 13f);
         var hitbox = size * 0.76f;
-        var start = new Vector2(edge + side * 16f, y + 18f);
-        var speed = Mathf.Lerp(235f, 357f, random.NextSingle());
-        var lift = Mathf.Lerp(-218f, -103f, random.NextSingle());
+        var start = stand + new Vector2(-104f, -52f) + new Vector2(random.NextSingle() * 18f, random.NextSingle() * 12f);
+        var target = new Vector2(
+            Mathf.Lerp(bounds.Position.X + 36f, bounds.End.X - 28f, random.NextSingle()),
+            Mathf.Lerp(bounds.Position.Y + 28f, bounds.End.Y - 28f, random.NextSingle()));
+        var flight = Mathf.Lerp(0.55f, 1.12f, random.NextSingle());
+        var delta = target - start;
+        var velocity = new Vector2(delta.X / flight, (delta.Y - 0.5f * Gravity * flight * flight) / flight);
         field.Spawn(new DanmakuBullet
         {
             TypeId = "tunneler_dirt",
             Position = start - hitbox * 0.5f,
-            Velocity = new Vector2(-side * speed, lift),
-            Acceleration = new Vector2(0f, 410f),
+            Velocity = velocity,
+            Acceleration = new Vector2(0f, Gravity),
+            CullMargin = CullMargin,
             VisualSize = size,
             HitboxSize = hitbox,
             TexturePath = string.Empty,
@@ -131,4 +239,6 @@ internal static class DanmakuTunnelerBitePattern
             GrazePoints = 2,
         }, enemy, "tunneler.bite.dirt");
     }
+
+    private static float Smooth(float t) => t * t * (3f - 2f * t);
 }

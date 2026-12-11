@@ -975,7 +975,7 @@ internal sealed class DanmakuBulletField
     private bool IsOffScreen(DanmakuBullet bullet)
     {
         var bounds = PlayableBounds;
-        var margin = bullet.VisualSize.X;
+        var margin = Mathf.Max(bullet.VisualSize.X, bullet.CullMargin);
         return bullet.Position.X > bounds.Size.X + margin
             || bullet.Position.X + bullet.VisualSize.X < -margin
             || bullet.Position.Y > bounds.Size.Y + margin

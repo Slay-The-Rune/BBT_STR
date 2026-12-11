@@ -244,6 +244,20 @@ internal sealed class DanmakuSoul
 
     internal void ConfigurePlayableBounds(Rect2 bounds) => _playableBounds = bounds;
 
+    /// <summary>框顶平移时改框内坐标，屏幕上的心不跟着跳。联机插值目标一起挪。</summary>
+    internal void ShiftInteriorPosition(float dy)
+    {
+        if (!GodotObject.IsInstanceValid(Node) || Mathf.IsZeroApprox(dy))
+            return;
+
+        Node.Position += new Vector2(0f, dy);
+        if (!_networkDisplayEnabled)
+            return;
+
+        _networkDisplayPosition.Y += dy;
+        _networkTargetPosition.Y += dy;
+    }
+
     /// <summary>Applies a render-only ground projection, keeping input, hitboxes and packets in arena space.</summary>
     internal void SetGroundProjection(Vector2 projectedCenter, float scale, int depth)
     {

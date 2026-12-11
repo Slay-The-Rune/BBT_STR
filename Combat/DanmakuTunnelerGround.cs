@@ -1,11 +1,16 @@
 using Godot;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
 internal sealed class DanmakuTunnelerGround : IDisposable
 {
-    private const int EllipseSegments = 64;
-    private const int TrailCapacity = 8;
+    private const float TrailSeconds = 1f;
+    private const float TrailFadeSeconds = 0.35f;
+    private static readonly Vector2 TrailSize = new(70f, 36f);
+
+    // Far edge was 52% of the near edge. Raising that convergence by 50% leaves the far edge at 28%.
+    private const float FarEdgeRatio = 0.28f;
 
     private readonly DanmakuArena _arena;
     private readonly Rect2 _bounds;
@@ -16,13 +21,15 @@ internal sealed class DanmakuTunnelerGround : IDisposable
     private readonly ColorRect? _interiorFill;
     private readonly bool _borderVisible;
     private readonly Color _fillColor;
-    private readonly Queue<Vector2> _trail = new(TrailCapacity);
-    private readonly Vector2[] _oval = new Vector2[EllipseSegments];
+    private readonly List<TrailMark> _trail = [];
+    private readonly Vector2[] _quad = new Vector2[4];
 
     private float _perspective;
     private Rect2? _danger;
     private float _warningStrength;
     private bool _striking;
+    private static Texture2D? _warnRed;
+    private static Texture2D? _warnYellow;
 
     internal DanmakuTunnelerGround(DanmakuArena arena, Rect2 bounds)
     {
@@ -65,14 +72,18 @@ internal sealed class DanmakuTunnelerGround : IDisposable
     private Vector2 ProjectPlane(Vector2 logical)
     {
         var unit = (logical - _bounds.Position) / _bounds.Size;
-        var far = Mathf.Lerp(1f, 0.52f, _perspective);
-        var denominator = 1f - (1f - far) * unit.Y;
-        var width = far / denominator;
+        var width = PlaneWidth(unit.Y);
         return _bounds.Position + new Vector2(0.5f + (unit.X - 0.5f) * width, unit.Y * width) * _bounds.Size;
     }
 
-    internal float ScaleAt(Vector2 logical) =>
-        Mathf.Lerp(1f, Mathf.Lerp(0.75f, 1.12f, Depth(logical)), _perspective);
+    // Horizontal scale of the ground at this depth. Near edge is 1; far edge is FarEdgeRatio.
+    private float PlaneWidth(float unitY)
+    {
+        var far = Mathf.Lerp(1f, FarEdgeRatio, _perspective);
+        return far / (1f - (1f - far) * unitY);
+    }
+
+    internal float ScaleAt(Vector2 logical) => PlaneWidth(Depth(logical));
 
     internal int DrawDepth(Vector2 logical) => 10 + Mathf.RoundToInt(Depth(logical) * 500f);
 
@@ -89,17 +100,28 @@ internal sealed class DanmakuTunnelerGround : IDisposable
 
     internal void HideMound() => _mound.Hide();
 
-    internal void LeaveTrail(Vector2 logical)
-    {
-        if (_trail.Count == TrailCapacity)
-            _trail.Dequeue();
-        _trail.Enqueue(logical);
-    }
+    internal bool HasTrail => _trail.Count > 0;
 
-    internal void FadeTrailStep()
+    internal void LeaveTrail(MonsterModel enemy, Vector2 logical, int damage)
     {
-        if (_trail.Count > 0)
-            _trail.Dequeue();
+        var bullet = new DanmakuBullet
+        {
+            TypeId = "tunneler_trail",
+            Position = logical - TrailSize * 0.5f,
+            Velocity = Vector2.Zero,
+            VisualSize = TrailSize,
+            HitboxSize = TrailSize,
+            TexturePath = string.Empty,
+            Indestructible = true,
+            Damage = damage,
+            GrazePoints = 0f,
+        };
+        _trail.Add(new TrailMark
+        {
+            Logical = logical,
+            BornMsec = Time.GetTicksMsec(),
+            Hit = _arena.BulletField.Spawn(bullet, enemy, "tunneler.below.trail"),
+        });
     }
 
     internal void SetDanger(Rect2? danger, float strength = 0f, bool striking = false)
@@ -111,6 +133,17 @@ internal sealed class DanmakuTunnelerGround : IDisposable
 
     internal void Update()
     {
+        var now = Time.GetTicksMsec();
+        for (var i = _trail.Count - 1; i >= 0; i--)
+        {
+            _trail[i].Age = (now - _trail[i].BornMsec) / 1000f;
+            if (_trail[i].Age < TrailSeconds)
+                continue;
+
+            RemoveTrailHit(_trail[i]);
+            _trail.RemoveAt(i);
+        }
+
         foreach (var soul in _arena.Souls)
         {
             if (!GodotObject.IsInstanceValid(soul.Node))
@@ -130,9 +163,10 @@ internal sealed class DanmakuTunnelerGround : IDisposable
         var bottom = ProjectPlane(_bounds.End);
         var bottomLeft = ProjectPlane(new Vector2(_bounds.Position.X, _bounds.End.Y));
         Vector2[] corners = [topLeft, topRight, bottom, bottomLeft];
-        _floor.DrawColoredPolygon(corners, Colors.Black.Lerp(new Color(0.065f, 0.049f, 0.037f), _perspective));
+        var tint = Colors.Black.Lerp(new Color(0.047f, 0.036f, 0.019f, 0.66f), _perspective);
+        _floor.DrawColoredPolygon(corners, tint);
 
-        var grid = new Color(0.72f, 0.48f, 0.29f, 0.17f * _perspective);
+        var grid = new Color(0.72f, 0.48f, 0.29f, 0.12f * _perspective);
         for (var i = 1; i < 8; i++)
         {
             var offset = _bounds.Size * (i / 8f);
@@ -140,12 +174,16 @@ internal sealed class DanmakuTunnelerGround : IDisposable
             _floor.DrawLine(ProjectPlane(_bounds.Position + new Vector2(0f, offset.Y)), ProjectPlane(new Vector2(_bounds.End.X, _bounds.Position.Y + offset.Y)), grid, 1f, true);
         }
 
-        var index = 0;
-        foreach (var logical in _trail)
+        _trail.Sort(static (a, b) => a.Logical.Y.CompareTo(b.Logical.Y));
+        foreach (var mark in _trail)
         {
-            var size = new Vector2(48f, 10f) * ScaleAt(logical);
-            var opacity = ++index * (0.48f / TrailCapacity);
-            _floor.DrawTextureRect(DanmakuTunnelerVisuals.DirtBack, new Rect2(Project(logical) - size * 0.5f, size), false, new Color(1f, 1f, 1f, opacity));
+            var fade = Mathf.Clamp((TrailSeconds - mark.Age) / TrailFadeSeconds, 0f, 1f);
+            var size = TrailSize * ScaleAt(mark.Logical);
+            _floor.DrawTextureRect(
+                DanmakuTunnelerVisuals.DirtBack,
+                new Rect2(Project(mark.Logical) - size * 0.5f, size),
+                false,
+                new Color(1f, 1f, 1f, 0.92f * fade));
         }
 
         _floor.DrawPolyline([topLeft, topRight, bottom, bottomLeft, topLeft], DanmakuArena.FrameGreen, DanmakuArena.FrameBorderWidth, true);
@@ -153,22 +191,73 @@ internal sealed class DanmakuTunnelerGround : IDisposable
         if (_danger is not { } danger)
             return;
 
-        var center = danger.GetCenter();
-        var radius = danger.Size * 0.5f;
-        for (var i = 0; i < EllipseSegments; i++)
-            _oval[i] = Project(center + Vector2.FromAngle(i * Mathf.Tau / EllipseSegments) * radius);
-
-        var fill = _striking ? new Color(1f, 0.30f, 0.16f, 0.45f) : new Color(0.91f, 0.13f, 0.16f, 0.14f + 0.19f * _warningStrength);
-        var edge = _striking ? new Color(1f, 0.79f, 0.53f) : new Color(1f, 0.27f, 0.31f, 0.61f + 0.35f * _warningStrength);
-        foreach (var polygon in Geometry2D.IntersectPolygons(_oval, corners))
+        _quad[0] = Project(danger.Position);
+        _quad[1] = Project(new Vector2(danger.End.X, danger.Position.Y));
+        _quad[2] = Project(danger.End);
+        _quad[3] = Project(new Vector2(danger.Position.X, danger.End.Y));
+        var useRed = (Time.GetTicksMsec() / 100UL) % 2UL == 0;
+        var fill = _striking
+            ? new Color(1f, 0.30f, 0.16f, 0.45f)
+            : WithAlpha(useRed ? DanmakuExclamationWarningAssets.Frame0Color : DanmakuExclamationWarningAssets.Frame1Color, useRed ? 0.34f : 0.28f);
+        var edge = _striking
+            ? new Color(1f, 0.79f, 0.53f)
+            : useRed ? DanmakuExclamationWarningAssets.Frame0Color : DanmakuExclamationWarningAssets.Frame1Color;
+        foreach (var polygon in Geometry2D.IntersectPolygons(_quad, corners))
         {
             _floor.DrawColoredPolygon(polygon, fill);
-            _floor.DrawPolyline([.. polygon, polygon[0]], edge, 2f, true);
+            _floor.DrawPolyline([.. polygon, polygon[0]], edge, DanmakuExclamationWarning.RedFrameBorderWidth, true);
         }
+
+        if (_striking)
+            return;
+
+        var icon = WarnIcon(useRed);
+        if (icon == null)
+            return;
+
+        var native = icon.GetSize();
+        var longest = Mathf.Max(native.X, native.Y);
+        if (longest <= 1f)
+            return;
+
+        var drawn = native * (28f * ScaleAt(danger.GetCenter()) / longest);
+        _floor.DrawTextureRect(icon, new Rect2(Project(danger.GetCenter()) - drawn * 0.5f, drawn), false);
+    }
+
+    private static Texture2D? WarnIcon(bool red)
+    {
+        if (red)
+            return _warnRed ??= LoadWarn(DanmakuExclamationWarningAssets.Frame0);
+        return _warnYellow ??= LoadWarn(DanmakuExclamationWarningAssets.Frame1);
+    }
+
+    private static Texture2D? LoadWarn(string path) =>
+        ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+
+    private static Color WithAlpha(Color color, float alpha) => new(color.R, color.G, color.B, alpha);
+
+    private void RemoveTrailHit(TrailMark mark)
+    {
+        if (mark.Hit == null)
+            return;
+
+        _arena.BulletField.RemoveBulletsWhere(bullet => ReferenceEquals(bullet, mark.Hit));
+    }
+
+    private sealed class TrailMark
+    {
+        internal required Vector2 Logical { get; init; }
+        internal required ulong BornMsec { get; init; }
+        internal float Age { get; set; }
+        internal DanmakuBullet? Hit { get; init; }
     }
 
     public void Dispose()
     {
+        foreach (var mark in _trail)
+            RemoveTrailHit(mark);
+        _trail.Clear();
+
         foreach (var soul in _arena.Souls)
             if (GodotObject.IsInstanceValid(soul.Node))
                 soul.ClearGroundProjection();
