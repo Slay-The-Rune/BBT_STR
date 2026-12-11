@@ -22,13 +22,19 @@ internal record struct DanmakuTunnelerAimMessage(DanmakuNetworkPhaseId Phase, in
     {
         writer.Write(Phase);
         writer.WriteInt(Pattern);
-        writer.WriteUInt(Wave, 2);
+        writer.WriteUInt(Wave, WaveBits(Pattern));
         writer.WriteFloat(Target.X);
         writer.WriteFloat(Target.Y);
     }
 
-    public void Deserialize(PacketReader reader) => this = new(reader.Read<DanmakuNetworkPhaseId>(),
-        reader.ReadInt(), reader.ReadUInt(2), new Vector2(reader.ReadFloat(), reader.ReadFloat()));
+    public void Deserialize(PacketReader reader)
+    {
+        var phase = reader.Read<DanmakuNetworkPhaseId>();
+        var pattern = reader.ReadInt();
+        this = new(phase, pattern, reader.ReadUInt(WaveBits(pattern)), new Vector2(reader.ReadFloat(), reader.ReadFloat()));
+    }
+
+    private static int WaveBits(int pattern) => pattern == DanmakuHopperNabPattern.PatternId ? 3 : 2;
 }
 
 /// <summary>Clients may interpolate the chase locally. The host fixes the displayed warning and hitbox together.</summary>
@@ -81,18 +87,17 @@ internal static class DanmakuTunnelerAimSync
 
             elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
             if (elapsed >= 8f)
-                throw new TimeoutException($"No Tunneler aim received for pattern {pattern}, strike {wave + 1}.");
+                throw new TimeoutException($"No aim received for pattern {pattern}, strike {wave + 1}.");
         }
 
-        throw new OperationCanceledException("Tunneler's network phase ended before aim was locked.");
+        throw new OperationCanceledException("The network phase ended before aim was locked.");
     }
 
     private static void Receive(DanmakuTunnelerAimMessage message, ulong sender)
     {
         if (_service is not INetClientGameService { NetClient: { } client } || sender != client.HostNetId
             || CombatManager.Instance?.DebugOnlyGetState() is not { } combat
-            || message.Pattern is not (DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId)
-            || message.Wave >= 3 || !message.Target.IsFinite()
+            || !IsValidWave(message.Pattern, message.Wave) || !message.Target.IsFinite()
             || message.Target.X is < 0f or > 1f || message.Target.Y is < 0f or > 1f
             || (DanmakuNetworkPhase.Current?.Id != message.Phase && !DanmakuNetworkPhase.CanReceiveNext(combat, message.Phase)))
             return;
@@ -102,4 +107,12 @@ internal static class DanmakuTunnelerAimSync
             Targets.Remove(key);
         Targets.TryAdd((message.Phase, message.Pattern, message.Wave), message.Target);
     }
+
+    private static bool IsValidWave(int pattern, uint wave) => pattern switch
+    {
+        DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId
+            or DanmakuHopperHatPattern.PatternId => wave < 3,
+        DanmakuHopperNabPattern.PatternId => wave < 8,
+        _ => false,
+    };
 }
