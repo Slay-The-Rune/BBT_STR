@@ -42,7 +42,7 @@
 
     <ItemGroup>
         <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="All" />
-        <PackageReference Include="STS2.RitsuLib" Version="0.6.16" />
+        <PackageReference Include="STS2.RitsuLib" Version="0.6.19" />
     </ItemGroup>
 
     <Target Name="CheckDependencyPaths">
