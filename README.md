@@ -11,7 +11,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 - A local Slay the Spire 2 installation. The current minimum is 0.114.0. Use the game assemblies and `release_info.json` from the same installation. [Mod manifest](mod_manifest.json)
 - .NET SDK 9.0.200 or newer. The examples were tested with the .NET 10 SDK. The project targets `net9.0`, and the regression programs need the .NET 9 runtime. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [.NET 9 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 - Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
-- RitsuLib 0.6.16 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.16 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.16)
+- RitsuLib 0.6.19 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.19 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
 
 ## Build and run locally
 
