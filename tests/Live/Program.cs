@@ -30,6 +30,19 @@ public static class LiveCombatProbe
 
     private static readonly Encounter Cubex = new("Cubex", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 4);
     private static readonly Encounter Beast = new("Beast", "CEREMONIAL_BEAST_BOSS", "CeremonialBeast", 7);
+    // End on the player turn after the final move under test.
+    private static readonly Encounter[] HiveSuite =
+    [
+        new("Bowlbugs", "BOWLBUGS_NORMAL", "BowlbugRock", 3),
+        new("Mytes", "MYTES_NORMAL", "Myte", 4),
+        new("Louse", "LOUSE_PROGENITOR_NORMAL", "LouseProgenitor", 4),
+        new("Toad", "SPINY_TOAD_NORMAL", "SpinyToad", 4),
+        new("Beetle", "SLUMBERING_BEETLE_NORMAL", "SlumberingBeetle", 5),
+        new("Exoskeleton", "EXOSKELETONS_NORMAL", "Exoskeleton", 3),
+        new("Tunneler", "TUNNELER_WEAK", "Tunneler", 4),
+        new("Hopper", "THIEVING_HOPPER_WEAK", "ThievingHopper", 5),
+    ];
+
     private static readonly Encounter[] CombatSuite =
     [
         Cubex,
@@ -78,6 +91,7 @@ public static class LiveCombatProbe
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _suite = _gold ? [Cubex]
+            : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         _tree.ProcessFrame += Tick;
     }
@@ -286,6 +300,9 @@ public static class LiveCombatProbe
                 await CreatureCmd.SetMaxHp(player.Creature, 10);
             else
                 await CreatureCmd.GainMaxHp(player.Creature, 300);
+            // Force the stun and independent companion moves on the following turn.
+            if (_suite == HiveSuite && _suite[_index].Name is "Bowlbugs" or "Beetle")
+                await CreatureCmd.GainBlock(player.Creature, 20, MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, null);
         }
     }
 

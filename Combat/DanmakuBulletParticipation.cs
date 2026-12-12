@@ -25,6 +25,9 @@ internal static class DanmakuBulletParticipation
             DanmakuSlitheringStranglerBullets.TailTypeId => DanmakuSlitheringStranglerBullets.CanDamage(bullet),
             DanmakuSlitheringStranglerPiston.TypeId => DanmakuSlitheringStranglerPiston.CanDamage(bullet),
             DanmakuInkletBallBullet.TypeId => DanmakuInkletBallBullet.CanDamage(bullet),
+            Patterns.DanmakuMyteProjectiles.BubbleTypeId
+                or Patterns.DanmakuMyteProjectiles.DropTypeId
+                or Patterns.DanmakuMyteProjectiles.PuddleTypeId => true,
             DanmakuCeremonialBeastRubbleBullet.TypeId => DanmakuCeremonialBeastRubbleBullet.CanDamage(bullet),
             _ => bullet.Damage > 0,
         };

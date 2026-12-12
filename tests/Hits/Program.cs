@@ -1,4 +1,5 @@
 using BBT_STR.Combat;
+using BBT_STR.Combat.Patterns;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -228,6 +229,127 @@ Check(DanmakuBulletHit.Damage.Count == 6 && DanmakuBulletHit.Damage[^1] == (targ
 Check(MegaCrit.Sts2.Core.Commands.PowerCmd.Applied.SequenceEqual(
     [(typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower), target, 1m, r1.Creature)]),
     "the queued silk spit applies one Weak with the firing creature as its source");
+
+var beforeSoloSpit = queue.Count;
+var beforeWeakCount = MegaCrit.Sts2.Core.Commands.PowerCmd.Applied.Count;
+var beforeSoloSpitDamage = DanmakuBulletHit.Damage.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r2, 104, 0, 0, (attacker, _) =>
+{
+    var emission = DanmakuBulletNetworkState.PatternEmission!;
+    for (uint i = 0; i < 2; i++)
+    {
+        var blob = new DanmakuBullet
+        {
+            TypeId = DanmakuBulletResolveNetAction.WeakSpitTypeId,
+            Damage = 0,
+            DamageSource = attacker,
+            Indestructible = false,
+            SharedHitPlayers = null,
+        };
+        blob.NetworkKey = emission.At(DanmakuBulletResolveNetAction.WeakSpitTypeId, i, blob);
+        arena.BulletField.Replicas[blob.NetworkKey.Value] = blob;
+        DanmakuBulletResolveAction.TryResolveHit(blob, player.NetId, target, attacker);
+    }
+    return Task.CompletedTask;
+});
+Check(queue.Count == beforeSoloSpit + 2, "standalone silk spit submits each hit blob independently");
+await queue[beforeSoloSpit].ExecuteForTest();
+await queue[beforeSoloSpit + 1].ExecuteForTest();
+Check(MegaCrit.Sts2.Core.Commands.PowerCmd.Applied.Count == beforeWeakCount + 2
+    && MegaCrit.Sts2.Core.Commands.PowerCmd.Applied[^2] == (typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower), target, 1m, r2.Creature)
+    && MegaCrit.Sts2.Core.Commands.PowerCmd.Applied[^1] == (typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower), target, 1m, r2.Creature)
+    && DanmakuBulletHit.Damage.Count == beforeSoloSpitDamage,
+    "standalone silk spit applies 1 Weak per blob attributed to the firing silk bug with zero damage");
+
+var beforeBiteContact = queue.Count;
+DanmakuInvulnerability.Invulnerable = true;
+await DanmakuBulletNetworkState.RunPatternAsync(r2, 101, 0, 5, async (attacker, damage) =>
+{
+    await DanmakuBulletResolveAction.ResolveContactAsync(target, attacker, damage, "bowlbug.bite.eat", 0, ignoreInvulnerability: false);
+    await DanmakuBulletResolveAction.ResolveContactAsync(target, attacker, damage, "bowlbug.bite.spit", 0, ignoreInvulnerability: true);
+});
+DanmakuInvulnerability.Invulnerable = false;
+Check(queue.Count == beforeBiteContact + 1, "spit wall-impact ignores invulnerability while normal contact respects it");
+await queue[beforeBiteContact].ExecuteForTest();
+Check(DanmakuBulletHit.Damage[^1] == (target, r2, 5), "queued spit wall-impact deals the second hit damage");
+
+var beforeMytes = queue.Count;
+var beforeMyteDamage = DanmakuBulletHit.Damage.Count;
+var sharedToxic = new HashSet<ulong>();
+var toxicBubble = new DanmakuBullet
+{
+    TypeId = DanmakuMyteProjectiles.BubbleTypeId, DamageSource = r1, SharedHitPlayers = sharedToxic,
+};
+var toxicDrop = new DanmakuBullet
+{
+    TypeId = DanmakuMyteProjectiles.DropTypeId, DamageSource = r1, SharedHitPlayers = sharedToxic,
+};
+var toxicPool = new DanmakuBullet
+{
+    TypeId = DanmakuMyteProjectiles.PuddleTypeId, DamageSource = r1, Indestructible = true, SharedHitPlayers = sharedToxic,
+};
+var myteEmission = DanmakuBulletNetworkState.BeginEmission(r1, 119, 1)!;
+var bubbleKey = myteEmission.Next("myte.bubble", toxicBubble);
+toxicBubble.NetworkKey = bubbleKey;
+toxicDrop.NetworkKey = bubbleKey.ForChild("myte.drop", 0);
+toxicPool.NetworkKey = bubbleKey.ForChild("myte.puddle", 0);
+foreach (var bullet in new[] { toxicBubble, toxicPool, toxicDrop })
+{
+    arena.BulletField.Replicas[bullet.NetworkKey!.Value] = bullet;
+    Check(DanmakuBulletResolveNetAction.EffectFor(bullet) == DanmakuHitEffect.Toxic,
+        $"{bullet.TypeId} carries the toxic card effect");
+}
+
+DanmakuInvulnerability.Invulnerable = true;
+DanmakuBulletResolveAction.TryResolveHit(toxicPool, player.NetId, target, r1);
+DanmakuBulletResolveAction.TryResolveHit(toxicDrop, player.NetId, target, r1);
+Check(queue.Count == beforeMytes + 1 && sharedToxic.Contains(player.NetId)
+    && queue[^1].ToNetAction() is DanmakuBulletResolveNetAction
+        { Effect: DanmakuHitEffect.Toxic, Damage: 0, ApplyDamage: false, Consumes: false },
+    "a queued pool contact blocks an overlapping drop even before the toxic grant completes");
+var poolAction = queue[^1];
+await poolAction.ExecuteForTest();
+await poolAction.ToNetAction().ToGameAction(player).ExecuteForTest();
+Check(!toxicPool.Consumed && toxicPool.HitPlayerNetIds.Contains(player.NetId)
+    && DanmakuMyteProjectiles.Grants.SequenceEqual([(r1, target)]),
+    "replayed pool contact grants only once and leaves the pool intact");
+sharedToxic.Clear(); // The owner's cooldown has elapsed.
+DanmakuBulletResolveAction.TryResolveHit(toxicDrop, player.NetId, target, r1);
+await queue[^1].ExecuteForTest();
+Check(toxicDrop.Consumed && !toxicBubble.Consumed && !toxicPool.Consumed
+    && DanmakuMyteProjectiles.Grants.SequenceEqual([(r1, target), (r1, target)])
+    && DanmakuBulletHit.Damage.Count == beforeMyteDamage,
+    "the next drop consumes only its own replica and grants toxic without HP damage");
+
+var myteBite = new DanmakuBullet
+{
+    TypeId = DanmakuMyteProjectiles.BiteTypeId, DamageSource = r2, Indestructible = true, Damage = 13,
+};
+myteBite.NetworkKey = DanmakuBulletNetworkState.BeginEmission(r2, 120, 0)!.Next("myte.bite", myteBite);
+DanmakuBulletResolveAction.TryResolveHit(myteBite, player.NetId, target, r2);
+Check(queue[^1].ToNetAction() is DanmakuBulletResolveNetAction
+        { ApplyDamage: true, Damage: 13, Consumes: false, Effect: DanmakuHitEffect.None },
+    "the bite snapshots damage through invulnerability without adding toxic");
+await queue[^1].ExecuteForTest();
+Check(DanmakuBulletHit.Damage.Count == beforeMyteDamage + 1 && DanmakuBulletHit.Damage[^1] == (target, r2, 13),
+    "a queued bite retains its own caster alongside a toxic attack");
+
+run.NetService.Type = NetGameType.Singleplayer;
+sharedToxic.Clear();
+DanmakuBulletResolveAction.TryResolveHit(toxicBubble, player.NetId, target, r1);
+Check(toxicBubble.Consumed && DanmakuMyteProjectiles.Grants.Count == 3
+    && DanmakuMyteProjectiles.Grants[^1] == (r1, target) && DanmakuBulletHit.Damage.Count == beforeMyteDamage + 1,
+    "single-player toxic bubbles are consumed and grant the card effect without HP damage");
+var debris = new DanmakuBullet { TypeId = DanmakuMyteProjectiles.DebrisTypeId, Damage = 4, DamageSource = r1 };
+DanmakuBulletResolveAction.TryResolveHit(debris, player.NetId, target, r1);
+var directBite = new DanmakuBullet { TypeId = DanmakuMyteProjectiles.BiteTypeId, Damage = 15, Indestructible = true };
+DanmakuBulletResolveAction.TryResolveHit(directBite, player.NetId, target, r2);
+DanmakuBulletResolveAction.TryResolveHit(directBite, player.NetId, target, r2);
+Check(debris.Consumed && !directBite.Consumed && DanmakuMyteProjectiles.Grants.Count == 3
+    && DanmakuBulletHit.Damage.Count == beforeMyteDamage + 2 && DanmakuBulletHit.Damage[^1] == (target, r2, 15),
+    "ordinary debris respects invulnerability while one direct bite penetrates it exactly once");
+run.NetService.Type = NetGameType.Host;
+DanmakuInvulnerability.Invulnerable = false;
 
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();

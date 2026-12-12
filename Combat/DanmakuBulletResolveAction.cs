@@ -69,7 +69,8 @@ internal static class DanmakuBulletResolveAction
             return;
         }
 
-        var applyDamage = bullet.Damage > 0 && !DanmakuInvulnerability.IsInvulnerable(target);
+        var bite = bullet.TypeId == Patterns.DanmakuMyteProjectiles.BiteTypeId;
+        var applyDamage = bullet.Damage > 0 && (bite || !DanmakuInvulnerability.IsInvulnerable(target));
         var hit = new DanmakuBulletResolveNetAction(
             key, combat.RoundNumber, attackerId, bullet.Damage, bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0,
             DanmakuBulletResolveNetAction.EffectFor(bullet), applyDamage,
@@ -84,12 +85,12 @@ internal static class DanmakuBulletResolveAction
     /// <summary>结算几何碰撞伤害，可在有效命中后向弃牌堆加入一张伤口而不弹出预览。</summary>
     internal static async Task ResolveContactAsync(
         Creature target, MonsterModel attacker, int damage, string site, uint ordinal,
-        bool addWoundWithoutPreview = false)
+        bool addWoundWithoutPreview = false, bool ignoreInvulnerability = false)
     {
         var effect = addWoundWithoutPreview ? DanmakuHitEffect.WoundWithoutPreview : DanmakuHitEffect.None;
         if (!UsesActionQueue)
         {
-            if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage))
+            if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage, ignoreInvulnerability: ignoreInvulnerability))
                 await ApplyWoundEffectAsync(target, effect);
             return;
         }
@@ -97,7 +98,7 @@ internal static class DanmakuBulletResolveAction
         if (RunManager.Instance is not { NetService.IsConnected: true } run
             || target.Player is not { } player || !LocalContext.IsMe(player)
             || target.CombatState is not { } combat || target.IsDead || damage <= 0
-            || DanmakuInvulnerability.IsInvulnerable(target))
+            || (!ignoreInvulnerability && DanmakuInvulnerability.IsInvulnerable(target)))
             return;
 
         if (DanmakuBulletNetworkState.PatternEmission is not { } emission
@@ -179,6 +180,13 @@ internal static class DanmakuBulletResolveAction
         }
 
         var attacker = network.FindSource(combat, hit.Attacker);
+        if (hit.Effect == DanmakuHitEffect.Toxic)
+        {
+            if (attacker != null)
+                Patterns.DanmakuMyteProjectiles.Grant(attacker, target);
+            return;
+        }
+
         if (hit.Effect == DanmakuHitEffect.Weak)
         {
             await ApplyWeakAsync(target, attacker?.Creature);
@@ -191,6 +199,8 @@ internal static class DanmakuBulletResolveAction
                 : DanmakuFlyconidSporeKind.Vulnerable;
             await DanmakuFlyconidSporeBullet.ApplySporeAsync(kind, target, attacker?.Creature);
         }
+        if (hit.Effect == DanmakuHitEffect.LouseWeb && hit.ApplyDamage)
+            await DanmakuLouseWebHit.ApplyAsync(target, attacker?.Creature);
         if (hit.Constrict > 0)
             await DanmakuSlitheringStrangler.ApplyContactAsync(target, attacker?.Creature, hit.Constrict);
         if (!hit.ApplyDamage || hit.Damage <= 0)
@@ -259,12 +269,29 @@ internal static class DanmakuBulletResolveAction
             return;
         }
 
+        if (Patterns.DanmakuMyteProjectiles.IsToxic(bullet.TypeId))
+        {
+            Patterns.DanmakuMyteProjectiles.Grant(attacker, target);
+            return;
+        }
+
+        if (bullet.TypeId == Patterns.DanmakuMyteProjectiles.BiteTypeId)
+        {
+            DanmakuInvulnerability.BeginAfterHit(target);
+            MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(
+                DanmakuBulletHit.TryApplyHitAsync(target, attacker, bullet.Damage, ignoreInvulnerability: true));
+            return;
+        }
+
         DanmakuSlitheringStrangler.TryApplyContact(bullet, target, alreadyConsumed: false);
         if ((bullet.GraspingVinesRuntime?.ConstrictOnHit ?? 0) > 0 && bullet.Damage <= 0)
             return;
 
         if (DanmakuInvulnerability.IsInvulnerable(target))
             return;
+
+        if (bullet.TypeId == DanmakuLouseWebHit.TypeId)
+            TaskHelper.RunSafely(DanmakuLouseWebHit.ApplyAsync(target, attacker.Creature));
 
         if (bullet.TypeId == DanmakuAcidGoopBullet.TypeId)
             DanmakuAcidGoopBullet.OnHitPlayer(playerNetId);

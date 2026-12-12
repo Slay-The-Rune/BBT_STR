@@ -30,9 +30,7 @@ internal static class DanmakuHopperHatPattern
         var orbit = random.Next(2) == 0;
         var direction = random.Next(2) == 0 ? -1 : 1;
         var shift = random.Next(1, 3);
-        var hats = Enumerable.Range(0, 3).Select(i => new DanmakuHopperHat { Position = Landing(bounds, i) }).ToArray();
-        foreach (var hat in hats)
-            stage.Layer.AddChild(hat);
+        var hats = Enumerable.Range(0, 3).Select(i => new DanmakuHopperHat(stage.Layer, Landing(bounds, i))).ToArray();
 
         var marker = stage.CardMarker;
         var markerWasVisible = marker?.Visible == true;
@@ -40,7 +38,7 @@ internal static class DanmakuHopperHatPattern
         var players = combat.PlayerCreatures.Select(creature => creature.Player).OfType<Player>().ToArray();
         var card = DanmakuHopperStage.MakeCard(stage.Layer, DanmakuHopperStage.DisplayedCard(enemy, localId), 0.19f);
         if (card != null)
-            card.Position = hats[winningHat].Position + Vector2.Up * 8f - card.GetCurrentSize() * 0.5f;
+            card.Position = hats[winningHat].Position + Vector2.Up * 2f;
 
         var contacts = new List<DanmakuBullet>(3);
         try
@@ -92,7 +90,7 @@ internal static class DanmakuHopperHatPattern
             var choices = await SelectHatsAsync(stage.Layer, arena, enemy, bounds, players, hats);
             if (card != null)
             {
-                card.Position = hats[winningHat].Position + Vector2.Up * 8f - card.GetCurrentSize() * 0.5f;
+                card.Position = hats[winningHat].Position + Vector2.Up * 2f;
                 card.Show();
             }
 
@@ -165,6 +163,9 @@ internal static class DanmakuHopperHatPattern
             HorizontalAlignment = HorizontalAlignment.Center,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
+        countdown.AddThemeFontSizeOverride("font_size", 28);
+        countdown.AddThemeColorOverride("font_color", Selected);
+        countdown.AddThemeConstantOverride("outline_size", 5);
         layer.AddChild(countdown);
 
         async Task<int?> SelectLocalAsync(Player player)
@@ -228,8 +229,9 @@ internal static class DanmakuHopperHatPattern
         Rect2 bounds, int damage, Random random)
     {
         using var actor = DanmakuHopperKickActor.Create(stage);
-        var right = bounds.End.X + 100f;
-        var screenLeft = stage.FromCanvas(Vector2.Zero).X - 160f;
+        var right = bounds.End.X + 185f;
+        var footStart = bounds.End.X + 54f;
+        var screenLeft = stage.FromCanvas(Vector2.Zero).X - 290f;
         var screenRight = stage.FromCanvas(new Vector2(arena.Node.GetViewportRect().End.X, 0f)).X + 140f;
         var point = new Vector2(right, bounds.GetCenter().Y);
 
@@ -259,27 +261,50 @@ internal static class DanmakuHopperHatPattern
                 Points = [new Vector2(bounds.Position.X, locked.Y), new Vector2(bounds.End.X, locked.Y)],
                 DefaultColor = new Color("f5d8ab"), Width = 2f,
             };
+            var guide = new Node2D { Position = new Vector2(bounds.Position.X, locked.Y) };
+            var pulse = 0f;
+            guide.Draw += () =>
+            {
+                guide.DrawRect(new Rect2(0, -10, bounds.Size.X, 20), new Color(1, 0.40f, 0.17f, 0.13f));
+                for (var x = bounds.Size.X - 22 * pulse; x > 10; x -= 47)
+                    guide.DrawPolyline([new(x,-7),new(x-8,0),new(x,7)], new Color("ffca73"), 2.5f, true);
+            };
+            stage.Layer.AddChild(guide);
             stage.Layer.AddChild(warning);
             DanmakuTutorialSounds.PlayBell();
             await DanmakuHopperStage.AnimateAsync(enemy, 0.55f, t =>
             {
                 var flash = MathF.Pow(Mathf.Max(0f, Mathf.Sin(t * Mathf.Tau * 2f)), 4f);
                 Place(new Vector2(right, locked.Y), flash);
-                warning.Modulate = new Color(1f, 1f, 1f, 0.22f + flash * 0.63f);
+                warning.Modulate = new Color(1f, 1f, 1f, 0.42f + flash * 0.48f);
+                pulse = t;
+                guide.QueueRedraw();
             });
             warning.QueueFree();
+            guide.QueueFree();
 
             SfxCmd.Play(DanmakuHopperStage.KickSfx);
             actor?.Play("attack_hover", loop: false);
-            var kickSize = new Vector2(67f, 32f);
+            Place(new Vector2(footStart, locked.Y));
+            var kickSize = new Vector2(80f, 20f);
+            var streak = new Node2D { ZIndex = 1 };
+            streak.Draw += () =>
+            {
+                streak.DrawColoredPolygon([new(-43,0),new(-28,-10),new(103,0),new(-28,10)],
+                    new Color(1,0.66f,0.22f,0.47f));
+                streak.DrawPolyline([new(46,-9),new(-29,-9),new(-43,0),new(-29,9),new(46,9)],
+                    new Color("fff4a3"),2,true);
+            };
+            stage.Layer.AddChild(streak);
             var contact = stage.Contact(enemy, "hopper.kick", (uint)kick, point, kickSize, damage, 3f);
             try
             {
                 await DanmakuHopperStage.AnimateAsync(enemy, 0.43f, t =>
                 {
-                    var position = new Vector2(Mathf.Lerp(right, screenLeft, t), locked.Y);
+                    var position = new Vector2(Mathf.Lerp(footStart, screenLeft, t), locked.Y);
                     var last = point;
                     Place(position);
+                    streak.Position = position;
                     contact.Position = new Vector2(Mathf.Min(position.X, last.X), position.Y) - kickSize * 0.5f;
                     contact.HitboxSize = kickSize + Vector2.Right * Mathf.Abs(position.X - last.X);
                     contact.VisualSize = contact.HitboxSize;
@@ -288,6 +313,7 @@ internal static class DanmakuHopperHatPattern
             finally
             {
                 stage.RemoveContact(contact);
+                streak.QueueFree();
             }
 
             actor?.Play("hover_loop", loop: true);

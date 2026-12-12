@@ -27,6 +27,8 @@ internal sealed class DanmakuHopperStage : IDisposable
         CardMarker = Actor?.GetSpecialNode<Marker2D>("%StolenCardPos");
         arena.Node.AddChild(Layer);
         UpdateLayerTransform();
+        foreach (var soul in arena.Souls)
+            soul.SetDrawAboveWorldVfx(true);
         Field.BeginSimulation(enemy, arena.LocalSoul);
         _generation = Field.SimulationGeneration;
     }
@@ -114,6 +116,8 @@ internal sealed class DanmakuHopperStage : IDisposable
 
     public void Dispose()
     {
+        foreach (var soul in _arena.Souls)
+            soul.SetDrawAboveWorldVfx(false);
         if (Field.SimulationGeneration == _generation)
             Field.EndSimulation();
         if (GodotObject.IsInstanceValid(Layer))

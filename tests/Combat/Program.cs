@@ -321,6 +321,9 @@ PhaseTestContext.Run(async () =>
 
 ExoskeletonScoreScenarios.Run(Check);
 PurpleSoulScenarios.Run(Check);
+BowlbugBiteScenarios.Run(Check);
+SlumberingBeetleScenarios.Run(Check);
+MyteScenarios.Run(Check);
 
 Console.WriteLine($"Combat regression passed {assertions} assertions.");
 

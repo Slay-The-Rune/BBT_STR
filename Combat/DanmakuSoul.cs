@@ -97,6 +97,7 @@ internal sealed class DanmakuSoul
     internal bool AllowScriptedShieldInput { get; set; }
 
     internal bool HasPolygonPlayable => _polygonPlayable is { Length: >= 3 };
+    internal Vector2[]? PlayablePolygon => _polygonPlayable;
 
     private Vector2 _visualOffset;
 
@@ -165,6 +166,9 @@ internal sealed class DanmakuSoul
 
     /// <summary>横向挤压/拉宽，1 为正常；蹲下瞬间拉宽、起身瞬间收窄。</summary>
     private float _duckStretchX = 1f;
+
+    /// <summary>脚本演出用的额外压扁。1 为原形，绕判定中心缩放，不改碰撞箱。</summary>
+    private Vector2 _scriptedStretch = Vector2.One;
 
     internal const float MaxArenaShrinkFraction = 0.60f;
 
@@ -551,6 +555,22 @@ internal sealed class DanmakuSoul
         ApplySpriteLayout();
     }
 
+    /// <summary>演出压扁。下一次布局会绕心形中心缩放，松手后调用 <see cref="ClearScriptedStretch"/>。</summary>
+    internal void SetScriptedStretch(Vector2 stretch)
+    {
+        _scriptedStretch = new Vector2(Mathf.Max(0.2f, stretch.X), Mathf.Max(0.2f, stretch.Y));
+        ApplySpriteLayout();
+    }
+
+    internal void ClearScriptedStretch()
+    {
+        if (_scriptedStretch == Vector2.One)
+            return;
+
+        _scriptedStretch = Vector2.One;
+        ApplySpriteLayout();
+    }
+
     internal void TickDuckVisual(double delta)
     {
         if (!DanmakuBlueSoulGameplay.IsActive && _physicsDucking)
@@ -578,8 +598,8 @@ internal sealed class DanmakuSoul
         var yRatio = Mathf.Lerp(1f, DuckHeightRatio, duck);
         yRatio = Mathf.Clamp(yRatio, DuckHeightRatio * 0.7f, 1.18f);
 
-        var xScale = visualScale * _duckStretchX;
-        var yScale = visualScale * yRatio;
+        var xScale = visualScale * _duckStretchX * _scriptedStretch.X;
+        var yScale = visualScale * yRatio * _scriptedStretch.Y;
 
         var stand = GetStandingMovementBoundsInNode();
         var feetY = stand.End.Y;
@@ -590,7 +610,7 @@ internal sealed class DanmakuSoul
 
         _sprite.Scale = new Vector2(xScale, yScale);
         _sprite.Rotation = _spriteRotation;
-        if (_lockSpriteCenter)
+        if (_lockSpriteCenter || _scriptedStretch != Vector2.One)
         {
             var pivot = _visualSize * 0.5f;
             _sprite.PivotOffset = pivot;
@@ -1772,19 +1792,17 @@ internal sealed class DanmakuSoul
 
             var active = ActiveHalf;
             active.TranslateBy(ReadMoveDirection().Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta);
+            Patterns.DanmakuMyteProjectiles.Nudge(active, (float)delta);
             MirrorHalfPosition(active, ControlsRightHalf ? this : right);
             return;
         }
 
-        if (DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta))
-            return;
-
-        var direction = ReadMoveDirection();
-        if (direction == Vector2.Zero)
-            return;
-
-        Node.Position += direction.Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta;
-        ClampToPlayable();
+        var slipped = DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta);
+        var direction = slipped ? Vector2.Zero : ReadMoveDirection();
+        if (!slipped && direction != Vector2.Zero)
+            Node.Position += direction.Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta;
+        if (!Patterns.DanmakuMyteProjectiles.Nudge(this, (float)delta) && !slipped && direction != Vector2.Zero)
+            ClampToPlayable();
     }
 
     /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
@@ -1796,20 +1814,17 @@ internal sealed class DanmakuSoul
 
     private float GetCurrentMoveSpeedPxPerSec()
     {
-        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier;
+        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier
+            * Patterns.DanmakuBowlbugHoneyGround.MovementFactor(this)
+            * Patterns.DanmakuLouseWebGround.MovementFactor(this);
         if (Input.IsKeyPressed(SlowMoveKey))
             speed *= SlowMoveSpeedMultiplier;
         return speed;
     }
 
     /// <summary>彩色魂移速：在红魂基础上乘 <paramref name="colorMultiplier"/>（含酸液叠乘与 X 慢走）。</summary>
-    internal float GetColorScaledMoveSpeedPxPerSec(float colorMultiplier)
-    {
-        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier * colorMultiplier;
-        if (Input.IsKeyPressed(SlowMoveKey))
-            speed *= SlowMoveSpeedMultiplier;
-        return speed;
-    }
+    internal float GetColorScaledMoveSpeedPxPerSec(float colorMultiplier) =>
+        GetCurrentMoveSpeedPxPerSec() * colorMultiplier;
 
     private void SetFrameSignalConnected(bool connected)
     {

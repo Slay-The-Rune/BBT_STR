@@ -340,6 +340,15 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (Patterns.DanmakuMyteProjectiles.TryTick(this, data, deltaF, fieldBounds, _soul, out var removeMyte))
+            {
+                if (removeMyte)
+                    RemoveAt(i, bulletNode);
+                else
+                    DanmakuBulletVisual.SyncFromData(bulletNode, data);
+                continue;
+            }
+
             if (data.SpinyToadSpike is { } spike)
             {
                 if (spike.Tick(data, deltaF, fieldBounds))
@@ -694,9 +703,18 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.BowlbugSpitRuntime != null)
+                data.BowlbugSpitRuntime.Elapsed += deltaF;
+
             var velocityChange = data.Acceleration * deltaF;
             data.Position += (data.Velocity + velocityChange * 0.5f) * deltaF;
             data.Velocity += velocityChange;
+            if (data.BowlbugHoney?.Tick(data, deltaF) == true)
+            {
+                data.Consumed = true;
+                RemoveAt(i, bulletNode);
+                continue;
+            }
             DanmakuBulletVisual.SyncFromData(bulletNode, data);
 
             if (IsOffScreen(data))

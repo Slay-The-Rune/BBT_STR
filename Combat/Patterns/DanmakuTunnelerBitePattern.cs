@@ -7,6 +7,7 @@ namespace BBT_STR.Combat.Patterns;
 internal static class DanmakuTunnelerBitePattern
 {
     internal const int PatternId = 110;
+    internal const string DirtType = "tunneler_dirt";
 
     private const float FlatHeightRatio = 0.66f;
     private const float FlattenSeconds = 0.35f;
@@ -226,7 +227,7 @@ internal static class DanmakuTunnelerBitePattern
         var velocity = new Vector2(delta.X / flight, (delta.Y - 0.5f * Gravity * flight * flight) / flight);
         field.Spawn(new DanmakuBullet
         {
-            TypeId = "tunneler_dirt",
+            TypeId = DirtType,
             Position = start - hitbox * 0.5f,
             Velocity = velocity,
             Acceleration = new Vector2(0f, Gravity),

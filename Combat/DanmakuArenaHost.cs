@@ -95,6 +95,9 @@ internal static class DanmakuArenaHost
             if (_arena.SplitSouls == null)
                 _arena.PrepareSoulsHidden();
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);
+            DanmakuBowlbugBiteBox.OnArenaShowing(_arena);
+            DanmakuBowlbugHoneyGround.OnArenaShowing(_arena);
+            DanmakuLouseWebGround.OnArenaShowing(_arena);
             DanmakuBackgroundDarkener.Show();
         }
         else
@@ -153,6 +156,7 @@ internal static class DanmakuArenaHost
 
             if (IsCurrentArena(arena) && _arenaWantedVisible && split?.DeathPlayback == null)
             {
+                DanmakuBowlbugBiteBox.ApplyGameplayToArena(arena);
                 DanmakuTimeStopController.OnArenaReady(arena);
                 if (!IsOverlayBlocking())
                     arena.SetSoulsInputEnabled(true);
@@ -290,6 +294,7 @@ internal static class DanmakuArenaHost
         _hiddenForOverlay = false;
 
         DanmakuTimeStopController.OnArenaDetached(arena);
+        DanmakuBowlbugBiteBox.OnArenaDetached(arena);
         arena.SetSoulsInputEnabled(false);
         arena.SplitSouls?.Dispose();
         DanmakuInvulnerability.Clear();
@@ -459,6 +464,9 @@ internal static class DanmakuArenaHost
         if (visible)
         {
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);
+            DanmakuBowlbugBiteBox.OnArenaShowing(_arena);
+            DanmakuBowlbugHoneyGround.OnArenaShowing(_arena);
+            DanmakuLouseWebGround.OnArenaShowing(_arena);
             DanmakuBackgroundDarkener.Show(immediate: true);
         }
         else
@@ -470,6 +478,8 @@ internal static class DanmakuArenaHost
 
     private static void OnCombatEnded(CombatRoom room)
     {
+        DanmakuBowlbugHoneyGround.ClearCombat(room.CombatState);
+        DanmakuLouseWebGround.ClearCombat(room.CombatState);
         if (!DanmakuCombatGate.WasDanmakuCombat(room))
             return;
 

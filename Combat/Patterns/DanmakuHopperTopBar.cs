@@ -50,7 +50,7 @@ internal sealed class DanmakuHopperTopBar : IDisposable
         var source = VisibleSlot(slot);
         var fragment = new DanmakuHopperUiFragment();
         fragment.Capture(source, SizeOf(slot), slot == Health);
-        _stage.Layer.AddChild(fragment);
+        _stage.Layer.AddChild(fragment.Root);
         if (source != null)
         {
             var entry = new HiddenSlot(source);

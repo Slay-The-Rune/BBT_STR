@@ -71,7 +71,13 @@ namespace Godot
         public int RandiRange(int min, int max) => min;
         public float RandfRange(float min, float max) => min;
     }
-    public static class GD { public static void PushWarning(string s) { } }
+    public static class GD
+    {
+        public static void PushWarning(string s) { }
+        public static void PrintErr(string s) { }
+        public static float Randf() => 0.5f;
+        public static double RandRange(double from, double to) => (from + to) * 0.5;
+    }
 }
 namespace MegaCrit.Sts2.Core.Models { public class MonsterModel { public Creature Creature { get; set; } = new(); } }
 namespace MegaCrit.Sts2.Core.Models.Monsters { public class CeremonialBeast : MonsterModel; }

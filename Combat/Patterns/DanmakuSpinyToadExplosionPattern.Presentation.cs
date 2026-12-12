@@ -138,7 +138,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             Transform2D Transform, Vector2 Scale, bool Visible, int ZIndex, bool ZAsRelative);
     }
 
-    private sealed partial class Presentation : Node2D
+    private sealed class Presentation
     {
         private const string AtlasPath = "res://animations/monsters/spiny_toad/spinytoad.png";
         private const string ParticlePath = "res://images/vfx/monsters/spiny_toad/spiny_toad_spike_particle.png";
@@ -149,6 +149,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         private static Texture2D?[]? _spikes;
         private static Texture2D? _fallbackSpike;
 
+        private readonly Node2D _node = new() { Name = "SpinyExplosionFX", ZIndex = 1 };
         private (Vector2 From, Vector2 To)[] _rays = [];
         private bool _wallRays;
         private float _rayProgress;
@@ -160,16 +161,15 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         internal Presentation(Control parent)
         {
             LoadTextures();
-            Name = "SpinyExplosionFX";
-            ZIndex = 3;
-            parent.AddChild(this);
+            _node.Draw += Draw;
+            parent.AddChild(_node);
         }
 
         internal void ShowShadow(Vector2 center, float progress)
         {
             _center = center;
             _shadowProgress = progress;
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
         internal void Impact(Vector2 center, float progress)
@@ -177,7 +177,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             _center = center;
             _shadowProgress = -1f;
             _impactProgress = progress;
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
         internal void SetRays(IEnumerable<(Vector2 From, Vector2 To)> rays, bool wall)
@@ -190,29 +190,29 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         internal void PulseRays(float progress)
         {
             _rayProgress = progress;
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
         internal void ClearRays()
         {
             _rays = [];
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
         internal void Puff(Vector2 center, float recoveryProgress)
         {
             _center = center;
             _puffElapsed = recoveryProgress * BurstRecoverySeconds;
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
         internal void ClearPuff()
         {
             _puffElapsed = PuffDuration;
-            QueueRedraw();
+            _node.QueueRedraw();
         }
 
-        public override void _Draw()
+        private void Draw()
         {
             if (_shadowProgress >= 0f)
             {
@@ -220,7 +220,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 var size = SlamSize * Mathf.Lerp(0.24f, 1f, t);
                 Ellipse(size * 1.04f, new Color(0.76f, 0.46f, 0.25f, 0.09f + 0.24f * t), outline: false);
                 if (_shadow != null)
-                    DrawTextureRect(_shadow, new Rect2(_center - size * 0.5f, size), false,
+                    _node.DrawTextureRect(_shadow, new Rect2(_center - size * 0.5f, size), false,
                         new Color(0.74f, 0.49f, 0.42f, 0.48f + 0.48f * t));
                 Ellipse(size, new Color(1f, 0.49f, 0.25f, 0.13f + 0.34f * t), outline: true);
             }
@@ -230,6 +230,13 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 var fade = 1f - _impactProgress;
                 Ellipse(SlamSize * (1f + 0.8f * _impactProgress), new Color(1f, 0.63f, 0.28f, 0.8f * fade), outline: true);
                 Ellipse(SlamSize, new Color(1f, 0.36f, 0.1f, 0.24f * fade), outline: false);
+                for (var i = 0; i < 14; i++)
+                {
+                    var axis = Vector2.FromAngle(i * Mathf.Tau / 14f) * new Vector2(1f, 0.54f);
+                    var distance = 62f + (52f + 18f * (i % 3)) * _impactProgress;
+                    var p = _center + axis * distance;
+                    _node.DrawLine(p, p + axis * (24f * fade), new Color(1f, 0.81f, 0.52f, fade), 3f * fade, true);
+                }
             }
 
             var pulse = Mathf.Pow(Mathf.Sin(_rayProgress * Mathf.Pi * 4f), 2f);
@@ -239,8 +246,22 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             foreach (var (from, to) in _rays)
             {
                 var end = _wallRays ? to : from.Lerp(to, Mathf.Lerp(0.65f, 1f, _rayProgress));
-                DrawLine(from, end, new Color(lineColor, lineColor.A * 0.22f), 5f, true);
-                DrawLine(from, end, lineColor, 1.6f, true);
+                _node.DrawLine(from, end, new Color(lineColor, lineColor.A * 0.22f), 5f, true);
+                _node.DrawLine(from, end, lineColor, 1.6f, true);
+                if (_wallRays)
+                {
+                    // 让方向也能读出来，尤其是两枚对射刺共享一条轨迹时。
+                    var axis = (to - from).Normalized();
+                    var side = axis.Orthogonal();
+                    for (var i = 0; i < 2; i++)
+                    {
+                        var tip = from + axis * (32f + i * 12f + 35f * _rayProgress);
+                        var tail = tip - axis * 7f;
+                        var color = new Color(1f, 0.78f, 0.47f, 0.5f + 0.5f * pulse);
+                        _node.DrawLine(tip, tail + side * 5f, color, 2f, true);
+                        _node.DrawLine(tip, tail - side * 5f, color, 2f, true);
+                    }
+                }
             }
 
             if (_puffElapsed < PuffDuration)
@@ -249,7 +270,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 var frame = Mathf.Min(4, (int)(t * 5f));
                 var size = Vector2.One * Mathf.Lerp(142f, 244f, t);
                 if (_puffs?[frame] is { } texture)
-                    DrawTextureRect(texture, new Rect2(_center - size * 0.5f, size), false,
+                    _node.DrawTextureRect(texture, new Rect2(_center - size * 0.5f, size), false,
                         new Color(1f, 0.86f, 0.66f, 1f - t));
                 Ellipse(new Vector2(size.X, size.Y * 0.75f), new Color(1f, 0.80f, 0.46f, 0.55f * (1f - t)), outline: true);
             }
@@ -257,20 +278,20 @@ internal static partial class DanmakuSpinyToadExplosionPattern
 
         private void Ellipse(Vector2 size, Color color, bool outline)
         {
-            DrawSetTransform(_center, 0f, new Vector2(1f, size.Y / size.X));
+            _node.DrawSetTransform(_center, 0f, new Vector2(1f, size.Y / size.X));
             if (outline)
-                DrawArc(Vector2.Zero, size.X * 0.5f, 0f, Mathf.Tau, 64, color, 2f, true);
+                _node.DrawArc(Vector2.Zero, size.X * 0.5f, 0f, Mathf.Tau, 64, color, 2f, true);
             else
-                DrawCircle(Vector2.Zero, size.X * 0.5f, color, antialiased: true);
-            DrawSetTransform(Vector2.Zero);
+                _node.DrawCircle(Vector2.Zero, size.X * 0.5f, color, antialiased: true);
+            _node.DrawSetTransform(Vector2.Zero);
         }
 
         internal void Remove()
         {
-            if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion())
+            if (GodotObject.IsInstanceValid(_node) && !_node.IsQueuedForDeletion())
             {
-                Hide();
-                QueueFree();
+                _node.Hide();
+                _node.QueueFree();
             }
         }
 
@@ -289,6 +310,9 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             var atlas = GD.Load<Texture2D>(AtlasPath);
             using var image = atlas.GetImage();
             if (image == null || image.IsEmpty())
+                return;
+
+            if (image.IsCompressed() && image.Decompress() != Error.Ok)
                 return;
 
             _shadow = new AtlasTexture { Atlas = atlas, Region = new Rect2(2, 468, 675, 87), FilterClip = true };

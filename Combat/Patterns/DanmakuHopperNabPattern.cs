@@ -126,7 +126,7 @@ internal static class DanmakuHopperNabPattern
                 aimLine.Points = [];
                 SfxCmd.Play(DanmakuHopperStage.StealSfx);
                 var visual = topBar.Take(slot);
-                visual.Position = tip;
+                visual.Root.Position = tip;
                 flights.Add(new Throw(visual, tip, landing, i, heavy));
                 var release = tip;
                 await Animate(heavy ? FlightSeconds : 0.21f, t =>
@@ -197,8 +197,8 @@ internal static class DanmakuHopperNabPattern
         {
             if (flight.Contact is { } done)
                 stage.RemoveContact(done);
-            flight.Visual.Hide();
-            flight.Visual.QueueFree();
+            flight.Visual.Root.Hide();
+            flight.Visual.Root.QueueFree();
             return true;
         }
 
@@ -225,11 +225,11 @@ internal static class DanmakuHopperNabPattern
             var t = (age - SecondImpact) / (FlightSeconds - SecondImpact);
             var end = direction < 0f ? bounds.Position.X - size.X : bounds.End.X + size.X;
             point = new Vector2(Mathf.Lerp(secondX, end, t), floor - 4f * t * (1f - t) * 38f);
-            flight.Visual.Modulate = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0.58f, 1f, t));
+            flight.Visual.Root.Modulate = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0.58f, 1f, t));
         }
 
-        flight.Visual.Position = point;
-        flight.Visual.Rotation = direction * Mathf.Sin(age * 12f) * (flight.Heavy ? 0.17f : 0.28f);
+        flight.Visual.Root.Position = point;
+        flight.Visual.Root.Rotation = direction * Mathf.Sin(age * 12f) * (flight.Heavy ? 0.17f : 0.28f);
         if (age >= 0.20f)
         {
             var hitbox = size * 0.85f;

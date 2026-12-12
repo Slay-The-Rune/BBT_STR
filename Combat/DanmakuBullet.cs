@@ -26,6 +26,7 @@ internal sealed class DanmakuBullet
     internal required string TexturePath { get; set; }
 
     internal Texture2D? TextureOverride { get; init; }
+    internal Color TextureTint { get; init; } = Colors.White;
 
     internal bool EllipticalHitbox { get; init; }
 
@@ -166,9 +167,14 @@ internal sealed class DanmakuBullet
     /// <summary>蛇行扼杀者重击的活塞藤。</summary>
     internal DanmakuStranglerPistonRuntime? StranglerPistonRuntime { get; init; }
 
+    /// <summary>盛碗虫（丝）毒性喷吐黏液。</summary>
+    internal Patterns.DanmakuBowlbugSpitRuntime? BowlbugSpitRuntime { get; init; }
+    internal Patterns.DanmakuBowlbugHoneyFlight? BowlbugHoney { get; init; }
+
     internal Rect2 GetHitbox() =>
         TypeId switch
         {
+            DanmakuBulletResolveNetAction.WeakSpitTypeId when BowlbugSpitRuntime != null => Patterns.DanmakuBowlbugSpitPattern.GetHitbox(this),
             DanmakuSpinyToadSpike.TypeId => SpinyToadSpike!.GetHitbox(this),
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.GetHitbox(this),
             DanmakuSlimeTackleBullet.TypeId => DanmakuSlimeTackleBullet.GetHitbox(this),

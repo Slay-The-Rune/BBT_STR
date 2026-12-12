@@ -2,8 +2,11 @@ using Godot;
 
 namespace BBT_STR.Combat.Patterns;
 
-internal sealed partial class DanmakuHopperUiFragment : Node2D
+internal sealed class DanmakuHopperUiFragment
 {
+    internal Node2D Root { get; } = new();
+    internal DanmakuHopperUiFragment() => Root.Draw += Paint;
+
     private sealed record Icon(Texture2D Texture, Rect2 Rect, Color Tint);
     private sealed record Caption(Font Font, string Text, Vector2 Position, int Size, Color Tint);
     private readonly List<Icon> _icons = [];
@@ -53,20 +56,20 @@ internal sealed partial class DanmakuHopperUiFragment : Node2D
         }
     }
 
-    public override void _Draw()
+    private void Paint()
     {
         var panel = new Rect2(-_size * 0.5f, _size);
-        DrawRect(panel, _heavy ? new Color("45232d") : new Color("272235"));
-        DrawRect(panel.Grow(-2f), _heavy ? new Color("ffac83") : new Color("d0a683"), false, 2f);
+        Root.DrawRect(panel, _heavy ? new Color("45232d") : new Color("272235"));
+        Root.DrawRect(panel.Grow(-2f), _heavy ? new Color("ffac83") : new Color("d0a683"), false, 2f);
         foreach (var icon in _icons)
-            DrawTextureRect(icon.Texture, icon.Rect, false, icon.Tint);
+            Root.DrawTextureRect(icon.Texture, icon.Rect, false, icon.Tint);
         foreach (var caption in _captions)
-            DrawString(caption.Font, caption.Position, caption.Text, fontSize: caption.Size, modulate: caption.Tint);
+            Root.DrawString(caption.Font, caption.Position, caption.Text, fontSize: caption.Size, modulate: caption.Tint);
 
         if (_icons.Count == 0 && _captions.Count == 0)
         {
-            DrawColoredPolygon([new(0, -11), new(12, 0), new(0, 11), new(-12, 0)], new Color("e7c282"));
-            DrawCircle(Vector2.Zero, 3.5f, new Color("4b3948"));
+            Root.DrawColoredPolygon([new(0, -11), new(12, 0), new(0, 11), new(-12, 0)], new Color("e7c282"));
+            Root.DrawCircle(Vector2.Zero, 3.5f, new Color("4b3948"));
         }
     }
 }

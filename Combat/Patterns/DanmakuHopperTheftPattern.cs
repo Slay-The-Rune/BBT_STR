@@ -50,7 +50,7 @@ internal static class DanmakuHopperTheftPattern
                     ? stage.FromCanvas(stage.CardMarker!.GetGlobalTransformWithCanvas().Origin)
                     : root;
                 var center = antenna.Trace(destination, pull.Start, time, 1f - DanmakuHopperStage.Smooth(progress));
-                pull.Card.Position = center - pull.Card.GetCurrentSize() * 0.5f;
+                pull.Card.Position = center;
                 pull.Card.Visible = progress < 1f;
             }
         }

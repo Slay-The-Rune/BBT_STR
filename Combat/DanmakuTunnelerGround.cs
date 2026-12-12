@@ -93,6 +93,9 @@ internal sealed class DanmakuTunnelerGround : IDisposable
         _mound.Scale = Vector2.One * ScaleAt(logical);
         _mound.ZIndex = DrawDepth(logical);
         _eyes.Visible = showEyes;
+        _eyes.Position = new Vector2(0, -14);
+        _eyes.Scale = Vector2.One * 0.72f;
+        _eyes.SelfModulate = new Color(1.7f, 1.35f, 1.4f);
         _mound.Show();
     }
 
@@ -162,11 +165,15 @@ internal sealed class DanmakuTunnelerGround : IDisposable
         {
             var fade = Mathf.Clamp((TrailSeconds - mark.Age) / TrailFadeSeconds, 0f, 1f);
             var size = TrailSize * ScaleAt(mark.Logical);
+            var center = Project(mark.Logical);
+            var dust = new Color(0.92f, 0.53f, 0.23f, 0.7f * fade);
+            _floor.DrawArc(center, size.Y * 0.65f, Mathf.Pi, Mathf.Tau, 10, dust, 2, true);
+            _floor.DrawCircle(center - size * new Vector2(0.3f, 0.4f), 2.2f, dust, antialiased: true);
             _floor.DrawTextureRect(
                 DanmakuTunnelerVisuals.DirtBack,
                 new Rect2(Project(mark.Logical) - size * 0.5f, size),
                 false,
-                new Color(1f, 1f, 1f, 0.92f * fade));
+                new Color(2.4f, 2.2f, 1.75f, 0.92f * fade));
         }
 
         _floor.DrawPolyline([topLeft, topRight, bottom, bottomLeft, topLeft], DanmakuArena.FrameGreen, DanmakuArena.FrameBorderWidth, true);
@@ -203,8 +210,14 @@ internal sealed class DanmakuTunnelerGround : IDisposable
         if (longest <= 1f)
             return;
 
-        var drawn = native * (28f * ScaleAt(danger.GetCenter()) / longest);
-        _floor.DrawTextureRect(icon, new Rect2(Project(danger.GetCenter()) - drawn * 0.5f, drawn), false);
+        // The mound and the targeted heart overlap the centre throughout the wind-up.
+        var drawn = native * (Mathf.Max(19, 33 * ScaleAt(danger.GetCenter())) / longest);
+        var top = (_quad[0] + _quad[1]) * 0.5f;
+        var badge = top + Vector2.Up * (drawn.Y * 0.5f + 3);
+        if (badge.Y - drawn.Y * 0.5f < topLeft.Y)
+            badge = (_quad[2] + _quad[3]) * 0.5f + Vector2.Down * (drawn.Y * 0.5f + 3);
+        _floor.DrawCircle(badge, drawn.Y * 0.56f, new Color("241422"), antialiased: true);
+        _floor.DrawTextureRect(icon, new Rect2(badge - drawn * 0.5f, drawn), false);
     }
 
     private static Texture2D? WarnIcon(bool red)

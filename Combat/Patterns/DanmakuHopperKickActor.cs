@@ -9,6 +9,10 @@ internal sealed class DanmakuHopperKickActor : IDisposable
     private readonly Node2D _copy;
     private readonly MegaSprite _spine;
     private readonly bool _wasVisible;
+    private static readonly Vector2 HoverCenter = new(-45, -835);
+    // back leg 2 in the extended frame (6/30). The animation then swings the foot overhead.
+    private static readonly Vector2 ShinCenter = new(-574, -1213);
+    private bool _kicking;
     private (string Animation, bool Loop)? _pendingAnimation;
 
     internal Vector2 Home { get; }
@@ -16,15 +20,10 @@ internal sealed class DanmakuHopperKickActor : IDisposable
     internal static DanmakuHopperKickActor? Create(DanmakuHopperStage stage)
     {
         if (stage.Actor?.Visuals.GetCurrentBody() is not { } original || !original.IsClass(MegaSprite.spineClassName)
-            || original.Duplicate((int)Node.DuplicateFlags.UseInstantiation) is not Node2D copy)
+            || ClassDB.Instantiate(MegaSprite.spineClassName).AsGodotObject() is not Node2D copy)
             return null;
 
-        foreach (var child in copy.GetChildren())
-        {
-            copy.RemoveChild(child);
-            child.Free();
-        }
-
+        // Duplicate() also clones Spine's internal mesh children. Build a fresh rig instead.
         copy.Name = "HopperFlyingKick";
         stage.Layer.AddChild(copy);
         try
@@ -46,21 +45,23 @@ internal sealed class DanmakuHopperKickActor : IDisposable
         _copy = copy;
         _spine = new MegaSprite(copy);
         var transform = stage.Layer.GetGlobalTransformWithCanvas().AffineInverse() * original.GetGlobalTransformWithCanvas();
-        Home = transform.Origin - Vector2.Down * 65f;
+        Home = transform * HoverCenter;
         _wasVisible = original.Visible;
-        copy.Scale = transform.Scale;
+        copy.Scale = Vector2.One * 0.17f;
         copy.Hide();
     }
 
     internal void Place(Vector2 point, float flash)
     {
-        _copy.Position = point + Vector2.Down * 65f;
+        _copy.Position = point - _copy.Transform.BasisXform(_kicking ? ShinCenter : HoverCenter);
         _copy.Modulate = new Color(1f + flash, 1f + flash, 1f + flash);
         ApplyPendingAnimation();
     }
 
     internal void Play(string animation, bool loop)
     {
+        _kicking = !loop;
+        _copy.Rotation = _kicking ? -0.184f : 0;
         _pendingAnimation = (animation, loop);
         ApplyPendingAnimation();
     }
@@ -85,7 +86,7 @@ internal sealed class DanmakuHopperKickActor : IDisposable
             if (entry != null)
             {
                 entry.SetMixDuration(0f);
-                entry.SetTrackTime(entry.GetAnimationDuration() * 0.43f);
+                entry.SetTrackTime(0.20f);
                 entry.SetTimeScale(0f);
             }
         }

@@ -101,10 +101,12 @@ public partial class MainFile : Node
         DanmakuArenaHost.Register();
         DanmakuPatternRegistry.Register();
         DanmakuStrengthenCounter.Register();
+        BBT_STR.Combat.Patterns.DanmakuMyteProjectiles.Register();
         DanmakuBygoneEffigySlashSchedule.Register();
         DanmakuCubexRepeaterSchedule.Register();
         DanmakuCubexExpelSchedule.Register();
         DanmakuPhrogInfectionHost.Register();
+        BBT_STR.Combat.Patterns.DanmakuBowlbugBiteBox.Register();
         DanmakuDebugOverride.Register();
         DanmakuCelesteSession.Register();
         DanmakuSoulColorOverride.Register();

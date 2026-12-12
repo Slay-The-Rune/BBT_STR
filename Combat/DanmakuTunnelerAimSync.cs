@@ -34,7 +34,9 @@ internal record struct DanmakuTunnelerAimMessage(DanmakuNetworkPhaseId Phase, in
         this = new(phase, pattern, reader.ReadUInt(WaveBits(pattern)), new Vector2(reader.ReadFloat(), reader.ReadFloat()));
     }
 
-    private static int WaveBits(int pattern) => pattern == DanmakuHopperNabPattern.PatternId ? 3 : 2;
+    private static int WaveBits(int pattern) =>
+        pattern is DanmakuHopperNabPattern.PatternId or DanmakuBowlbugBitePattern.PatternId
+            or DanmakuLousePouncePattern.PatternId ? 3 : 2;
 }
 
 /// <summary>Clients may interpolate the chase locally. The host fixes the displayed warning and hitbox together.</summary>
@@ -112,7 +114,9 @@ internal static class DanmakuTunnelerAimSync
     {
         DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId
             or DanmakuHopperHatPattern.PatternId => wave < 3,
-        DanmakuHopperNabPattern.PatternId => wave < 8,
+        DanmakuHopperNabPattern.PatternId or DanmakuBowlbugBitePattern.PatternId => wave < 8,
+        DanmakuLousePouncePattern.PatternId => wave < 8,
+        DanmakuSpinyToadLickPattern.PatternId => wave < 4,
         _ => false,
     };
 }

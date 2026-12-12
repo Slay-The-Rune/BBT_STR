@@ -9,7 +9,11 @@ internal static class DanmakuBulletVisual
     internal static Control Create(DanmakuBullet data) =>
         data.TypeId switch
         {
-            Patterns.DanmakuFogmogChargePattern.ChargeTypeId => CreateInvisible(data),
+            Patterns.DanmakuFogmogChargePattern.ChargeTypeId
+                or DanmakuLouseWebHit.TypeId
+                or Patterns.DanmakuLousePouncePattern.ContactTypeId => CreateInvisible(data),
+            Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuBowlbugHoneyPattern.BulletType
+                => CreateThrownObject(data),
             DanmakuKnifeFanBullet.TypeId => CreateKnifeFan(data),
             DanmakuShrinkWaveBullet.TypeId => CreateShrinkWave(data),
             DanmakuAcidGoopBullet.TypeId => CreateAcidGoop(data),
@@ -49,6 +53,10 @@ internal static class DanmakuBulletVisual
                 or DanmakuRubyRaiderBullets.DashTypeId => DanmakuRubyRaiderBullets.CreateVisual(data),
             DanmakuRubyRaiderAimBullet.TypeId => DanmakuRubyRaiderAimBullet.CreateVisual(data),
             DanmakuRubyRaiderHoundBullet.TypeId => DanmakuRubyRaiderHoundBullet.CreateVisual(data),
+            DanmakuBulletResolveNetAction.WeakSpitTypeId when data.BowlbugSpitRuntime != null => Patterns.DanmakuBowlbugSpitPattern.CreateVisual(data),
+            Patterns.DanmakuMyteProjectiles.BubbleTypeId or Patterns.DanmakuMyteProjectiles.DropTypeId
+                or Patterns.DanmakuMyteProjectiles.PuddleTypeId or Patterns.DanmakuMyteProjectiles.DebrisTypeId
+                => Patterns.DanmakuMyteProjectiles.CreateVisual(data),
             _ => CreateLegacy(data),
         };
 
@@ -221,6 +229,25 @@ internal static class DanmakuBulletVisual
             || data.TypeId == DanmakuCubexLaserBullet.TypeId
             || data.TypeId == DanmakuMaggotSurgeBullet.VolumeTypeId)
             return;
+
+        if (data.TypeId == Patterns.DanmakuSpinyToadLickPattern.SpitTypeId)
+        {
+            Patterns.DanmakuSpinyToadLickPattern.SyncSpit(node, data);
+            return;
+        }
+
+        if (data.BowlbugSpitRuntime != null)
+        {
+            Patterns.DanmakuBowlbugSpitPattern.SyncVisual(node, data);
+            return;
+        }
+
+        if (data.TypeId is Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuBowlbugHoneyPattern.BulletType)
+        {
+            node.Position = data.Position;
+            node.QueueRedraw();
+            return;
+        }
 
         node.Scale = data.FlipHorizontal ? new Vector2(-1f, 1f) : Vector2.One;
         node.Position = data.FlipHorizontal
@@ -418,6 +445,52 @@ internal static class DanmakuBulletVisual
         return node;
     }
 
+    // Position is the hitbox corner for both projectiles. Keep the bright rim on the solid
+    // part and the much fainter streak behind it, even as gravity reverses the vertical speed.
+    private static Control CreateThrownObject(DanmakuBullet data)
+    {
+        var root = new Control
+        {
+            Name = $"Bullet_{data.TypeId}", Position = data.Position, Size = data.HitboxSize,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        var honey = data.BowlbugHoney != null;
+        var center = data.HitboxSize * 0.5f;
+        var size = data.VisualSize;
+        var rim = new Color(honey ? "ffe886" : "ffc597");
+        root.Draw += () =>
+        {
+            var tail = -data.Velocity.Normalized();
+            var len = Mathf.Clamp(data.Velocity.Length() * 0.042f, 6, 26);
+            var normal = new Vector2(-tail.Y, tail.X) * size.Y * 0.29f;
+            root.DrawColoredPolygon([center + normal, center - normal, center + tail * (len + center.X)],
+                new Color(rim, 0.32f));
+            if (honey)
+            {
+                root.DrawCircle(center, 11.5f, rim, antialiased: true);
+                root.DrawCircle(center, 10, new Color("ed870d"), antialiased: true);
+                if (data.TextureOverride is { } drop)
+                    root.DrawTextureRect(drop, new Rect2(center - size * 0.45f, size * 0.9f), false, data.TextureTint);
+                root.DrawCircle(center + tail * (len + 16), 2.4f, new Color(rim, 0.65f), antialiased: true);
+                root.DrawArc(center, 8, 3.5f, 4.9f, 10, Colors.White, 2f, true);
+                root.DrawCircle(center + new Vector2(4, 5), 1.7f, rim, antialiased: true);
+            }
+            else
+            {
+                root.DrawSetTransform(center, data.Velocity.Angle() * 2);
+                var r = size.X * 0.53f;
+                Vector2[] contour = [new(-r,0),new(-0.62f*r,-0.78f*r),new(0.46f*r,-0.85f*r),
+                    new(r,-0.25f*r),new(0.66f*r,0.68f*r),new(-0.4f*r,0.86f*r),new(-r,0)];
+                root.DrawColoredPolygon(contour, new Color("9b503c"));
+                if (data.TextureOverride is { } texture)
+                    root.DrawTextureRect(texture, new Rect2(-size*0.5f,size), false, new Color(2.9f,2.35f,2));
+                root.DrawPolyline(contour, rim, 1.8f, true);
+                root.DrawLine(contour[1],contour[2],Colors.White,2,true);
+            }
+        };
+        return root;
+    }
+
     private static Control CreateLegacy(DanmakuBullet data)
     {
         var node = new Control
@@ -445,6 +518,7 @@ internal static class DanmakuBulletVisual
                 StretchMode = data.TextureOverride == null ? TextureRect.StretchModeEnum.Keep : TextureRect.StretchModeEnum.Scale,
                 Position = data.TextureOverride == null ? Vector2.Zero : (data.HitboxSize - data.VisualSize) * 0.5f,
                 Size = data.VisualSize,
+                SelfModulate = data.TextureTint,
             };
             node.AddChildSafely(sprite);
         }

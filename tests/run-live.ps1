@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -77,6 +77,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
         ('"{0}"' -f (Join-Path $work "$role.log")))
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
+    if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
 

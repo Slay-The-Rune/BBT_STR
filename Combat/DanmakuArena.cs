@@ -317,7 +317,9 @@ internal sealed partial class DanmakuArena
     {
         var center = DanmakuOrangeSoulGameplay.IsActive
             ? DanmakuOrangeSoulGameplay.GetAppearCenterLocal(_interior.Size)
-            : _interior.Size * 0.5f;
+            : DanmakuBowlbugBiteBox.TryGetActivePolygon(CombatManager.Instance?.DebugOnlyGetState()) is { Length: >= 3 } chewed
+                ? DanmakuVineShamblerChompGeometry.SafeInteriorPoint(chewed, _interior.Size * 0.5f)
+                : _interior.Size * 0.5f;
         return _interior.GetGlobalTransformWithCanvas() * center;
     }
 

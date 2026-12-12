@@ -17,6 +17,8 @@ internal static class BowlbugDanmakuPatches
 {
     private static readonly Func<BowlbugEgg, int> ProtectBlock = AccessTools.MethodDelegate<Func<BowlbugEgg, int>>(
         AccessTools.PropertyGetter(typeof(BowlbugEgg), "ProtectBlock"));
+    private static readonly Func<BowlbugSilk, int> SilkDamage = AccessTools.MethodDelegate<Func<BowlbugSilk, int>>(
+        AccessTools.PropertyGetter(typeof(BowlbugSilk), "ThrashDamage"));
     private static readonly ConditionalWeakTable<ICombatState, JoinedHeadbutt> Joined = new();
 
     [HarmonyPrefix]
@@ -31,12 +33,16 @@ internal static class BowlbugDanmakuPatches
 
     private static async Task HeadbuttAsync(BowlbugRock rock)
     {
-        var id = DanmakuBowlbugHeadbuttPattern.PatternId;
-        var opening = DanmakuDebugOverride.TryPeekPending(out var pending, out _) && pending != id
+        await RunRedSoulMoveAsync(rock, DanmakuBowlbugHeadbuttPattern.PatternId, BowlbugRock.HeadbuttDamage);
+        await DanmakuBowlbugRockPosition.AlignAfterArenaAsync(rock);
+    }
+
+    private static Task RunRedSoulMoveAsync(MonsterModel monster, int patternId, int damage)
+    {
+        var opening = DanmakuDebugOverride.TryPeekPending(out var pending, out _) && pending != patternId
             ? DanmakuArenaOpenConfig.Default
             : DanmakuArenaOpenConfig.Default with { SoulColor = DanmakuSoulColor.Red };
-        await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(rock, id, BowlbugRock.HeadbuttDamage), opening);
-        await DanmakuBowlbugRockPosition.AlignAfterArenaAsync(rock);
+        return DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(monster, patternId, damage), opening);
     }
 
     internal static void RecordRiders(ICombatState combat, DanmakuBowlbugHeadbuttPlan.Rider[] riders)
@@ -49,38 +55,79 @@ internal static class BowlbugDanmakuPatches
         monster.CombatState is { } combat && Joined.TryGetValue(combat, out var joined)
         && joined.Round == combat.RoundNumber && joined.Riders.Any(r => r.Monster == monster && r.Move == monster.NextMove.Id);
 
+    // 同族可以在 RecordRiders 之前进入招式前缀，先按石虫本回合的头槌意图确认联演。
+    private static bool WillRideHeadbutt(MonsterModel monster)
+    {
+        if (RodeThisTurn(monster))
+            return true;
+        if (!DanmakuBowlbugHeadbuttPlan.IsRider(monster) || monster.CombatState is not { } combat)
+            return false;
+        if (DanmakuDebugOverride.TryPeekPending(out var pending, out _)
+            && pending != DanmakuBowlbugHeadbuttPattern.PatternId)
+            return false;
+        return combat.Enemies.Any(e => e.IsAlive
+            && DanmakuMonsterKinds.IsBowlbugHeadbutt(e.Monster)
+            && DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(e.Monster));
+    }
+
     [HarmonyPrefix]
     [HarmonyPatch(typeof(BowlbugEgg), "BiteMove")]
     private static bool EggBite(BowlbugEgg __instance, ref Task __result)
     {
-        if (!RodeThisTurn(__instance))
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
-        __result = CreatureCmd.GainBlock(__instance.Creature, ProtectBlock(__instance), ValueProp.Move, null);
+        __result = EggBiteAsync(__instance);
         return false;
+    }
+
+    private static async Task EggBiteAsync(BowlbugEgg egg)
+    {
+        if (!WillRideHeadbutt(egg))
+            await RunRedSoulMoveAsync(egg, DanmakuBowlbugBitePattern.PatternId, DanmakuBowlbugHeadbuttPlan.BiteDamage(egg));
+        if (egg.Creature.IsAlive && DanmakuPhase.IsCurrentCombat(egg.CombatState))
+            await CreatureCmd.GainBlock(egg.Creature, ProtectBlock(egg), ValueProp.Move, null);
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(BowlbugNectar), "ThrashMove")]
     private static bool NectarThrash(BowlbugNectar __instance, ref Task __result)
     {
-        return SuppressRiderMove(__instance, ref __result);
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+        __result = WillRideHeadbutt(__instance)
+            ? Task.CompletedTask
+            : RunRedSoulMoveAsync(__instance, DanmakuBowlbugHoneyPattern.PatternId,
+                DanmakuBowlbugHeadbuttPlan.NectarDamage(__instance));
+        return false;
     }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(BowlbugSilk), "ThrashMove")]
-    private static bool SilkThrash(BowlbugSilk __instance, ref Task __result) =>
-        SuppressRiderMove(__instance, ref __result);
+    private static bool SilkThrash(BowlbugSilk __instance, ref Task __result)
+    {
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
+            return true;
+        if (WillRideHeadbutt(__instance))
+        {
+            __result = Task.CompletedTask;
+            return false;
+        }
+        __result = RunRedSoulMoveAsync(__instance, DanmakuBowlbugBitePattern.PatternId, SilkDamage(__instance));
+        return false;
+    }
 
     [HarmonyPrefix]
     [HarmonyPatch(typeof(BowlbugSilk), "SpitMove")]
-    private static bool SilkSpit(BowlbugSilk __instance, ref Task __result) =>
-        SuppressRiderMove(__instance, ref __result);
-
-    private static bool SuppressRiderMove(MonsterModel monster, ref Task result)
+    private static bool SilkSpit(BowlbugSilk __instance, ref Task __result)
     {
-        if (!RodeThisTurn(monster))
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
-        result = Task.CompletedTask;
+        if (WillRideHeadbutt(__instance))
+        {
+            __result = Task.CompletedTask;
+            return false;
+        }
+        __result = RunRedSoulMoveAsync(__instance, DanmakuBowlbugSpitPattern.PatternId, 0);
         return false;
     }
 

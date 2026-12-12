@@ -15,6 +15,11 @@
         <Compile Include="../../Combat/DanmakuSoulColor.cs" />
         <Compile Include="../../Combat/DanmakuPurpleSoulMotion.cs" />
         <Compile Include="../../Combat/DanmakuMawlerCorridor.cs" />
+        <Compile Include="../../Combat/DanmakuVineShamblerChompConstants.cs" />
+        <Compile Include="../../Combat/DanmakuVineShamblerChompGeometry.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuBowlbugBiteGeometry.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuSlumberingBeetlePlan.cs" />
+        <Compile Include="../../Combat/Patterns/DanmakuMytePlan.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuMawlerStrikePattern.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowPattern.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />

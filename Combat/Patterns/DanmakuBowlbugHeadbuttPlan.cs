@@ -22,9 +22,9 @@ internal sealed record DanmakuBowlbugHeadbuttPlan(
     private static readonly AccessTools.FieldRef<CombatHistoryEntry, CombatSide> HistorySide =
         AccessTools.FieldRefAccess<CombatHistoryEntry, CombatSide>("<CurrentSide>k__BackingField");
 
-    private static readonly Func<BowlbugEgg, int> BiteDamage = AccessTools.MethodDelegate<Func<BowlbugEgg, int>>(
+    internal static readonly Func<BowlbugEgg, int> BiteDamage = AccessTools.MethodDelegate<Func<BowlbugEgg, int>>(
         AccessTools.PropertyGetter(typeof(BowlbugEgg), "BiteDamage"));
-    private static readonly Func<BowlbugNectar, int> NectarDamage = AccessTools.MethodDelegate<Func<BowlbugNectar, int>>(
+    internal static readonly Func<BowlbugNectar, int> NectarDamage = AccessTools.MethodDelegate<Func<BowlbugNectar, int>>(
         AccessTools.PropertyGetter(typeof(BowlbugNectar), "ThrashDamage"));
     private static readonly Func<BowlbugSilk, int> SilkDamage = AccessTools.MethodDelegate<Func<BowlbugSilk, int>>(
         AccessTools.PropertyGetter(typeof(BowlbugSilk), "ThrashDamage"));

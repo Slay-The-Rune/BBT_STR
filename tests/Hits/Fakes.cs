@@ -112,6 +112,19 @@ namespace BBT_STR {
     internal sealed class TestLogger { internal void Warn(string msg) { } internal void Error(string msg) => throw new Exception(msg); }
 }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifyBulletCollision(ulong player) { } } }
+namespace BBT_STR.Combat.Patterns {
+    // The queue tests observe the grant boundary. Combat/MyteScenarios covers the real per-caster cooldown and cap.
+    internal static class DanmakuMyteProjectiles {
+        internal const string BubbleTypeId = "myte_bubble";
+        internal const string DropTypeId = "myte_drop";
+        internal const string PuddleTypeId = "myte_puddle";
+        internal const string BiteTypeId = "myte_bite";
+        internal const string DebrisTypeId = "myte_debris";
+        internal static readonly List<(MonsterModel Source, Creature Target)> Grants = [];
+        internal static bool IsToxic(string type) => type is BubbleTypeId or DropTypeId or PuddleTypeId;
+        internal static void Grant(MonsterModel source, Creature target) => Grants.Add((source, target));
+    }
+}
 namespace BBT_STR.Combat {
     internal delegate Task DanmakuPatternRunner(MonsterModel monster, int damage);
     internal sealed class DanmakuBullet {
@@ -141,9 +154,19 @@ namespace BBT_STR.Combat {
     internal static class DanmakuBulletHit {
         internal static readonly List<(Creature Target, MonsterModel Source, int Damage)> Damage = [];
         internal static Task<bool> TryApplyHitAsync(Creature target, MonsterModel attacker, int amount, bool trustNetworkApplyDamage = false, bool ignoreInvulnerability = false)
-        { Damage.Add((target, attacker, amount)); return Task.FromResult(true); }
+        {
+            if (!trustNetworkApplyDamage && !ignoreInvulnerability && DanmakuInvulnerability.IsInvulnerable(target))
+                return Task.FromResult(false);
+            Damage.Add((target, attacker, amount));
+            return Task.FromResult(true);
+        }
     }
-    internal static class DanmakuInvulnerability { internal static bool IsInvulnerable(Creature c) => false; internal static void BeginAfterHit(Creature c) { } }
+    internal static class DanmakuInvulnerability
+    {
+        internal static bool Invulnerable;
+        internal static bool IsInvulnerable(Creature c) => Invulnerable;
+        internal static void BeginAfterHit(Creature c) { }
+    }
     internal static class DanmakuRubyRaiderBullets {
         internal const string FistTypeId = "fist";
         internal static void OnSoulHit(DanmakuBullet b, ulong player) { }
@@ -172,6 +195,10 @@ namespace BBT_STR.Combat {
         internal const string TypeId = "spore";
         internal static void OnHitPlayer(DanmakuBullet bullet, Creature target) { }
         internal static Task ApplySporeAsync(DanmakuFlyconidSporeKind kind, Creature target, Creature? source) => Task.CompletedTask;
+    }
+    internal static class DanmakuLouseWebHit {
+        internal const string TypeId = "louse_web_impact";
+        internal static Task ApplyAsync(Creature target, Creature? source) => Task.CompletedTask;
     }
     internal static class DanmakuSlitheringStrangler {
         internal static void TryApplyContact(DanmakuBullet? bullet, Creature target, bool alreadyConsumed) { }
