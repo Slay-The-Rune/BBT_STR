@@ -1,4 +1,10 @@
 {
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.title": "扭曲之疫病",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.description": "每2回合进入一场幻象。击破当前幻象，使建筑师本回合停手。击破全部7个幻象后，才能攻击他的真身。",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.smartDescription": "尚余[blue]{Amount}[/blue]个幻象。每2回合进入一场幻象。击破当前幻象，使建筑师本回合停手。击破全部7个幻象后，才能攻击他的真身。",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.title": "坚不可摧",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.description": "每回合最多失去[blue]200[/blue]点生命。",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.smartDescription": "每回合最多失去[blue]{Amount}[/blue]点生命。",
   "BBT_STR_POWER_ACT_POWER.title": "行动",
   "BBT_STR_POWER_ACT_POWER.description": "每当你的回合开始时，将1张[gold]行动[/gold]加入你的手牌。",
   "BBT_STR_POWER_ACT_POWER.smartDescription": "每当你的回合开始时，将1张[gold]行动[/gold]加入你的手牌。",

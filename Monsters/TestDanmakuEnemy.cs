@@ -41,6 +41,8 @@ public sealed partial class TestDanmakuEnemy : ModMonsterTemplate, IDanmakuMonst
 
     public override int MaxInitialHp => 300;
 
+    public override bool HasDeathSfx => false;
+
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     protected override NCreatureVisuals? TryCreateCreatureVisuals() =>

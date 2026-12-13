@@ -1,4 +1,10 @@
 {
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.title": "歪んだ疫病",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.description": "2ターンごとに幻影と戦う。幻影を倒すとアーキテクトはそのターン行動しない。7体すべて倒すと本体を攻撃できる。",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.smartDescription": "残り[blue]{Amount}[/blue]体。2ターンごとに幻影と戦う。幻影を倒すとアーキテクトはそのターン行動しない。7体すべて倒すと本体を攻撃できる。",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.title": "不可侵",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.description": "1ターンに失うHPは最大[blue]200[/blue]。",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.smartDescription": "1ターンに失うHPは最大[blue]{Amount}[/blue]。",
   "BBT_STR_POWER_ACT_POWER.title": "こうどう",
   "BBT_STR_POWER_ACT_POWER.description": "自分のターン開始時、[gold]こうどう[/gold]を1枚[gold]手札[/gold]に加える。",
   "BBT_STR_POWER_ACT_POWER.smartDescription": "自分のターン開始時、[gold]こうどう[/gold]を1枚[gold]手札[/gold]に加える。",

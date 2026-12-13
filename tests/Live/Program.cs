@@ -20,7 +20,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
 [ModInitializer(nameof(Initialize))]
-public static class LiveCombatProbe
+public static partial class LiveCombatProbe
 {
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
     private const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
@@ -84,6 +84,11 @@ public static class LiveCombatProbe
     public static void Initialize()
     {
         _tree = (SceneTree)Engine.GetMainLoop();
+        if (CommandLineHelper.HasArg("bbt-act4"))
+        {
+            _ = CheckActFour();
+            return;
+        }
         _mod = AppDomain.CurrentDomain.GetAssemblies().Single(assembly => assembly.GetName().Name == "BBT_STR");
         _active = ModType("DanmakuPhase").GetProperty("IsActive", Static)!;
         _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;

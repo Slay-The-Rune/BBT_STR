@@ -1,4 +1,9 @@
 {
+  "BBT_STR_ACT_FOUR.title": "終局",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.title": "弾幕テストダミー",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.loss": "{character}は[gold]{encounter}[/gold]の前に倒れた。",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.title": "アーキテクト",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.loss": "{character}は[gold]{encounter}[/gold]の前に倒れた。",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.title": "弾幕テスト",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.loss": "{character}は[gold]{encounter}[/gold]の弾幕に圧倒された。"
 }

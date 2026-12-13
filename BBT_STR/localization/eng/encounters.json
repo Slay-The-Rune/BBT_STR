@@ -1,4 +1,9 @@
 {
+  "BBT_STR_ACT_FOUR.title": "The End",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.title": "Danmaku Test Dummy",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.loss": "{character} fell before [gold]{encounter}[/gold].",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.title": "The Architect",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.loss": "{character} fell before [gold]{encounter}[/gold].",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.title": "Danmaku Test",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.loss": "{character} was overwhelmed by the [gold]{encounter}[/gold]'s bullet patterns."
 }

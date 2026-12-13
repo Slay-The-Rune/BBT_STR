@@ -1,4 +1,9 @@
 {
+  "BBT_STR_ACT_FOUR.title": "終局",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.title": "彈幕測試假人",
+  "BBT_STR_ENCOUNTER_ARCHITECT_ELITE.loss": "{character} 倒在了[gold]{encounter}[/gold]面前。",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.title": "建築師",
+  "BBT_STR_ENCOUNTER_ARCHITECT_FINALE.loss": "{character} 倒在了[gold]{encounter}[/gold]面前。",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.title": "彈幕測試",
   "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER.loss": "{character}被[gold]{encounter}[/gold]的彈幕淹沒了。"
 }

@@ -1,4 +1,10 @@
 {
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.title": "Twisted Plague",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.description": "Every 2 rounds, enter a vision. Shattering it stops the Architect for the rest of the turn. Shatter all 7 to expose him.",
+  "BBT_STR_POWER_TWISTED_PLAGUE_POWER.smartDescription": "[blue]{Amount}[/blue] visions remain. Every 2 rounds, enter a vision. Shattering it stops the Architect for the rest of the turn. Shatter all 7 to expose him.",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.title": "Invincible",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.description": "Loses at most [blue]200[/blue] HP per round.",
+  "BBT_STR_POWER_ARCHITECT_INVINCIBLE_POWER.smartDescription": "Loses at most [blue]{Amount}[/blue] HP per round.",
   "BBT_STR_POWER_ACT_POWER.title": "ACT",
   "BBT_STR_POWER_ACT_POWER.description": "At the start of your turn, add 1 [gold]ACT[/gold] to your [gold]Hand[/gold].",
   "BBT_STR_POWER_ACT_POWER.smartDescription": "At the start of your turn, add 1 [gold]ACT[/gold] to your [gold]Hand[/gold].",
