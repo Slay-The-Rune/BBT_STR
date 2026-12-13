@@ -10,3 +10,4 @@ builds/
 *.tmp
 /addons/fmod/libs/windows/~*.dll
 /windows/~*.dll
+/docs/
