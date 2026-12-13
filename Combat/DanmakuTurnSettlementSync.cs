@@ -49,6 +49,11 @@ internal static class DanmakuTurnSettlementSync
         _binding = null;
     }
 
+    // 同框招式先释放自己的弹幕引用，等各端的最后一次命中落账再加力量或格挡。
+    internal static async Task<bool> WaitForHitsAsync(ICombatState? combat) =>
+        combat != null && await DanmakuPhase.WaitUntilClearAsync(combat)
+        && await WaitAsync(combat, default) && DanmakuPhase.IsCurrentCombat(combat);
+
     internal static async Task<bool> WaitAsync(ICombatState combat, CancellationToken cancellationToken)
     {
         var manager = RunManager.Instance;
@@ -69,8 +74,9 @@ internal static class DanmakuTurnSettlementSync
             {
                 turn.Submit(binding.Service.NetId);
             }
-            else
+            else if (!turn.Reported)
             {
+                turn.Reported = true;
                 // 原版命中入队请求也用可靠通道，主机先收到这一端先前提交的命中。
                 binding.Service.SendMessage(message);
             }
@@ -80,8 +86,11 @@ internal static class DanmakuTurnSettlementSync
                 || !binding.Service.IsConnected || !ReferenceEquals(_binding, binding))
                 return false;
 
-            if (isHost)
+            if (isHost && !turn.Released)
+            {
+                turn.Released = true;
                 binding.Service.SendMessage(message with { Released = true });
+            }
             return true;
         }
         catch (OperationCanceledException)
@@ -157,6 +166,8 @@ internal static class DanmakuTurnSettlementSync
     private sealed class Turn(ICombatState combat, DanmakuTurnSettlementMessage key)
     {
         internal ICombatState Combat { get; } = combat;
+        internal bool Reported { get; set; }
+        internal bool Released { get; set; }
         internal DanmakuTurnSettlementMessage Key { get; } = key;
         internal TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly HashSet<ulong> _waitingPlayers = combat.Players.Select(player => player.NetId).ToHashSet();

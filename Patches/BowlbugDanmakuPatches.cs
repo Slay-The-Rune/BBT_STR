@@ -47,7 +47,7 @@ internal static class BowlbugDanmakuPatches
     private static async Task EggBiteAsync(BowlbugEgg egg)
     {
         await RunRedSoulMoveAsync(egg, DanmakuBowlbugBitePattern.PatternId, DanmakuBowlbugHeadbuttPlan.BiteDamage(egg));
-        if (egg.Creature.IsAlive && DanmakuPhase.IsCurrentCombat(egg.CombatState))
+        if (await DanmakuTurnSettlementSync.WaitForHitsAsync(egg.CombatState) && egg.Creature.IsAlive)
             await CreatureCmd.GainBlock(egg.Creature, ProtectBlock(egg), ValueProp.Move, null);
     }
 

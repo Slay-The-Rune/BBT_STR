@@ -40,7 +40,7 @@ internal static class SlumberingBeetleDanmakuPatches
     private static async Task RolloutAsync(SlumberingBeetle beetle)
     {
         await RunMoveAsync(beetle, DanmakuSlumberingBeetleRollPattern.PatternId, RolloutDamage(beetle));
-        if (!beetle.Creature.IsAlive || beetle.CombatState is not { } combat || !DanmakuPhase.IsCurrentCombat(combat))
+        if (!await DanmakuTurnSettlementSync.WaitForHitsAsync(beetle.CombatState) || !beetle.Creature.IsAlive)
             return;
 
         await PowerCmd.Apply<StrengthPower>(

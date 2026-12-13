@@ -41,7 +41,7 @@ internal static class MyteDanmakuPatches
         await DanmakuPhase.RunAsync(
             () => DanmakuPatternResolver.RunForMoveAsync(mite, DanmakuMyteSuckPattern.PatternId, damage),
             RedBox());
-        if (!mite.Creature.IsAlive)
+        if (!await DanmakuTurnSettlementSync.WaitForHitsAsync(mite.CombatState) || !mite.Creature.IsAlive)
             return;
 
         await PowerCmd.Apply<StrengthPower>(

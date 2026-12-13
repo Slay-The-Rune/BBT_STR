@@ -220,10 +220,15 @@ PhaseTestContext.Run(async () =>
         && manager.EndedTurns == endCount + 1 && RunManager.Instance!.ChecksumTracker.Count == 1,
         "host publishes one release and advances after draining");
 
+    Check(await DanmakuTurnSettlementSync.WaitForHitsAsync(state)
+        && turnHost.Sent.OfType<DanmakuTurnSettlementMessage>().Count() == 1,
+        "post-attack effects and turn end share one host release");
+
     var turnGuest = new Client();
     Start(turnGuest);
     var waiting = DanmakuTurnSettlementSync.WaitAsync(state, default);
     var result = report with { Released = true };
+    var concurrent = DanmakuTurnSettlementSync.WaitForHitsAsync(state);
     turnGuest.Receive(result, 30);
     turnGuest.Receive(result with { Location = new RunLocation(4) }, 10);
     Check(!waiting.IsCompleted && turnGuest.Sent.OfType<DanmakuTurnSettlementMessage>().Single() == report,
@@ -231,6 +236,9 @@ PhaseTestContext.Run(async () =>
     turnGuest.Receive(result, 10);
     Check(await waiting.WaitAsync(deadline), "client advances only after the host releases its turn");
 
+    Check(await concurrent.WaitAsync(deadline) && await DanmakuTurnSettlementSync.WaitForHitsAsync(state)
+        && turnGuest.Sent.OfType<DanmakuTurnSettlementMessage>().Count() == 1,
+        "parallel attacks and turn end share one client report");
     state.RoundNumber++;
     waiting = DanmakuTurnSettlementSync.WaitAsync(state, default);
     manager.EndCombat();
