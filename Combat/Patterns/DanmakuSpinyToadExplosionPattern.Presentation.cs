@@ -1,4 +1,5 @@
 using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -21,6 +22,9 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         private readonly bool _particlesEmitting;
         private readonly Vector2 _feetInBody;
         private readonly float _arenaScale;
+        private readonly List<MegaSlot> _shed = [];
+        private Callable _hideShed;
+        private MegaSprite? _spine;
 
         private ToadVisual(NCreature actor, Node2D body)
         {
@@ -33,6 +37,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             var width = bounds.Size.X * bounds.GetGlobalTransform().X.Length();
             _arenaScale = Mathf.Min(1f, 250f / Mathf.Max(1f, width));
 
+            HalfHeight = bounds.Size.Y * bounds.GetGlobalTransform().Y.Length() * _arenaScale * 0.45f;
             SuppressedBodies.Add(body);
             _particles = body.GetNodeOrNull<GpuParticles2D>("BurstParticles");
             if (_particles != null)
@@ -48,6 +53,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         }
 
         internal Vector2 HomeFeet { get; }
+        internal float HalfHeight { get; }
 
         internal static ToadVisual? TryCapture(MonsterModel model)
         {
@@ -92,6 +98,28 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             track?.SetTimeScale(0f);
         }
 
+        internal void ShedFirstSpikes()
+        {
+            if (!GodotObject.IsInstanceValid(_body) || _actor.Visuals.SpineBody is not { } spine)
+                return;
+
+            // 第一次只卸下四肢与颚刺。原版动画在第二次爆破时卸掉剩下的背刺。
+            using var skeleton = spine.GetSkeleton();
+            foreach (var name in new[] { "arm_front_lower_spikes", "arm_front_upper_spikes",
+                         "arm_back_lower_spikes", "arm_back_upper_spikes", "jaw_horns" })
+                if (skeleton?.FindSlot(name) is { } slot)
+                    _shed.Add(slot);
+
+            _spine = spine;
+            _hideShed = Callable.From<GodotObject>(_ =>
+            {
+                foreach (var slot in _shed)
+                    if (GodotObject.IsInstanceValid(slot.BoundObject))
+                        slot.BoundObject.Call("set_color", Colors.Transparent).Dispose();
+            });
+            spine.ConnectBeforeWorldTransformsChange(_hideShed);
+        }
+
         internal void PoseExplosion(float progress, bool afterBurst)
         {
             if (!GodotObject.IsInstanceValid(_body))
@@ -116,6 +144,13 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         {
             if (GodotObject.IsInstanceValid(_body))
             {
+                if (_spine != null)
+                {
+                    _spine.DisconnectBeforeWorldTransformsChange(_hideShed);
+                    foreach (var slot in _shed)
+                        if (GodotObject.IsInstanceValid(slot.BoundObject))
+                            slot.BoundObject.Call("set_color", Colors.White).Dispose();
+                }
                 if (_actor.Entity.IsAlive && _actor.SpineAnimation.GetCurrentAnimationName() == "explode")
                     PlayNakedIdle();
 
@@ -131,6 +166,9 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 _particles.Emitting = _particlesEmitting;
             }
 
+            foreach (var slot in _shed)
+                slot.Dispose();
+            _shed.Clear();
             SuppressedBodies.Remove(_body);
         }
 
@@ -141,7 +179,6 @@ internal static partial class DanmakuSpinyToadExplosionPattern
     private sealed class Presentation
     {
         private const string AtlasPath = "res://animations/monsters/spiny_toad/spinytoad.png";
-        private const string ParticlePath = "res://images/vfx/monsters/spiny_toad/spiny_toad_spike_particle.png";
         private const float PuffDuration = 0.34f;
 
         private static Texture2D? _shadow;
@@ -152,6 +189,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         private readonly Node2D _node = new() { Name = "SpinyExplosionFX", ZIndex = 1 };
         private (Vector2 From, Vector2 To)[] _rays = [];
         private bool _wallRays;
+        private bool _secondWave;
         private float _rayProgress;
         private float _shadowProgress = -1f;
         private float _impactProgress = 1f;
@@ -180,10 +218,11 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             _node.QueueRedraw();
         }
 
-        internal void SetRays(IEnumerable<(Vector2 From, Vector2 To)> rays, bool wall)
+        internal void SetRays(IEnumerable<(Vector2 From, Vector2 To)> rays, bool second, bool wall = false)
         {
             _rays = rays.ToArray();
             _wallRays = wall;
+            _secondWave = second;
             PulseRays(0f);
         }
 
@@ -199,9 +238,10 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             _node.QueueRedraw();
         }
 
-        internal void Puff(Vector2 center, float recoveryProgress)
+        internal void Puff(Vector2 center, float recoveryProgress, bool second)
         {
             _center = center;
+            _secondWave = second;
             _puffElapsed = recoveryProgress * BurstRecoverySeconds;
             _node.QueueRedraw();
         }
@@ -239,40 +279,41 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 }
             }
 
-            var pulse = Mathf.Pow(Mathf.Sin(_rayProgress * Mathf.Pi * 4f), 2f);
-            var lineColor = _wallRays
-                ? new Color(1f, 0.24f + pulse * 0.24f, 0.16f, 0.50f + pulse * 0.33f)
-                : new Color(1f, 0.85f, 0.55f, 0.24f + _rayProgress * 0.38f);
+            var pulse = Mathf.Pow(Mathf.Sin(_rayProgress * Mathf.Pi * 2f), 2f);
+            var color = _secondWave ? new Color("86f9e0") : new Color("ffb45c");
+            var line = new Color(color, 0.6f + pulse * 0.32f);
             foreach (var (from, to) in _rays)
             {
-                var end = _wallRays ? to : from.Lerp(to, Mathf.Lerp(0.65f, 1f, _rayProgress));
-                _node.DrawLine(from, end, new Color(lineColor, lineColor.A * 0.22f), 5f, true);
-                _node.DrawLine(from, end, lineColor, 1.6f, true);
-                if (_wallRays)
+                var axis = (to - from).Normalized();
+                var side = axis.Orthogonal();
+                _node.DrawLine(from, to, new Color(color, 0.13f + 0.10f * pulse), 7f, true);
+                _node.DrawLine(from, to, line, 1.9f, true);
+                // 箭头沿整条警示线滑动，用两组颜色分别标明先后。
+                for (var i = 0; i < 2; i++)
                 {
-                    // 让方向也能读出来，尤其是两枚对射刺共享一条轨迹时。
-                    var axis = (to - from).Normalized();
-                    var side = axis.Orthogonal();
-                    for (var i = 0; i < 2; i++)
-                    {
-                        var tip = from + axis * (32f + i * 12f + 35f * _rayProgress);
-                        var tail = tip - axis * 7f;
-                        var color = new Color(1f, 0.78f, 0.47f, 0.5f + 0.5f * pulse);
-                        _node.DrawLine(tip, tail + side * 5f, color, 2f, true);
-                        _node.DrawLine(tip, tail - side * 5f, color, 2f, true);
-                    }
+                    var tip = from.Lerp(to, Mathf.Lerp(0.38f, 0.96f, _rayProgress)) - axis * (i * 12f);
+                    var tail = tip - axis * 7f;
+                    _node.DrawLine(tip, tail + side * 4f, line, 2.4f, true);
+                    _node.DrawLine(tip, tail - side * 4f, line, 2.4f, true);
+                }
+
+                if (!_wallRays)
+                {
+                    var p = to - axis * 6f;
+                    _node.DrawCircle(p, 5.5f, line, antialiased: true);
+                    _node.DrawCircle(p, 2.5f, Colors.White, antialiased: true);
                 }
             }
 
             if (_puffElapsed < PuffDuration)
             {
                 var t = _puffElapsed / PuffDuration;
-                var frame = Mathf.Min(4, (int)(t * 5f));
+                var frame = Mathf.Min(3, (int)(t * 4f));
                 var size = Vector2.One * Mathf.Lerp(142f, 244f, t);
                 if (_puffs?[frame] is { } texture)
                     _node.DrawTextureRect(texture, new Rect2(_center - size * 0.5f, size), false,
                         new Color(1f, 0.86f, 0.66f, 1f - t));
-                Ellipse(new Vector2(size.X, size.Y * 0.75f), new Color(1f, 0.80f, 0.46f, 0.55f * (1f - t)), outline: true);
+                Ellipse(new Vector2(size.X, size.Y * 0.75f), new Color(color, 0.64f * (1f - t)), outline: true);
             }
         }
 
@@ -330,34 +371,23 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 Cut(image, new Rect2I(523, 2, 43, 78)),
                 Cut(image, new Rect2I(374, 10, 147, 70), rotated: true),
             ];
-            var particle = LoadParticle();
             for (var i = 0; i < SpikeCount; i++)
             {
                 _spikes[i] = (i % 3) switch
                 {
                     0 => horns[i / 3],
                     1 => normals[i / 3],
-                    _ => particle ?? normals[i / 3],
+                    _ => normals[(i / 3 + 1) % normals.Length],
                 };
             }
 
             _puffs =
             [
-                Cut(image, new Rect2I(1543, 211, 163, 112), rotated: true, offset: new Vector2I(37, 9)),
                 Cut(image, new Rect2I(833, 5, 63, 151), rotated: true, offset: new Vector2I(15, 5)),
                 Cut(image, new Rect2I(1525, 2, 55, 164), rotated: true, offset: new Vector2I(8, 4)),
                 Cut(image, new Rect2I(1827, 4, 49, 166), rotated: true, offset: new Vector2I(6, 2)),
                 Cut(image, new Rect2I(1725, 305, 170, 48), offset: new Vector2I(6, 2)),
             ];
-        }
-
-        private static Texture2D? LoadParticle()
-        {
-            if (!ResourceLoader.Exists(ParticlePath))
-                return null;
-
-            using var image = GD.Load<Texture2D>(ParticlePath).GetImage();
-            return image != null && !image.IsEmpty() ? Cut(image, image.GetUsedRect()) : null;
         }
 
         private static Texture2D Cut(Image source, Rect2I rect, bool rotated = false, Vector2I? offset = null)

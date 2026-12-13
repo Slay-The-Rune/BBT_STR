@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
-using MegaCrit.Sts2.Core.Runs;
+using static BBT_STR.Combat.Patterns.DanmakuBowlbugCharge;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -14,7 +14,6 @@ internal static class DanmakuBowlbugHeadbuttPattern
 {
     internal const int PatternId = 100;
     private const string HeadbuttSfx = "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_attack";
-    private const string SpitSfx = "event:/sfx/enemy/enemy_attacks/workbug_silk/workbug_silk_spit";
     private static readonly Func<BowlbugRock, Task> Stun = AccessTools.MethodDelegate<Func<BowlbugRock, Task>>(
         AccessTools.Method(typeof(BowlbugRock), "Stun"));
 
@@ -24,409 +23,288 @@ internal static class DanmakuBowlbugHeadbuttPattern
     private sealed class Sequence(DanmakuArena arena, MonsterModel enemy, int damage)
     {
         private readonly DanmakuBulletField _field = arena.BulletField;
-        private readonly HashSet<DanmakuBullet> _bullets = [];
-        private readonly HashSet<ulong> _headbuttHits = [];
-        private readonly List<Ride> _riders = [];
-        private DanmakuBowlbugHeadbuttPlan _plan = null!;
+        private readonly List<DanmakuBowlbugPuppet> _helpers = [];
         private DanmakuBowlbugStage _stage = null!;
         private DanmakuBowlbugPuppet? _rock;
-        private Random _random = null!;
-
-        private Vector2 RockSeat => _stage.RightPan + new Vector2(-13f, 6f);
-        private Vector2 RiderSeat(int i) => RockSeat + new Vector2(-4f + i * 11f, -34f - i * 42f);
+        private int _generation;
+        private Vector2 _feet;
+        private float _time;
+        private Vector2[]? Polygon => DanmakuBowlbugBiteBox.TryGetActivePolygon(enemy.CombatState);
 
         internal async Task RunAsync()
         {
             if (!enemy.Creature.IsAlive)
                 return;
-
-            _plan = DanmakuBowlbugHeadbuttPlan.Capture(enemy, damage);
+            var plan = DanmakuBowlbugHeadbuttPlan.Capture(enemy);
             if (enemy is BowlbugRock)
-                BowlbugDanmakuPatches.RecordRiders(enemy.CombatState, _plan.Riders);
-
-            var run = RunManager.Instance?.DebugOnlyGetState();
-            var seed = unchecked((int)((run?.Rng.Seed ?? 0UL) ^ (uint)(run?.TotalFloor ?? 0) * 7919u
-                ^ (uint)enemy.CombatState.RoundNumber * 104729u ^ (enemy.Creature.CombatId ?? 0u)));
-            _random = new Random(seed);
+                BowlbugDanmakuPatches.RecordRiders(enemy.CombatState, plan.Riders);
+            DanmakuBowlbugImpactSync.EnsureNetHandlerRegistered();
             _field.BeginSimulation(enemy, arena.LocalSoul);
-            var generation = _field.SimulationGeneration;
+            _generation = _field.SimulationGeneration;
             try
             {
-                using var stage = _stage = new DanmakuBowlbugStage(arena, _plan);
+                using var stage = _stage = new DanmakuBowlbugStage(arena, plan);
                 _rock = DanmakuBowlbugPuppet.Capture(enemy, stage.Layer);
-                foreach (var rider in _plan.Riders)
-                    _riders.Add(new(rider, DanmakuBowlbugPuppet.Capture(rider.Monster, stage.Layer)));
+                _feet = _rock?.Home ?? arena.Interior.Size + Vector2.Right * 150;
+                var random = DanmakuPatternRandom.Create("bowlbug.charge");
+                for (var i = 0; i < Dashes; i++)
+                {
+                    var final = i == Dashes - 1;
+                    var target = DanmakuTunnelerPattern.PickTarget(arena, random);
+                    var bounds = arena.BulletCoordinateBounds;
+                    var aim = target?.GetHitbox().GetCenter() ?? bounds.GetCenter();
+                    var rightward = i == 1;
+                    var side = rightward ? -1 : 1;
+                    var start = new Vector2(rightward ? -82 : bounds.End.X + 82,
+                        bounds.Size.Y * (i == 0 ? 0.67f : rightward ? 0.27f : 0.50f));
+                    var old = _feet;
+                    await Animate(i == 0 ? 0.46f : 0.32f, t =>
+                    {
+                        var u = Smooth(t);
+                        Pose(Arc(old, start + Vector2.Down * 24, u, 52), i == 0 ? u : 1,
+                            -side * Mathf.Sin(t * Mathf.Pi) * 0.23f, 1f, rightward);
+                    });
 
-                if (await WeighAsync() && await FlingAsync())
-                    await CloseAsync();
+                    if (target is { ParticipatesInDanmaku: true })
+                        aim = target.GetHitbox().GetCenter();
+                    aim = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, i);
+                    // The last dash always ends in the actual left wall, with a horizontal exit.
+                    if (final)
+                        start.Y = aim.Y;
+                    var direction = final ? Vector2.Left : (aim - start).Normalized();
+                    var endX = final ? LeftWall(Polygon, aim.Y) : rightward ? bounds.End.X + 82 : -82;
+                    var end = start + direction * ((endX - start.X) / direction.X);
+                    var pull = final ? 52f : 22f;
+                    var launch = start - direction * pull;
+                    var ready = _feet;
+                    DanmakuCombatSounds.PlayAlert();
+                    if (final)
+                        DanmakuCombatSounds.PlaySmashRumble();
+                    await Animate(final ? 1.08f : 0.53f, t =>
+                    {
+                        _stage.Charge(start, end, t, final);
+                        var shake = Mathf.Sin(t * 87) * t * (final ? 6 : 2);
+                        var seat = start.Lerp(launch, t * t) + Vector2.Down * (24 + shake);
+                        Pose(ready.Lerp(seat, Mathf.SmoothStep(0, 0.28f, t)), 1,
+                            side * t * 0.18f, 1 - t * (final ? 0.45f : 0.25f), rightward);
+                    });
+
+                    SfxCmd.Play(HeadbuttSfx);
+                    if (final)
+                        DanmakuCombatSounds.PlayChargeShotFire();
+                    var hit = await Rush(launch, end, rightward, i, final ? 0.23f : 0.43f);
+                    _stage.Stop();
+                    if (hit.Kind == BowlbugContact.Miss && !final)
+                        continue;
+
+                    var wall = hit.Kind == BowlbugContact.Miss;
+                    var impact = launch.Lerp(end, hit.Progress);
+                    var stun = Task.CompletedTask;
+                    if (enemy is BowlbugRock rock)
+                    {
+                        rock.IsOffBalance = true;
+                        stun = Stun(rock);
+                    }
+
+                    if (wall)
+                    {
+                        await Shatter(impact);
+                    }
+                    else
+                    {
+                        var player = enemy.CombatState.Players.FirstOrDefault(p => p.NetId == hit.PlayerId);
+                        if (hit.Kind == BowlbugContact.Soul && player != null)
+                            await DanmakuBulletResolveAction.ResolveContactAsync(player.Creature, enemy,
+                                damage, "bowlbug.charge", (uint)i);
+                        await Collapse(impact, direction, hit.Kind == BowlbugContact.Card, plan);
+                    }
+                    await stun;
+                    return;
+                }
+            }
+            catch (OperationCanceledException) when (!enemy.Creature.IsAlive)
+            {
+                // A counterattack can interrupt the landing.
             }
             finally
             {
                 _rock?.Dispose();
-                foreach (var rider in _riders)
-                    rider.Puppet?.Dispose();
-                if (_field.SimulationGeneration == generation)
-                {
-                    _field.RemoveBulletsWhere(_bullets.Contains);
+                foreach (var helper in _helpers)
+                    helper.Dispose();
+                if (_field.SimulationGeneration == _generation)
                     _field.EndSimulation();
+            }
+        }
+
+        private async Task<DanmakuBowlbugImpact> Rush(Vector2 start, Vector2 end, bool rightward, int dash, float seconds)
+        {
+            var actor = enemy.Creature.CombatId ?? 0;
+            var guest = DanmakuBowlbugImpactSync.IsGuest;
+            var phase = DanmakuNetworkPhase.Current?.Id ?? default;
+            var progress = 0f;
+            var elapsed = 0f;
+            DanmakuBowlbugImpact? result = null;
+            _stage.SampleSouls();
+            while (true)
+            {
+                elapsed += await Tick();
+                var t = Mathf.Min(1, elapsed / seconds);
+                if (guest)
+                {
+                    if (!result.HasValue && DanmakuBowlbugImpactSync.TryRead(actor, dash, out var remote))
+                        result = remote;
+                    if (elapsed > 8f)
+                        throw new TimeoutException("No rock charge result from the host.");
                 }
-            }
-        }
-
-        private async Task<bool> WeighAsync()
-        {
-            var delta = _plan.Damage - _plan.Block;
-            var teeter = _plan.FullBlock ? -Mathf.Clamp(-delta * 0.012f, 0.05f, 0.17f)
-                : Mathf.Clamp(delta * 0.023f, 0.022f, 0.18f);
-            if (!await AnimateAsync(1.45f, t =>
-            {
-                _stage.SetWeighing(t, teeter * Smooth(t) + Wobble(t));
-                LandOnPan(_rock, RockSeat, Mathf.Clamp((t - 0.32f) / 0.35f, 0f, 1f), 0.72f);
-                for (var i = 0; i < _riders.Count; i++)
-                    LandOnPan(_riders[i].Puppet, RiderSeat(i), Mathf.Clamp((t - 0.50f - i * 0.16f) / 0.30f, 0f, 1f), 1f);
-            }))
-                return false;
-
-            DanmakuCombatSounds.PlayGreatShine(1.4f);
-            return await AnimateAsync(0.83f, _stage.FocusPebble);
-        }
-
-        private float Wobble(float t)
-        {
-            static float Bounce(float phase) => phase <= 0 ? 0 : Mathf.Sin(phase * 42) * Mathf.Exp(-phase * 12);
-            var tilt = _stage.Weights.Count > 0 ? -0.12f * Bounce(t - 0.24f) : 0;
-            tilt += 0.22f * Bounce(t - 0.65f);
-            for (var i = 0; i < _riders.Count; i++)
-                tilt += 0.09f * Bounce(t - 0.79f - i * 0.16f);
-            return tilt + Mathf.Sin(t * 49) * 0.013f * t;
-        }
-
-        private void LandOnPan(DanmakuBowlbugPuppet? puppet, Vector2 seat, float t, float squash)
-        {
-            if (puppet == null || t == 0)
-                return;
-            puppet.Pose(_stage.Layer, Arc(puppet.Home, seat, t, 79f), Smooth(t),
-                -Mathf.Sin(Mathf.Pi * t) * 0.20f, Mathf.Lerp(1f, squash, Mathf.Pow(t, 5)));
-        }
-
-        private async Task<bool> FlingAsync()
-        {
-            if (_plan.FullBlock)
-                DanmakuCombatSounds.PlayBoltStick();
-            else
-            {
-                SfxCmd.Play(HeadbuttSfx);
-                NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short, 100f);
-            }
-            var start = RockSeat;
-            var landing = new Vector2(arena.BulletCoordinateBounds.Size.X * 0.72f, arena.BulletCoordinateBounds.Size.Y * 0.78f);
-            var weights = _stage.Weights.Select(w => w.Position).ToArray();
-            var pebble = _stage.PebblePosition;
-            var launch = _plan.FullBlock ? -37f : 35f;
-            if (!await AnimateAsync(0.21f, t =>
-            {
-                _stage.Break(t);
-                var jolt = _plan.FullBlock ? Mathf.SmoothStep(0.24f, 1, t) : Mathf.Sin(t * Mathf.Pi * 0.5f);
-                for (var i = 0; i < _stage.Weights.Count; i++)
-                    _stage.Weights[i].Position = weights[i] - Vector2.Down * (launch * jolt);
-                for (var i = 0; i < _riders.Count; i++)
-                    _riders[i].Puppet?.Pose(_stage.Layer, RiderSeat(i) + Vector2.Down * (launch * jolt));
-                _rock?.Pose(_stage.Layer, start + Vector2.Down * (launch * jolt),
-                    angle: (_plan.FullBlock ? 0.45f : -0.28f) * t, squash: Mathf.Lerp(0.72f, 1f, t));
-            }))
-                return false;
-
-            var flights = new List<Task>();
-            var size = arena.BulletCoordinateBounds.Size;
-            for (var i = 0; i < _stage.Weights.Count; i++)
-            {
-                var card = _stage.Weights[i];
-                var origin = card.Position;
-                if (i >= 8)
-                {
-                    card.Hide();
-                    continue;
-                }
-                var end = new Vector2(size.X + 30f, 82f + (i % 4) * 60f);
-                flights.Add(FlyAsync(enemy, "bowlbug_weight", (uint)i, card, null, origin, end, 74f + (i % 3) * 18f,
-                    0.05f + i * 0.15f, 1.43f, new(18f, 25f), damage, 2f, _headbuttHits, 1f, false));
-            }
-            for (var i = 0; i < 9; i++)
-            {
-                var x = (0.10f + (i % 5) * 0.18f + _random.NextSingle() * 0.08f) * size.X;
-                flights.Add(FlyAsync(enemy, "bowlbug_dirt", (uint)i, null, _stage.Stone, pebble, new Vector2(x, size.Y + 22f),
-                    78f + _random.NextSingle() * 45f, 0.14f + i * 0.19f, 1.08f + _random.NextSingle() * 0.25f,
-                    new(13f, 10f), damage, 1f, _headbuttHits, 1f, true));
-            }
-            for (var i = 0; i < _riders.Count; i++)
-                flights.Add(FlingRiderAsync(_riders[i], i, size));
-
-            flights.Add(AnimateAsync(3.35f, t =>
-            {
-                var fall = Mathf.Min(t * 2.5f, 1f);
-                var from = start + Vector2.Down * (_plan.FullBlock ? -37f : 35f);
-                _rock?.Pose(_stage.Layer, Arc(from, landing, fall, 115f), angle: fall * Mathf.Tau,
-                    squash: 1f - 0.21f * Mathf.Pow(fall, 9));
-            }));
-            await Task.WhenAll(flights);
-            return enemy.Creature.IsAlive;
-        }
-
-        private async Task FlingRiderAsync(Ride ride, int index, Vector2 size)
-        {
-            var ally = ride.Rider.Monster;
-            if (!ally.Creature.IsAlive)
-                return;
-            var start = RiderSeat(index) + Vector2.Down * (_plan.FullBlock ? -37 : 35);
-            var end = new Vector2(54f + index * 72f, size.Y * (0.78f + index * 0.075f));
-            var delay = 0.64f + index * 0.43f;
-            var arc = Mathf.Min(92 + index * 10, start.Y * 0.58f);
-            const float duration = 1.19f;
-            var top = start + Vector2.Up * 22;
-            if (!await AnimateAsync(delay, t =>
-            {
-                ride.Puppet?.Pose(_stage.Layer, start.Lerp(top, Smooth(t)), angle: -t * 0.25f);
-                if (ride.Rider.Damage > 0)
-                    _stage.Warn(index, top + Vector2.Up * 18, end + Vector2.Up * 18, arc, t);
-            }))
-                return;
-            var attack = ride.Rider.Damage;
-            var contact = attack > 0 ? Spawn(ally, "bowlbug_rider", (uint)index, top + Vector2.Up * 18f,
-                new Vector2(47f, 26f), attack, 2f, null, true) : null;
-            Task extra = Task.CompletedTask;
-            if (ally is BowlbugSilk && ride.Rider.Move == "TOXIC_SPIT_MOVE")
-                extra = SpitAsync(ally, top, end, size, arc);
-            else if (ally is BowlbugSilk && attack > 0)
-                extra = FlyAsync(ally, "bowlbug_silk_thread", 0, null, _stage.Drop, top, end + new Vector2(-48f, 42f),
-                    20f, 0.96f, 0.86f, new(19f, 12f), attack, 1f, null, 0.9f, true);
-
-            try
-            {
-                await AnimateAsync(duration, t =>
-                {
-                    var point = Arc(top, end, t, arc);
-                    var angle = -Mathf.Tau * t - 0.25f * (1 - t);
-                    // Rotate about the centre of the hit ellipse, not about the feet.
-                    var pivot = Vector2.Down * 18;
-                    ride.Puppet?.Pose(_stage.Layer, point - pivot + pivot.Rotated(angle), angle: angle);
-                    if (contact != null)
-                    {
-                        contact.Damage = ally.Creature.IsAlive ? attack : 0;
-                        contact.Position = point - new Vector2(23.5f, 31f);
-                    }
-                });
-                await extra;
-            }
-            finally
-            {
-                if (contact != null)
-                    contact.Consumed = true;
-            }
-        }
-
-        private async Task SpitAsync(MonsterModel ally, Vector2 start, Vector2 end, Vector2 size, float height)
-        {
-            if (!await AnimateAsync(0.30f) || !ally.Creature.IsAlive)
-                return;
-            SfxCmd.Play(SpitSfx);
-            var origin = Arc(start, end, 0.30f / 1.19f, height);
-            var type = DanmakuBulletResolveNetAction.WeakSpitTypeId;
-            await Task.WhenAll(
-                FlyAsync(ally, type, 0, null, _stage.Drop, origin, new Vector2(size.X * 0.20f, size.Y + 18f),
-                    17f, 0f, 1.24f, new(21f, 17f), 0, 1f, null, 1.2f, true),
-                FlyAsync(ally, type, 1, null, _stage.Drop, origin, new Vector2(size.X * 0.63f, size.Y + 18f),
-                    25f, 0.12f, 1.31f, new(21f, 17f), 0, 1f, null, 1.2f, true));
-        }
-
-        private async Task FlyAsync(MonsterModel source, string type, uint ordinal, Node2D? visual, Texture2D? texture,
-            Vector2 from, Vector2 to, float height, float delay, float duration, Vector2 hitbox,
-            int power, float graze, HashSet<ulong>? hits, float turns, bool destroyable)
-        {
-            if ((delay > 0 && !await AnimateAsync(delay)) || !source.Creature.IsAlive)
-                return;
-
-            var bullet = Spawn(source, type, ordinal, from, hitbox, power, graze, hits, !destroyable);
-            if (bullet == null)
-                return;
-            Line2D? tail = null;
-            if (visual == null)
-            {
-                visual = new Node2D { ZIndex = 5 };
-                _stage.Layer.AddChild(visual);
-                var weak = type == DanmakuBulletResolveNetAction.WeakSpitTypeId;
-                var tint = weak ? new Color("94ff81") : new Color("ffe194");
-                var radius = hitbox.X * 0.63f;
-                var core = visual;
-                core.Draw += () =>
-                {
-                    core.DrawCircle(Vector2.Zero, radius + 2, new Color("281625"), antialiased: true);
-                    core.DrawCircle(Vector2.Zero, radius, tint, antialiased: true);
-                    core.DrawCircle(Vector2.Zero, radius - 1.6f, new Color(weak ? "205626" : "56362d"), antialiased: true);
-                };
-                var sprite = new Sprite2D { Texture = weak ? DanmakuBowlbugSpitPattern.LoadWeakIcon() : texture };
-                sprite.Scale = hitbox * (weak ? 1f : 1.07f) / (sprite.Texture?.GetSize() ?? hitbox);
-                core.AddChild(sprite);
-                if (weak)
-                    turns = 0;
-                var streak = tail = new Line2D
-                {
-                    Width = radius * 1.15f,
-                    ZIndex = -1,
-                    Gradient = new Gradient { Colors = [new Color(tint, 0), new Color(tint, 0.66f)] },
-                };
-                core.AddChild(streak);
-                for (var k = 0; k < 4; k++)
-                    streak.AddPoint(Vector2.Zero);
-            }
-            try
-            {
-                await AnimateAsync(duration, t =>
-                {
-                    visual.Visible = !bullet.Consumed;
-                    var point = Arc(from, to, t, height);
-                    bullet.Position = point - hitbox * 0.5f;
-                    visual.Position = point;
-                    visual.Rotation = t * turns * Mathf.Tau;
-                    if (tail != null)
-                        for (var k = 0; k < 4; k++)
-                            tail.SetPointPosition(k, (Arc(from, to, Mathf.Max(0, t - (3 - k) * 0.025f), height) - point)
-                                .Rotated(-visual.Rotation));
-                });
-            }
-            finally
-            {
-                bullet.Consumed = true;
-                if (GodotObject.IsInstanceValid(visual))
-                    visual.Hide();
-            }
-        }
-
-        private DanmakuBullet? Spawn(MonsterModel source, string type, uint ordinal, Vector2 center, Vector2 size,
-            int damage, float graze, HashSet<ulong>? hits, bool indestructible)
-        {
-            var bullet = _field.SpawnAt(new DanmakuBullet
-            {
-                TypeId = type,
-                Position = center - size * 0.5f,
-                Velocity = Vector2.Zero,
-                VisualSize = size,
-                HitboxSize = size,
-                TexturePath = string.Empty,
-                EllipticalHitbox = true,
-                CullMargin = 180f,
-                Damage = damage,
-                GrazePoints = graze,
-                SharedHitPlayers = hits,
-                Indestructible = indestructible,
-            }, source, type, ordinal);
-            if (bullet != null)
-                _bullets.Add(bullet);
-            return bullet;
-        }
-
-        private async Task CloseAsync()
-        {
-            var live = _riders.Where(r => r.Rider.Monster.Creature.IsAlive).ToArray();
-            var size = arena.BulletCoordinateBounds.Size;
-            var landing = size * new Vector2(0.72f, 0.78f);
-            if (_plan.FullBlock && enemy is BowlbugRock rock)
-            {
-                var hitter = live.FirstOrDefault()?.Puppet;
-                var card = _stage.Weights.Take(_plan.Cards.Length).FirstOrDefault();
-                var head = landing + Vector2.Up * 44f;
-                if (!await AnimateAsync(0.45f, t =>
-                {
-                    var impact = Arc(new Vector2(54f, size.Y * 0.78f), head, t, 102f);
-                    if (hitter != null)
-                        hitter.Pose(_stage.Layer, impact, angle: Mathf.Tau * t);
-                    else if (card != null)
-                    {
-                        card.Show();
-                        card.Position = impact;
-                        card.Rotation = Mathf.Tau * t;
-                    }
-                    else
-                        _stage.ShowLoosePebble(impact, Mathf.Tau * t);
-                }))
-                    return;
-                card?.Hide();
-                _stage.Break(1f);
-                rock.IsOffBalance = true;
-                var stun = Stun(rock);
-                await Task.WhenAll(stun, AnimateAsync(0.46f, t =>
-                {
-                    _stage.StunBurst(head, t);
-                    _rock?.Pose(_stage.Layer, landing, angle: (1f - t) * Mathf.Sin(t * 36f) * 0.18f);
-                }));
-                if (!rock.Creature.IsAlive)
-                    return;
-                if (live.Length == 0 && _rock is { } solo)
-                    DanmakuBowlbugRockPosition.Park(rock, solo.Actor, _stage.Layer, landing);
                 else
-                    await CarryHomeAsync(live, landing);
+                {
+                    var hit = _stage.Intercept(start.Lerp(end, progress), start.Lerp(end, t));
+                    if (hit.Kind != BowlbugContact.Miss || t >= 1)
+                    {
+                        var at = hit.Kind == BowlbugContact.Miss ? 1 : Mathf.Lerp(progress, t, hit.T);
+                        result = new(phase, actor, dash, at, hit.Kind, hit.Player);
+                        DanmakuBowlbugImpactSync.Publish(result.Value);
+                    }
+                }
+                progress = Mathf.Min(t, result?.Progress ?? 1);
+                var center = start.Lerp(end, progress);
+                _stage.Dash(center);
+                Pose(center + Vector2.Down * 24, 1, rightward ? 0.16f : -0.16f, 0.87f, rightward);
+                if (result is { } resolved && t >= resolved.Progress)
+                    return resolved;
+            }
+        }
+
+        private async Task Collapse(Vector2 impact, Vector2 direction, bool blocked, DanmakuBowlbugHeadbuttPlan plan)
+        {
+            if (blocked) DanmakuCombatSounds.PlayPerfectBlock();
+            else DanmakuCombatSounds.PlayPhrogLandImpact();
+            NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
+            _stage.Burst(impact, 0.05f, blocked);
+            var size = arena.Interior.Size;
+            var landing = (impact - direction * 49 + Vector2.Down * 76)
+                .Clamp(new Vector2(48, 79), size - new Vector2(48, 44));
+            var from = _feet;
+            await Animate(0.10f);
+            await Animate(0.44f, t =>
+            {
+                _stage.Burst(impact, t, blocked);
+                var squash = 1 - 0.47f * Mathf.SmoothStep(0.74f, 1, t);
+                var p = Arc(from, landing, t, 52);
+                Pose(p, 1, -direction.X * 0.45f * Mathf.Sin(t * Mathf.Pi), squash);
+                _stage.Stunned(p + Vector2.Up * (28 + squash * 48), _time);
+            });
+            await Animate(0.56f, t =>
+            {
+                Pose(landing, 1, 0, 0.57f + 0.16f * Mathf.Exp(-6 * t) * Mathf.Sin(t * 16));
+                _stage.Stunned(landing + Vector2.Up * 54, _time);
+            });
+
+            foreach (var rider in plan.Riders)
+                if (rider.Monster.Creature.IsAlive && DanmakuBowlbugPuppet.Capture(rider.Monster, _stage.Layer) is { } helper)
+                    _helpers.Add(helper);
+            if (_rock == null) return;
+            _stage.ClearStars();
+            if (_helpers.Count == 0 && enemy is BowlbugRock solo)
+            {
+                // Restore the miniature before calculating the full-size actor's new home.
+                var actor = _rock.Actor;
+                _rock.Dispose();
+                _rock = null;
+                DanmakuBowlbugRockPosition.Park(solo, actor, _stage.Layer, landing);
                 return;
             }
-            await AnimateAsync(0.54f, t =>
-            {
-                HopHome(_rock, landing, t);
-                for (var i = 0; i < _riders.Count; i++)
-                    HopHome(_riders[i].Puppet, new Vector2(54f + i * 72f, size.Y * (0.78f + i * 0.075f)), t);
-            });
+            await CarryHome(landing);
         }
 
-        private async Task CarryHomeAsync(Ride[] live, Vector2 landing)
+        private async Task CarryHome(Vector2 landing)
         {
-            if (_rock == null)
-                return;
-            await AnimateAsync(0.24f, t =>
+            var home = _rock!.Home;
+            Vector2 Seat(int i) => new((i - (_helpers.Count - 1) * 0.5f) * 55, 43);
+            await Animate(0.44f, t =>
             {
-                for (var i = 0; i < live.Length; i++)
-                {
-                    var from = i == 0 ? landing + Vector2.Up * 44 : new Vector2(54 + i * 72, arena.BulletCoordinateBounds.Size.Y * (0.78f + i * 0.075f));
-                    live[i].Puppet?.Pose(_stage.Layer, Arc(from, landing + CarrySeat(i, live.Length), Smooth(t), 18));
-                }
+                for (var i = 0; i < _helpers.Count; i++)
+                    _helpers[i].Pose(_stage.Layer, Arc(_helpers[i].Home, landing + Seat(i), Smooth(t), 40), Smooth(t));
+                _rock.ShiftHealth(58 * Smooth(t));
             });
-            await AnimateAsync(0.47f, t =>
+            await Animate(0.82f, t =>
             {
-                var point = Arc(landing, _rock.Home, t, 53f);
-                _rock.Pose(_stage.Layer, point, 1f - t);
-                for (var i = 0; i < live.Length; i++)
-                    live[i].Puppet?.Pose(_stage.Layer, point + CarrySeat(i, live.Length));
+                var lift = 12 * Mathf.Abs(Mathf.Sin(t * 4 * Mathf.Pi));
+                var center = Arc(landing, home, Smooth(t), 50) - Vector2.Down * lift;
+                Pose(center, 1 - Smooth(t), 0.04f * Mathf.Sin(t * 17), 0.57f + 0.43f * t * t);
+                for (var i = 0; i < _helpers.Count; i++)
+                    _helpers[i].Pose(_stage.Layer, center + Seat(i), angle: 0.10f * Mathf.Sin(t * 22 + i));
+                _rock.ShiftHealth(58);
             });
-            await AnimateAsync(0.31f, t =>
+            await Animate(0.33f, t =>
             {
-                for (var i = 0; i < live.Length; i++)
-                    HopHome(live[i].Puppet, _rock.Home + CarrySeat(i, live.Length), t);
+                _rock.ShiftHealth(58 * (1 - Smooth(t)));
+                for (var i = 0; i < _helpers.Count; i++)
+                    _helpers[i].Pose(_stage.Layer, Arc(home + Seat(i), _helpers[i].Home, Smooth(t), 44), 1 - t);
             });
         }
 
-        private static Vector2 CarrySeat(int i, int count) => new((i - (count - 1) * 0.5f) * 60, 36);
-
-        private void HopHome(DanmakuBowlbugPuppet? puppet, Vector2 from, float t)
+        private async Task Shatter(Vector2 impact)
         {
-            if (puppet != null)
-                puppet.Pose(_stage.Layer, Arc(from, puppet.Home, t, 72f), 1f - Smooth(t));
+            DanmakuCombatSounds.PlayKnightBoxBreak();
+            DanmakuCombatSounds.PlaySmashBurst();
+            NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short, 160f);
+            _stage.Burst(impact, 0.035f);
+            _stage.DropFrame(Polygon, 0);
+            Pose(impact + Vector2.Down * 24, 1, 0, 0.67f);
+            // Local hit stop: never pause the network or the scene tree.
+            await Animate(0.145f);
+            await Animate(1.04f, t =>
+            {
+                var seconds = t * 1.04f;
+                _stage.Burst(impact, Mathf.Min(1, 0.035f + seconds * 2.55f));
+                _stage.DropFrame(Polygon, seconds);
+                Pose(Throw(impact, seconds) + Vector2.Down * 24, 1, -7.5f * seconds);
+            });
+            // The next player turn must still have a targetable, stunned monster.
+            if (_rock != null)
+            {
+                var home = _rock.Home;
+                var offscreen = _stage.Layer.GetGlobalTransformWithCanvas().AffineInverse() *
+                    _stage.Layer.GetViewportRect().End;
+                await Animate(0.42f, t =>
+                    Pose(home + Vector2.Down * (offscreen.Y + 210 - home.Y) * (1 - Smooth(t)), 1 - t));
+            }
         }
 
-        private async Task<bool> AnimateAsync(float seconds, Action<float>? frame = null)
+        private void Pose(Vector2 feet, float mini, float angle = 0, float squash = 1, bool rightward = false)
+        {
+            _feet = feet;
+            _rock?.Pose(_stage.Layer, feet, mini, angle, squash, rightward);
+        }
+
+        private async Task<float> Tick()
+        {
+            DanmakuPhase.ThrowIfWorkCancelled();
+            await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
+            var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
+            DanmakuTunnelerPattern.ThrowIfAttackerDied(enemy);
+            if (_field.SimulationGeneration != _generation)
+                throw new OperationCanceledException();
+            _time += dt;
+            _stage.Tick(dt);
+            return dt;
+        }
+
+        private async Task Animate(float seconds, Action<float>? frame = null)
         {
             var elapsed = 0f;
-            while (enemy.Creature.IsAlive)
+            frame?.Invoke(0);
+            while (elapsed < seconds)
             {
-                DanmakuPhase.ThrowIfWorkCancelled();
+                elapsed = Mathf.Min(seconds, elapsed + await Tick());
                 frame?.Invoke(elapsed / seconds);
-                if (elapsed >= seconds)
-                    return true;
-                await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-                elapsed = Mathf.Min(seconds, elapsed + await DanmakuFrameWait.NextClampedDeltaAsync());
             }
-            return false;
         }
 
         private static Vector2 Arc(Vector2 from, Vector2 to, float t, float height) =>
-            from.Lerp(to, t) - Vector2.Down * (4f * height * t * (1f - t));
+            from.Lerp(to, t) + Vector2.Up * (4f * height * t * (1f - t));
 
         private static float Smooth(float t) => t * t * (3f - 2f * t);
-        private sealed record Ride(DanmakuBowlbugHeadbuttPlan.Rider Rider, DanmakuBowlbugPuppet? Puppet);
     }
 }

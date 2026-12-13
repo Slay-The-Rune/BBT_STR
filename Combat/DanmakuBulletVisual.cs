@@ -465,16 +465,8 @@ internal static class DanmakuBulletVisual
             var normal = new Vector2(-tail.Y, tail.X) * size.Y * 0.29f;
             root.DrawColoredPolygon([center + normal, center - normal, center + tail * (len + center.X)],
                 new Color(rim, 0.32f));
-            if (honey)
-            {
-                root.DrawCircle(center, 11.5f, rim, antialiased: true);
-                root.DrawCircle(center, 10, new Color("ed870d"), antialiased: true);
-                if (data.TextureOverride is { } drop)
-                    root.DrawTextureRect(drop, new Rect2(center - size * 0.45f, size * 0.9f), false, data.TextureTint);
-                root.DrawCircle(center + tail * (len + 16), 2.4f, new Color(rim, 0.65f), antialiased: true);
-                root.DrawArc(center, 8, 3.5f, 4.9f, 10, Colors.White, 2f, true);
-                root.DrawCircle(center + new Vector2(4, 5), 1.7f, rim, antialiased: true);
-            }
+            if (data.BowlbugHoney is { } drop)
+                drop.DrawDrop(root, data, center, tail, len);
             else
             {
                 root.DrawSetTransform(center, data.Velocity.Angle() * 2);

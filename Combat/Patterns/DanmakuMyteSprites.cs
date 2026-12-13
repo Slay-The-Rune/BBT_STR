@@ -8,8 +8,9 @@ internal static class DanmakuMyteSprites
     private const string AtlasPath = "res://animations/monsters/myte/myte.png";
     private static readonly Lazy<Image?> Atlas = new(ReadAtlas);
     private static readonly Texture2D?[] Goo = new Texture2D?[8];
-    private static Texture2D? _projectile, _drop, _wind, _ring, _pincer, _body;
+    private static Texture2D? _projectile, _mine, _drop, _wind, _ring, _pincer, _body;
     internal static Texture2D Projectile => _projectile ??= Bake(new(265, 457, 92, 94, true));
+    internal static Texture2D Mine => _mine ??= Bake(new(265, 457, 92, 94, true), red: true);
     internal static Texture2D Drop => _drop ??= Bake(new(530, 318, 37, 15));
     internal static Texture2D Wind => _wind ??= Bake(new(557, 677, 257, 5, true));
     internal static Texture2D Ring => _ring ??= Bake(new(395, 129, 99, 97));
@@ -50,7 +51,7 @@ internal static class DanmakuMyteSprites
         return atlas;
     }
 
-    private static Texture2D Bake(Region region, bool canvas = false)
+    private static Texture2D Bake(Region region, bool canvas = false, bool red = false)
     {
         var width = region.Rotated ? region.H : region.W;
         var height = region.Rotated ? region.W : region.H;
@@ -60,6 +61,16 @@ internal static class DanmakuMyteSprites
         using var chunk = atlas.GetRegion(new Rect2I(region.X, region.Y, width, height));
         if (region.Rotated)
             chunk.Rotate90(ClockDirection.Clockwise);
+        if (red)
+        {
+            // Keep the native droplet's alpha, bright rim and uneven soft interior.
+            for (var y = 0; y < chunk.GetHeight(); y++)
+            for (var x = 0; x < chunk.GetWidth(); x++)
+            {
+                var c = chunk.GetPixel(x, y);
+                chunk.SetPixel(x, y, new Color(c.G, c.B + 0.07f, c.R * 0.50f, c.A));
+            }
+        }
         if (!canvas)
             return ImageTexture.CreateFromImage(chunk);
 

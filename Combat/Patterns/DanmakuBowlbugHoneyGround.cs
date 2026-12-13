@@ -9,6 +9,27 @@ internal sealed class DanmakuBowlbugHoneyFlight(
 {
     private float _elapsed;
 
+    internal void DrawDrop(Control canvas, DanmakuBullet bullet, Vector2 center, Vector2 tail, float length)
+    {
+        // The splash marks stay on the locked point as the blob follows its arc.
+        var t = Mathf.Clamp(_elapsed / duration, 0f, 1f);
+        var spot = target - bullet.Position;
+        var gold = new Color("ffd069");
+        var radius = Mathf.Lerp(44f, 25f, t);
+        for (var i = 0; i < 4; i++)
+        {
+            var a = i * Mathf.Pi * 0.5f;
+            canvas.DrawArc(spot, radius, a - 0.34f, a + 0.34f, 8, new Color(gold, 0.37f + 0.52f * t), 2.6f, true);
+        }
+        canvas.DrawCircle(center + tail * (length + 32f), 5f, gold, antialiased: true);
+        canvas.DrawCircle(center + tail * (length + 48f), 2.8f, new Color(gold, 0.65f), antialiased: true);
+        var pulse = 0.04f * Mathf.Sin(t * 3f * Mathf.Tau);
+        canvas.DrawSetTransform(center, Mathf.Pi * 0.5f + 0.14f * Mathf.Sin(t * Mathf.Tau), new Vector2(1f + pulse, 1f - pulse));
+        var size = new Vector2(bullet.VisualSize.Y, bullet.VisualSize.X);
+        if (bullet.TextureOverride is { } drop)
+            canvas.DrawTextureRect(drop, new Rect2(-size * 0.5f, size), false);
+    }
+
     internal bool Tick(DanmakuBullet bullet, float delta)
     {
         _elapsed += delta;
@@ -142,14 +163,14 @@ internal static class DanmakuBowlbugHoneyGround
                     continue;
 
                 pool.Age = Mathf.Min(SpreadSeconds, pool.Age + delta);
-                var spread = Mathf.Lerp(0.38f, 1f, Mathf.SmoothStep(0f, SpreadSeconds, pool.Age));
+                var spread = Mathf.Lerp(0.84f, 1f, Mathf.SmoothStep(0f, SpreadSeconds, pool.Age));
                 var center = pool.RelativeCenter * size;
                 var outline = new Vector2[24];
                 for (var point = 0; point < outline.Length; point++)
                 {
                     var angle = point * Mathf.Tau / outline.Length;
                     var wobble = 1f + 0.10f * Mathf.Sin(angle * 3f) + 0.07f * Mathf.Cos(angle * 5f);
-                    outline[point] = center + Vector2.FromAngle(angle) * new Vector2(38f, 26f) * (spread * wobble);
+                    outline[point] = center + Vector2.FromAngle(angle) * new Vector2(46f, 34f) * (spread * wobble);
                 }
                 pool.Pieces = Geometry2D.IntersectPolygons(outline, clip).ToArray();
                 redraw = true;

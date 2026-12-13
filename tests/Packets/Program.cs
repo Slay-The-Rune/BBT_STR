@@ -30,6 +30,10 @@ CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeSt
     ("Phase", nextPhase), ("Confirmed", true)));
 CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
 
+CheckPacket("host rock interception with full-width player ID",
+    Construct("DanmakuBowlbugImpact", phase, 65540u, 2, 0.4375f,
+        Enum.Parse(Find("BowlbugContact"), "Card"), 0xFEDCBA9889ABCDEFUL));
+
 var cast = Construct("DanmakuBulletCastKey", firstRoom, 3, 70_002u, 41, 1, 70_003u);
 var bolt = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u, (byte)5, 70_005u);
 var effect = Enum.Parse(Find("DanmakuHitEffect"), "Wound");

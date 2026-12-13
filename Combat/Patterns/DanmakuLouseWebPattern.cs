@@ -17,11 +17,6 @@ internal static class DanmakuLouseWebPattern
     private const float Windup = 0.34f;
     private const float ShotInterval = 0.65f;
     private const float FlightSeconds = 0.55f;
-    private const float MinSeparation = 96f;
-    private static readonly Vector2[] Fallback =
-    [
-        new(0.22f, 0.28f), new(0.78f, 0.30f), new(0.50f, 0.76f),
-    ];
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {
@@ -37,7 +32,6 @@ internal static class DanmakuLouseWebPattern
         spine?.HideSlot("web");
         var bounds = arena.BulletCoordinateBounds;
         var random = CreateRandom(enemy);
-        var targets = PickLandings(bounds, random);
         var field = arena.BulletField;
         field.BeginSimulation(enemy, arena.LocalSoul);
         var generation = field.SimulationGeneration;
@@ -46,7 +40,7 @@ internal static class DanmakuLouseWebPattern
         {
             using var fx = new CannonFx(arena.Interior);
             for (var i = 0; i < ShotCount; i++)
-                shots[i] = new Shot { Target = targets[i], Start = i * ShotInterval + Windup };
+                shots[i] = new Shot { Start = i * ShotInterval + Windup };
 
             var total = shots[^1].Start + FlightSeconds + DanmakuLouseWebGround.SettleSeconds;
             var elapsed = 0f;
@@ -79,6 +73,19 @@ internal static class DanmakuLouseWebPattern
                     if (!shot.Alerted)
                     {
                         shot.Alerted = true;
+                        var soul = DanmakuTunnelerPattern.PickTarget(arena, random);
+                        var heart = soul?.GetTrailSampleCenter() ?? bounds.GetCenter();
+                        var aim = soul?.GetTrailSampleCenterAhead(i == 1 ? 0.27f : 0.13f) ?? heart;
+                        if (i > 0 && aim.DistanceTo(shots[i - 1].Target) < 44f)
+                        {
+                            // Offset consecutive webs so a stationary player still stays inside their edges.
+                            var offset = (bounds.GetCenter() - heart).Normalized();
+                            if (offset == Vector2.Zero)
+                                offset = Vector2.Right;
+                            aim = heart + offset.Rotated(i == 1 ? -0.94f : 0.94f) * 37f;
+                        }
+                        aim = DanmakuSlimeAim.ClampInside(bounds, aim, 30f);
+                        shot.Target = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, i);
                         shot.Launch = spine != null && spine.TryBoneField("nose", out var nose)
                             ? nose + Vector2.Left * 16f
                             : new Vector2(bounds.End.X + 90f, bounds.GetCenter().Y);
@@ -122,56 +129,13 @@ internal static class DanmakuLouseWebPattern
         }
     }
 
-    internal static Vector2[] PickLandings(Rect2 bounds, Random random)
+    internal static void DrawSight(Node2D node, Vector2 center, float radius, float progress)
     {
-        var margin = DanmakuLouseWebGround.Radius + 4f;
-        var min = bounds.Position + new Vector2(margin, margin);
-        var max = bounds.End - new Vector2(margin, margin);
-        if (max.X < min.X + 8f || max.Y < min.Y + 8f)
-        {
-            var center = bounds.GetCenter();
-            return [center, center, center];
-        }
-
-        var points = new Vector2[ShotCount];
-        var span = max - min;
-        for (var i = 0; i < ShotCount; i++)
-        {
-            var placed = false;
-            for (var attempt = 0; attempt < 28; attempt++)
-            {
-                var candidate = new Vector2(
-                    Mathf.Lerp(min.X, max.X, random.NextSingle()),
-                    Mathf.Lerp(min.Y, max.Y, random.NextSingle()));
-                if (!Separated(points, i, candidate))
-                    continue;
-
-                points[i] = candidate;
-                placed = true;
-                break;
-            }
-
-            if (!placed)
-            {
-                // 重排整组三角落点，避免补位时恰好压在已有的一发上。
-                for (var k = 0; k < ShotCount; k++)
-                    points[k] = min + span * Fallback[k];
-                break;
-            }
-        }
-
-        return points;
-    }
-
-    private static bool Separated(Vector2[] points, int count, Vector2 candidate)
-    {
-        for (var i = 0; i < count; i++)
-        {
-            if (points[i].DistanceTo(candidate) < MinSeparation)
-                return false;
-        }
-
-        return true;
+        var size = Vector2.One * (radius * 2.22f + 32f * (1f - progress));
+        var frame = progress < 0.5f ? 0 : progress < 0.83f ? 1 : 2;
+        if (DanmakuRubyRaiderAimBullet.AimFrame(frame) is { } texture)
+            node.DrawTextureRect(texture, new Rect2(center - size * 0.5f, size), false,
+                new Color(1.5f, 1.25f, 1.1f, 0.92f));
     }
 
     private static Random CreateRandom(MonsterModel enemy)
@@ -224,7 +188,7 @@ internal static class DanmakuLouseWebPattern
 
     private sealed class Shot
     {
-        internal required Vector2 Target { get; init; }
+        internal Vector2 Target { get; set; }
         internal required float Start { get; init; }
         internal Vector2 Launch { get; set; }
         internal bool WindingUp { get; set; }
@@ -274,20 +238,10 @@ internal static class DanmakuLouseWebPattern
 
             const float radius = DanmakuLouseWebGround.Radius;
             var t = _progress;
-            var ring = radius + 34f * (1f - t);
-            var bright = Mathf.PosMod(t * FlightSeconds, 0.16f) < 0.08f;
             var red = new Color(1f, 0.23f, 0.23f);
             _node.DrawCircle(_target, radius, new Color(red, 0.08f + 0.17f * t));
-            _node.DrawArc(_target, radius, 0f, Mathf.Tau, 64, bright ? Colors.White : red, 2.5f, true);
-            for (var i = 0; i < 6; i++)
-            {
-                var angle = i * Mathf.Tau / 6f + 1.25f * t;
-                _node.DrawArc(_target, ring, angle - 0.29f, angle + 0.29f, 10,
-                    bright ? red : Colors.White, 3f, true);
-                var direction = Vector2.FromAngle(angle);
-                _node.DrawLine(_target + direction * (ring - 4f), _target + direction * (ring + 4f),
-                    Colors.White, 2f, true);
-            }
+            _node.DrawArc(_target, radius, 0f, Mathf.Tau, 64, red, 1.5f, true);
+            DrawSight(_node, _target, radius, t);
 
             var head = Arc(_launch, _target, t);
             var tail = head;

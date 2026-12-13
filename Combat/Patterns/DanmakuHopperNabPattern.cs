@@ -36,7 +36,13 @@ internal static class DanmakuHopperNabPattern
         var random = DanmakuPatternRandom.Create("hopper.nab.slots");
         var candidates = Enumerable.Range(0, DanmakuHopperTopBar.SlotCount).Where(slot => slot != DanmakuHopperTopBar.Health).ToArray();
         random.Shuffle(candidates.AsSpan());
+        // Keep the same shuffle and throw indices even if a local HUD mod hides
+        // a slot. Only the missing icon borrows a visible spare.
         int[] slots = [.. candidates.Take(7), DanmakuHopperTopBar.Health];
+        var spare = new Queue<int>(candidates.Skip(7).Where(topBar.HasIcon));
+        for (var i = 0; i < slots.Length - 1; i++)
+            if (!topBar.HasIcon(slots[i]) && spare.TryDequeue(out var alternate))
+                slots[i] = alternate;
         var originalHeight = arena.OuterSize.Y;
         var canResize = DanmakuPhase.CanChangeLayout;
         var flights = new List<Throw>(2);
@@ -96,7 +102,7 @@ internal static class DanmakuHopperNabPattern
                     {
                         var destination = topBar.PositionOf(neighbor);
                         Pose(from.Lerp(destination, DanmakuHopperStage.Smooth(t)));
-                        PointOut(outline, destination, DanmakuHopperTopBar.SizeOf(neighbor), Mathf.Sin(t * Mathf.Pi) * 0.15f);
+                        PointOut(outline, destination, topBar.SizeOf(neighbor), Mathf.Sin(t * Mathf.Pi) * 0.15f);
                     });
                 }
 
@@ -113,7 +119,7 @@ internal static class DanmakuHopperNabPattern
                     var source = topBar.PositionOf(slot);
                     var wobble = new Vector2(Mathf.Sin(t * Mathf.Tau * 3f), t * t) * (heavy ? 13f : 3f);
                     Pose(origin.Lerp(source, DanmakuHopperStage.Smooth(Mathf.Min(1f, t * 4f))) + wobble, grab: t > 0.35f);
-                    PointOut(outline, source + wobble, DanmakuHopperTopBar.SizeOf(slot) * (1.12f + t * 0.12f), wobble.X * 0.015f);
+                    PointOut(outline, source + wobble, topBar.SizeOf(slot) * (1.12f + t * 0.12f), wobble.X * 0.015f);
                     aimLine.Points = [tip, new Vector2(landing, bounds.End.Y - 7f)];
                     if (heavy && !strain && t >= 0.66f)
                     {

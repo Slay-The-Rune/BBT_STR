@@ -12,8 +12,8 @@ internal static class SlumberingBeetleScenarios
         check(ratio >= 0.38f && ratio <= 0.40f, $"curled scale is 38%–40% of 0.30 (actual {ratio:P1})");
         check(smear >= 118f && smear <= 122f, $"curled smear diameter stays near 120px (actual {smear:F1})");
         check(core >= 92f && core <= 96f, "collision core is 92–96px");
-        check(DanmakuSlumberingBeetlePlan.BallGraze == 3f && DanmakuSlumberingBeetlePlan.ChunkGraze == 1f,
-            "the ball grazes for 3 and each dirt chunk grazes for 1");
+        check(DanmakuSlumberingBeetlePlan.BallGraze == 3f,
+            "the ball grazes for 3");
         check(DanmakuSlumberingBeetlePlan.CrowdedPush < DanmakuSlumberingBeetlePlan.OpenPush
             && DanmakuSlumberingBeetlePlan.CrowdedPush <= 12f,
             "a crowded breath pushes less than an open one");
@@ -50,9 +50,9 @@ internal static class SlumberingBeetleScenarios
         var exit = DanmakuSlumberingBeetlePlan.PointOnPerimeter(box, cut.ExitDistance);
         check(entry.DistanceTo(cut.From) < 0.6f && exit.DistanceTo(cut.To) < 0.6f, "perimeter distance round-trips to the cut ends");
         check(cut.From.X < 0f && cut.To.X > box.X, "a rightward cut runs from the left outer edge to the right outer edge");
-        check(DanmakuSlumberingBeetlePlan.Inward(cut).Dot(Vector2.Left) > 0.9f, "chunks fly back into the box from the impact");
-        var origin = DanmakuSlumberingBeetlePlan.ChunkOrigin(full, box, cut);
-        check(origin.X > 0f && origin.X < box.X && Mathf.Abs(origin.Y - 160f) < 1f, "chunk origin sits inside the box on the cut");
+        check(DanmakuSlumberingBeetlePlan.Inward(cut).Dot(Vector2.Left) > 0.9f, "impact sparks point back into the box");
+        var origin = DanmakuSlumberingBeetlePlan.ImpactPoint(full, box, cut);
+        check(origin.X > 0f && origin.X < box.X && Mathf.Abs(origin.Y - 160f) < 1f, "impact flash sits inside the box on the cut");
         foreach (var horizontal in new[] { true, false })
         foreach (var positive in new[] { true, false })
         {
@@ -64,8 +64,8 @@ internal static class SlumberingBeetleScenarios
         }
 
         var cornerHit = DanmakuSlumberingBeetlePlan.MakeCut(box, true, 248f, true);
-        var inset = DanmakuSlumberingBeetlePlan.ChunkOrigin(notch, box, cornerHit);
-        check(inset.X <= 207f && inset.X >= 196f, "a deep missing corner emits the whole dirt chunk inside its new edge");
+        var inset = DanmakuSlumberingBeetlePlan.ImpactPoint(notch, box, cornerHit);
+        check(inset.X <= 207f && inset.X >= 196f, "a deep missing corner keeps the impact flash inside its new edge");
         Vector2[] tooth =
         [
             new(0f, 0f), new(336f, 0f), new(336f, 336f), new(0f, 336f),
@@ -93,9 +93,9 @@ internal static class SlumberingBeetleScenarios
             var pair = DanmakuSlumberingBeetlePlan.PlanCuts(current, box, random);
             var bite = DanmakuBowlbugBiteGeometry.PlanBite(current, [biteIndex], box.X * box.Y, box * 0.5f, random);
             current = bite.Kept;
-            var hit = DanmakuSlumberingBeetlePlan.ChunkOrigin(current, box, pair.First);
+            var hit = DanmakuSlumberingBeetlePlan.ImpactPoint(current, box, pair.First);
             check(pair.BothSafe && !bite.FullCover && DanmakuVineShamblerChompGeometry.ContainsPoint(current, hit),
-                $"rolling cut after bite {biteIndex} preserves a safe side and emits chunks inside the updated wall");
+                $"rolling cut after bite {biteIndex} preserves a safe side and places the impact inside the updated wall");
         }
 
         var home = new Vector2(800f, 160f);

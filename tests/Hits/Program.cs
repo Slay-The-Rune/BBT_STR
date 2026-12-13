@@ -278,11 +278,11 @@ var beforeMyteDamage = DanmakuBulletHit.Damage.Count;
 var sharedToxic = new HashSet<ulong>();
 var toxicBubble = new DanmakuBullet
 {
-    TypeId = DanmakuMyteProjectiles.BubbleTypeId, DamageSource = r1, SharedHitPlayers = sharedToxic,
+    TypeId = DanmakuMyteProjectiles.BubbleTypeId, DamageSource = r1, Indestructible = true, SharedHitPlayers = sharedToxic,
 };
 var toxicDrop = new DanmakuBullet
 {
-    TypeId = DanmakuMyteProjectiles.DropTypeId, DamageSource = r1, SharedHitPlayers = sharedToxic,
+    TypeId = DanmakuMyteProjectiles.DropTypeId, DamageSource = r1, Indestructible = true, SharedHitPlayers = sharedToxic,
 };
 var toxicPool = new DanmakuBullet
 {
@@ -316,10 +316,10 @@ Check(!toxicPool.Consumed && toxicPool.HitPlayerNetIds.Contains(player.NetId)
 sharedToxic.Clear(); // The owner's cooldown has elapsed.
 DanmakuBulletResolveAction.TryResolveHit(toxicDrop, player.NetId, target, r1);
 await queue[^1].ExecuteForTest();
-Check(toxicDrop.Consumed && !toxicBubble.Consumed && !toxicPool.Consumed
+Check(!toxicDrop.Consumed && !toxicBubble.Consumed && !toxicPool.Consumed
     && DanmakuMyteProjectiles.Grants.SequenceEqual([(r1, target), (r1, target)])
     && DanmakuBulletHit.Damage.Count == beforeMyteDamage,
-    "the next drop consumes only its own replica and grants toxic without HP damage");
+    "the moving drop grants toxic without HP damage and keeps drifting after contact");
 
 var myteBite = new DanmakuBullet
 {
@@ -337,9 +337,9 @@ Check(DanmakuBulletHit.Damage.Count == beforeMyteDamage + 1 && DanmakuBulletHit.
 run.NetService.Type = NetGameType.Singleplayer;
 sharedToxic.Clear();
 DanmakuBulletResolveAction.TryResolveHit(toxicBubble, player.NetId, target, r1);
-Check(toxicBubble.Consumed && DanmakuMyteProjectiles.Grants.Count == 3
+Check(!toxicBubble.Consumed && DanmakuMyteProjectiles.Grants.Count == 3
     && DanmakuMyteProjectiles.Grants[^1] == (r1, target) && DanmakuBulletHit.Damage.Count == beforeMyteDamage + 1,
-    "single-player toxic bubbles are consumed and grant the card effect without HP damage");
+    "single-player toxic bubbles grant the card without HP damage and still reach their burst");
 var debris = new DanmakuBullet { TypeId = DanmakuMyteProjectiles.DebrisTypeId, Damage = 4, DamageSource = r1 };
 DanmakuBulletResolveAction.TryResolveHit(debris, player.NetId, target, r1);
 var directBite = new DanmakuBullet { TypeId = DanmakuMyteProjectiles.BiteTypeId, Damage = 15, Indestructible = true };

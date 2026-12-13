@@ -1,5 +1,6 @@
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 
 namespace BBT_STR.Combat.Patterns;
 
@@ -8,6 +9,10 @@ internal sealed class DanmakuHopperKickActor : IDisposable
     private readonly Node2D _original;
     private readonly Node2D _copy;
     private readonly MegaSprite _spine;
+    private readonly Node2D? _hand;
+    private readonly Transform2D _grip;
+    private readonly Callable _worldChanged;
+    private readonly bool _hooked;
     private readonly bool _wasVisible;
     private static readonly Vector2 HoverCenter = new(-45, -835);
     // back leg 2 in the extended frame (6/30). The animation then swings the foot overhead.
@@ -49,6 +54,24 @@ internal sealed class DanmakuHopperKickActor : IDisposable
         _wasVisible = original.Visible;
         copy.Scale = Vector2.One * 0.17f;
         copy.Hide();
+        // Keep the real stolen card on its original rig. The temporary kicking
+        // skeleton has no CardBoneNode, so follow its live grip with a preview.
+        if (stage.CardMarker is { } marker && marker.GetChildren().OfType<NCard>().FirstOrDefault()?.Model is { } model
+            && stage.Actor?.Visuals.SpineBody?.GetGlobalBoneTransform("card_target_bone") is { } bone)
+        {
+            _grip = bone.AffineInverse() * marker.GlobalTransform;
+            _hand = new Node2D { Name = "HopperGrip", ZIndex = 1 };
+            copy.AddChild(_hand);
+            DanmakuHopperStage.MakeCard(_hand, model, 1f);
+            _worldChanged = Callable.From<GodotObject>(_ => FollowCard());
+            _hooked = _spine.ConnectWorldTransformsChanged(_worldChanged) == Error.Ok;
+        }
+    }
+
+    private void FollowCard()
+    {
+        if (_hand != null && _spine.GetGlobalBoneTransform("card_target_bone") is { } bone)
+            _hand.GlobalTransform = bone * _grip;
     }
 
     internal void Place(Vector2 point, float flash)
@@ -56,6 +79,8 @@ internal sealed class DanmakuHopperKickActor : IDisposable
         _copy.Position = point - _copy.Transform.BasisXform(_kicking ? ShinCenter : HoverCenter);
         _copy.Modulate = new Color(1f + flash, 1f + flash, 1f + flash);
         ApplyPendingAnimation();
+        if (!_hooked)
+            FollowCard();
     }
 
     internal void Play(string animation, bool loop)
@@ -96,6 +121,8 @@ internal sealed class DanmakuHopperKickActor : IDisposable
     {
         if (GodotObject.IsInstanceValid(_copy))
         {
+            if (_hooked)
+                _spine.DisconnectWorldTransformsChanged(_worldChanged);
             _copy.Hide();
             _copy.QueueFree();
         }

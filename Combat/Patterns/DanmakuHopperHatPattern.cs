@@ -13,7 +13,7 @@ internal static class DanmakuHopperHatPattern
     internal const int PatternId = 108;
     private const float SpinSeconds = 6f;
     private const float ChoiceSeconds = 3f;
-    private static readonly Vector2 HatHitbox = new(76f, 50f);
+    private static readonly Vector2 HatHitbox = new(70f, 64f);
     private static readonly Color Selected = new("ffdf91");
     private static readonly Color Success = new("b6f588");
     private static readonly Color Wrong = new("ff9d93");
@@ -30,23 +30,32 @@ internal static class DanmakuHopperHatPattern
         var orbit = random.Next(2) == 0;
         var direction = random.Next(2) == 0 ? -1 : 1;
         var shift = random.Next(1, 3);
-        var hats = Enumerable.Range(0, 3).Select(i => new DanmakuHopperHat(stage.Layer, Landing(bounds, i))).ToArray();
+        var portal = new Control
+        {
+            Name = "HopperHatPortal",
+            Size = bounds.Size,
+            ClipContents = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        stage.Layer.AddChild(portal);
+        var hats = Enumerable.Range(0, 3).Select(i => new DanmakuHopperHat(portal, Landing(bounds, i))).ToArray();
 
         var marker = stage.CardMarker;
-        var markerWasVisible = marker?.Visible == true;
         var localId = arena.LocalSoul?.BoundPlayerNetId;
         var players = combat.PlayerCreatures.Select(creature => creature.Player).OfType<Player>().ToArray();
-        var card = DanmakuHopperStage.MakeCard(stage.Layer, DanmakuHopperStage.DisplayedCard(enemy, localId), 0.19f);
+        var card = DanmakuHopperStage.MakeCard(portal, DanmakuHopperStage.DisplayedCard(enemy, localId), 0.19f);
         if (card != null)
+        {
+            portal.MoveChild(card, 0);
             card.Position = hats[winningHat].Position + Vector2.Up * 2f;
+        }
 
         var contacts = new List<DanmakuBullet>(3);
         try
         {
-            marker?.Hide();
             await DanmakuHopperStage.AnimateAsync(enemy, 1.1f, t =>
             {
-                var lift = Mathf.Clamp(Mathf.Min(t, 1f - t) * 6f, 0f, 1f) * 64f;
+                var lift = Mathf.Clamp(Mathf.Min(t, 1f - t) * 6f, 0f, 1f) * 84f;
                 foreach (var hat in hats)
                     hat.SetPose(lift);
                 if (card != null)
@@ -64,6 +73,7 @@ internal static class DanmakuHopperHatPattern
                     ? Mathf.Lerp(0f, 2.12f, DanmakuHopperStage.Smooth(t * 2f))
                     : Mathf.Lerp(2.12f, shift / 3f, DanmakuHopperStage.Smooth((t - 0.5f) * 2f));
                 var approach = DanmakuHopperStage.Smooth(Mathf.Clamp(Mathf.Min(t, 1f - t) / 0.14f, 0f, 1f));
+                var soulX = DanmakuHopperStage.SoulCenter(arena, localId, bounds).X;
                 for (var i = 0; i < hats.Length; i++)
                 {
                     var end = Landing(bounds, (i + direction * shift + 3) % 3);
@@ -72,8 +82,14 @@ internal static class DanmakuHopperHatPattern
                     var travel = orbit
                         ? bounds.GetCenter() + Vector2.FromAngle(fraction * Mathf.Tau) * bounds.Size * new Vector2(0.37f, 0.26f)
                         : bounds.Position + bounds.Size * new Vector2(Mathf.PosMod(fraction + 1f / 6f, 1f), 0.55f);
-                    var position = landing.Lerp(travel, approach);
+                    // A horizontal path lands exactly on the slots after the modulo.
+                    // Interpolating across that seam would pull a hat through the arena.
+                    var position = orbit ? landing.Lerp(travel, approach) : travel;
                     hats[i].Position = position;
+                    // One contact identity per hat. The field tests only this client's
+                    // soul, so use its nearest periodic image for both graze and hit.
+                    if (!orbit)
+                        position.X += bounds.Size.X * Mathf.Round((soulX - position.X) / bounds.Size.X);
                     contacts[i].Position = position - HatHitbox * 0.5f;
                 }
             });
@@ -96,7 +112,7 @@ internal static class DanmakuHopperHatPattern
 
             var localChoice = choices.FirstOrDefault(choice => choice.Player.NetId == localId).Hat;
             for (var i = 0; i < hats.Length; i++)
-                hats[i].SetPose(66f, i == winningHat ? Success : i == localChoice ? Wrong : null);
+                hats[i].SetPose(84f, i == winningHat ? Success : i == localChoice ? Wrong : null);
 
             foreach (var (player, hat) in choices)
             {
@@ -115,9 +131,8 @@ internal static class DanmakuHopperHatPattern
                 {
                     await DanmakuHopperStage.AnimateAsync(enemy, 1.8f, _ => { });
                 }
-                if (GodotObject.IsInstanceValid(marker) && markerWasVisible)
+                if (GodotObject.IsInstanceValid(marker) && marker!.Visible)
                 {
-                    marker!.Show();
                     DanmakuTutorialSounds.PlayBell();
                     var color = marker.Modulate;
                     try
@@ -145,8 +160,6 @@ internal static class DanmakuHopperHatPattern
         {
             foreach (var contact in contacts)
                 stage.RemoveContact(contact);
-            if (GodotObject.IsInstanceValid(marker))
-                marker!.Visible = markerWasVisible;
         }
     }
 
@@ -342,19 +355,24 @@ internal static class DanmakuHopperHatPattern
             BorderWidthTop = 4, BorderWidthBottom = 4, BorderWidthLeft = 4, BorderWidthRight = 4,
             CornerRadiusTopLeft = 12, CornerRadiusTopRight = 12, CornerRadiusBottomLeft = 12, CornerRadiusBottomRight = 12,
         });
-        var card = new Node2D { ZIndex = 40 };
+        var card = new Node2D { ZIndex = DanmakuSoul.WorldVfxOverlayZIndex + 1, ZAsRelative = false };
         stage.Layer.AddChild(card);
         card.AddChild(backing);
         card.AddChild(face);
-        var center = stage.FromCanvas(stage.Layer.GetViewportRect().GetCenter());
+        var viewport = stage.Layer.GetViewportRect();
+        var center = stage.FromCanvas(viewport.GetCenter());
+        var screen = (stage.FromCanvas(viewport.End) - stage.FromCanvas(viewport.Position)).Abs();
+        var scale = Mathf.Min(screen.X / backing.Size.X, screen.Y / backing.Size.Y) * 0.97f;
         float[] frameEnds = [0.06f, 0.45f, 0.63f, 0.69f, 0.92f, 0.97f, 1.09f];
         await DanmakuHopperStage.AnimateAsync(enemy, 1.8f, t =>
         {
             var seconds = t * 1.8f;
-            var flyIn = DanmakuHopperStage.Smooth(Mathf.Min(1f, seconds / 0.25f));
+            var flyIn = DanmakuHopperStage.Smooth(Mathf.Min(1f, seconds / 0.16f));
+            var impact = Mathf.Clamp((seconds - 0.16f) / 0.23f, 0f, 1f);
+            var overshoot = 1f + 0.12f * (1f - DanmakuHopperStage.Smooth(impact));
             var exit = Mathf.Clamp((seconds - 1.61f) / 0.19f, 0f, 1f);
-            card.Position = from.Lerp(center, flyIn) + Vector2.Down * (135f * exit);
-            card.Scale = Vector2.One * Mathf.Lerp(0.22f, 1.2f, flyIn);
+            card.Position = from.Lerp(center, flyIn) + Vector2.Down * (screen.Y * 0.34f * exit * exit);
+            card.Scale = Vector2.One * Mathf.Lerp(0.22f, scale * overshoot, flyIn);
             card.Rotation = (1f - flyIn) * -0.19f + exit * 0.13f;
             card.Modulate = new Color(1f, 1f, 1f, 1f - exit);
             face.Frame = frameEnds.Count(end => seconds >= end);

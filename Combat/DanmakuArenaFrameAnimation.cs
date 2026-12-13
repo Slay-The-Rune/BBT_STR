@@ -22,10 +22,14 @@ internal sealed partial class DanmakuArena
 
     private bool _isFrameAnimating;
 
+    // A shattered frame already played its exit. Never materialize an intact afterimage.
+    internal bool FrameShattered { get; set; }
+
     internal bool IsFrameAnimating => _isFrameAnimating;
 
     internal void PrepareFrameAppearVisualState()
     {
+        FrameShattered = false;
         Node.Modulate = Colors.White;
         Node.PivotOffset = Node.Size * 0.5f;
         Node.Scale = Vector2.One * FrameMinScale;
@@ -70,6 +74,12 @@ internal sealed partial class DanmakuArena
 
     internal async Task PlayFrameDisappearAsync()
     {
+        if (FrameShattered)
+        {
+            Node.Visible = false;
+            ResetFrameVisualState();
+            return;
+        }
         await PlayFrameTransitionAsync(isAppear: false);
     }
 

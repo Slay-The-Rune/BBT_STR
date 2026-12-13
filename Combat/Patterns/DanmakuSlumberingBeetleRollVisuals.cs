@@ -160,12 +160,11 @@ internal sealed class DanmakuSlumberingBeetleBall : IDisposable
     }
 }
 
-/// <summary>预览带、泥点、犁地滚迹、碎土和残影。只为弹场中仍存活的碎土绘制实体。</summary>
+/// <summary>滚动预警带、地面滚迹、火花和残影。</summary>
 internal sealed class DanmakuSlumberingBeetleFx : IDisposable
 {
     private const float StampLife = 0.36f;
     private const float BurstLife = 0.26f;
-    private readonly List<(DanmakuBullet Bullet, float Age)> _chunks;
     private readonly List<Speck> _specks = [];
     private readonly List<Trail> _stamps = [];
     private readonly List<Ghost> _ghosts = [];
@@ -185,9 +184,8 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
     internal Node2D Node { get; } = new() { Name = "SlumberRollFx" };
     internal DanmakuSlumberingBeetleArt.Surface Surface { get; } = new();
 
-    internal DanmakuSlumberingBeetleFx(List<(DanmakuBullet Bullet, float Age)> chunks)
+    internal DanmakuSlumberingBeetleFx()
     {
-        _chunks = chunks;
         Surface.Mask.ShowBehindParent = true;
         Node.AddChild(Surface.Mask);
         Surface.Paint.Draw += DrawGround;
@@ -314,11 +312,6 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
 
         if (_rolled || _fallback)
             DrawShell();
-        foreach (var (bullet, age) in _chunks)
-        {
-            if (!bullet.Consumed)
-                DrawChunk(bullet, age);
-        }
         Node.DrawSetTransform(Vector2.Zero, 0f);
     }
 
@@ -420,20 +413,6 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
         }
         ground.DrawLine(new Vector2(0f, 9f), new Vector2(stamp.Length, 9f), new Color(1f, 0.62f, 0.27f, alpha * 0.56f), 1.6f);
         ground.DrawSetTransform(Vector2.Zero, 0f);
-    }
-
-    private void DrawChunk(DanmakuBullet bullet, float age)
-    {
-        var center = bullet.Position + bullet.HitboxSize * 0.5f;
-        Node.DrawSetTransform(center, bullet.Velocity.Angle() + age * 5.5f);
-        var rim = new Color(1f, 0.79f, 0.46f);
-        Node.DrawCircle(Vector2.Zero, 15.5f, new Color(rim, 0.23f));
-        Node.DrawCircle(Vector2.Zero, 13f, rim);
-        if (DanmakuSlumberingBeetleArt.Chunk is { } texture)
-            Node.DrawTextureRect(texture, new Rect2(-12f, -12f, 24f, 24f), false, new Color(4.4f, 3.6f, 3.2f));
-        else
-            Node.DrawCircle(Vector2.Zero, 10f, new Color("814328"));
-        Node.DrawArc(Vector2.Zero, 11f, 3.55f, 4.58f, 12, new Color("fff3c6"), 2f, true);
     }
 
     private struct Speck(Vector2 position, Vector2 velocity, float life, float size)

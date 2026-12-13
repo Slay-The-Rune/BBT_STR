@@ -9,6 +9,18 @@ internal static class PurpleSoulScenarios
 
     internal static void Run(Action<bool, string> check)
     {
+        foreach (var hz in new[] { 30, 60, 100, 144 })
+        {
+            var down = new DanmakuPurpleSoulInput { Down = true };
+            foreach (var motion in new[] { RailsAt(0), GridAt(0, 0) })
+            {
+                for (var i = 0; i < hz; i++)
+                    motion.Tick(Travel, 1f / hz, i < hz * 0.30f ? down : default, 300f);
+                check(motion.LaneY == 1, $"{motion.Mode} at {hz} Hz consumes a 300ms press only once");
+                motion.Tick(Travel, 1f / hz, down, 300f);
+                check(motion.LaneY == 2, $"{motion.Mode} at {hz} Hz responds to a new press immediately");
+            }
+        }
         RailsStayPut(check);
         RailsTapClimbsOneLane(check);
         RailsHoldClimbsToTheTop(check);

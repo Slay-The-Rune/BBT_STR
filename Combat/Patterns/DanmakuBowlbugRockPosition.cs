@@ -15,7 +15,7 @@ internal sealed class DanmakuBowlbugRockPosition
     private readonly ICombatState _combat;
     private readonly NCreature _actor;
     private readonly Vector2 _home;
-    private readonly Vector2 _visualHome;
+    private readonly Vector2 _bodyScale;
     private readonly Vector2 _offset;
     private bool _cleared;
 
@@ -25,13 +25,13 @@ internal sealed class DanmakuBowlbugRockPosition
         _combat = rock.CombatState;
         _actor = actor;
         _home = actor.GlobalPosition;
-        _visualHome = actor.Visuals.Position;
+        _bodyScale = actor.Body.Scale;
         _offset = actor.GetCanvasTransform().BasisXformInv(canvasOffset);
         CombatManager.Instance.CombatEnded += OnCombatEnded;
         CombatManager.Instance.CombatSetUp += OnCombatSetUp;
         actor.TreeExiting += Restore;
         rock.Creature.Died += OnDeath;
-        Pose(0f, 1f);
+        Pose(1f, 1f);
     }
 
     internal static void Park(BowlbugRock rock, NCreature actor, Node2D stage, Vector2 spot)
@@ -43,39 +43,23 @@ internal sealed class DanmakuBowlbugRockPosition
         Parked.Add(rock, new(rock, actor, stage.GetGlobalTransformWithCanvas() * spot - homeFeet));
     }
 
-    internal static async Task AlignAfterArenaAsync(BowlbugRock rock)
-    {
-        if (!Parked.TryGetValue(rock, out var parked))
-            return;
-        if (!await DanmakuPhase.WaitUntilClearAsync(parked._combat))
-        {
-            parked.Restore();
-            return;
-        }
-        await DanmakuFrameWait.WaitSecondsAsync(0.35f);
-        await parked.AnimateAsync(0.55f, t => parked.Pose(t, 1f));
-    }
-
-    internal static async Task ReturnDuringWakeAsync(BowlbugRock rock, Task wake)
+    internal static async Task WakeInPlaceAsync(BowlbugRock rock, Task wake)
     {
         if (!Parked.TryGetValue(rock, out var parked))
         {
             await wake;
             return;
         }
-        try
-        {
-            await Task.WhenAll(wake, parked.AnimateAsync(0.55f, t => parked.Pose(1f - t, 1f - t)));
-        }
-        finally { parked.Restore(); }
+        // With no carrier the next charge launches from the spot where the rock fell.
+        await Task.WhenAll(wake, parked.AnimateAsync(0.42f, t => parked.Pose(1f, 1f - t)));
     }
 
-    private void Pose(float actorProgress, float visualProgress)
+    private void Pose(float actorProgress, float prone)
     {
-        if (!GodotObject.IsInstanceValid(_actor) || !GodotObject.IsInstanceValid(_actor.Visuals))
+        if (!GodotObject.IsInstanceValid(_actor) || !GodotObject.IsInstanceValid(_actor.Body))
             return;
         _actor.GlobalPosition = _home + _offset * actorProgress;
-        _actor.Visuals.Position = _visualHome + _actor.GetGlobalTransform().BasisXformInv(_offset * (visualProgress - actorProgress));
+        _actor.Body.Scale = _bodyScale * new Vector2(1 + 0.17f * prone, 1 - 0.43f * prone);
     }
 
     private async Task AnimateAsync(float seconds, Action<float> frame)
@@ -91,7 +75,7 @@ internal sealed class DanmakuBowlbugRockPosition
         }
     }
 
-    private void OnDeath(Creature _) => Pose(1f, 1f);
+    private void OnDeath(Creature _) => Pose(1f, 0f);
 
     private void OnCombatEnded(CombatRoom room)
     {

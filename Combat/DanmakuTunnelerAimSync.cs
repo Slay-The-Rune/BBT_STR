@@ -34,9 +34,12 @@ internal record struct DanmakuTunnelerAimMessage(DanmakuNetworkPhaseId Phase, in
         this = new(phase, pattern, reader.ReadUInt(WaveBits(pattern)), new Vector2(reader.ReadFloat(), reader.ReadFloat()));
     }
 
-    private static int WaveBits(int pattern) =>
-        pattern is DanmakuHopperNabPattern.PatternId or DanmakuBowlbugBitePattern.PatternId
-            or DanmakuLousePouncePattern.PatternId ? 3 : 2;
+    private static int WaveBits(int pattern) => pattern switch
+    {
+        DanmakuMyteToxicPattern.PatternId => 4,
+        DanmakuHopperNabPattern.PatternId or DanmakuBowlbugBitePattern.PatternId or DanmakuLousePouncePattern.PatternId => 3,
+        _ => 2,
+    };
 }
 
 /// <summary>Clients may interpolate the chase locally. The host fixes the displayed warning and hitbox together.</summary>
@@ -64,6 +67,30 @@ internal static class DanmakuTunnelerAimSync
         _service?.UnregisterMessageHandler<DanmakuTunnelerAimMessage>(Receive);
         _service = null;
         Targets.Clear();
+    }
+
+    // Each mite gets eight waves. The two airborne red bubbles may never detonate,
+    // so clients poll 6–7 without blocking the simulation or waiting past the turn.
+    internal static bool TryArmMyteMine(Rect2 bounds, Vector2 center, bool inRange, uint wave, out Vector2 locked)
+    {
+        locked = center;
+        if (_service is not { } service || DanmakuNetworkPhase.Current is not { } phase)
+            return inRange;
+
+        const int pattern = DanmakuMyteToxicPattern.PatternId;
+        Vector2 normalized;
+        if (service.Type == NetGameType.Host)
+        {
+            if (!inRange || !service.IsConnected)
+                return false;
+            normalized = ((center - bounds.Position) / bounds.Size).Clamp(Vector2.Zero, Vector2.One);
+            service.SendMessage(new DanmakuTunnelerAimMessage(phase.Id, pattern, wave, normalized));
+        }
+        else if (!Targets.Remove((phase.Id, pattern, wave), out normalized))
+            return false;
+
+        locked = bounds.Position + normalized * bounds.Size;
+        return true;
     }
 
     internal static async Task<Vector2> LockAsync(MonsterModel enemy, Rect2 bounds, Vector2 target, int pattern, int wave)
@@ -113,7 +140,10 @@ internal static class DanmakuTunnelerAimSync
     private static bool IsValidWave(int pattern, uint wave) => pattern switch
     {
         DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId
-            or DanmakuHopperHatPattern.PatternId => wave < 3,
+            or DanmakuHopperHatPattern.PatternId or DanmakuBowlbugHeadbuttPattern.PatternId
+            or DanmakuLouseWebPattern.PatternId => wave < 3,
+        DanmakuBowlbugHoneyPattern.PatternId => wave < 4,
+        DanmakuMyteToxicPattern.PatternId => wave < 16,
         DanmakuHopperNabPattern.PatternId or DanmakuBowlbugBitePattern.PatternId => wave < 8,
         DanmakuLousePouncePattern.PatternId => wave < 8,
         DanmakuSpinyToadLickPattern.PatternId => wave < 4,

@@ -223,6 +223,9 @@ public static class LiveCombatProbe
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
         GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
+        if (_suite == HiveSuite && _endedRound == 2 && encounter.Name is "Bowlbugs" or "Beetle")
+            Check(state.Enemies.Any(enemy => enemy.Monster is MegaCrit.Sts2.Core.Models.Monsters.BowlbugRock
+                { NextMove.Id: "STUNNED" }), $"{encounter.Name} headbutt did not stun the rock");
         if (_endedRound >= encounter.LastRound && !encounter.DeathVote)
         {
             CompleteEncounter(encounter, state);
@@ -300,8 +303,8 @@ public static class LiveCombatProbe
                 await CreatureCmd.SetMaxHp(player.Creature, 10);
             else
                 await CreatureCmd.GainMaxHp(player.Creature, 300);
-            // Force the stun and independent companion moves on the following turn.
-            if (_suite == HiveSuite && _suite[_index].Name is "Bowlbugs" or "Beetle")
+            // Test both raw (Bowlbugs) and blocked (Beetle) contact without playing orbital cards.
+            if (_suite == HiveSuite && _suite[_index].Name == "Beetle")
                 await CreatureCmd.GainBlock(player.Creature, 20, MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, null);
         }
     }

@@ -14,7 +14,7 @@ internal static class DanmakuMyteToxicPattern
     internal const int PatternId = DanmakuMytePlan.ToxicId;
 
     private const float CastLead = 0.49f;
-    private const float Stagger = 0.97f;
+    private const float Stagger = 0.72f;
     private static readonly string[] CastEffects =
         ["projectile", "toxic_goo00", "toxic_drop", "toxic_drop2", "toxic_drop3", "toxic_drop4"];
 
@@ -59,38 +59,43 @@ internal static class DanmakuMyteToxicPattern
             // 只留原版起手；弧线、爆点和溅射由弹体自身绘制，避免额外一颗飞向玩家立绘。
             foreach (var effect in CastEffects)
                 pose?.HideSlot(effect);
-            var targets = new Vector2[DanmakuMytePlan.BubbleCount];
+            var count = DanmakuMytePlan.BubbleCount + (reinforced ? 1 : 0);
+            var gap = reinforced ? 0.64f : Stagger;
+            var lastLaunch = CastLead + (count - 1) * gap;
+            var end = lastLaunch + DanmakuMytePlan.BubbleFlight + DanmakuMytePlan.BounceSeconds
+                + DanmakuMytePlan.ChargeSeconds + 0.94f;
             var flip = random.Next(2) == 1;
-            for (var i = 0; i < targets.Length; i++)
-            {
-                targets[i] = new Vector2(
-                    box.X * (0.24f + 0.26f * i),
-                    box.Y * (((i % 2 == 0) ^ flip ? 0.32f : 0.65f) + 0.11f * ((float)random.NextDouble() - 0.5f)));
-            }
 
             if (enemy is Myte)
                 AimCast(enemy);
             var started = 0;
             var spawned = 0;
             var elapsed = 0f;
-            while (enemy.Creature.IsAlive && field.IsSimulationLive(generation) && elapsed < 8f)
+            while (enemy.Creature.IsAlive && field.IsSimulationLive(generation) && elapsed < end)
             {
                 if (caster != null && GodotObject.IsInstanceValid(caster))
                 {
-                    var end = Stagger * (targets.Length - 1) + CastLead;
-                    var blend = Mathf.SmoothStep(0f, CastLead, elapsed) * (1f - Mathf.SmoothStep(end + 0.28f, end + 0.86f, elapsed));
+                    var blend = Mathf.SmoothStep(0f, CastLead, elapsed)
+                        * (1f - Mathf.SmoothStep(lastLaunch + 0.28f, lastLaunch + 0.86f, elapsed));
                     caster.Position = home + retreat * blend;
                 }
 
-                if (started < targets.Length && elapsed >= started * Stagger)
+                if (started < count && elapsed >= started * gap)
                 {
                     SfxCmd.Play(DanmakuMytePlan.CastSfx, started == 0 ? 1f : 0.72f);
                     _ = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.6f);
                     started++;
                 }
 
-                if (spawned < targets.Length && elapsed >= CastLead + spawned * Stagger)
+                if (spawned < count && elapsed >= CastLead + spawned * gap)
                 {
+                    var soul = DanmakuTunnelerPattern.PickTarget(arena, random);
+                    var aim = DanmakuMytePlan.SpitTarget(box, soul?.GetTrailSampleCenter() ?? bounds.GetCenter(),
+                        spawned, flip, random.NextSingle() * 2f - 1f);
+                    var wave = DanmakuMytePlan.WaveBase(enemy.Creature.SlotName) + spawned;
+                    var target = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, wave);
+                    if (!enemy.Creature.IsAlive || !field.IsSimulationLive(generation))
+                        return;
                     var mouth = DanmakuMyteProjectiles.BodyPoint(arena, enemy, bounds);
                     var visuals = NCombatRoom.Instance?.GetCreatureNode(enemy.Creature)?.Visuals;
                     if (enemy is Myte && visuals?.SpineBody?.GetGlobalBoneTransform("mouth_assembly") is { } bone)
@@ -99,12 +104,9 @@ internal static class DanmakuMyteToxicPattern
                         mouth = arena.Interior.GetGlobalTransformWithCanvas().AffineInverse()
                             * current.GetGlobalTransformWithCanvas() * current.ToLocal(bone.Origin);
                     }
-                    DanmakuMyteProjectiles.Bubble(field, enemy, mouth, targets[spawned], reinforced);
+                    DanmakuMyteProjectiles.Bubble(field, enemy, mouth, target, reinforced, spawned);
                     spawned++;
                 }
-
-                if (spawned == targets.Length && !DanmakuMyteProjectiles.AnyOwned(field, enemy))
-                    break;
 
                 elapsed += await DanmakuFrameWait.NextClampedDeltaAsync();
             }
@@ -120,9 +122,11 @@ internal static class DanmakuMyteToxicPattern
                 foreach (var effect in CastEffects)
                     pose.ShowSlot(effect);
             pose?.Dispose();
-            DanmakuMyteProjectiles.ReleaseOwned(field, enemy);
             if (field.SimulationGeneration == generation)
+            {
+                DanmakuMyteProjectiles.ReleaseOwned(field, enemy);
                 field.EndSimulation();
+            }
         }
     }
 

@@ -27,14 +27,8 @@ internal static class BowlbugDanmakuPatches
     {
         if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance))
             return true;
-        __result = HeadbuttAsync(__instance);
+        __result = RunRedSoulMoveAsync(__instance, DanmakuBowlbugHeadbuttPattern.PatternId, BowlbugRock.HeadbuttDamage);
         return false;
-    }
-
-    private static async Task HeadbuttAsync(BowlbugRock rock)
-    {
-        await RunRedSoulMoveAsync(rock, DanmakuBowlbugHeadbuttPattern.PatternId, BowlbugRock.HeadbuttDamage);
-        await DanmakuBowlbugRockPosition.AlignAfterArenaAsync(rock);
     }
 
     private static Task RunRedSoulMoveAsync(MonsterModel monster, int patternId, int damage)
@@ -131,7 +125,7 @@ internal static class BowlbugDanmakuPatches
         return false;
     }
 
-    // The weigh-in decides the stun before any projectile can alter a player's block.
+    // A card, soul or wall ends the charge. The sequence applies stun exactly once.
     [HarmonyPrefix]
     [HarmonyPatch(typeof(ImbalancedPower), nameof(ImbalancedPower.AfterDamageGiven))]
     private static bool Imbalanced(ImbalancedPower __instance, Creature? dealer, ref Task __result)
@@ -146,7 +140,7 @@ internal static class BowlbugDanmakuPatches
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BowlbugRock), "DizzyMove")]
     private static void Dizzy(BowlbugRock __instance, ref Task __result) =>
-        __result = DanmakuBowlbugRockPosition.ReturnDuringWakeAsync(__instance, __result);
+        __result = DanmakuBowlbugRockPosition.WakeInPlaceAsync(__instance, __result);
 
     private sealed record JoinedHeadbutt(int Round, DanmakuBowlbugHeadbuttPlan.Rider[] Riders);
 }

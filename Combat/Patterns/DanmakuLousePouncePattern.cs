@@ -11,7 +11,7 @@ namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
 /// <c>id=118</c> <c>d=0</c> 猛扑：血条和受击盒留在原位，只把躯干缩到约 31% 后连扑 3 次。
-/// 扑中网斑会拆网并追加一次 0.38 秒预警的借力速扑；速扑再中网就停，不再连弹。
+/// 扑中网斑会拆网并追加一次 0.29 秒预警的借力速扑；速扑再中网就停，不再连弹。
 /// </summary>
 internal static class DanmakuLousePouncePattern
 {
@@ -64,7 +64,7 @@ internal static class DanmakuLousePouncePattern
             {
                 var smashed = await StrikeAsync(
                     actor, shadow!, arena, field, enemy, combat, bounds, random, damage,
-                    warning: 0.55f, fall: 0.22f, airborne, wave);
+                    warning: 0.39f, fall: 0.18f, airborne, wave);
                 wave++;
                 if (!enemy.Creature.IsAlive)
                     break;
@@ -84,7 +84,7 @@ internal static class DanmakuLousePouncePattern
                 // 借力只有一记。再砸中网也只拆掉，不从这里再弹出去。
                 var chased = await StrikeAsync(
                     actor, shadow!, arena, field, enemy, combat, bounds, random, damage,
-                    warning: 0.38f, fall: 0.14f, airborne: true, wave);
+                    warning: 0.29f, fall: 0.14f, airborne: true, wave);
                 wave++;
                 actor?.Play("idle_loop");
                 await Animate(enemy, chased ? 0.20f : EmptyPauseSeconds, (_, _) => { });
@@ -116,11 +116,10 @@ internal static class DanmakuLousePouncePattern
         int damage, float warning, float fall, bool airborne, int wave)
     {
         var soul = DanmakuTunnelerPattern.PickTarget(arena, random);
-        var raw = soul?.GetTrailSampleCenter() ?? bounds.GetCenter();
-        var aim = DanmakuSlimeAim.ClampInside(bounds, raw, HitRadius);
+        var raw = soul?.GetTrailSampleCenterAhead(0.19f) ?? bounds.GetCenter();
+        var aim = DanmakuSlimeAim.ClampInside(bounds, raw, HitRadius * 0.68f);
         var target = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, wave);
-        var warningMark = DanmakuExclamationWarning.TryShow(
-            arena.Interior, new DanmakuExclamationWarning.Spec(target + new Vector2(0f, -34f), warning));
+        DanmakuCombatSounds.PlayAlert();
         var start = actor?.Torso ?? target;
         var hoverY = AboveScreen(arena);
         DanmakuBullet? contact = null;
@@ -130,9 +129,6 @@ internal static class DanmakuLousePouncePattern
             await Animate(enemy, warning, (t, dt) =>
             {
                 shadow.Show(target, t);
-                if (warningMark != null && !warningMark.Tick(dt))
-                    warningMark = null;
-
                 if (actor == null)
                     return;
 
@@ -172,7 +168,6 @@ internal static class DanmakuLousePouncePattern
         }
         finally
         {
-            warningMark?.Dispose();
             shadow.Hide();
             if (contact != null)
                 field.RemoveBulletsWhere(bullet => ReferenceEquals(bullet, contact));
@@ -318,12 +313,7 @@ internal static class DanmakuLousePouncePattern
                 _node.DrawTextureRect(texture, rect, false, new Color(1f, 1f, 1f, 0.88f));
             else
                 _node.DrawCircle(_center, size.X * 0.28f, new Color(0f, 0f, 0f, 0.45f));
-            for (var i = 0; i < 4; i++)
-            {
-                var angle = (i + 0.5f) * Mathf.Pi * 0.5f;
-                _node.DrawArc(_center, HitRadius + (1f - t) * 31f, angle - 0.31f, angle + 0.31f, 12,
-                    new Color(1f, 0.89f, 0.59f, 0.5f + 0.5f * t), 3f, true);
-            }
+            DanmakuLouseWebPattern.DrawSight(_node, _center, HitRadius, t);
 
             if (_fallY is float y)
             {

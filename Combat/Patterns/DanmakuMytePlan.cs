@@ -20,14 +20,17 @@ internal static class DanmakuMytePlan
 
     internal const int ToxicCap = 2;
     internal const float ToxicDebounceSeconds = 0.45f;
-    internal const int BubbleCount = 3;
+    internal const int BubbleCount = 5;
     internal const float BubbleFlight = 0.9f;
     internal const float BubbleSpeedCap = 140f;
-    internal const float PuddleLife = 1.5f;
-    internal const float PuddleRadius = 44f;
-    internal const int DropCount = 4;
-    internal const float DropSpeed = 78f;
-    internal const float DropLife = 1.35f;
+    internal const float BounceSeconds = 0.25f;
+    internal const float ChargeSeconds = 0.38f;
+    internal const float MineRadius = 87f;
+    internal const float MineFuse = 0.46f;
+    internal const float PuddleRadius = 30f;
+    internal const int DropCount = 8;
+    internal const float DropSpeed = 73f;
+    internal const float DropRadius = 6.5f;
 
     internal const float BiteLock = 0.50f;
     internal const float BiteReturnLock = 0.38f;
@@ -103,6 +106,49 @@ internal static class DanmakuMytePlan
         var velocity = (to - from) / Mathf.Max(0.05f, BubbleFlight);
         var speed = velocity.Length();
         return speed > BubbleSpeedCap ? velocity * (BubbleSpeedCap / speed) : velocity;
+    }
+
+    internal static bool ProximityShot(int shot) => shot is 1 or 3;
+
+    internal static int WaveBase(string? slot) => slot == "second" ? 8 : 0;
+
+    internal static uint FuseWave(string? slot, int shot) => (uint)(WaveBase(slot) + (shot == 1 ? 6 : 7));
+
+    // 隔发的红泡朝魂飞。其余沿左墙上下错开，风可以吹弯路线但吹不散整排落点。
+    internal static Vector2 SpitTarget(Vector2 box, Vector2 soul, int shot, bool flip, float jitter)
+    {
+        var margin = Vector2.One * PuddleRadius;
+        if (ProximityShot(shot))
+            return (soul - Vector2.Right * 12f).Clamp(margin, box - margin);
+
+        var row = shot switch { 0 => 0.16f, 2 => 0.83f, 4 => 0.50f, _ => 0.33f };
+        var height = Mathf.Lerp((flip ? 1f - row : row) * box.Y, soul.Y, 0.22f);
+        var left = Mathf.Lerp(box.X * (0.15f + 0.044f * jitter), soul.X, shot == 4 ? 0.21f : 0.08f);
+        return new Vector2(left, height + jitter * 10f).Clamp(margin, box - margin);
+    }
+
+    internal static float BounceHeight(float age)
+    {
+        var t = Mathf.Clamp((age - BubbleFlight) / BounceSeconds, 0f, 1f);
+        return t * (1f - t) * 68f;
+    }
+
+    internal static bool InFuseRange(Vector2 center, Vector2 soul) =>
+        center.DistanceSquaredTo(soul) <= MineRadius * MineRadius;
+
+    internal static Vector2 DropVelocity(int index, bool reinforced) =>
+        Vector2.FromAngle(Mathf.Tau * index / DropCount) * (reinforced ? DropSpeed * 1.22f : DropSpeed);
+
+    // 飘到边缘后折返。保留风向分量，逆风侧的毒滴也能离开框壁。
+    internal static Vector2 DriftDrop(Vector2 position, ref Vector2 velocity, float wind, float dt, Vector2 box)
+    {
+        var next = Step(position, velocity, wind * 0.26f, dt);
+        var limit = box - Vector2.One * DropRadius;
+        if (next.X < DropRadius || next.X > limit.X)
+            velocity.X = (next.X < DropRadius ? 1f : -1f) * Mathf.Max(Mathf.Abs(velocity.X), DropSpeed * 0.70f);
+        if (next.Y < DropRadius || next.Y > limit.Y)
+            velocity.Y = -velocity.Y;
+        return next.Clamp(Vector2.One * DropRadius, limit);
     }
 
     // 提前把框外那段路走完，最后一段仍然是慢速飘落。风只累计实际吹过的时间。

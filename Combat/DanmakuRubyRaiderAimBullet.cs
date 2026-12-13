@@ -375,7 +375,7 @@ internal static class DanmakuRubyRaiderAimBullet
             Modulate = Colors.White with { A = alpha },
         };
 
-    private static Texture2D? AimFrame(int frame) => Frame(AimFrames, "spr_seth_aim", frame);
+    internal static Texture2D? AimFrame(int frame) => Frame(AimFrames, "spr_seth_aim", frame);
 
     private static Texture2D? ShockFrameTex(int frame) => Frame(ShockFrames, "spr_explosive_shockwave", frame);
 

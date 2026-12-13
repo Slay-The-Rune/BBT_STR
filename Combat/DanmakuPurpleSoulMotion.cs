@@ -37,7 +37,7 @@ internal sealed class DanmakuPurpleSoulMotion
 
     internal const float BufferSeconds = 2f / 30f;
 
-    internal const float HoldRepeatSeconds = 9f / 30f;
+    internal const float HoldRepeatSeconds = 11f / 30f;
 
     private float _bufL;
     private float _bufR;
@@ -140,9 +140,16 @@ internal sealed class DanmakuPurpleSoulMotion
             dt = 0f;
 
         Poll(input, dt);
-        return Mode == DanmakuPurpleSoulMode.Rails
+        var hopped = Mode == DanmakuPurpleSoulMode.Rails
             ? MoveRails(travel, dt, input, slidePxPerSec, Mathf.Max(0f, swapScaleY))
             : MoveGrid(travel, dt, Mathf.Max(0f, swapScaleX), Mathf.Max(0f, swapScaleY));
+        // A buffered press can start exactly one hop. Holding gets its own repeat clock.
+        if (hopped)
+        {
+            _bufL = _bufR = _bufU = _bufD = 0f;
+            _holdSeconds = 0f;
+        }
+        return hopped;
     }
 
     private void MoveHorizontal(Rect2 travel, float dt, DanmakuPurpleSoulInput input, float slidePxPerSec)
@@ -216,16 +223,16 @@ internal sealed class DanmakuPurpleSoulMotion
 
     private void Poll(DanmakuPurpleSoulInput input, float dt)
     {
-        var freshL = input.Left && !_wasL;
-        var freshR = input.Right && !_wasR;
+        var freshL = Mode == DanmakuPurpleSoulMode.Grid && input.Left && !_wasL;
+        var freshR = Mode == DanmakuPurpleSoulMode.Grid && input.Right && !_wasR;
         var freshU = input.Up && !_wasU;
         var freshD = input.Down && !_wasD;
 
         // 先消耗旧缓冲，再记下这一帧的新按键。点按即使这一帧很长也能换轨。
-        Decay(ref _bufL, input.Left, dt);
-        Decay(ref _bufR, input.Right, dt);
-        Decay(ref _bufU, input.Up, dt);
-        Decay(ref _bufD, input.Down, dt);
+        _bufL = Mathf.Max(0f, _bufL - dt);
+        _bufR = Mathf.Max(0f, _bufR - dt);
+        _bufU = Mathf.Max(0f, _bufU - dt);
+        _bufD = Mathf.Max(0f, _bufD - dt);
 
         if (freshL)
             _bufL = BufferSeconds;
@@ -250,7 +257,7 @@ internal sealed class DanmakuPurpleSoulMotion
         }
         else
         {
-            _holdSeconds += dt;
+            _holdSeconds = input.Up || input.Down || input.Left || input.Right ? _holdSeconds + dt : 0f;
             if (_holdSeconds >= HoldRepeatSeconds)
             {
                 if (input.Left && _bufL <= 0f)
@@ -302,18 +309,6 @@ internal sealed class DanmakuPurpleSoulMotion
         _bufL = _bufR = _bufU = _bufD = 0f;
         _wasL = _wasR = _wasU = _wasD = false;
         _holdSeconds = 0f;
-    }
-
-    private static void Decay(ref float buffer, bool held, float dt)
-    {
-        if (buffer <= 0f)
-            return;
-
-        buffer -= dt;
-        if (held)
-            buffer = Mathf.Max(buffer, 0.0001f);
-        else if (buffer < 0f)
-            buffer = 0f;
     }
 
     private static float Approach(float current, float target, float maxDelta)

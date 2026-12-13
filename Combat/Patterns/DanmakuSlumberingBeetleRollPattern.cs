@@ -7,14 +7,13 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// 出击：缩到约 38% 后贴着绿边外沿飙车，急刹预览，直线切穿两刀，撞壁崩出碎土。
+/// 出击：缩到约 38% 后贴着绿边外沿飙车，急刹预览，直线切穿两刀，撞壁时闪光。
 /// 不改战斗框尺寸和倾角。
 /// </summary>
 internal static class DanmakuSlumberingBeetleRollPattern
 {
     internal const int PatternId = 126;
     internal const string BallTypeId = "slumber_ball";
-    internal const string ChunkTypeId = "slumber_dirt";
 
     private const string RollSfx = "event:/sfx/enemy/enemy_attacks/slumbering_beetle/slumbering_beetle_roll";
     private const float EntrySeconds = 0.35f;
@@ -25,7 +24,6 @@ internal static class DanmakuSlumberingBeetleRollPattern
     private const float ImpactSeconds = 0.12f;
     private const float ReturnSeconds = 0.68f;
     private const float SettleSeconds = 0.40f;
-    private const float ChunkLife = 1.05f;
 
     internal static Task RunAsync(MonsterModel enemy, int damage) => new Roll(enemy, damage).RunAsync();
 
@@ -33,7 +31,6 @@ internal static class DanmakuSlumberingBeetleRollPattern
     {
         private readonly MonsterModel _enemy;
         private readonly int _damage;
-        private readonly List<(DanmakuBullet Bullet, float Age)> _chunks = [];
         private DanmakuBulletField _field = null!;
         private DanmakuSlumberingBeetleFx _fx = null!;
         private DanmakuSlumberingBeetleBall? _ball;
@@ -64,7 +61,7 @@ internal static class DanmakuSlumberingBeetleRollPattern
                 _polygon = PlayablePolygon(arena, _box);
                 var random = DanmakuPatternRandom.Create("slumber.roll");
                 var plan = DanmakuSlumberingBeetlePlan.PlanCuts(_polygon, _box, random);
-                _fx = new DanmakuSlumberingBeetleFx(_chunks);
+                _fx = new DanmakuSlumberingBeetleFx();
                 arena.Interior.AddChild(_fx.Node);
                 arena.Interior.MoveChild(_fx.Node, _field.Node.GetIndex());
                 _ball = DanmakuSlumberingBeetleBall.TryCreate(arena.Interior, _enemy);
@@ -193,7 +190,7 @@ internal static class DanmakuSlumberingBeetleRollPattern
                 return false;
 
             NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short, 70f);
-            SpawnChunks(cut);
+            FlashWall(cut);
             var inward = DanmakuSlumberingBeetlePlan.Inward(cut);
             var hitSpin = _spin;
             return await Play(ImpactSeconds, (t, _) =>
@@ -254,36 +251,14 @@ internal static class DanmakuSlumberingBeetleRollPattern
             }, _enemy, "slumber.ball", (uint)_ordinal++);
         }
 
-        private void SpawnChunks(DanmakuSlumberingBeetlePlan.Cut cut)
+        private void FlashWall(DanmakuSlumberingBeetlePlan.Cut cut)
         {
             // Silk can take another bite between the two cuts. Re-read the wall
             // at contact without changing the trajectory we already advertised.
             var wall = DanmakuBowlbugBiteBox.TryGetActivePolygon(_enemy.CombatState) ?? _polygon;
-            var origin = DanmakuSlumberingBeetlePlan.ChunkOrigin(wall, _box, cut);
+            var origin = DanmakuSlumberingBeetlePlan.ImpactPoint(wall, _box, cut);
             var inward = DanmakuSlumberingBeetlePlan.Inward(cut);
-            float[] angles = [-0.48f, 0f, 0.48f];
-            float[] speeds = [78f, 96f, 84f];
-            var size = new Vector2(26f, 26f);
             _fx.Impact(origin, inward);
-            for (var i = 0; i < 3; i++)
-            {
-                var bullet = _field.SpawnAt(new DanmakuBullet
-                {
-                    TypeId = ChunkTypeId,
-                    Position = origin - size * 0.5f,
-                    Velocity = inward.Rotated(angles[i]) * speeds[i],
-                    VisualSize = size,
-                    HitboxSize = size,
-                    TexturePath = string.Empty,
-                    EllipticalHitbox = true,
-                    Indestructible = false,
-                    GrazePoints = DanmakuSlumberingBeetlePlan.ChunkGraze,
-                    Damage = _damage,
-                    CullMargin = 48f,
-                }, _enemy, "slumber.chunk", (uint)_ordinal++);
-                if (bullet != null)
-                    _chunks.Add((bullet, 0f));
-            }
         }
 
         private async Task<bool> Play(float seconds, Action<float, float>? frame = null)
@@ -311,19 +286,6 @@ internal static class DanmakuSlumberingBeetleRollPattern
         {
             _fx.Surface.Fit(DanmakuBowlbugBiteBox.TryGetActivePolygon(_enemy.CombatState));
             _fx.Tick(dt);
-            for (var i = _chunks.Count - 1; i >= 0; i--)
-            {
-                var (bullet, age) = _chunks[i];
-                age += dt;
-                if (age < ChunkLife && !bullet.Consumed)
-                {
-                    _chunks[i] = (bullet, age);
-                    continue;
-                }
-
-                bullet.Consumed = true;
-                _chunks.RemoveAt(i);
-            }
         }
 
         private bool InBox(Vector2 point) =>
@@ -333,10 +295,7 @@ internal static class DanmakuSlumberingBeetleRollPattern
         {
             if (_ballBullet != null)
                 _ballBullet.Consumed = true;
-            foreach (var (bullet, _) in _chunks)
-                bullet.Consumed = true;
-            _field.RemoveBulletsWhere(data =>
-                data.DamageSource == _enemy && (data.TypeId == BallTypeId || data.TypeId == ChunkTypeId));
+            _field.RemoveBulletsWhere(data => data.DamageSource == _enemy && data.TypeId == BallTypeId);
             _ball?.Dispose();
             _ball = null;
             _fx?.Dispose();

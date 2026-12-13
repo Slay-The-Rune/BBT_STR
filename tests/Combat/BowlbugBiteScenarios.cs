@@ -6,6 +6,27 @@ internal static class BowlbugBiteScenarios
 {
     internal static void Run(Action<bool, string> check)
     {
+        var heart = new Vector2(168, 168);
+        var dash = new Vector2(420, 168);
+        var end = new Vector2(0, 168);
+        var card = heart + new Vector2(65, 0);
+        var shieldHit = DanmakuBowlbugCharge.Contact(dash, end, card, card, DanmakuBowlbugCharge.CardRadius);
+        var bodyHit = DanmakuBowlbugCharge.Contact(dash, end, heart, heart, 8);
+        check(shieldHit > 0 && shieldHit < bodyHit, "a satellite can intercept before the heart even in one long frame");
+        check(DanmakuBowlbugCharge.Contact(dash, end, heart + Vector2.Up * 52, heart + Vector2.Up * 52, 8) < 0,
+            "clearing the dash leaves the rock free to hit the wall");
+        check(DanmakuBowlbugCharge.Contact(dash, end, heart + Vector2.Up * 52, heart + Vector2.Down * 52, 8) > 0,
+            "relative sweep catches a crossing heart");
+        var one = DanmakuBowlbugCharge.Orbit(heart, 0, 2, 0.6f);
+        var two = DanmakuBowlbugCharge.Orbit(heart, 1, 2, 0.6f);
+        check(one.Lerp(two, 0.5f).DistanceTo(heart) < 0.01f, "two cards stay opposite each other around their owner");
+        var a = DanmakuBowlbugCharge.Throw(Vector2.Zero, 0.3f);
+        var b = DanmakuBowlbugCharge.Throw(Vector2.Zero, 0.6f);
+        check(a.X < 0 && a.Y > 0 && (a.X * 2 == b.X) && (a.Y * 4 == b.Y),
+            "the broken-wall exit follows a horizontal projectile under gravity");
+        check(DanmakuBowlbugCharge.LeftWall([new(0, 0), new(100, 0), new(100, 100), new(0, 100), new(25, 50)], 50) == 25,
+            "the finishing blow meets a pre-existing bite on the actual left edge");
+
         Vector2[] poly =
         [
             new(0f, 0f),

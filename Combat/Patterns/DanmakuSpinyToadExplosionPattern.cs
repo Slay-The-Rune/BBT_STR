@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Models;
@@ -10,7 +11,7 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
-/// <summary>尖刺爆破：框心砸地、齐射扎墙、两波沿预警路线拔射。</summary>
+/// <summary>尖刺爆破：框心砸地、两组交错爆刺。墙刺保留到下一轮吐舌。</summary>
 internal static partial class DanmakuSpinyToadExplosionPattern
 {
     internal const int PatternId = 127;
@@ -19,10 +20,12 @@ internal static partial class DanmakuSpinyToadExplosionPattern
     private const string SlamTypeId = "spiny_toad_slam";
     private const string ExplosionSound = "event:/sfx/enemy/enemy_attacks/spiny_toad/spiny_toad_explode";
     private const float ImpactSeconds = 0.12f;
-    private const float BurstTellSeconds = 0.35f;
-    private const float BurstRecoverySeconds = 0.55f;
-    private const float WallTellSeconds = 0.50f;
+    private const float BurstTellSeconds = 0.42f;
+    private const float BurstRecoverySeconds = 0.52f;
     private const int SpikeCount = 12;
+
+    // 节点和伤害对象随关框释放。跨回合只保留该只蟾蜍的轨道和锚点。
+    private static readonly ConditionalWeakTable<MonsterModel, SpikePlan[]> Pending = new();
     private static readonly Vector2 SlamSize = new(158f, 76f);
     private static readonly Vector2 ExpandedSize = new(464f, 464f);
     private static readonly Vector2 Squashed = new(1.2f, 0.74f);
@@ -48,13 +51,15 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         private readonly Vector2 _originalSize = arena.OuterSize;
         private readonly Vector2 _originalOffset = arena.LayoutOffset;
         private readonly Vector2 _arenaCenter = arena.Node.Position + arena.OuterSize * 0.5f;
-        private readonly Dictionary<int, DanmakuBullet> _pinned = [];
+        private readonly List<DanmakuBullet> _pinned = [];
         private int _generation;
         private Vector2? _lastFrameSize;
         private Presentation _fx = null!;
         private ToadVisual? _toad;
 
         private Vector2 Center => arena.BulletCoordinateBounds.GetCenter();
+
+        private Vector2 Landing => ArenaPoint(Center + Vector2.Down * (_toad?.HalfHeight ?? 0f));
 
         internal async Task RunAsync()
         {
@@ -71,21 +76,8 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                 if (!await BurstAsync(spikes) || !await JumpHomeAsync())
                     return;
 
-                var horizontalCount = spikes.Count(spike => spike.SideWall);
-                var balance = horizontalCount < 5 || horizontalCount > 7;
-                var first = spikes.Where(spike => InFirstWave(spike, balance)).ToArray();
-                var second = spikes.Where(spike => !InFirstWave(spike, balance)).ToArray();
-                if (!await AnimateAsync(0.36f) || !await FireWallWaveAsync(first)
-                    || !await AnimateAsync(0.05f) || !await FireWallWaveAsync(second))
-                    return;
-
-                while (Alive() && _field.AnyUnconsumed(IsOwnHazard))
-                {
-                    await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
-                    await DanmakuFrameWait.NextClampedDeltaAsync();
-                }
-
-                await AnimateAsync(0.30f, t => Resize(ExpandedSize.Lerp(_originalSize, Smooth(t))));
+                Pending.AddOrUpdate(enemy, spikes);
+                await AnimateAsync(0.16f);
             }
             finally
             {
@@ -148,7 +140,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
                     return false;
             }
 
-            var landing = ArenaPoint(Center);
+            var landing = Landing;
             var dropStart = AboveScreen(landing.X);
             return await AnimateAsync(0.15f, t =>
                 _toad?.Pose(dropStart.Lerp(landing, t * t), Stretched, inArena: 1f));
@@ -156,7 +148,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
 
         private async Task<bool> SlamAsync()
         {
-            _toad?.Pose(ArenaPoint(Center), Splat, inArena: 1f);
+            _toad?.Pose(Landing, Splat, inArena: 1f);
             DanmakuCombatSounds.PlayPhrogLandImpact();
             NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short, 90f);
             var slam = _field.SpawnAt(new DanmakuBullet
@@ -177,7 +169,7 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             {
                 Resize(_originalSize.Lerp(ExpandedSize, 1f - (1f - t) * (1f - t)
                     + Mathf.Sin(Mathf.Pi * t) * (0.24f * t)));
-                _toad?.Pose(ArenaPoint(Center), Splat.Lerp(Vector2.One, Smooth(t))
+                _toad?.Pose(Landing, Splat.Lerp(Vector2.One, Smooth(t))
                     + new Vector2(-0.09f, 0.16f) * Mathf.Sin(Mathf.Pi * t), inArena: 1f);
                 _fx.Impact(Center, t);
                 if (slam != null)
@@ -190,32 +182,57 @@ internal static partial class DanmakuSpinyToadExplosionPattern
 
         private async Task<bool> BurstAsync(SpikePlan[] spikes)
         {
+            var first = spikes.Where(s => s.Index % 2 == 0).ToArray();
+            var second = spikes.Where(s => s.Index % 2 == 1).ToArray();
             _toad?.BeginExplosion();
-            _fx.SetRays(spikes.Select(spike => (Center + spike.Outward * 24f, spike.Wall)), wall: false);
-            if (!await AnimateAsync(BurstTellSeconds, t =>
+            for (var i = 0; i < 2; i++)
             {
-                _toad?.PoseExplosion(t, afterBurst: false);
-                _fx.PulseRays(t);
-            }))
-                return false;
-
-            _fx.ClearRays();
-            SfxCmd.Play(ExplosionSound);
-            foreach (var spike in spikes)
-            {
-                var origin = Center + spike.Outward * 12f;
-                var travel = origin.DistanceTo(spike.Wall) - spike.Size.Y * 0.5f + 2f;
-                if (SpawnSpike(spike, origin, spike.Outward, spike.OutSpeed, travel, pins: true) is { } bullet)
-                    _pinned.Add(spike.Index, bullet);
+                var wave = i == 0 ? first : second;
+                _fx.SetRays(wave.Select(s => (Center + s.Outward * 15f, s.Wall(arena.BulletCoordinateBounds))),
+                    second: i != 0);
+                DanmakuCombatSounds.PlayAlert();
+                if (!await AnimateAsync(BurstTellSeconds, t =>
+                {
+                    _toad?.PoseExplosion((i + t) * 0.47f, afterBurst: false);
+                    _fx.PulseRays(t);
+                }))
+                    return false;
             }
 
-            var pinCount = 0;
+            _fx.ClearRays();
+            _toad?.ShedFirstSpikes();
+            if (!await FireBurstAsync(first, last: false))
+                return false;
+
+            return await FireBurstAsync(second, last: true);
+        }
+
+        private async Task<bool> FireBurstAsync(SpikePlan[] wave, bool last)
+        {
+            SfxCmd.Play(ExplosionSound);
+            var bounds = arena.BulletCoordinateBounds;
+            foreach (var spike in wave)
+            {
+                var origin = Center + spike.Outward * 12f;
+                var travel = origin.DistanceTo(spike.Pin(bounds));
+                if (SpawnSpike(_field, enemy, damage, spike, origin, spike.Outward, spike.OutSpeed,
+                        travel, "spiny.burst") is { } bullet)
+                    _pinned.Add(bullet);
+            }
+
+            var pinCount = _pinned.Count(bullet => bullet.SpinyToadSpike!.IsPinned);
             var lastTap = -1f;
             return await AnimateAsync(BurstRecoverySeconds, t =>
             {
-                _toad?.PoseExplosion(t, afterBurst: true);
-                _fx.Puff(Center, t);
-                var pinnedNow = _pinned.Values.Count(bullet => bullet.SpinyToadSpike!.IsPinned);
+                // 原生 explode 会在第 23 帧移除所有刺。先保留背刺，第二次再越过该帧。
+                if (last)
+                    _toad?.PoseExplosion(t, afterBurst: true);
+                else
+                    _toad?.PoseExplosion(0.94f - 0.28f * Mathf.Sin(t * Mathf.Pi), afterBurst: false);
+                var recoil = Mathf.Sin(Mathf.Pi * Mathf.Min(1f, t * 2.6f));
+                _toad?.Pose(Landing, new Vector2(1f + recoil * 0.16f, 1f - recoil * 0.2f), inArena: 1f);
+                _fx.Puff(Center, t, last);
+                var pinnedNow = _pinned.Count(bullet => bullet.SpinyToadSpike!.IsPinned);
                 if (pinnedNow != pinCount && t - lastTap >= 0.10f)
                 {
                     DanmakuCombatSounds.PlayBoltStick();
@@ -228,68 +245,28 @@ internal static partial class DanmakuSpinyToadExplosionPattern
         {
             _fx.ClearPuff();
             _toad?.PlayNakedIdle();
-            var landing = ArenaPoint(Center);
+            var landing = Landing;
             var exit = AboveScreen(landing.X);
             var home = _toad?.HomeFeet ?? landing;
             var entry = AboveScreen(home.X);
             if (!await AnimateAsync(0.09f, t => _toad?.Pose(landing, Vector2.One.Lerp(Squashed, Smooth(t)), inArena: 1f))
-                || !await AnimateAsync(0.18f, t =>
-                    _toad?.Pose(landing.Lerp(exit, t * t), Squashed.Lerp(Stretched, Mathf.Min(1f, t * 4f)), inArena: 1f))
-                || !await AnimateAsync(0.18f, t =>
-                    _toad?.Pose(entry.Lerp(home, t * t), Stretched.Lerp(Vector2.One, Mathf.Pow(t, 5f)))))
+                || !await AnimateAsync(0.36f, t =>
+                {
+                    Resize(ExpandedSize.Lerp(_originalSize, Smooth(t)));
+                    if (t < 0.5f)
+                        _toad?.Pose(landing.Lerp(exit, 4f * t * t), Squashed.Lerp(Stretched, Mathf.Min(1f, t * 8f)), inArena: 1f);
+                    else
+                    {
+                        var u = t * 2f - 1f;
+                        _toad?.Pose(entry.Lerp(home, u * u), Stretched.Lerp(Vector2.One, Mathf.Pow(u, 5f)));
+                    }
+                }))
                 return false;
 
             _toad?.Dispose();
             _toad = null;
             return true;
         }
-
-        private async Task<bool> FireWallWaveAsync(SpikePlan[] wave)
-        {
-            _fx.SetRays(wave.Select(spike => (spike.PinnedCenter, spike.ReturnTarget)), wall: true);
-            DanmakuCombatSounds.PlayAlert();
-            if (!await AnimateAsync(WallTellSeconds, t =>
-            {
-                _fx.PulseRays(t);
-                foreach (var spike in wave)
-                {
-                    if (_pinned.TryGetValue(spike.Index, out var bullet))
-                        bullet.SpinyToadSpike!.Warn(t);
-                }
-            }))
-                return false;
-
-            _fx.ClearRays();
-            DanmakuCombatSounds.PlayWideSlashLow(1.37f);
-            foreach (var spike in wave)
-            {
-                if (!_pinned.Remove(spike.Index, out var pinned))
-                    continue;
-
-                pinned.Consumed = true;
-                var direction = (spike.ReturnTarget - spike.PinnedCenter).Normalized();
-                SpawnSpike(spike, spike.PinnedCenter, direction, spike.ReturnSpeed, 0f, pins: false);
-            }
-
-            return true;
-        }
-
-        private DanmakuBullet? SpawnSpike(
-            SpikePlan plan, Vector2 origin, Vector2 direction, float speed, float wallDistance, bool pins) =>
-            _field.SpawnAt(new DanmakuBullet
-            {
-                TypeId = DanmakuSpinyToadSpike.TypeId,
-                Position = origin - plan.Size * 0.5f,
-                Velocity = direction * speed,
-                VisualSize = plan.Size,
-                HitboxSize = new Vector2(plan.Size.Y * 0.67f, plan.Size.X * 0.50f),
-                TexturePath = string.Empty,
-                TextureOverride = Presentation.SpikeTexture(plan.Index),
-                Damage = damage,
-                GrazePoints = 2f,
-                Indestructible = true,
-                SpinyToadSpike = new DanmakuSpinyToadSpike(origin, direction, speed, wallDistance, pins),
-            }, enemy, pins ? "spiny.burst" : "spiny.wall", (uint)plan.Index);
 
         private void Resize(Vector2 size)
         {
@@ -334,45 +311,125 @@ internal static partial class DanmakuSpinyToadExplosionPattern
     }
 
     private readonly record struct SpikePlan(
-        int Index, Vector2 Outward, Vector2 Wall, bool SideWall, Vector2 PinnedCenter, Vector2 ReturnTarget,
-        Vector2 Size, float OutSpeed, float ReturnSpeed);
+        int Index, Vector2 Outward, Vector2 Anchor, Vector2 Target, Vector2 Size, float OutSpeed, float ReturnSpeed)
+    {
+        internal Vector2 Wall(Rect2 bounds) => bounds.Position + bounds.Size * Anchor;
+        internal Vector2 Pin(Rect2 bounds) =>
+            Wall(bounds) - DanmakuSpinyToadSpike.PinAxis(bounds, Anchor, Outward) * (Size.Y * 0.5f - 2f);
+        internal Vector2 End(Rect2 bounds) => bounds.Position + bounds.Size * Target;
+    }
 
     private static SpikePlan[] PlanSpikes(Rect2 bounds, Rng rng)
     {
         var plans = new SpikePlan[SpikeCount];
         var offset = rng.NextFloat(0f, Mathf.Tau);
-        var center = bounds.GetCenter();
-        var half = bounds.Size * 0.5f;
         for (var i = 0; i < plans.Length; i++)
         {
-            // Keep a 50° opening in each quarter turn and distribute the spokes evenly across paired walls.
-            var angle = offset + Mathf.DegToRad(i % 3 * 20f + i / 3 * 90f);
-            var direction = Vector2.FromAngle(angle);
-            var toX = half.X / Mathf.Abs(direction.X);
-            var toY = half.Y / Mathf.Abs(direction.Y);
-            var sideWall = toX <= toY;
-            var wall = center + direction * Mathf.Min(toX, toY);
+            var direction = Vector2.FromAngle(offset + Mathf.Tau * i / SpikeCount);
+            var step = direction / bounds.Size;
+            var side = Mathf.Abs(step.X) >= Mathf.Abs(step.Y);
+            var anchor = Vector2.One * 0.5f + step * (0.5f / Mathf.Max(Mathf.Abs(step.X), Mathf.Abs(step.Y)));
+            // 原墙面坐标保持不变，收窄框时不用重新选边。拔刺向对侧错位，避开中心全数交叉。
+            var shift = rng.NextFloat(-0.1f, 0.1f);
+            var target = side
+                ? new Vector2(1f - anchor.X, Mathf.Clamp(anchor.Y + shift, 0.05f, 0.95f))
+                : new Vector2(Mathf.Clamp(anchor.X + shift, 0.05f, 0.95f), 1f - anchor.Y);
             var size = (i % 3) switch
             {
-                0 => new Vector2(25f, 58f),
-                1 => new Vector2(16f, 40f),
-                _ => new Vector2(12f, 46f),
+                0 => new Vector2(25f, 56f),
+                1 => new Vector2(19f, 46f),
+                _ => new Vector2(18f, 43f),
             };
-            var pin = wall - direction * (size.Y * 0.5f - 2f);
-            var across = center * 2f - wall;
-            var stagger = rng.NextFloat(-79f, 79f);
-            var target = sideWall
-                ? new Vector2(across.X, Mathf.Clamp(across.Y + stagger, bounds.Position.Y + 16f, bounds.End.Y - 16f))
-                : new Vector2(Mathf.Clamp(across.X + stagger, bounds.Position.X + 16f, bounds.End.X - 16f), across.Y);
-            plans[i] = new SpikePlan(i, direction, wall, sideWall, pin, target, size,
-                rng.NextFloat(900f, 1050f), rng.NextFloat(950f, 1150f));
+            plans[i] = new SpikePlan(i, direction, anchor, target, size, rng.NextFloat(820f, 990f), rng.NextFloat(900f, 1080f));
         }
-
         return plans;
     }
 
-    private static bool InFirstWave(SpikePlan spike, bool balance) =>
-        balance ? spike.Index % 2 == 0 : spike.SideWall;
+    private static DanmakuBullet? SpawnSpike(DanmakuBulletField field, MonsterModel enemy, int damage, SpikePlan plan,
+        Vector2 origin, Vector2 direction, float speed, float? wallDistance, string site) =>
+        field.SpawnAt(new DanmakuBullet
+        {
+            TypeId = DanmakuSpinyToadSpike.TypeId,
+            Position = origin - plan.Size * 0.5f,
+            Velocity = direction * speed,
+            VisualSize = plan.Size,
+            HitboxSize = new Vector2(plan.Size.Y * 0.67f, plan.Size.X * 0.50f),
+            TexturePath = string.Empty,
+            TextureOverride = Presentation.SpikeTexture(plan.Index),
+            Damage = damage,
+            GrazePoints = damage > 0 ? 2f : 0f,
+            Indestructible = true,
+            SpinyToadSpike = new DanmakuSpinyToadSpike(origin, direction, speed,
+                wallDistance, plan.Anchor, plan.Index),
+        }, enemy, site, (uint)plan.Index);
+
+    internal sealed class WallVolley : IDisposable
+    {
+        private readonly DanmakuArena _arena;
+        private readonly MonsterModel _enemy;
+        private readonly int _damage;
+        private readonly Dictionary<SpikePlan, DanmakuBullet> _pins = [];
+        private readonly Presentation _fx;
+        private SpikePlan[] _wave = [];
+
+        internal static WallVolley? Resume(DanmakuArena arena, MonsterModel enemy, int damage)
+        {
+            if (!Pending.TryGetValue(enemy, out var plans))
+                return null;
+            Pending.Remove(enemy);
+            return new WallVolley(arena, enemy, damage, plans);
+        }
+
+        private WallVolley(DanmakuArena arena, MonsterModel enemy, int damage, SpikePlan[] plans)
+        {
+            _arena = arena;
+            _enemy = enemy;
+            _damage = damage;
+            _fx = new Presentation(arena.Interior);
+            foreach (var plan in plans)
+            {
+                var spike = SpawnSpike(arena.BulletField, enemy, 0, plan, plan.Pin(arena.BulletCoordinateBounds),
+                    plan.Outward, 0f, 0f, "spiny.pin");
+                if (spike != null)
+                    _pins[plan] = spike;
+            }
+        }
+
+        internal void Warn(int wave)
+        {
+            var bounds = _arena.BulletCoordinateBounds;
+            _wave = _pins.Keys.Where(plan => plan.Index % 2 == wave).ToArray();
+            _fx.SetRays(_wave.Select(s => (s.Pin(bounds), s.End(bounds))), second: wave != 0, wall: true);
+            DanmakuCombatSounds.PlayAlert();
+        }
+
+        internal void Pulse(float progress)
+        {
+            _fx.PulseRays(progress);
+            var bounds = _arena.BulletCoordinateBounds;
+            foreach (var plan in _wave)
+                _pins[plan].SpinyToadSpike!.Warn(progress, (plan.End(bounds) - plan.Pin(bounds)).Normalized());
+        }
+
+        internal void Fire()
+        {
+            var bounds = _arena.BulletCoordinateBounds;
+            _fx.ClearRays();
+            DanmakuCombatSounds.PlayWideSlashLow(1.37f);
+            foreach (var plan in _wave)
+            {
+                if (!_pins.Remove(plan, out var pin))
+                    continue;
+                pin.Consumed = true;
+                var start = plan.Pin(bounds);
+                var direction = (plan.End(bounds) - start).Normalized();
+                SpawnSpike(_arena.BulletField, _enemy, _damage, plan, start, direction, plan.ReturnSpeed,
+                    null, "spiny.wall");
+            }
+        }
+
+        public void Dispose() => _fx.Remove();
+    }
 
     private static float Smooth(float t) => t * t * (3f - 2f * t);
 }

@@ -4,315 +4,285 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using static BBT_STR.Combat.Patterns.DanmakuBowlbugCharge;
 
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed class DanmakuBowlbugStage : IDisposable
 {
-    private static readonly Color Ink = new("241727");
-    private static readonly Color Gold = new("edab51");
-    private static readonly Color Light = new("ffe6a6");
-    private static readonly Color Blue = new("87eaff");
-    private static readonly Color Fire = new("ff9c61");
-    private static readonly Font Font = ThemeDB.FallbackFont;
-    private readonly Node2D _rig = new();
-    private readonly Node2D _effects = new() { ZIndex = 4 };
-    private readonly DanmakuBowlbugHeadbuttPlan _plan;
-    private readonly List<Node2D> _weights = [];
-    private readonly Sprite2D _pebble;
-    private readonly Sprite2D _bang;
-    private readonly Sprite2D _blur;
+    private static readonly Color Frost = new("83eaff");
+    private static readonly Color Gold = new("ffc66f");
     private readonly DanmakuArena _arena;
-    private float _tilt, _reveal, _focus, _break, _stun;
-    private Vector2 _stunCenter;
-    private readonly List<(Vector2 Start, Vector2 End, float Height, float Progress)> _warnings = [];
+    private readonly Node2D _fx = new() { ZIndex = 5 };
+    private readonly List<Satellite> _cards = [];
+    private readonly Dictionary<DanmakuSoul, Vector2> _previous = [];
+    private Vector2 _start, _end, _body, _impact, _dizzy;
+    private float _charge = -1f, _burst = -1f, _fall = -1f, _fade = 1f, _stars = -1f;
+    private bool _final, _dash, _block;
+    private Vector2[]? _frame;
+    private float _clock;
 
-    internal Node2D Layer { get; } = new() { Name = "BowlbugHeadbutt", ZIndex = 1 };
-    internal Vector2 Pivot => _arena.BulletCoordinateBounds.Size * new Vector2(0.5f, 0.66f);
-    internal Vector2 LeftPan => Pivot + new Vector2(-93f, -12f).Rotated(_tilt);
-    internal Vector2 RightPan => Pivot + new Vector2(93f, -12f).Rotated(_tilt);
-    internal Vector2 PebblePosition => _pebble.Position;
-    internal Texture2D? Stone { get; }
-    internal Texture2D? Drop { get; }
-    internal IReadOnlyList<Node2D> Weights => _weights;
+    internal Node2D Layer { get; } = new() { Name = "BowlbugHeadbutt", ZIndex = 6 };
+
+    private sealed class Satellite(DanmakuSoul soul, Node2D node, int index, int count)
+    {
+        internal readonly DanmakuSoul Soul = soul;
+        internal readonly Node2D Node = node;
+        internal readonly int Index = index, Count = count;
+        internal Vector2 Previous;
+    }
 
     internal DanmakuBowlbugStage(DanmakuArena arena, DanmakuBowlbugHeadbuttPlan plan)
     {
         _arena = arena;
-        if (DanmakuBowlbugBiteBox.TryGetActivePolygon(MegaCrit.Sts2.Core.Combat.CombatManager.Instance?.DebugOnlyGetState()) != null)
-            Layer.ZIndex = 6;
-        _plan = plan;
         arena.Interior.AddChild(Layer);
-        Layer.AddChild(_rig);
-        Layer.AddChild(_effects);
-        _rig.Draw += DrawRig;
-        _effects.Draw += DrawEffects;
-        var atlas = GD.Load<Texture2D>("res://animations/monsters/bowlbug/bowlbug.png");
-        // dirt is a cloud of dust. Use the faceted rock from the bowl for the solid core.
-        Stone = Slice(atlas, new Rect2(730, 147, 104, 120));
-        Drop = Slice(atlas, new Rect2(854, 31, 18, 16));
-        _pebble = AddSprite(Stone);
-        _pebble.ZIndex = 5;
-        _bang = AddSprite(Slice(atlas, new Rect2(287, 49, 84, 88)));
-        _blur = AddSprite(Slice(atlas, new Rect2(836, 205, 65, 62)));
-        _blur.Rotation = Mathf.Pi / 2;
-        foreach (var weight in plan.Cards)
-            _weights.Add(CreateWeight(weight.Card, weight.Highlight));
-        if (plan.Shield > 0)
-            _weights.Add(CreateWeight(null, true));
+        Layer.AddChild(_fx);
+        Layer.Draw += Draw;
+        _fx.Draw += DrawImpact;
         foreach (var soul in arena.Souls)
+        {
             soul.SetDrawAboveWorldVfx(true);
+            _previous[soul] = soul.GetHitbox().GetCenter();
+            var guards = plan.Cards.Where(c => c.Owner == soul.BoundPlayerNetId).ToArray();
+            for (var i = 0; i < guards.Length; i++)
+            {
+                var node = new Node2D { Name = $"Guard_{soul.BoundPlayerNetId}_{i}", ZIndex = 2 };
+                Layer.AddChild(node);
+                node.Draw += () =>
+                {
+                    node.DrawRect(new Rect2(-18, -24, 36, 48), new Color(Frost, 0.18f));
+                    node.DrawRect(new Rect2(-15, -21, 30, 42), new Color("142638"));
+                    node.DrawRect(new Rect2(-15, -21, 30, 42), Frost, false, 2f);
+                };
+                if (NCard.Create(guards[i].Card) is { } card)
+                {
+                    node.AddChild(card);
+                    card.UpdateVisuals(PileType.Deck, CardPreviewMode.Normal);
+                    card.Scale = Vector2.One * 0.097f;
+                    card.Position = Vector2.Zero;
+                    card.MouseFilter = Control.MouseFilterEnum.Ignore;
+                }
+                _cards.Add(new(soul, node, i, guards.Length));
+            }
+        }
+        Tick(0);
     }
 
     internal static Texture2D? SliceSpit() =>
-        Slice(GD.Load<Texture2D>("res://animations/monsters/bowlbug/bowlbug.png"), new Rect2(446, 3, 21, 48));
+        GD.Load<Texture2D>("res://animations/monsters/bowlbug/bowlbug.png") is { } atlas
+            ? new AtlasTexture { Atlas = atlas, Region = new Rect2(446, 3, 21, 48), FilterClip = true } : null;
 
-    private static Texture2D? Slice(Texture2D? atlas, Rect2 region) =>
-        atlas == null ? null : new AtlasTexture { Atlas = atlas, Region = region, FilterClip = true };
-
-    private Sprite2D AddSprite(Texture2D? texture)
+    internal void Tick(float dt)
     {
-        var sprite = new Sprite2D { Texture = texture, Visible = false, ZIndex = 4 };
-        Layer.AddChild(sprite);
-        return sprite;
-    }
-
-    private Node2D CreateWeight(CardModel? model, bool highlight)
-    {
-        var weight = new Node2D { Visible = false, Modulate = highlight ? Colors.White : new Color(0.78f, 0.87f, 0.96f) };
-        Layer.AddChild(weight);
-        weight.Draw += () =>
+        _clock += dt;
+        foreach (var card in _cards)
         {
-            if (model == null)
-            {
-                Shield(weight, Vector2.Zero, 1.8f);
-                DrawText(weight, _plan.Shield, new(0, 4), 12, Colors.White);
-            }
-            else
-            {
-                weight.DrawRect(new Rect2(-15, -20, 30, 40), new Color("21475e"));
-                weight.DrawRect(new Rect2(-15, -20, 30, 40), highlight ? Blue : new Color("658399"), false, 2);
-            }
-        };
-        if (model != null && NCard.Create(model) is { } card)
-        {
-            weight.AddChild(card);
-            card.UpdateVisuals(PileType.Deck, CardPreviewMode.Normal);
-            card.Scale = Vector2.One * 0.096f;
-            card.Position = Vector2.Zero;
-            card.MouseFilter = Control.MouseFilterEnum.Ignore;
-        }
-        return weight;
-    }
-
-    internal void SetWeighing(float progress, float tilt)
-    {
-        _tilt = tilt;
-        _reveal = Mathf.Min(1f, progress * 5f);
-        for (var i = 0; i < _weights.Count; i++)
-        {
-            var t = Mathf.Clamp((progress - i * 0.25f / _weights.Count) * 3.5f, 0, 1);
-            var weight = _weights[i];
-            weight.Visible = t > 0;
-            var col = i % 5 - (Math.Min(5, _weights.Count) - 1) * 0.5f;
-            var y = -22f - Math.Min(i / 5, 5) * 3f - Mathf.Max(0, 1 - t * t * 1.7f) * 102f;
-            weight.Position = LeftPan + new Vector2(col * 20, y);
-            weight.Rotation = col * 0.055f + (1 - t) * 0.38f;
-        }
-        _rig.QueueRedraw();
-    }
-
-    internal void FocusPebble(float t)
-    {
-        _focus = t;
-        _pebble.Visible = true;
-        _pebble.Position = RightPan + new Vector2(43, Mathf.Lerp(-165, -8, t * t));
-        _pebble.Scale = Vector2.One * (0.14f + 0.058f * Mathf.Sin(t * Mathf.Pi));
-        _pebble.Rotation = t * 1.6f;
-        _rig.QueueRedraw();
-        _effects.QueueRedraw();
-    }
-
-    internal void Break(float t)
-    {
-        _break = t;
-        _focus = 0;
-        _pebble.Hide();
-        _rig.QueueRedraw();
-        _effects.QueueRedraw();
-    }
-
-    internal void ShowLoosePebble(Vector2 center, float angle)
-    {
-        _pebble.Show();
-        _pebble.Position = center;
-        _pebble.Rotation = angle;
-    }
-
-    internal void Warn(int index, Vector2 start, Vector2 end, float height, float t)
-    {
-        while (_warnings.Count <= index)
-            _warnings.Add(default);
-        _warnings[index] = (start, end, height, t);
-        _effects.QueueRedraw();
-    }
-
-    internal void StunBurst(Vector2 point, float t)
-    {
-        _stunCenter = point;
-        _stun = t;
-        _bang.Visible = _blur.Visible = t < 0.98f;
-        _bang.Position = point;
-        _bang.Scale = Vector2.One * Mathf.Lerp(0.45f, 1.13f, Mathf.Sqrt(t));
-        _blur.Position = point + new Vector2(Mathf.Sin(t * 40f) * 12f, -10f);
-        _blur.Scale = Vector2.One * 0.7f;
-        _bang.Modulate = _blur.Modulate = new Color(1, 1, 1, (1 - t) * (1 - t));
-        _effects.QueueRedraw();
-    }
-
-    private void DrawRig()
-    {
-        if (_break >= 1 || _reveal <= 0)
-            return;
-        _rig.Modulate = new Color(1, 1, 1, _reveal * (1 - _break * _break));
-        var pivot = Pivot + Vector2.Down * ((1 - _reveal) * 42 + 55 * _break * _break);
-        _rig.DrawSetTransform(pivot);
-        if (_focus > 0)
-        {
-            // Darken just the set. Keep the totals and the SOUL readable.
-            var shade = Mathf.Min(1, _focus * 8);
-            _rig.SelfModulate = new Color(1 - shade * 0.25f, 1 - shade * 0.26f, 1 - shade * 0.21f);
-        }
-        else
-            _rig.SelfModulate = Colors.White;
-        // Cast-iron foot, brass dial and weighted needle.
-        Plate(_rig, [new(-30, 48), new(-10, 0), new(10, 0), new(30, 48)], new Color("493452"), Gold);
-        _rig.DrawColoredPolygon([new(-20, 43), new(0, 8), new(0, 43)], new Color("8d5257"));
-        _rig.DrawRect(new Rect2(-35, 44, 70, 8), new Color("915248"));
-        _rig.DrawLine(new(-35, 44), new(35, 44), Light, 3);
-        _rig.DrawArc(Vector2.Zero, 38, 0.9f, 2.24f, 24, Gold, 2, true);
-        for (var i = -2; i <= 2; i++)
-        {
-            var v = Vector2.Down.Rotated(i * 0.29f);
-            _rig.DrawLine(v * 33, v * 38, Light, 2, true);
-        }
-        _rig.DrawLine(Vector2.Zero, Vector2.Down.Rotated(3 * _tilt) * 31, Colors.White, 3, true);
-        Beam(-1, pivot, LeftPan);
-        Beam(1, pivot, RightPan);
-        _rig.DrawSetTransform(pivot, _tilt);
-        _rig.DrawCircle(Vector2.Zero, 12, Ink, antialiased: true);
-        _rig.DrawCircle(Vector2.Zero, 10, Gold, antialiased: true);
-        _rig.DrawCircle(new(-1, -1), 7, Light, antialiased: true);
-        _rig.DrawLine(new(-4, 3), new(3, -4), new Color("855048"), 3, true);
-        _rig.DrawSetTransform(Vector2.Zero);
-    }
-
-    private void Beam(int sign, Vector2 pivot, Vector2 seat)
-    {
-        var offset = new Vector2(sign * 64 * _break, -64 * _break * (1 - _break));
-        _rig.DrawSetTransform(pivot + offset, _tilt + sign * _break * 0.68f + (sign < 0 ? Mathf.Pi : 0));
-        _rig.DrawRect(new Rect2(0, -6, 115, 12), new Color("663843"));
-        _rig.DrawRect(new Rect2(0, sign < 0 ? -4 : -5, 114, 9), new Color("b9673c"));
-        _rig.DrawLine(new(0, -6 * sign), new(114, -6 * sign), Gold, 3);
-        for (var i = 0; i < 4; i++)
-            _rig.DrawLine(new(25 + i * 14, 1), new(34 + i * 14, -1), new Color("884034"), 2);
-        var pan = seat + pivot - Pivot + offset;
-        _rig.DrawSetTransform(pan, sign * _break * 1.16f);
-        var accent = sign < 0 ? Blue : Fire;
-        Plate(_rig, [new(-57, 0), new(57, 0), new(47, 14), new(-47, 14)], new Color("794041"), Gold);
-        _rig.DrawLine(new(-56, 0), new(56, 0), Light, 3);
-        for (var side = -1; side <= 1; side += 2)
-        {
-            _rig.DrawCircle(new(side * 44, 7), 3, Gold, antialiased: true);
-            _rig.DrawLine(new(side * 25, 12), new(side * 21, 26), Gold, 3, true);
-        }
-        Plate(_rig, [new(-35, 27), new(-29, 21), new(29, 21), new(35, 27), new(35, 48), new(28, 54), new(-28, 54), new(-35, 48)],
-            new Color(sign < 0 ? "152c49" : "47212b"), accent);
-        if (sign < 0)
-            Shield(_rig, new(-19, 37), 1);
-        else
-            Plate(_rig, [new(-29, 36), new(-22, 28), new(-14, 30), new(-10, 41), new(-18, 46), new(-27, 43)], new Color("a45442"), Fire);
-        DrawText(_rig, sign < 0 ? _plan.Block : _plan.Damage, new(9, 45), 22, accent);
-        _rig.DrawSetTransform(Vector2.Zero);
-    }
-
-    private static void Shield(Node2D node, Vector2 p, float s)
-    {
-        Plate(node, [p+new Vector2(-9,-7)*s,p+new Vector2(0,-10)*s,p+new Vector2(9,-7)*s,p+new Vector2(8,3)*s,
-            p+new Vector2(0,11)*s,p+new Vector2(-8,3)*s], new Color("266395"), Blue);
-        node.DrawColoredPolygon([p + new Vector2(0, -8) * s, p + new Vector2(7, -6) * s, p + new Vector2(6, 3) * s, p + new Vector2(0, 9) * s], Blue);
-    }
-
-    private static void Plate(Node2D n, Vector2[] path, Color fill, Color rim)
-    {
-        n.DrawColoredPolygon(path, fill);
-        n.DrawPolyline(path, rim, 2, true);
-        n.DrawLine(path[^1], path[0], rim, 2, true);
-    }
-
-    private void DrawEffects()
-    {
-        if (_focus > 0)
-        {
-            var p = PebblePosition;
-            var intensity = Mathf.Min(1, _focus * 8);
-            var gold = new Color(Gold, intensity);
-            var top = new Vector2(p.X - 20, 0);
-            _effects.DrawColoredPolygon([top+new Vector2(-13,0),top+new Vector2(13,0),
-                p+new Vector2(29,6),p+new Vector2(-29,6)], new Color(Gold, 0.15f * intensity));
-            for (var k = 0; k < 9; k++)
-                _effects.DrawCircle(p, 34 - k * 3, new Color(Light, 0.085f * intensity), antialiased: true);
-            _effects.DrawArc(p, 18, _focus * 6, _focus * 6 + 4, 24, gold, 1.5f, true);
-            for (var i = 0; i < 3; i++)
-            {
-                var dir = Vector2.FromAngle(i * 2.1f + _focus * 3);
-                Spark(p + dir * 24, 6 + 2 * Mathf.Sin(_focus * 13 + i * 3), Light);
-            }
-        }
-        if (_break is > 0 and < 1)
-        {
-            var origin = _plan.FullBlock ? LeftPan : RightPan;
-            var fade = 1 - _break;
-            for (var i = 0; i < 12; i++)
-            {
-                var v = Vector2.FromAngle(i * Mathf.Tau / 12);
-                var d = _break * (54 + (i % 3) * 10);
-                _effects.DrawLine(origin + v * d, origin + v * (d + 25 * fade), new Color(Light, fade), 3, true);
-            }
-        }
-        foreach (var (start, end, height, t) in _warnings)
-        {
-            if (t <= 0 || t >= 1)
+            card.Previous = card.Node.Position;
+            card.Node.Visible = card.Soul.ParticipatesInDanmaku && _fade > 0;
+            if (!card.Node.Visible)
                 continue;
-            var color = new Color(Light, 0.85f * Mathf.Min(1, t * 5));
-            for (var i = 1; i <= 18; i++)
-            {
-                var u = i / 18f;
-                var dot = start.Lerp(end, u) - Vector2.Down * (4 * height * u * (1 - u));
-                _effects.DrawCircle(dot, i % 3 == 0 ? 2.5f : 1.4f, color, antialiased: true);
-            }
-            _effects.DrawArc(end, 9 + 13 * (1 - t), 0, Mathf.Tau, 24, color, 2, true);
+            var center = card.Soul.GetHitbox().GetCenter();
+            card.Node.Position = Orbit(center, card.Index, card.Count, _clock);
+            card.Node.Rotation = 0.15f * Mathf.Sin(_clock * OrbitSpeed + card.Index);
+            card.Node.Scale = Vector2.One * Mathf.SmoothStep(0, 0.23f, _clock);
+            card.Node.Modulate = new Color(1, 1, 1, _fade);
         }
-        if (_stun is > 0 and < 1)
-            for (var i = 0; i < 5; i++)
-                Spark(_stunCenter + Vector2.FromAngle(i * Mathf.Tau / 5 + _stun) * new Vector2(56, 32) * Mathf.Sqrt(_stun),
-                    12 * (1 - _stun * _stun), Light);
+        Layer.QueueRedraw();
+        _fx.QueueRedraw();
     }
 
-    private void Spark(Vector2 p, float r, Color color)
+    internal void SampleSouls()
     {
-        var x = Vector2.Right * r * 0.72f;
-        var y = Vector2.Down * r;
-        _effects.DrawColoredPolygon([p-y,p+x*0.25f-y*0.18f,p+x,p+x*0.25f+y*0.18f,
-            p+y,p-x*0.25f+y*0.18f,p-x,p-x*0.25f-y*0.18f], color);
+        foreach (var soul in _arena.Souls)
+            if (soul.ParticipatesInDanmaku)
+                _previous[soul] = soul.GetHitbox().GetCenter();
     }
 
-    private static void DrawText(Node2D node, int value, Vector2 center, int size, Color color)
+    internal (float T, BowlbugContact Kind, ulong Player) Intercept(Vector2 start, Vector2 end)
     {
-        var text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var point = center - Vector2.Right * (Font.GetStringSize(text, fontSize: size).X * 0.5f);
-        node.DrawStringOutline(Font, point, text, fontSize: size, size: 5, modulate: new Color(0.06f, 0.04f, 0.03f, color.A));
-        node.DrawString(Font, point, text, fontSize: size, modulate: color);
+        var first = float.PositiveInfinity;
+        var kind = BowlbugContact.Miss;
+        ulong player = 0;
+        void TryHit(DanmakuSoul soul, Vector2 old, Vector2 now, float radius, BowlbugContact type)
+        {
+            if (!soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong id)
+                return;
+            var t = Contact(start, end, old, now, radius);
+            if (t < 0 || t >= first)
+                return;
+            (first, kind, player) = (t, type, id);
+        }
+        foreach (var card in _cards)
+            TryHit(card.Soul, card.Previous, card.Node.Position, CardRadius, BowlbugContact.Card);
+        foreach (var soul in _arena.Souls)
+        {
+            var box = soul.GetHitbox();
+            TryHit(soul, _previous.GetValueOrDefault(soul, box.GetCenter()), box.GetCenter(),
+                box.Size.X * 0.5f, BowlbugContact.Soul);
+        }
+        SampleSouls();
+        return (first, kind, player);
+    }
+
+    internal void Charge(Vector2 start, Vector2 end, float t, bool final)
+    {
+        (_start, _end, _charge, _final, _dash) = (start, end, t, final, false);
+    }
+
+    internal void Dash(Vector2 center)
+    {
+        _charge = -1;
+        _dash = true;
+        _body = center;
+    }
+
+    internal void Stop() => _dash = false;
+
+    internal void Burst(Vector2 center, float t, bool block = false)
+    {
+        Stop();
+        (_impact, _burst, _block) = (center, t, block);
+        _fade = Mathf.Max(0, 1 - t * 2);
+    }
+
+    internal void Stunned(Vector2 head, float t) => (_dizzy, _stars) = (head, t);
+    internal void ClearStars() => _stars = -1f;
+
+    internal void DropFrame(Vector2[]? polygon, float t)
+    {
+        if (_frame == null)
+        {
+            var size = _arena.Interior.Size;
+            _frame = polygon ?? [new(-6, -6), new(size.X + 6, -6), size + Vector2.One * 6, new(-6, size.Y + 6)];
+            var fill = _arena.Interior.GetNodeOrNull<Polygon2D>("ChompFill");
+            var edge = _arena.Interior.GetNodeOrNull<Line2D>("ChompBorder");
+            _arena.FrameShattered = true;
+            _arena.SetDefaultChromeVisible(false);
+            fill?.Hide();
+            edge?.Hide();
+            _arena.FrameHidden += () =>
+            {
+                if (!GodotObject.IsInstanceValid(_arena.Node))
+                    return;
+                _arena.FrameShattered = false;
+                _arena.SetDefaultChromeVisible(polygon == null);
+                if (GodotObject.IsInstanceValid(fill)) fill!.Show();
+                if (GodotObject.IsInstanceValid(edge)) edge!.Show();
+            };
+        }
+        _fall = t;
+    }
+
+    private void Draw()
+    {
+        if (_frame != null)
+            DrawFrame(_frame);
+        foreach (var card in _cards)
+        {
+            if (!card.Node.Visible)
+                continue;
+            var origin = card.Soul.GetHitbox().GetCenter();
+            var a = (card.Node.Position - origin).Angle();
+            for (var j = 0; j < 7; j++)
+                Layer.DrawArc(origin, OrbitRadius, a - 0.34f - j * 0.16f, a - 0.22f - j * 0.16f,
+                    6, new Color(Frost, _fade * (7 - j) * 0.085f), 2.6f - j * 0.29f, true);
+        }
+        var forward = (_end - _start).Normalized();
+        var normal = forward.Orthogonal();
+        var color = _final ? new Color("ff6535") : Gold;
+        if (_charge >= 0)
+        {
+            var t = _charge;
+            var alpha = Mathf.Min(t * 7f, 1f);
+            Layer.DrawLine(_start, _end, new Color(color, alpha * (0.055f + t * 0.1f)), Radius * 2);
+            foreach (var sign in new[] { -1f, 1f })
+            {
+                var delta = normal * Radius * sign;
+                Layer.DrawLine(_start + delta, _end + delta, new Color(color, alpha * 0.75f), 1.4f, true);
+            }
+            for (var i = 0; i < 10; i++)
+            {
+                var p = _start.Lerp(_end, Mathf.PosMod(i * 0.1f + t * t * 0.6f, 1f));
+                Layer.DrawPolyline([p - forward * 9 + normal * 9, p, p - forward * 9 - normal * 9],
+                    new Color(color, alpha * 0.67f), 2, true);
+            }
+            var focus = _start - forward * (t * t * (_final ? 52 : 22));
+            for (var i = 0; i < (_final ? 26 : 11); i++)
+            {
+                var v = Vector2.FromAngle(i * 2.4f + t);
+                var r = 33f + 68f * Mathf.PosMod(i * 0.37f - t * 2.6f, 1f);
+                Layer.DrawLine(focus + v * r, focus + v * (r + 6 + t * 17), new Color(color, alpha * t), 2.2f, true);
+            }
+            Layer.DrawArc(focus, 37 + 42 * (1 - t), 0, Mathf.Tau, 54,
+                new Color(Gold, alpha * t), _final ? 4 : 2, true);
+        }
+        if (_dash)
+        {
+            for (var i = -5; i <= 5; i++)
+            {
+                var p = _body + normal * (i * 5);
+                var length = (_final ? 205f : 120f) - Mathf.Abs(i * 12);
+                Layer.DrawLine(p - forward * length, p, new Color(color, (i & 1) == 0 ? 0.42f : 0.23f), 4.4f, true);
+            }
+        }
+    }
+
+    private void DrawFrame(Vector2[] points)
+    {
+        var pivot = _arena.Interior.Size / 2;
+        var shift = new Vector2(-172 * _fall, 1330 * _fall * _fall);
+        var angle = -1.12f * _fall;
+        Layer.DrawSetTransform(pivot + shift - pivot.Rotated(angle), angle);
+        Layer.DrawColoredPolygon(points, Colors.Black);
+        var color = DanmakuArena.FrameGreen;
+        for (var i = 0; i < points.Length; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Length];
+            var count = Mathf.Max(1, Mathf.CeilToInt(a.DistanceTo(b) / 7));
+            for (var j = 0; j < count; j++)
+            {
+                var p = a.Lerp(b, (float)j / count);
+                var q = a.Lerp(b, (j + 1f) / count);
+                if (p.DistanceTo(_impact) > 47)
+                    Layer.DrawLine(p - (q - p).Normalized(), q, color, 12f);
+            }
+        }
+        Layer.DrawSetTransform(Vector2.Zero);
+        for (var i = 0; i < 18; i++)
+        {
+            var v = Vector2.Left.Rotated((i - 8.5f) * 0.18f) * (135 + i * 91 % 460);
+            var p = _impact + v * _fall + Vector2.Down * (1040 * _fall * _fall);
+            Layer.DrawLine(p, p + Vector2.FromAngle(i + _fall * 12f) * (7 + i % 4 * 4), color, 4 + i % 7);
+        }
+    }
+
+    private void DrawImpact()
+    {
+        if (_burst is >= 0 and < 1)
+        {
+            var t = _burst;
+            var color = _block ? Frost : Gold;
+            var end = Mathf.Sqrt(t);
+            _fx.DrawCircle(_impact, 56 * (1 - t), new Color(color, 0.34f * (1 - t)));
+            _fx.DrawArc(_impact, 19 + 96 * end, 0, Mathf.Tau, 60, new Color(color, 1 - t), 5 * (1 - t), true);
+            for (var i = 0; i < 26; i++)
+            {
+                var dir = Vector2.FromAngle(i * 2.4f);
+                var r = end * (60 + i * 63 % 97);
+                _fx.DrawLine(_impact + dir * r, _impact + dir * (r + 48 * (1 - t)),
+                    new Color(i % 2 == 0 ? color : Colors.White, 1 - t), 2 + i % 4, true);
+            }
+        }
+        if (_stars < 0) return;
+        for (var i = 0; i < 3; i++)
+        {
+            var p = _dizzy + Vector2.FromAngle(_stars * 6 + i * Mathf.Tau / 3) * new Vector2(33, 9);
+            var star = new Vector2[10];
+            for (var j = 0; j < 10; j++)
+                star[j] = p + Vector2.FromAngle(j * Mathf.Pi / 5 + _stars * 2) * (j % 2 == 0 ? 9 : 4);
+            _fx.DrawColoredPolygon(star, new Color("ffe789"));
+        }
     }
 
     public void Dispose()
@@ -335,6 +305,12 @@ internal sealed class DanmakuBowlbugPuppet : IDisposable
     private readonly int _z;
     private readonly bool _relative;
     private readonly float _mini;
+    private readonly Vector2 _actorPosition, _actorScale;
+    private readonly int _actorZ;
+    private readonly bool _actorRelative;
+    private readonly bool _followHud;
+    private readonly Control? _health;
+    private readonly Vector2 _healthHome;
 
     internal NCreature Actor { get; }
     internal Vector2 Home { get; }
@@ -343,6 +319,18 @@ internal sealed class DanmakuBowlbugPuppet : IDisposable
     private DanmakuBowlbugPuppet(NCreature actor, Node2D body, Node2D stage)
     {
         Actor = actor;
+        _followHud = actor.Entity.Monster is MegaCrit.Sts2.Core.Models.Monsters.BowlbugRock;
+        _actorPosition = actor.Position;
+        _actorScale = actor.Scale;
+        _actorZ = actor.ZIndex;
+        _actorRelative = actor.ZAsRelative;
+        if (_followHud)
+        {
+            _health = actor.GetNodeOrNull<Control>("%HealthBar");
+            _healthHome = _health?.Position ?? Vector2.Zero;
+            actor.ZAsRelative = false;
+            actor.ZIndex = stage.ZIndex + 3;
+        }
         _body = body;
         _homeTransform = body.Transform;
         _homeScale = body.Scale;
@@ -369,15 +357,35 @@ internal sealed class DanmakuBowlbugPuppet : IDisposable
             return;
         var sx = flipX ? -1f : 1f;
         _body.Rotation = _homeTransform.Rotation + angle;
-        _body.Scale = _homeScale * Mathf.Lerp(1f, _mini, miniature) * new Vector2(sx / Mathf.Sqrt(squash), squash);
+        var scale = Mathf.Lerp(1f, _mini, miniature);
+        if (_followHud)
+            Actor.Scale = _actorScale * scale;
+        _body.Scale = _homeScale * (_followHud ? 1f : scale) * new Vector2(sx / Mathf.Sqrt(squash), squash);
         var canvas = (stage.GetGlobalTransformWithCanvas() * feet) - (_body.GetGlobalTransformWithCanvas() * _feet);
-        _body.GlobalPosition += _body.GetCanvasTransform().BasisXformInv(canvas);
+        if (_followHud)
+            Actor.GlobalPosition += Actor.GetCanvasTransform().BasisXformInv(canvas);
+        else
+            _body.GlobalPosition += _body.GetCanvasTransform().BasisXformInv(canvas);
+    }
+
+    internal void ShiftHealth(float offset)
+    {
+        if (_health != null && GodotObject.IsInstanceValid(_health))
+            _health.Position = _healthHome + Vector2.Down * (offset / Mathf.Max(0.01f, Actor.Scale.Y));
     }
 
     public void Dispose()
     {
         if (!GodotObject.IsInstanceValid(_body))
             return;
+        if (_followHud && GodotObject.IsInstanceValid(Actor))
+        {
+            ShiftHealth(0);
+            Actor.Scale = _actorScale;
+            Actor.Position = _actorPosition;
+            Actor.ZIndex = _actorZ;
+            Actor.ZAsRelative = _actorRelative;
+        }
         _body.Transform = _homeTransform;
         _body.ZIndex = _z;
         _body.ZAsRelative = _relative;

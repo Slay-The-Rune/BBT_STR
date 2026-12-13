@@ -18,7 +18,6 @@ internal static class DanmakuSlumberingBeetlePlan
     internal const float SafeLane = 90f;
     internal const float FrameBorder = 12f;
     internal const float BallGraze = 3f;
-    internal const float ChunkGraze = 1f;
     internal const float WaveGraze = 2f;
     internal const float WaveSeconds = 0.8f;
     internal const float WaveBandThickness = 40f;
@@ -272,7 +271,7 @@ internal static class DanmakuSlumberingBeetlePlan
         return delta.LengthSquared() < 0.001f ? Vector2.Left : delta.Normalized();
     }
 
-    internal static Vector2 ChunkOrigin(IReadOnlyList<Vector2> polygon, Vector2 box, Cut cut)
+    internal static Vector2 ImpactPoint(IReadOnlyList<Vector2> polygon, Vector2 box, Cut cut)
     {
         var edge = ImpactEdge(cut, box);
         var inward = Inward(cut);
@@ -282,7 +281,7 @@ internal static class DanmakuSlumberingBeetlePlan
             var point = edge + inward * distance;
             if (!DanmakuVineShamblerChompGeometry.ContainsPoint(polygon, point))
                 continue;
-            // Leave room for the 13 px chunk radius and the newly chewed border.
+            // Keep the flash inside the newly chewed border.
             var inset = point + inward * 16f;
             return DanmakuVineShamblerChompGeometry.ContainsPoint(polygon, inset) ? inset : point;
         }

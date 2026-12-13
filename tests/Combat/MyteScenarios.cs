@@ -52,6 +52,56 @@ internal static class MyteScenarios
         check(Mathf.IsEqualApprox(pushed.X, target.X + 55f) && Mathf.IsEqualApprox(edge.X, DanmakuMytePlan.PuddleRadius),
             "the visible burst stays on the final wind-bent bubble even when it reaches a wall");
 
+        var shots = Enumerable.Range(0, DanmakuMytePlan.BubbleCount + 1).ToArray();
+        check(shots.Length == 6 && shots.Where(DanmakuMytePlan.ProximityShot).SequenceEqual([1, 3]),
+            "normal and reinforced volleys include the same two proximity mines");
+        var waves = new[] { "first", "second" }.SelectMany(slot =>
+            shots.Select(i => (uint)(DanmakuMytePlan.WaveBase(slot) + i))
+                .Concat(shots.Where(DanmakuMytePlan.ProximityShot).Select(i => DanmakuMytePlan.FuseWave(slot, i))));
+        check(waves.Distinct().Order().SequenceEqual(Enumerable.Range(0, 16).Select(i => (uint)i)),
+            "the two mites can lock six throws and two independent fuses without reusing a wave ID");
+        foreach (var flip in new[] { true, false })
+        {
+            foreach (var soul in new[] { Vector2.Zero, box * 0.5f, box })
+            {
+                var margin = Vector2.One * DanmakuMytePlan.PuddleRadius;
+                var targets = shots.Select(shot => DanmakuMytePlan.SpitTarget(box, soul, shot, flip, flip ? 1f : -1f)).ToArray();
+                check(targets.All(p => p.IsEqualApprox(p.Clamp(margin, box - margin))),
+                    "all six launches keep their destinations inside the stage");
+                check(shots.Where(i => !DanmakuMytePlan.ProximityShot(i)).All(i => targets[i].X < box.X * 0.38f),
+                    "green bubbles land on the left even with a soul hugging the right wall");
+                check(shots.Where(DanmakuMytePlan.ProximityShot).All(i => DanmakuMytePlan.InFuseRange(targets[i], soul)),
+                    "red bubbles track the chosen soul rather than taking the left lane");
+            }
+        }
+        check(!DanmakuMytePlan.InFuseRange(Vector2.Zero, box * 0.5f)
+            && DanmakuMytePlan.InFuseRange(Vector2.Zero, Vector2.Right * DanmakuMytePlan.MineRadius),
+            "only close targets arm red bubbles");
+        var bounce = DanmakuMytePlan.BounceSeconds;
+        check(DanmakuMytePlan.BounceHeight(flight) == 0f && DanmakuMytePlan.BounceHeight(flight + bounce * 0.5f) > 12f
+            && DanmakuMytePlan.BounceHeight(flight + bounce + 0.1f) == 0f,
+            "green bubbles land and spring up once before charging");
+        var radial = Enumerable.Range(0, DanmakuMytePlan.DropCount).Select(i => DanmakuMytePlan.DropVelocity(i, false)).ToArray();
+        check(radial.Length == 8 && radial.Select((v, i) => v.AngleTo(radial[(i + 1) % radial.Length]))
+            .All(angle => Mathf.IsEqualApprox(angle, Mathf.Pi / 4f)), "scatter covers eight equally spaced directions");
+        foreach (var rate in new[] { 30, 60, 100 })
+        {
+            var safe = true;
+            foreach (var launch in radial)
+            {
+                var v = launch;
+                var p = new Vector2(35f, 68f);
+                var inset = Vector2.One * DanmakuMytePlan.DropRadius;
+                for (var frame = 0; frame < rate * 6; frame++)
+                {
+                    var wind = frame < rate * 3 ? DanmakuMytePlan.PulseSuction : -DanmakuMytePlan.PulseSuction;
+                    p = DanmakuMytePlan.DriftDrop(p, ref v, wind, 1f / rate, box);
+                    safe &= p.IsFinite() && p.IsEqualApprox(p.Clamp(inset, box - inset)) && !v.IsZeroApprox();
+                }
+            }
+            check(safe, $"all scatter drops keep drifting within the walls at {rate} Hz, including a wind reversal");
+        }
+
         var leftArc = DanmakuMytePlan.MouthArc(true);
         var rightArc = DanmakuMytePlan.MouthArc(false);
         check(leftArc.All(p => p.X >= -0.001f) && rightArc.All(p => p.X <= 0.001f),

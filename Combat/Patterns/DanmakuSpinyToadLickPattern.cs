@@ -12,7 +12,7 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>
-/// <c>id=128</c> <c>d=0</c> 棘刺蟾蜍吐舌。方框收成窄高竖条，蟾蜍贴在右绿边连吐四舌。
+/// <c>id=128</c> <c>d=0</c> 棘刺蟾蜍吐舌。方框收成窄高竖条，蟾蜍留在原位连吐四舌。
 /// 直舌、斜舌、末舌刮扫收回，收回时甩落无伤口水。碰到的灵魂被拽到右壁，扯三下再挤一段伤害。
 /// </summary>
 internal static partial class DanmakuSpinyToadLickPattern
@@ -40,8 +40,6 @@ internal static partial class DanmakuSpinyToadLickPattern
     private const float SlowFactor = 0.6f;
     private const float SpitGravity = 460f;
     private const int SampleCount = 18;
-    private const float BodyRatio = 0.64f;
-    private const float LipClearance = 81f;
     private const string LickSfx = "event:/sfx/enemy/enemy_attacks/spiny_toad/spiny_toad_lick";
     private const string AtlasPath = "res://animations/monsters/spiny_toad/spinytoad.png";
 
@@ -171,6 +169,7 @@ internal static partial class DanmakuSpinyToadLickPattern
         internal Vector2 Bow;
         internal bool Tongue;
         internal float Travel;
+        internal float Reach;
         internal float WidthPulse = 1f;
         internal float WarnAlpha;
         internal bool SweepHint;
@@ -203,18 +202,12 @@ internal static partial class DanmakuSpinyToadLickPattern
         private Vector2 _originalSize;
         private Vector2 _originalOffset;
         private Vector2 _lockedCenter;
-        private Vector2 _homeMouthGlobal;
-        private bool _hasHomeMouth;
-        private bool _driveRig;
+        private DanmakuSpinyToadExplosionPattern.WallVolley? _walls;
         private bool _simulating;
         private int _generation;
         private int _sampleCount;
         private float _time;
-        private float _toadY;
-        private float _aimY;
-        private float _recoil;
-        private float _squeezeX = 1f;
-        private float _squeezeY = 1f;
+        private float _entryY;
         private float _widthPulse = 1f;
         private float _edgeFlash;
         private float _wallFlash;
@@ -264,36 +257,27 @@ internal static partial class DanmakuSpinyToadLickPattern
                 _lockedCenter = _arena.Node.Position + _arena.OuterSize * 0.5f;
                 _rig = ToadRig.TryCreate(_enemy, _arena.Interior);
                 _presentation = new LickPresentation(_arena.Interior, _look);
-                if (_rig?.ReadMouthGlobal() is { } home)
-                {
-                    _homeMouthGlobal = home;
-                    _hasHomeMouth = true;
-                }
-
+                _walls = DanmakuSpinyToadExplosionPattern.WallVolley.Resume(_arena, _enemy, _damage);
                 _rig?.PlayIdle();
-                if (Alive())
-                {
-                    await DanmakuFrameWait.NextClampedDeltaAsync();
-                    if (Alive() && _rig?.ReadMouthGlobal() is { } settled)
-                    {
-                        _homeMouthGlobal = settled;
-                        _hasHomeMouth = true;
-                    }
-
-                    _rig?.PlayIdle();
-                }
-
                 await EntranceAsync();
-                if (Alive())
-                {
-                    _driveRig = true;
-                    var centerY = _arena.BulletCoordinateBounds.GetCenter().Y;
-                    _toadY = centerY;
-                    _aimY = centerY;
-                }
+                _entryY = _arena.BulletCoordinateBounds.GetCenter().Y;
 
                 for (_strike = 0; _strike < _plans.Length && Alive(); _strike++)
-                    await LickAsync(_plans[_strike]);
+                {
+                    // 只在上一舌完全松脱后拔刺，绝不在强制拖拽期间追加穿射。
+                    if (_walls != null && _strike is 1 or 3)
+                    {
+                        _walls.Warn(_strike / 2);
+                        await Play(0.55f, (t, _) => _walls.Pulse(t));
+                        if (!Alive())
+                            break;
+                        _walls.Fire();
+                        await Play(0.50f);
+                    }
+
+                    if (Alive())
+                        await LickAsync(_plans[_strike]);
+                }
 
                 if (Alive())
                     await ExitAsync();
@@ -323,57 +307,17 @@ internal static partial class DanmakuSpinyToadLickPattern
             return plans;
         }
 
-        private async Task EntranceAsync()
-        {
-            var home = _homeMouthGlobal;
-            await Play(ShrinkSeconds, (t, _) =>
-            {
-                var k = Smooth(t);
-                ApplyOuter(_originalSize.Lerp(new Vector2(TallWidth, TallHeight), k), exact: false);
-                if (_rig == null)
-                    return;
-
-                var bounds = _arena.BulletCoordinateBounds;
-                var edge = FieldToGlobal(new Vector2(bounds.End.X + LipClearance, bounds.GetCenter().Y));
-                if (edge == null)
-                    return;
-
-                var goal = _hasHomeMouth ? home.Lerp(edge.Value, k) : edge.Value;
-                _rig.SetSqueeze(1f, 1f, k);
-                _rig.PlaceMouthGlobal(goal);
-            });
-        }
+        private Task EntranceAsync() =>
+            Play(ShrinkSeconds, (t, _) =>
+                ApplyOuter(_originalSize.Lerp(new Vector2(TallWidth, TallHeight), Smooth(t)), exact: false));
 
         private async Task ExitAsync()
         {
-            _driveRig = false;
-            _showTongue = false;
-            _hot = false;
-            _warning = false;
+            _showTongue = _hot = _warning = false;
             ReleaseArenaShake();
             var from = _arena.OuterSize;
             await Play(RestoreSeconds, (t, _) =>
-            {
-                var k = Smooth(t);
-                _recoil = Mathf.Lerp(_recoil, 0f, k);
-                _squeezeX = Mathf.Lerp(_squeezeX, 1f, k);
-                _squeezeY = Mathf.Lerp(_squeezeY, 1f, k);
-                if (t >= 1f)
-                    ApplyOuter(_originalSize, exact: true);
-                else
-                    ApplyOuter(from.Lerp(_originalSize, k), exact: false);
-
-                if (_rig == null || !_hasHomeMouth)
-                    return;
-
-                var bounds = _arena.BulletCoordinateBounds;
-                var edge = FieldToGlobal(new Vector2(bounds.End.X + LipClearance, _toadY));
-                if (edge == null)
-                    return;
-
-                _rig.SetSqueeze(_squeezeX, _squeezeY, 1f - k);
-                _rig.PlaceMouthGlobal(edge.Value.Lerp(_homeMouthGlobal, k));
-            });
+                ApplyOuter(from.Lerp(_originalSize, Smooth(t)), exact: t >= 1f));
             _rig?.Dispose();
             _rig = null;
         }
@@ -414,20 +358,25 @@ internal static partial class DanmakuSpinyToadLickPattern
 
             SfxCmd.Play(LickSfx);
             _showTongue = true;
-            _hot = true;
             _warning = false;
             _mouthGlow = 1f;
+            // 先让舌尖从原战位沿弧线甩到右壁。只有进入框内那段才参与命中。
+            await Play(0.12f, (t, _) =>
+            {
+                _rig?.PoseLick(Mathf.Lerp(0.34f, 0.42f, t));
+                _look.Reach = Smooth(t);
+            });
+            if (!Alive())
+                return;
+
+            _hot = true;
             var length = Mathf.Max(1f, _far.DistanceTo(MouthField()));
             var extendSeconds = Mathf.Clamp(length / ExtendSpeed, 0.08f, 0.2f);
             var impacted = false;
             await Play(extendSeconds, (t, _) =>
             {
-                _rig?.PoseLick(Mathf.Lerp(0.34f, 0.48f, t));
+                _rig?.PoseLick(Mathf.Lerp(0.42f, 0.48f, t));
                 _out = SnapOut(t);
-                _recoil = Mathf.Lerp(16f, -8f, Mathf.Clamp(t * 3.2f, 0f, 1f));
-                var lunge = Mathf.Sin(Mathf.Clamp(t, 0f, 1f) * Mathf.Pi);
-                _squeezeX = Mathf.Lerp(1.12f, 0.9f, lunge);
-                _squeezeY = Mathf.Lerp(0.88f, 1.12f, lunge);
                 if (!impacted && t >= 0.9f)
                 {
                     impacted = true;
@@ -440,9 +389,6 @@ internal static partial class DanmakuSpinyToadLickPattern
                 return;
 
             _out = 1f;
-            _recoil = 0f;
-            _squeezeX = 1f;
-            _squeezeY = 1f;
             await Play(HoldSeconds, (t, _) => _rig?.PoseLick(Mathf.Lerp(0.48f, 0.58f, t)));
             if (!Alive())
                 return;
@@ -457,7 +403,6 @@ internal static partial class DanmakuSpinyToadLickPattern
                 var u = plan.Sweep ? Smooth(t) : SnapIn(t);
                 _out = 1f - u;
                 _sweep = plan.Sweep ? Mathf.Sin(u * Mathf.Pi) : 0f;
-                _recoil = 4f * u;
                 for (var i = 0; i < spitMarks.Length; i++)
                 {
                     if (spitFired[i] || previous >= spitMarks[i] || u < spitMarks[i])
@@ -472,7 +417,6 @@ internal static partial class DanmakuSpinyToadLickPattern
 
                 previous = u;
             });
-            _showTongue = false;
             _hot = false;
             _out = 0f;
             _sweep = 0f;
@@ -490,29 +434,21 @@ internal static partial class DanmakuSpinyToadLickPattern
                 await Play(0.18f, Recover);
             }
 
+            _showTongue = false;
             _rig?.PlayIdle();
         }
 
         private void Recover(float t, float dt)
         {
-            _rig?.PoseLick(Mathf.Lerp(0.76f, 1.06f, t));
-            _recoil = -9f * Mathf.Sin(t * Mathf.Pi);
-            _squeezeX = 1f - 0.08f * Mathf.Sin(t * Mathf.Pi);
-            _squeezeY = 1f + 0.08f * Mathf.Sin(t * Mathf.Pi);
+            _rig?.PoseLick(Mathf.Lerp(0.74f, 1.06f, t));
+            _look.Reach = 1f - Smooth(Mathf.Min(1f, t * 1.6f));
         }
 
         private async Task TrackAsync(LickPlan plan)
         {
             _warning = false;
             _sweepHint = false;
-            await Play(TrackSeconds, (t, _) =>
-            {
-                _aimY = DesiredY(plan, lockIn: t >= 1f);
-                var wind = Mathf.Clamp((t - 0.72f) / 0.28f, 0f, 1f);
-                _recoil = 10f * wind;
-                _squeezeX = Mathf.Lerp(1f, 1.08f, wind);
-                _squeezeY = Mathf.Lerp(1f, 0.92f, wind);
-            });
+            await Play(TrackSeconds);
             if (!Alive())
                 return;
 
@@ -520,13 +456,13 @@ internal static partial class DanmakuSpinyToadLickPattern
             var target = await DanmakuTunnelerAimSync.LockAsync(_enemy, bounds, FarPoint(plan), PatternId, _strike);
             _far = target;
             DiagonalEnds(plan.High, bounds, out var mouthY, out _);
-            _toadY = _aimY = plan.Diagonal ? mouthY : target.Y;
+            _entryY = plan.Diagonal ? mouthY : target.Y;
             if (plan.Sweep)
             {
                 // 靠近上下边时将末舌向框内刮，预警箭头和回扫弧线始终能看全。
-                if (_aimY < bounds.Position.Y + SweepAmplitude + 30f)
+                if (_entryY < bounds.Position.Y + SweepAmplitude + 30f)
                     _sweepSign = -1f;
-                else if (_aimY > bounds.End.Y - SweepAmplitude - 30f)
+                else if (_entryY > bounds.End.Y - SweepAmplitude - 30f)
                     _sweepSign = 1f;
             }
         }
@@ -544,10 +480,6 @@ internal static partial class DanmakuSpinyToadLickPattern
                 _rig?.PoseLick(0.34f * t);
                 var pulse = 0.55f + 0.45f * Mathf.Sin(_time * 28f);
                 _mouthGlow = 0.35f + 0.65f * pulse;
-                _recoil = 12f + 6f * pulse;
-                var wind = Smooth(Mathf.Clamp(t / 0.35f, 0f, 1f));
-                _squeezeX = Mathf.Lerp(1.04f, 1.16f, wind);
-                _squeezeY = Mathf.Lerp(0.96f, 0.84f, wind);
             });
         }
 
@@ -579,11 +511,7 @@ internal static partial class DanmakuSpinyToadLickPattern
             }
 
             _tipOverride = null;
-            _showTongue = false;
             _yanking = false;
-            _recoil = 0f;
-            _squeezeX = 1f;
-            _squeezeY = 1f;
             _wallFlash = 0f;
             ReleaseArenaShake();
             _look.Release = 1f;
@@ -595,9 +523,6 @@ internal static partial class DanmakuSpinyToadLickPattern
             peak = Mathf.Clamp(peak, 0f, 1f);
             _rig?.PoseLick(0.73f - 0.11f * peak);
             _wallFlash = peak;
-            _recoil = 6f + 26f * peak;
-            _squeezeX = Mathf.Lerp(1.02f, 1.16f, peak);
-            _squeezeY = Mathf.Lerp(0.98f, 0.84f, peak);
             _widthPulse = 1.05f + 0.5f * peak;
             _tipOverride = YankTip(peak);
             _showTongue = true;
@@ -755,7 +680,7 @@ internal static partial class DanmakuSpinyToadLickPattern
 
                 var half = caught.Soul.GetHitbox().Size * 0.5f;
                 var spread = (i - (count - 1) * 0.5f) * 6f;
-                var y = Mathf.Clamp(_toadY + spread, bounds.Position.Y + half.Y, bounds.End.Y - half.Y);
+                var y = Mathf.Clamp(_entryY + spread, bounds.Position.Y + half.Y, bounds.End.Y - half.Y);
                 var x = bounds.End.X - half.X;
                 var jitter = peak * new Vector2(
                     Mathf.Sin(_time * 72f + i * 1.7f) * 2.4f,
@@ -773,12 +698,12 @@ internal static partial class DanmakuSpinyToadLickPattern
         {
             var bounds = _arena.BulletCoordinateBounds;
             var slack = Mathf.Lerp(34f, 8f, peak);
-            return new Vector2(bounds.End.X - slack, _toadY);
+            return new Vector2(bounds.End.X - slack, _entryY);
         }
 
-        private async Task Play(float seconds, Action<float, float> step)
+        private async Task Play(float seconds, Action<float, float>? step = null)
         {
-            step(0f, 0f);
+            step?.Invoke(0f, 0f);
             Present();
             SenseTongue();
             if (_hot)
@@ -798,7 +723,7 @@ internal static partial class DanmakuSpinyToadLickPattern
 
                 elapsed += dt;
                 TickWorld(dt);
-                step(Mathf.Min(1f, elapsed / seconds), dt);
+                step?.Invoke(Mathf.Min(1f, elapsed / seconds), dt);
                 Present();
                 SenseTongue();
                 if (_hot)
@@ -812,8 +737,6 @@ internal static partial class DanmakuSpinyToadLickPattern
         {
             _time += dt;
             _look.Release = Mathf.Max(0f, _look.Release - dt * 5f);
-            var blend = 1f - Mathf.Exp(-14f * dt);
-            _toadY = Mathf.Lerp(_toadY, _aimY, blend);
             _widthPulse = Mathf.Lerp(_widthPulse, 1f, 1f - Mathf.Exp(-9f * dt));
             _edgeFlash = Mathf.Max(0f, _edgeFlash - dt * 7f);
             _wallFlash = Mathf.Max(0f, _wallFlash - dt * 8f);
@@ -825,13 +748,7 @@ internal static partial class DanmakuSpinyToadLickPattern
         private void Present()
         {
             var bounds = _arena.BulletCoordinateBounds;
-            if (_driveRig && _rig != null)
-            {
-                _rig.SetSqueeze(_squeezeX, _squeezeY);
-                _rig.SetGlow(_mouthGlow);
-                _rig.PlaceMouth(new Vector2(bounds.End.X + LipClearance + _recoil, _toadY));
-            }
-
+            _rig?.SetGlow(_mouthGlow);
             var mouth = MouthField();
             var tip = _tipOverride ?? CurrentTip();
             var bow = Vector2.Zero;
@@ -858,7 +775,7 @@ internal static partial class DanmakuSpinyToadLickPattern
             }
 
             _look.Mouth = mouth;
-            _look.Lip = new Vector2(bounds.End.X + LipClearance + _recoil, _toadY);
+            _look.Lip = _rig?.ReadLip() ?? new Vector2(bounds.End.X + 180f, bounds.GetCenter().Y);
             _look.Sticky.Clear();
             foreach (var soul in _slows.Keys)
                 if (GodotObject.IsInstanceValid(soul.Node) && !soul.ScriptedMotion)
@@ -866,7 +783,7 @@ internal static partial class DanmakuSpinyToadLickPattern
             _look.Tip = tip;
             _look.Far = _far;
             _look.Bow = bow;
-            _look.Tongue = _showTongue && _sampleCount > 1;
+            _look.Tongue = _showTongue && _look.Reach > 0.01f;
             _look.WidthPulse = _widthPulse;
             _look.WarnAlpha = _warning ? 0.55f + 0.45f * (0.5f + 0.5f * Mathf.Sin(_time * 22f)) : 0f;
             _look.SweepHint = _warning && _sweepHint;
@@ -895,7 +812,7 @@ internal static partial class DanmakuSpinyToadLickPattern
         private Vector2 MouthField()
         {
             var bounds = _arena.BulletCoordinateBounds;
-            return new Vector2(bounds.End.X - 1f, _toadY);
+            return new Vector2(bounds.End.X - 1f, _entryY);
         }
 
         private Vector2 ReturnTip(float progress, bool sweep) =>
@@ -920,36 +837,21 @@ internal static partial class DanmakuSpinyToadLickPattern
             return tip + side * SweepAmplitude * _sweep;
         }
 
-        private float DesiredY(LickPlan plan, bool lockIn)
+        private Vector2 FarPoint(LickPlan plan)
         {
             var bounds = _arena.BulletCoordinateBounds;
+            var left = bounds.Position.X + 1f;
             if (plan.Diagonal)
             {
-                DiagonalEnds(plan.High, bounds, out var mouthY, out _);
-                return mouthY;
+                DiagonalEnds(plan.High, bounds, out _, out var farY);
+                return new Vector2(left, farY);
             }
 
             var soul = SoulByOrdinal(plan.Ordinal);
             var y = soul != null && GodotObject.IsInstanceValid(soul.Node)
                 ? soul.GetHitbox().GetCenter().Y
                 : bounds.GetCenter().Y;
-            y = Mathf.Clamp(y, bounds.Position.Y + 18f, bounds.End.Y - 18f);
-            if (!lockIn)
-                return y;
-
-            _aimY = y;
-            return y;
-        }
-
-        private Vector2 FarPoint(LickPlan plan)
-        {
-            var bounds = _arena.BulletCoordinateBounds;
-            var left = bounds.Position.X + 1f;
-            if (!plan.Diagonal)
-                return new Vector2(left, Mathf.Clamp(_aimY, bounds.Position.Y + 18f, bounds.End.Y - 18f));
-
-            DiagonalEnds(plan.High, bounds, out _, out var farY);
-            return new Vector2(left, farY);
+            return new Vector2(left, Mathf.Clamp(y, bounds.Position.Y + 18f, bounds.End.Y - 18f));
         }
 
         private static void DiagonalEnds(bool highOnScreen, Rect2 bounds, out float mouthY, out float farY)
@@ -1217,7 +1119,6 @@ internal static partial class DanmakuSpinyToadLickPattern
         {
             _hot = false;
             _showTongue = false;
-            _driveRig = false;
             ReleaseArenaShake();
             ReleaseAll(pop: false);
             foreach (var pair in _slows)
@@ -1245,12 +1146,14 @@ internal static partial class DanmakuSpinyToadLickPattern
 
             _rig?.Dispose();
             _rig = null;
+            _walls?.Dispose();
             _presentation?.Dispose();
             _presentation = null;
             if (_simulating && _field.SimulationGeneration == _generation)
             {
                 _field.UnregisterGrazeTarget(_graze);
                 _field.RemoveByTypeId(SpitTypeId);
+                _field.RemoveBulletsWhere(b => b.DamageSource == _enemy && b.SpinyToadSpike != null);
                 _field.EndSimulation();
             }
         }
@@ -1267,9 +1170,6 @@ internal static partial class DanmakuSpinyToadLickPattern
             var players = CombatManager.Instance?.DebugOnlyGetState()?.Players;
             return players?.FirstOrDefault(player => player.NetId == netId)?.Creature;
         }
-
-        private static Vector2? FieldToGlobal(Vector2 field) =>
-            DanmakuCoordBridge.TryBulletFieldToGlobal(field);
 
         private static void Sample(Vector2 mouth, Vector2 tip, Vector2 bow, Vector2[] into)
         {
@@ -1319,17 +1219,15 @@ internal static partial class DanmakuSpinyToadLickPattern
     private sealed class ToadRig : IDisposable
     {
         private readonly Callable _suppress;
-        private readonly Callable _align;
+        private readonly Control _parent;
         private readonly List<MegaSlot> _hiddenSlots = [];
-        private Vector2? _goal;
-        private float _lipDrop;
+        private float _pose;
         private MegaTrackEntry? _lick;
 
         private readonly Node2D _original;
         private readonly Node2D _actor;
         private readonly MegaSprite _spine;
         private readonly bool _wasVisible;
-        private readonly Vector2 _baseScale;
         private bool _stashed;
         private string _animation = string.Empty;
         private bool _logged;
@@ -1340,9 +1238,9 @@ internal static partial class DanmakuSpinyToadLickPattern
             _actor = actor;
             _spine = spine;
             _wasVisible = wasVisible;
-            _baseScale = actor.Scale;
+            _parent = actor.GetParent<Control>();
             using var skeleton = spine.GetSkeleton();
-            foreach (var name in new[] { "toungue", "toungue_long", "spit", "spit2", "shadow" })
+            foreach (var name in new[] { "toungue", "toungue_long", "spit", "spit2" })
                 if (skeleton?.FindSlot(name) is { } slot)
                     _hiddenSlots.Add(slot);
 
@@ -1352,9 +1250,7 @@ internal static partial class DanmakuSpinyToadLickPattern
                 foreach (var slot in _hiddenSlots)
                     slot.BoundObject.Call("set_color", Colors.Transparent).Dispose();
             });
-            _align = Callable.From<GodotObject>(_ => Align());
             spine.ConnectBeforeWorldTransformsChange(_suppress);
-            spine.ConnectWorldTransformsChanged(_align);
         }
 
         internal static ToadRig? TryCreate(MonsterModel enemy, Control parent)
@@ -1378,10 +1274,8 @@ internal static partial class DanmakuSpinyToadLickPattern
                 parent.AddChild(actor);
                 using var resource = body.Call("get_skeleton_data_res");
                 actor.Call("set_skeleton_data_res", resource).Dispose();
-                var relative = parent.GetGlobalTransformWithCanvas().AffineInverse() * body.GetGlobalTransformWithCanvas();
-                actor.Position = relative.Origin;
-                actor.Rotation = relative.Rotation;
-                actor.Scale = relative.Scale;
+                actor.TopLevel = true;
+                actor.GlobalTransform = actor.GetCanvasTransform().AffineInverse() * body.GetGlobalTransformWithCanvas();
                 actor.ZIndex = 0;
                 actor.ZAsRelative = true;
                 actor.Visible = true;
@@ -1400,42 +1294,21 @@ internal static partial class DanmakuSpinyToadLickPattern
             }
         }
 
-        // mouth 是位于原点的控制器。lower_lip 跟随下颌，开口时向上补到两排牙齿之间。
-        internal Vector2? ReadMouthGlobal()
+        // TopLevel 锁住入场时的原战位，绿边收窄和挤压抖动都不会挪走蟾蜍。
+        internal Vector2? ReadLip()
         {
             if (!GodotObject.IsInstanceValid(_actor))
                 return null;
             var lip = _spine.GetGlobalBoneTransform("lower_lip")?.Origin
                 ?? _actor.ToGlobal(new Vector2(-495f, -717f));
-            return lip - Vector2.Down * _lipDrop;
+            // 起手和收势时 tongue_base 控制器在立绘外。真正伸舌时改用原版舌根。
+            var open = Mathf.SmoothStep(0.29f, 0.41f, _pose) * (1f - Mathf.SmoothStep(0.76f, 0.9f, _pose));
+            var basePoint = lip - Vector2.Down * (20f * open);
+            if (_pose is >= 0.425f and <= 0.74f && _spine.GetGlobalBoneTransform("tongue_base") is { } root
+                && root.Origin.DistanceTo(lip) < 48f)
+                basePoint = root.Origin;
+            return _parent.GetGlobalTransformWithCanvas().AffineInverse() * (_actor.GetCanvasTransform() * basePoint);
         }
-
-        private void Align()
-        {
-            if (_goal is { } target && ReadMouthGlobal() is { } mouth)
-                _actor.GlobalPosition += target - mouth;
-        }
-
-        internal void PlaceMouth(Vector2 fieldPoint)
-        {
-            if (DanmakuCoordBridge.TryBulletFieldToGlobal(fieldPoint) is not { } global)
-                return;
-
-            PlaceMouthGlobal(global);
-        }
-
-        internal void PlaceMouthGlobal(Vector2 global)
-        {
-            if (!GodotObject.IsInstanceValid(_actor))
-                return;
-
-            _goal = global;
-            Align();
-            _actor.Visible = true;
-        }
-
-        internal void SetSqueeze(float x, float y, float progress = 1f) =>
-            _actor.Scale = _baseScale * new Vector2(x, y) * Mathf.Lerp(1f, BodyRatio, progress);
 
         internal void SetGlow(float amount) =>
             _actor.Modulate = new Color(1f, 1f - 0.18f * amount, 1f - 0.28f * amount);
@@ -1444,7 +1317,7 @@ internal static partial class DanmakuSpinyToadLickPattern
         {
             _lick?.Dispose();
             _lick = null;
-            _lipDrop = 0f;
+            _pose = 0f;
             Play("idle_naked_loop", loop: true, mix: 0.1f);
         }
 
@@ -1452,7 +1325,7 @@ internal static partial class DanmakuSpinyToadLickPattern
 
         internal void PoseLick(float time)
         {
-            _lipDrop = 20f * Mathf.SmoothStep(0.28f, 0.41f, time) * (1f - Mathf.SmoothStep(0.76f, 0.9f, time));
+            _pose = time;
             _lick?.SetTrackTime(time);
         }
 
@@ -1461,7 +1334,6 @@ internal static partial class DanmakuSpinyToadLickPattern
             if (GodotObject.IsInstanceValid(_actor))
             {
                 _spine.DisconnectBeforeWorldTransformsChange(_suppress);
-                _spine.DisconnectWorldTransformsChanged(_align);
             }
             _lick?.Dispose();
             _lick = null;
@@ -1517,7 +1389,7 @@ internal static partial class DanmakuSpinyToadLickPattern
 
     private sealed class LickPresentation : IDisposable
     {
-        private const int Neck = 6;
+        private const int Neck = 20;
         private readonly Node2D _node = new()
         {
             Name = "SpinyLick",
@@ -1526,11 +1398,10 @@ internal static partial class DanmakuSpinyToadLickPattern
         };
         private readonly LickLook _look;
         private readonly Vector2[] _points = new Vector2[Neck + SampleCount];
-        private readonly Vector2[] _normals = new Vector2[Neck + SampleCount];
         private readonly Vector2[] _vertices = new Vector2[2 * (Neck + SampleCount)];
         private readonly Vector2[] _uv = new Vector2[2 * (Neck + SampleCount)];
         private readonly int[] _indices = new int[6 * (Neck + SampleCount - 1)];
-        private readonly Color[] _tint = [new Color(1.15f, 1.08f, 1.04f)];
+        private readonly Color[] _tint = [Colors.White];
         private static Texture2D? _shaft;
         private static Texture2D? _tip;
 
@@ -1542,7 +1413,7 @@ internal static partial class DanmakuSpinyToadLickPattern
             for (var i = 0; i < _points.Length; i++)
             {
                 var v = i * 2;
-                var u = i / (float)(_points.Length - 1);
+                var u = 1f - i / (float)(_points.Length - 1);
                 _uv[v] = new Vector2(u, 0f);
                 _uv[v + 1] = new Vector2(u, 1f);
                 if (i == _points.Length - 1)
@@ -1566,10 +1437,9 @@ internal static partial class DanmakuSpinyToadLickPattern
             if (image == null || image.IsEmpty() || (image.IsCompressed() && image.Decompress() != Error.Ok))
                 return;
 
-            // DrawPolygon 的 UV 是底层整张纹理的坐标，不能直接传 AtlasTexture。
-            // 长舌打开帧的中段做弹性舌身，闭合帧左端的圆头始终留在最前方。
-            using var strip = image.GetRegion(new Rect2I(744, 529, 278, 21));
-            using var cap = image.GetRegion(new Rect2I(679, 476, 52, 47));
+            // 舌身取原版 toungue_long_open，舌尖用 toungue 的完整肉垫和渐收的连接段。
+            using var strip = image.GetRegion(new Rect2I(730, 525, 354, 30));
+            using var cap = image.GetRegion(new Rect2I(1582, 19, 87, 46));
             _shaft = ImageTexture.CreateFromImage(strip);
             _tip = ImageTexture.CreateFromImage(cap);
         }
@@ -1625,52 +1495,56 @@ internal static partial class DanmakuSpinyToadLickPattern
 
         private void DrawTongue()
         {
-            // 嘴和右壁之间只做视觉延长。框内部分和碰撞共用一条贝塞尔曲线。
             var mouth = _look.Mouth;
-            var gradient = (_look.Tip - mouth + 2f * _look.Bow).Normalized();
-            var control = mouth - gradient * 28f;
-            for (var i = 0; i < Neck; i++)
-            {
-                var t = i / (float)Neck;
-                _points[i] = _look.Lip.Lerp(control, t).Lerp(control.Lerp(mouth, t), t);
-            }
-
-            var bend = (mouth + _look.Tip) * 0.5f + _look.Bow;
-            for (var i = 0; i < SampleCount; i++)
-            {
-                var t = i / (float)(SampleCount - 1);
-                _points[Neck + i] = mouth.Lerp(bend, t).Lerp(bend.Lerp(_look.Tip, t), t);
-            }
-
+            var lip = _look.Lip;
+            var tip = _look.Tip;
+            var reach = Mathf.Max(0f, lip.X - mouth.X);
+            var gradient = (tip - mouth + 2f * _look.Bow).Normalized();
+            if (gradient == Vector2.Zero)
+                gradient = (_look.Far - mouth).Normalized();
+            // 框外的舌根沿原版甩舌弧线运动，进入判定区时切线与真实轨道重合。
+            // 高位目标也要先从两排牙之间平伸，越过上颌再上扬。
+            var a = lip + new Vector2(-Mathf.Min(148f, reach * 0.64f), -Mathf.Min(42f, reach * 0.2f));
+            var b = mouth - gradient * Mathf.Min(86f, lip.DistanceTo(mouth) * 0.36f);
+            var outside = _look.Reach < 1f || tip.DistanceSquaredTo(mouth) < 0.5f;
             var last = _points.Length - 1;
+            var join = outside ? last : Neck;
+            for (var i = 0; i <= join; i++)
+                _points[i] = lip.BezierInterpolate(a, b, mouth, _look.Reach * i / join);
+
+            if (!outside)
+            {
+                var bend = (mouth + tip) * 0.5f + _look.Bow;
+                for (var i = 0; i < SampleCount; i++)
+                {
+                    var t = i / (float)(SampleCount - 1);
+                    _points[Neck + i] = mouth.Lerp(bend, t).Lerp(bend.Lerp(tip, t), t);
+                }
+            }
+
             var pulse = Mathf.Sqrt(_look.WidthPulse);
             for (var i = 0; i <= last; i++)
             {
                 var axis = (_points[Math.Min(i + 1, last)] - _points[Math.Max(i - 1, 0)]).Normalized();
-                _normals[i] = new Vector2(-axis.Y, axis.X) * Mathf.Lerp(13f, 9f, i / (float)last) * pulse;
-                _vertices[2 * i] = _points[i] + _normals[i];
-                _vertices[2 * i + 1] = _points[i] - _normals[i];
+                var normal = new Vector2(-axis.Y, axis.X) * Mathf.Lerp(12f, 14f, i / (float)last) * pulse;
+                _vertices[2 * i] = _points[i] + normal;
+                _vertices[2 * i + 1] = _points[i] - normal;
             }
 
-            // 短舌和急弯也保留舌尖的圆头。底色封住贴图的细缝，亮面沿着同一法线走。
-            _node.DrawPolyline(_points, new Color(0.49f, 0.15f, 0.12f), 16f * pulse, true);
-            _node.DrawCircle(_points[0], 12.5f * pulse, new Color(0.52f, 0.18f, 0.13f), antialiased: true);
             if (_shaft != null)
                 RenderingServer.CanvasItemAddTriangleArray(
                     _node.GetCanvasItem(), _indices, _vertices, _tint, _uv, texture: _shaft.GetRid());
             else
                 _node.DrawPolyline(_points, new Color(0.85f, 0.38f, 0.24f), 14f * pulse, true);
-            for (var i = 0; i < last; i++)
-            {
-                if (i % 7 < 5)
-                    _node.DrawLine(_points[i] + _normals[i] * 0.48f, _points[i + 1] + _normals[i + 1] * 0.48f,
-                        new Color(1f, 0.83f, 0.65f, 0.6f), 1.65f, true);
-            }
 
-            var angle = (_points[last - 1] - _points[last]).Angle();
-            _node.DrawSetTransform(_look.Tip, angle, Vector2.One * pulse);
+            // 黏住挤压时，末段可能短于 1 像素。沿舌身回看一个肉垫的长度取切线。
+            var guide = last - 1;
+            while (guide > 0 && _points[guide].DistanceSquaredTo(_points[last]) < 24f * 24f)
+                guide--;
+            var angle = (_points[guide] - _points[last]).Angle();
+            _node.DrawSetTransform(_points[last], angle, Vector2.One * pulse);
             if (_tip != null)
-                _node.DrawTextureRect(_tip, new Rect2(-6f, -12f, 27f, 24f), false);
+                _node.DrawTextureRect(_tip, new Rect2(-14f, -21f, 53f, 30f), false);
             else
                 _node.DrawCircle(Vector2.Right * 6f, 11f, new Color(1f, 0.56f, 0.41f));
             _node.DrawSetTransform(Vector2.Zero);

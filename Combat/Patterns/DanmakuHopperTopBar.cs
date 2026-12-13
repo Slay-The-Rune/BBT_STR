@@ -9,13 +9,8 @@ internal sealed class DanmakuHopperTopBar : IDisposable
     internal const int Health = 1;
     internal const int SlotCount = 10;
 
-    private static readonly Vector2[] Sizes =
-    [
-        new(48, 48), new(114, 56), new(76, 42), new(88, 42), new(47, 48),
-        new(66, 42), new(51, 50), new(52, 48), new(51, 48), new(55, 48),
-    ];
-
     private readonly Control?[] _slots;
+    private readonly TextureRect?[] _icons;
     private readonly DanmakuHopperStage _stage;
     private readonly List<HiddenSlot> _hidden = [];
 
@@ -25,21 +20,42 @@ internal sealed class DanmakuHopperTopBar : IDisposable
         var bar = NRun.Instance?.GlobalUi?.TopBar;
         _slots = [bar?.PortraitTip, bar?.Hp, bar?.Gold, bar?.PotionContainer, bar?.RoomIcon,
             bar?.FloorIcon, bar?.BossIcon, bar?.Map, bar?.Deck, bar?.Pause];
+        _icons = _slots.Select(FindIcon).ToArray();
     }
 
-    internal static Vector2 SizeOf(int slot) => Sizes[slot];
-
-    private Control? VisibleSlot(int slot)
+    private static TextureRect? FindIcon(Control? source)
     {
-        var source = _slots[slot];
-        return GodotObject.IsInstanceValid(source) && source!.IsVisibleInTree() && source.Modulate.A > 0.02f
-            ? source : null;
+        if (source == null || !source.IsVisibleInTree() || source.Modulate.A <= 0.02f)
+            return null;
+
+        // Prefer a filled potion over the first unused bottle. Never grab a
+        // reticle, outline or portrait backdrop just because it renders first.
+        return Descendants(source).OfType<TextureRect>()
+            .Where(icon => icon.IsVisibleInTree() && icon.Texture != null && icon.Modulate.A > 0.02f
+                && icon.Size.X > 0f && icon.Size.Y > 0f
+                && (icon.Name == "Image" || icon.Name.ToString().EndsWith("Icon", StringComparison.Ordinal)))
+            .OrderBy(icon => icon.Name == "EmptyIcon")
+            .FirstOrDefault();
+    }
+
+    internal bool HasIcon(int slot) => GodotObject.IsInstanceValid(_icons[slot]);
+
+    internal Vector2 SizeOf(int slot)
+    {
+        if (!HasIcon(slot))
+            return new Vector2(54f, 46f);
+        var icon = _icons[slot]!;
+        var xf = _stage.Layer.GetGlobalTransformWithCanvas().AffineInverse() * icon.GetGlobalTransformWithCanvas();
+        return DanmakuHopperUiFragment.DisplaySize(icon) * xf.Scale.Abs();
     }
 
     internal Vector2 PositionOf(int slot)
     {
-        if (VisibleSlot(slot) is { } source)
-            return _stage.FromCanvas(source.GetGlobalTransformWithCanvas() * (source.Size * 0.5f));
+        if (HasIcon(slot))
+        {
+            var icon = _icons[slot]!;
+            return _stage.FromCanvas(icon.GetGlobalTransformWithCanvas() * DanmakuHopperUiFragment.Center(icon));
+        }
 
         var screen = _stage.Layer.GetViewportRect();
         return _stage.FromCanvas(new Vector2(screen.Size.X * (0.08f + slot * 0.09f), 44f));
@@ -47,13 +63,12 @@ internal sealed class DanmakuHopperTopBar : IDisposable
 
     internal DanmakuHopperUiFragment Take(int slot)
     {
-        var source = VisibleSlot(slot);
-        var fragment = new DanmakuHopperUiFragment();
-        fragment.Capture(source, SizeOf(slot), slot == Health);
+        var icon = HasIcon(slot) ? _icons[slot] : null;
+        var fragment = new DanmakuHopperUiFragment(icon, SizeOf(slot));
         _stage.Layer.AddChild(fragment.Root);
-        if (source != null)
+        if (icon != null && _slots[slot] is { } root)
         {
-            var entry = new HiddenSlot(source);
+            var entry = new HiddenSlot(root, icon);
             _hidden.Add(entry);
             entry.Hide();
         }
@@ -73,9 +88,9 @@ internal sealed class DanmakuHopperTopBar : IDisposable
             slot.Restore();
     }
 
-    private sealed class HiddenSlot(Control root)
+    private sealed class HiddenSlot(Control root, TextureRect icon)
     {
-        private readonly Color _modulate = root.Modulate;
+        private readonly Color _modulate = icon.Modulate;
         private readonly (Control Node, Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus, bool Enabled, bool Disabled)[] _input =
             Descendants(root).OfType<Control>().Select(node => (node, node.MouseFilter, node.FocusMode,
                 node is NClickableControl { IsEnabled: true }, node is BaseButton { Disabled: true })).ToArray();
@@ -96,8 +111,8 @@ internal sealed class DanmakuHopperTopBar : IDisposable
 
         internal void RestoreAlpha(float progress)
         {
-            if (GodotObject.IsInstanceValid(root))
-                root.Modulate = new Color(_modulate.R, _modulate.G, _modulate.B, _modulate.A * progress);
+            if (GodotObject.IsInstanceValid(icon))
+                icon.Modulate = new Color(_modulate.R, _modulate.G, _modulate.B, _modulate.A * progress);
         }
 
         internal void Restore()

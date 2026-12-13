@@ -2,20 +2,18 @@ using Godot;
 
 namespace BBT_STR.Combat.Patterns;
 
-/// <summary>熟睡甲虫图集里的蜷球残影、犁地滚迹和碎土。</summary>
+/// <summary>熟睡甲虫图集里的蜷球残影和犁地滚迹。</summary>
 internal static class DanmakuSlumberingBeetleArt
 {
     private const string AtlasPath = "res://animations/monsters/slumbering_beetle/slumberingbeetle.png";
 
     private static bool _ready;
     private static Texture2D? _atlas;
-    private static Texture2D? _chunk;
     private static Texture2D? _streak;
     private static Texture2D? _smear0;
     private static Texture2D? _smear1;
     private static Texture2D? _smear2;
 
-    internal static Texture2D? Chunk => _chunk ??= Straight(new Rect2(657, 549, 48, 51));
     internal static Texture2D? Streak => _streak ??= Upright(new Rect2I(108, 231, 32, 737));
 
     internal static Texture2D? Smear(int index) => index switch

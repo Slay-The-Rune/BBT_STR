@@ -34,7 +34,7 @@ internal static class ThievingHopperDanmakuPatches
         var damage = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, deadlyDamage, normalDamage);
         var openingPattern = DanmakuDebugOverride.TryPeekPending(out var overrideId, out _) ? overrideId : pattern;
         var opening = openingPattern == DanmakuHopperHatPattern.PatternId
-            ? DanmakuArenaOpenConfig.Custom(new Vector2(480f, 360f))
+            ? DanmakuArenaOpenConfig.Custom(new Vector2(480f, 480f))
             : DanmakuArenaOpenConfig.Default;
         if (openingPattern is >= DanmakuHopperTheftPattern.PatternId and <= DanmakuHopperNabPattern.PatternId)
             opening = opening with { SoulColor = DanmakuSoulColor.Red };
