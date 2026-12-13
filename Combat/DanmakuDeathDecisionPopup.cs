@@ -154,6 +154,8 @@ internal sealed class DanmakuDeathDecisionPopup
             Name = "GameOverTitle",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            // 320×90 的标题会放到约 1/3 屏高。继承战斗默认的 Nearest 会把每个源像素放大成色块。
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
             Modulate = Colors.Transparent,
         };
         if (ResourceLoader.Exists(GameOverTexturePath))
