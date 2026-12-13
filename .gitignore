@@ -8,3 +8,4 @@ obj/
 export/
 builds/
 *.tmp
+/docs/
