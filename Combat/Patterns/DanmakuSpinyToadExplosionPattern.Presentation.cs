@@ -375,8 +375,8 @@ internal static partial class DanmakuSpinyToadExplosionPattern
             {
                 _spikes[i] = (i % 3) switch
                 {
-                    0 => horns[i / 3],
-                    1 => normals[i / 3],
+                    0 => horns[i / 3 % horns.Length],
+                    1 => normals[i / 3 % normals.Length],
                     _ => normals[(i / 3 + 1) % normals.Length],
                 };
             }

@@ -28,7 +28,7 @@ internal static class DanmakuMytePlan
     internal const float MineRadius = 87f;
     internal const float MineFuse = 0.46f;
     internal const float PuddleRadius = 30f;
-    internal const int DropCount = 8;
+    internal const int DropCount = 5;
     internal const float DropSpeed = 73f;
     internal const float DropRadius = 6.5f;
 
@@ -138,6 +138,11 @@ internal static class DanmakuMytePlan
 
     internal static Vector2 DropVelocity(int index, bool reinforced) =>
         Vector2.FromAngle(Mathf.Tau * index / DropCount) * (reinforced ? DropSpeed * 1.22f : DropSpeed);
+
+    // 毒滴刚爆开时沿预告方向飞出，之后逐渐产生侧向摆动。按位移差推进，判定和画面一起漂移。
+    internal static float DropSway(float age, float phase) =>
+        Mathf.SmoothStep(0.06f, 0.38f, age) * (3.5f * Mathf.Sin(5.2f * age + phase)
+            + 1.5f * Mathf.Sin(3.1f * age - phase));
 
     // 飘到边缘后折返。保留风向分量，逆风侧的毒滴也能离开框壁。
     internal static Vector2 DriftDrop(Vector2 position, ref Vector2 velocity, float wind, float dt, Vector2 box)

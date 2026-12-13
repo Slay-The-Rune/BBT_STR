@@ -238,9 +238,6 @@ internal static class DanmakuLouseWebPattern
 
             const float radius = DanmakuLouseWebGround.Radius;
             var t = _progress;
-            var red = new Color(1f, 0.23f, 0.23f);
-            _node.DrawCircle(_target, radius, new Color(red, 0.08f + 0.17f * t));
-            _node.DrawArc(_target, radius, 0f, Mathf.Tau, 64, red, 1.5f, true);
             DrawSight(_node, _target, radius, t);
 
             var head = Arc(_launch, _target, t);
@@ -248,13 +245,13 @@ internal static class DanmakuLouseWebPattern
             var strand = head;
             var tangent = (head - Arc(_launch, _target, Mathf.Max(0f, t - 0.03f))).Normalized();
             var normal = tangent.Orthogonal();
-            var silk = new Color(0.63f, 0.84f, 1f);
+            var silk = new Color("efebdc");
             for (var i = 1; i <= 10; i++)
             {
                 var u = i * 0.018f;
                 var opacity = 1f - i / 11f;
                 var prev = Arc(_launch, _target, Mathf.Max(0f, t - u));
-                _node.DrawLine(tail, prev, new Color(silk, 0.48f * opacity), 9f * opacity, true);
+                _node.DrawLine(tail, prev, new Color(silk, 0.85f * opacity), 2.6f * opacity, true);
                 var drift = normal * (7f + 3f * Mathf.Sin(41f * t + i));
                 _node.DrawLine(strand, prev + drift, new Color(1f, 1f, 1f, 0.78f * opacity), 1.4f, true);
                 strand = prev + drift;
@@ -263,12 +260,9 @@ internal static class DanmakuLouseWebPattern
                     break;
             }
 
-            _node.DrawCircle(head, 14f, new Color(0.12f, 0.32f, 0.56f), antialiased: true);
             _node.DrawSetTransform(head, t * 7.5f);
             if (DanmakuLouseArt.Web is { } texture)
-                _node.DrawTextureRect(texture, new Rect2(-16f, -17f, 32f, 34f), false);
-            _node.DrawArc(Vector2.Zero, 13.5f, 0f, Mathf.Tau, 24, silk, 2.4f, true);
-            _node.DrawArc(Vector2.Zero, 10f, -1.5f, -0.2f, 9, Colors.White, 2.8f, true);
+                _node.DrawTextureRect(texture, new Rect2(-18f, -19f, 36f, 38f), false);
             _node.DrawSetTransform(Vector2.Zero);
         }
 

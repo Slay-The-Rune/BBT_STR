@@ -180,12 +180,54 @@ internal static class DanmakuExclamationWarning
             Size = size,
         };
 
-        var width = RedFrameBorderWidth;
-        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, 0f), new Vector2(size.X, width)));
-        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, size.Y - width), new Vector2(size.X, width)));
-        frame.AddChildSafely(CreateBorderRect(new Vector2(0f, 0f), new Vector2(width, size.Y)));
-        frame.AddChildSafely(CreateBorderRect(new Vector2(size.X - width, 0f), new Vector2(width, size.Y)));
+        for (var i = 0; i < 4; i++)
+        {
+            var edge = Border(size, i);
+            frame.AddChildSafely(CreateBorderRect(edge.Position, edge.Size));
+        }
         return frame;
+    }
+
+    private static Rect2 Border(Vector2 size, int side) => side switch
+    {
+        0 => new(0f, 0f, size.X, RedFrameBorderWidth),
+        1 => new(0f, size.Y - RedFrameBorderWidth, size.X, RedFrameBorderWidth),
+        2 => new(0f, 0f, RedFrameBorderWidth, size.Y),
+        _ => new(size.X - RedFrameBorderWidth, 0f, RedFrameBorderWidth, size.Y),
+    };
+
+    /// <summary>冲撞预警沿判定中心线旋转，流动箭头与警示框在同一帧换色。</summary>
+    internal static void DrawCharge(CanvasItem canvas, Vector2 from, Vector2 to, float width, float seconds)
+    {
+        var delta = to - from;
+        var length = delta.Length();
+        if (length < 1f || width < 1f)
+            return;
+
+        var red = (int)(seconds / BlinkIntervalSeconds) % 2 == 0;
+        var ink = red ? DanmakuExclamationWarningAssets.Frame0Color : DanmakuExclamationWarningAssets.Frame1Color;
+        var size = new Vector2(length, width);
+        var angle = delta.Angle();
+        canvas.DrawSetTransform(from + new Vector2(0f, -width * 0.5f).Rotated(angle), angle);
+        canvas.DrawRect(new Rect2(Vector2.Zero, size), new Color(ink, red ? 0.18f : 0.1f));
+        for (var i = 0; i < 4; i++)
+            canvas.DrawRect(Border(size, i), ink);
+
+        var arm = Mathf.Min(width * 0.22f, 15f);
+        const float spacing = 54f;
+        for (var x = Mathf.PosMod(seconds * 220f, spacing); x < length; x += spacing)
+        {
+            var room = Mathf.Min(x - arm, length - x) - RedFrameBorderWidth;
+            if (room <= 0f)
+                continue;
+            var tip = new Vector2(x, width * 0.5f);
+            var color = new Color(ink, Mathf.Min(1f, room / 12f));
+            var a = tip - new Vector2(arm, arm);
+            var b = tip - new Vector2(arm, -arm);
+            canvas.DrawLine(a, tip, color, 4f, true);
+            canvas.DrawLine(tip, b, color, 4f, true);
+        }
+        canvas.DrawSetTransform(Vector2.Zero);
     }
 
     private static ColorRect CreateBorderRect(Vector2 position, Vector2 size) =>

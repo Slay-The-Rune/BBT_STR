@@ -45,9 +45,52 @@ internal static class DanmakuBowlbugHoneyGround
 {
     private const float SpreadSeconds = 0.21f;
     private const float HoneySpeed = 0.60f;
-    private static readonly Color Fill = new(0.83f, 0.39f, 0.07f, 0.55f);
-    private static readonly Color Rim = new(1f, 0.67f, 0.21f, 0.77f);
-    private static readonly Color Glint = new(1f, 0.87f, 0.49f, 0.76f);
+    private static readonly Vector2 Radii = new(46f, 34f);
+    private static Shader? _honeyShader;
+
+    // UV is relative to the splash, including when an egg has bitten through it.
+    // Sample the original goop/items art, then shade the lip and trapped air in place.
+    private const string HoneyShader = """
+        shader_type canvas_item;
+        render_mode unshaded;
+        varying vec3 pool;
+
+        void vertex() {
+            pool = COLOR.rga;
+        }
+
+        float bubble(vec2 p) {
+            float ring = 1.0 - smoothstep(0.1, 0.33, abs(length(p) - 0.86));
+            float light = 1.0 - smoothstep(0.04, 0.57, length(p + vec2(0.44,0.46)));
+            return 0.36 * ring + 0.64 * light;
+        }
+
+        void fragment() {
+            float phase = pool.r * TAU;
+            float settling = 1.0 - pool.g;
+            vec2 p = UV;
+            float angle = atan(p.y, p.x + 0.0001);
+            float r = length(p) / (1.0 + 0.10 * sin(angle * 3.0 + phase) + 0.07 * cos(angle * 5.0 - phase));
+            float surge = sin(TIME * 1.9 + phase) * 0.013;
+            vec2 art = vec2(746.0, 85.0) + vec2(p.y, -p.x) * vec2(44.0, 49.0) / max(1.0, length(p));
+            vec3 amber = texture(TEXTURE, art * TEXTURE_PIXEL_SIZE).rgb;
+            vec3 honey = amber * vec3(0.94, 0.81, 0.55);
+            float glint = smoothstep(0.55, 0.94, -sin(angle + 0.66 + surge));
+            float rim = smoothstep(0.66, 0.90, r) * (1.0 - smoothstep(0.90, 1.0, r));
+            honey = mix(honey, vec3(1.0, 0.72, 0.18), rim * (0.55 - glint * 0.3));
+            float lip = abs(r - 0.81 - surge - 0.03 * sin(9.0 * angle + phase));
+            float sheen = glint * (1.0 - smoothstep(0.015, 0.075, lip));
+            sheen *= smoothstep(-0.91, 0.15, cos(8.0 * angle + phase));
+            vec2 b = vec2(0.38 * cos(phase), 0.32 * sin(phase) + surge);
+            sheen += 0.67 * bubble((p - b) * vec2(10.0, 8.0));
+            sheen += 0.62 * bubble((p - b - vec2(0.14, -0.12)) * vec2(19.0, 16.0));
+            float wave = 1.0 - smoothstep(0.0, 0.12, abs(r - 0.90 + settling * 0.79));
+            honey = mix(honey, vec3(1.0, 0.87, 0.53), min(1.0, sheen + wave * settling));
+            float alpha = 0.75 + 0.15 * rim + 0.22 * sheen + 0.14 * settling;
+            COLOR = vec4(honey, pool.b * min(alpha, 1.0) * (1.0 - smoothstep(0.95, 1.01, r)));
+        }
+        """;
+
     private static readonly ConditionalWeakTable<ICombatState, List<Puddle>> Puddles = new();
     private static readonly ConditionalWeakTable<Control, Surface> Surfaces = new();
 
@@ -107,6 +150,8 @@ internal static class DanmakuBowlbugHoneyGround
     private sealed class Puddle(Vector2 relativeCenter, DanmakuBulletKey? key)
     {
         internal Vector2 RelativeCenter { get; } = relativeCenter;
+        internal float Phase { get; } = Mathf.PosMod(relativeCenter.X * 3.7f + relativeCenter.Y * 2.1f, 1f);
+        internal Vector2 Extent => Radii * Mathf.Lerp(0.84f, 1f, Mathf.SmoothStep(0f, SpreadSeconds, Age));
         internal DanmakuBulletKey? Key { get; } = key;
         internal float Age { get; set; }
         internal Vector2[][] Pieces { get; set; } = [];
@@ -117,7 +162,13 @@ internal static class DanmakuBowlbugHoneyGround
         private readonly DanmakuArena _arena;
         private readonly ICombatState _combat;
         private readonly List<Puddle> _puddles;
-        private readonly Node2D _visual = new() { Name = "BowlbugHoneyGround" };
+        private readonly Texture2D _atlas = GD.Load<Texture2D>("res://animations/monsters/bowlbug/bowlbug.png");
+        private readonly Node2D _visual = new()
+        {
+            Name = "BowlbugHoneyGround",
+            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            Material = new ShaderMaterial { Shader = _honeyShader ??= new Shader { Code = HoneyShader } },
+        };
         private Vector2[]? _bitePolygon;
         private Vector2 _size;
 
@@ -163,14 +214,15 @@ internal static class DanmakuBowlbugHoneyGround
                     continue;
 
                 pool.Age = Mathf.Min(SpreadSeconds, pool.Age + delta);
-                var spread = Mathf.Lerp(0.84f, 1f, Mathf.SmoothStep(0f, SpreadSeconds, pool.Age));
+                var extent = pool.Extent;
+                var phase = pool.Phase * Mathf.Tau;
                 var center = pool.RelativeCenter * size;
-                var outline = new Vector2[24];
+                var outline = new Vector2[48];
                 for (var point = 0; point < outline.Length; point++)
                 {
                     var angle = point * Mathf.Tau / outline.Length;
-                    var wobble = 1f + 0.10f * Mathf.Sin(angle * 3f) + 0.07f * Mathf.Cos(angle * 5f);
-                    outline[point] = center + Vector2.FromAngle(angle) * new Vector2(46f, 34f) * (spread * wobble);
+                    var wobble = 1f + 0.10f * Mathf.Sin(angle * 3f + phase) + 0.07f * Mathf.Cos(angle * 5f - phase);
+                    outline[point] = center + Vector2.FromAngle(angle) * extent * wobble;
                 }
                 pool.Pieces = Geometry2D.IntersectPolygons(outline, clip).ToArray();
                 redraw = true;
@@ -196,25 +248,14 @@ internal static class DanmakuBowlbugHoneyGround
             foreach (var pool in _puddles)
             {
                 var center = pool.RelativeCenter * _size;
-                var movement = pool.Age / SpreadSeconds;
-                var glint = center + new Vector2(-9, -5) * movement;
+                var extent = pool.Extent;
+                var parameters = new Color(pool.Phase, pool.Age / SpreadSeconds, 1f);
                 foreach (var piece in pool.Pieces)
                 {
                     if (piece.Length < 3)
                         continue;
-                    _visual.DrawColoredPolygon(piece, Fill);
-                    _visual.DrawPolyline([.. piece, piece[0]], Rim, width: 1.8f, antialiased: true);
-                    for (var i = 0; i < 3; i++)
-                    {
-                        var p = glint + new Vector2(-9 + i * 5, -5 + Mathf.Abs(i - 1)) * movement;
-                        if (Geometry2D.IsPointInPolygon(p, piece))
-                            _visual.DrawCircle(p, 2.4f, Glint, antialiased: true);
-                    }
-                    var bubble = center + new Vector2(18, 8) * movement;
-                    if (Geometry2D.IsPointInPolygon(bubble, piece))
-                        _visual.DrawArc(bubble, 3.5f, -0.3f, 2.5f, 10, Rim, 2f, true);
-                    if (movement < 1 && Geometry2D.IsPointInPolygon(center, piece))
-                        _visual.DrawArc(center, 16 * movement, 0, Mathf.Tau, 24, new Color(Glint, 1 - movement), 2f, true);
+                    var uv = Array.ConvertAll(piece, point => (point - center) / extent);
+                    _visual.DrawColoredPolygon(piece, parameters, uv, _atlas);
                 }
             }
         }

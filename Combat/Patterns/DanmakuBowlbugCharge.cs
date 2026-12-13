@@ -34,6 +34,9 @@ internal static class DanmakuBowlbugCharge
     internal static Vector2 Throw(Vector2 impact, float t) =>
         impact + new Vector2(-865f * t, 1150f * t * t);
 
+    internal static Vector2 FrameShift(float t) => new(-172 * t, 1330 * t * t);
+    internal static float FrameAngle(float t) => -1.12f * t;
+
     // Find the wall on this actual row, including a notch left by last turn's bite.
     internal static float LeftWall(Vector2[]? polygon, float y)
     {

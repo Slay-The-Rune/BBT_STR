@@ -62,9 +62,7 @@ internal static class DanmakuHopperNabPattern
             var bounds = arena.BulletCoordinateBounds;
             var tip = stage.AntennaRoot(bounds);
             var outline = new Line2D { Closed = true, Width = 2.5f, Antialiased = true, DefaultColor = new Color("ffe0a4") };
-            var aimLine = new Line2D { Width = 2f, DefaultColor = new Color(1f, 0.76f, 0.41f, 0.60f) };
             stage.Layer.AddChild(outline);
-            stage.Layer.AddChild(aimLine);
             var lastTime = 0f;
 
             async Task Animate(float seconds, Action<float> update)
@@ -120,7 +118,6 @@ internal static class DanmakuHopperNabPattern
                     var wobble = new Vector2(Mathf.Sin(t * Mathf.Tau * 3f), t * t) * (heavy ? 13f : 3f);
                     Pose(origin.Lerp(source, DanmakuHopperStage.Smooth(Mathf.Min(1f, t * 4f))) + wobble, grab: t > 0.35f);
                     PointOut(outline, source + wobble, topBar.SizeOf(slot) * (1.12f + t * 0.12f), wobble.X * 0.015f);
-                    aimLine.Points = [tip, new Vector2(landing, bounds.End.Y - 7f)];
                     if (heavy && !strain && t >= 0.66f)
                     {
                         strain = true;
@@ -129,7 +126,6 @@ internal static class DanmakuHopperNabPattern
                 });
 
                 outline.Points = [];
-                aimLine.Points = [];
                 SfxCmd.Play(DanmakuHopperStage.StealSfx);
                 var visual = topBar.Take(slot);
                 visual.Root.Position = tip;

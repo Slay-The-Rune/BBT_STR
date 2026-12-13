@@ -1,4 +1,3 @@
-using BBT_STR.Patches;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
@@ -36,8 +35,6 @@ internal static class DanmakuBowlbugHeadbuttPattern
             if (!enemy.Creature.IsAlive)
                 return;
             var plan = DanmakuBowlbugHeadbuttPlan.Capture(enemy);
-            if (enemy is BowlbugRock)
-                BowlbugDanmakuPatches.RecordRiders(enemy.CombatState, plan.Riders);
             DanmakuBowlbugImpactSync.EnsureNetHandlerRegistered();
             _field.BeginSimulation(enemy, arena.LocalSoul);
             _generation = _field.SimulationGeneration;
@@ -45,6 +42,7 @@ internal static class DanmakuBowlbugHeadbuttPattern
             {
                 using var stage = _stage = new DanmakuBowlbugStage(arena, plan);
                 _rock = DanmakuBowlbugPuppet.Capture(enemy, stage.Layer);
+                var silhouettes = DanmakuBowlbugSilhouette.TryCreate(stage.Layer, _rock?.Actor);
                 _feet = _rock?.Home ?? arena.Interior.Size + Vector2.Right * 150;
                 var random = DanmakuPatternRandom.Create("bowlbug.charge");
                 for (var i = 0; i < Dashes; i++)
@@ -65,6 +63,18 @@ internal static class DanmakuBowlbugHeadbuttPattern
                             -side * Mathf.Sin(t * Mathf.Pi) * 0.23f, 1f, rightward);
                     });
 
+                    // Let the last bite settle before locking the height of the break.
+                    // The impact must never drop a field out from under another live move.
+                    if (final && plan.Helpers.Length > 0)
+                    {
+                        var stand = _feet;
+                        while (!DanmakuPhase.WillHideArenaAfterThisMove)
+                        {
+                            await Tick();
+                            Pose(stand, 1, 0.04f * Mathf.Sin(_time * 12), 0.94f + 0.06f * Mathf.Sin(_time * 14));
+                        }
+                    }
+
                     if (target is { ParticipatesInDanmaku: true })
                         aim = target.GetHitbox().GetCenter();
                     aim = await DanmakuTunnelerAimSync.LockAsync(enemy, bounds, aim, PatternId, i);
@@ -77,17 +87,29 @@ internal static class DanmakuBowlbugHeadbuttPattern
                     var pull = final ? 52f : 22f;
                     var launch = start - direction * pull;
                     var ready = _feet;
-                    DanmakuCombatSounds.PlayAlert();
-                    if (final)
-                        DanmakuCombatSounds.PlaySmashRumble();
-                    await Animate(final ? 1.08f : 0.53f, t =>
+                    var duration = final ? 1.08f : 0.53f;
+                    var last = 0f;
+                    DanmakuOrangeSoulSounds.BeginChargeLoop();
+                    try
                     {
-                        _stage.Charge(start, end, t, final);
-                        var shake = Mathf.Sin(t * 87) * t * (final ? 6 : 2);
-                        var seat = start.Lerp(launch, t * t) + Vector2.Down * (24 + shake);
-                        Pose(ready.Lerp(seat, Mathf.SmoothStep(0, 0.28f, t)), 1,
-                            side * t * 0.18f, 1 - t * (final ? 0.45f : 0.25f), rightward);
-                    });
+                        await Animate(duration, t =>
+                        {
+                            DanmakuOrangeSoulSounds.SetChargeLoopPitch(t * 10f);
+                            DanmakuOrangeSoulSounds.TickChargeLoop((t - last) * duration);
+                            last = t;
+                            _stage.Charge(start, end, t, final);
+                            var shake = Mathf.Sin(t * 87) * t * (final ? 6 : 2);
+                            var seat = start.Lerp(launch, t * t) + Vector2.Down * (24 + shake);
+                            Pose(ready.Lerp(seat, Mathf.SmoothStep(0, 0.28f, t)), 1,
+                                side * t * 0.18f, 1 - t * (final ? 0.45f : 0.25f), rightward);
+                            silhouettes?.Pulse(t, final);
+                        });
+                    }
+                    finally
+                    {
+                        DanmakuOrangeSoulSounds.StopChargeLoop();
+                        silhouettes?.Hide();
+                    }
 
                     SfxCmd.Play(HeadbuttSfx);
                     if (final)
@@ -99,25 +121,27 @@ internal static class DanmakuBowlbugHeadbuttPattern
 
                     var wall = hit.Kind == BowlbugContact.Miss;
                     var impact = launch.Lerp(end, hit.Progress);
+                    if (hit.Kind == BowlbugContact.Soul)
+                    {
+                        // Use the original ImbalancedPower result after modifiers and actual block.
+                        await ResolveBodyHit(hit);
+                        if (enemy is not BowlbugRock { IsOffBalance: true })
+                        {
+                            await Rebound(impact, direction);
+                            return;
+                        }
+                    }
+
                     var stun = Task.CompletedTask;
                     if (enemy is BowlbugRock rock)
                     {
                         rock.IsOffBalance = true;
                         stun = Stun(rock);
                     }
-
                     if (wall)
-                    {
                         await Shatter(impact);
-                    }
                     else
-                    {
-                        var player = enemy.CombatState.Players.FirstOrDefault(p => p.NetId == hit.PlayerId);
-                        if (hit.Kind == BowlbugContact.Soul && player != null)
-                            await DanmakuBulletResolveAction.ResolveContactAsync(player.Creature, enemy,
-                                damage, "bowlbug.charge", (uint)i);
                         await Collapse(impact, direction, hit.Kind == BowlbugContact.Card, plan);
-                    }
                     await stun;
                     return;
                 }
@@ -134,6 +158,53 @@ internal static class DanmakuBowlbugHeadbuttPattern
                 if (_field.SimulationGeneration == _generation)
                     _field.EndSimulation();
             }
+        }
+
+        private async Task ResolveBodyHit(DanmakuBowlbugImpact hit)
+        {
+            var player = enemy.CombatState.Players.FirstOrDefault(p => p.NetId == hit.PlayerId);
+            if (player == null || damage <= 0)
+                return;
+
+            const string site = "bowlbug.charge";
+            var ordinal = (uint)hit.Dash;
+            var emission = DanmakuBulletNetworkState.PatternEmission;
+            var combat = enemy.CombatState;
+            var round = combat.RoundNumber;
+            await DanmakuBulletResolveAction.ResolveContactAsync(player.Creature, enemy, damage, site, ordinal,
+                reportMiss: true);
+            if (!DanmakuBulletResolveAction.UsesActionQueue || emission == null)
+                return;
+
+            // The target's client reports even an invulnerable contact. Wait for the same
+            // damage action on both machines before branching into recovery or stun.
+            var key = emission.Contact(site, ordinal);
+            var state = DanmakuBulletNetworkState.For(combat);
+            var elapsed = 0f;
+            while (!state.HasSettled(key, round, hit.PlayerId))
+            {
+                elapsed += await Tick();
+                if (elapsed > 8f)
+                    throw new TimeoutException("No settlement for the rock's headbutt.");
+            }
+        }
+
+        private async Task Rebound(Vector2 impact, Vector2 direction)
+        {
+            if (_rock == null) return;
+            var at = _feet;
+            var back = at - direction * 60;
+            _stage.Burst(impact, 0.04f);
+            await Animate(0.17f, t =>
+            {
+                _stage.Burst(impact, 0.04f + 0.45f * t);
+                Pose(Arc(at, back, t, 21), 1, -direction.X * 0.28f * t, 0.78f + 0.22f * t, direction.X > 0);
+            });
+            await Animate(0.41f, t =>
+            {
+                _stage.Burst(impact, 0.49f + 0.51f * t);
+                Pose(Arc(back, _rock.Home, Smooth(t), 60), 1 - Smooth(t), -direction.X * 0.28f * (1 - t));
+            });
         }
 
         private async Task<DanmakuBowlbugImpact> Rush(Vector2 start, Vector2 end, bool rightward, int dash, float seconds)
@@ -200,8 +271,15 @@ internal static class DanmakuBowlbugHeadbuttPattern
                 _stage.Stunned(landing + Vector2.Up * 54, _time);
             });
 
-            foreach (var rider in plan.Riders)
-                if (rider.Monster.Creature.IsAlive && DanmakuBowlbugPuppet.Capture(rider.Monster, _stage.Layer) is { } helper)
+            // The other bugs still own their actors while attacking. Do not borrow a
+            // moving or squashed pose as a helper's home transform.
+            while (plan.Helpers.Length > 0 && !DanmakuPhase.WillHideArenaAfterThisMove)
+            {
+                await Tick();
+                _stage.Stunned(landing + Vector2.Up * 54, _time);
+            }
+            foreach (var other in plan.Helpers)
+                if (other.Creature.IsAlive && DanmakuBowlbugPuppet.Capture(other, _stage.Layer) is { } helper)
                     _helpers.Add(helper);
             if (_rock == null) return;
             _stage.ClearStars();

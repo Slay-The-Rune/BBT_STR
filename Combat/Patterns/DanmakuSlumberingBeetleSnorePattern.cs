@@ -9,8 +9,8 @@ internal static class DanmakuSlumberingBeetleSnorePattern
 {
     internal const int PatternId = 125;
 
-    private const float OpenPushRate = 420f;
-    private const float CrowdedPushRate = 160f;
+    private const float OpenPushRate = 540f;
+    private const float CrowdedPushRate = 190f;
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
     {

@@ -75,11 +75,12 @@ internal static class DanmakuMyteProjectiles
     {
         var mine = DanmakuMytePlan.ProximityShot(shot);
         return Spawn(field, enemy, BubbleTypeId, center, new Vector2(34f, 34f), new Vector2(42f, 42f),
-            DanmakuMytePlan.ThrowVelocity(center, target), mine ? DanmakuMyteSprites.Mine : DanmakuMyteSprites.Projectile,
+            DanmakuMytePlan.ThrowVelocity(center, target), DanmakuMyteSprites.Projectile,
             0, DanmakuMytePlan.GrazeToxic, indestructible: true,
             new Runtime
             {
                 Kind = Kind.Bubble,
+                Phase = shot * 1.38f,
                 Mine = mine,
                 FuseWave = mine ? DanmakuMytePlan.FuseWave(enemy.Creature.SlotName, shot) : 0u,
                 Origin = center,
@@ -156,7 +157,10 @@ internal static class DanmakuMyteProjectiles
             else if (runtime.Kind == Kind.Drop)
             {
                 var velocity = data.Velocity;
-                runtime.Center = DanmakuMytePlan.DriftDrop(runtime.Center, ref velocity, wind, dt, bounds.Size);
+                var sway = DanmakuMytePlan.DropSway(runtime.Age, runtime.Phase);
+                var shift = runtime.Side * (sway - runtime.LastSway);
+                runtime.LastSway = sway;
+                runtime.Center = DanmakuMytePlan.DriftDrop(runtime.Center + shift, ref velocity, wind, dt, bounds.Size);
                 data.Velocity = velocity;
             }
             else if (runtime.Kind == Kind.Debris)
@@ -333,11 +337,13 @@ internal static class DanmakuMyteProjectiles
             var velocity = DanmakuMytePlan.DropVelocity(i, runtime.Reinforced);
             var dropSize = Vector2.One * DanmakuMytePlan.DropRadius * 2f;
             var position = center + velocity.Normalized() * 12f;
-            Spawn(field, source, DropTypeId, position, dropSize, dropSize, velocity, null,
+            Spawn(field, source, DropTypeId, position, dropSize, dropSize, velocity, DanmakuMyteSprites.Projectile,
                 0, DanmakuMytePlan.GrazeToxic, indestructible: true,
                 new Runtime
                 {
                     Kind = Kind.Drop,
+                    Phase = runtime.Phase + 2.4f * i,
+                    Side = velocity.Normalized().Orthogonal(),
                     Mine = runtime.Mine,
                     Center = position,
                     Life = float.PositiveInfinity,
@@ -360,21 +366,12 @@ internal static class DanmakuMyteProjectiles
             return node;
 
         var center = data.HitboxSize * 0.5f;
-        if (runtime.Kind == Kind.Drop)
-        {
-            // Tiny scatter drops are round even with strong crosswinds. No stretch or outline.
-            var baseColor = new Color(runtime.Mine ? "f64654" : "9adc1d");
-            var lit = new Color(runtime.Mine ? "ff9670" : "daff50");
-            node.Draw += () =>
-            {
-                node.DrawCircle(center, DanmakuMytePlan.DropRadius, baseColor, antialiased: true);
-                node.DrawCircle(center + new Vector2(-1f, -1f), 4.6f, lit, antialiased: true);
-                node.DrawCircle(center + new Vector2(-2.4f, -2.4f), 1.65f, Colors.White, antialiased: true);
-            };
-            return node;
-        }
-
         runtime.Sprite = new Sprite2D { Position = center, Texture = data.TextureOverride };
+        if (runtime.Kind is Kind.Drop or Kind.Bubble)
+        {
+            runtime.Sprite.Material = runtime.Surface = DanmakuMyteSprites.Liquid(runtime.Mine);
+            runtime.Sprite.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
+        }
         if (runtime.Kind == Kind.Puddle)
         {
             var liquid = new Node2D { Position = center };
@@ -414,10 +411,10 @@ internal static class DanmakuMyteProjectiles
             surface[i] = Vector2.FromAngle(angle) * DanmakuMytePlan.PuddleRadius
                 * (1f + Mathf.Sin(angle * 4f + age * 6f) * 0.067f + Mathf.Sin(angle * 7f - age * 3f) * 0.072f);
         }
-        canvas.DrawColoredPolygon(surface, new Color(0.48f, 0.92f, 0.03f, 0.55f + pulse * 0.08f));
+        canvas.DrawColoredPolygon(surface, new Color(0.54f, 0.76f, 0.39f, 0.55f + pulse * 0.08f));
         for (var i = 0; i < surface.Length; i++)
             surface[i] = surface[i] * 0.82f + new Vector2(2f, 3f);
-        canvas.DrawColoredPolygon(surface, new Color(0.12f, 0.49f, 0.03f, 0.71f));
+        canvas.DrawColoredPolygon(surface, new Color(0.22f, 0.42f, 0.17f, 0.71f));
         PaintFoam(canvas, age, 15f);
     }
 
@@ -428,7 +425,7 @@ internal static class DanmakuMyteProjectiles
             var phase = (age * 1.6f + 0.37f * i) % 1f;
             var p = Vector2.FromAngle(i * 2.4f) * (0.4f + i * 0.17f) * radius + Vector2.Up * phase * 13f;
             var size = (2.6f + i * 0.55f) * Mathf.Sin(Mathf.Pi * phase);
-            canvas.DrawCircle(p, size, new Color(0.78f, 1f, 0.18f, 0.76f), antialiased: true);
+            canvas.DrawCircle(p, size, new Color(0.77f, 0.91f, 0.55f, 0.76f), antialiased: true);
             canvas.DrawCircle(p - Vector2.One * size * 0.3f, size * 0.3f, Colors.White, antialiased: true);
         }
     }
@@ -436,21 +433,17 @@ internal static class DanmakuMyteProjectiles
     private static void PaintCharge(Node2D canvas, Runtime r)
     {
         var charge = r.Charge;
-        canvas.DrawArc(Vector2.Zero, 15f, 3.58f, 4.50f, 12, new Color(1f, 1f, 0.85f, 0.87f), 3f, true);
-        canvas.DrawCircle(new Vector2(4f, -15f), 2f, Colors.White, antialiased: true);
         if (!r.Mine && r.Age >= DanmakuMytePlan.BubbleFlight)
             PaintFoam(canvas, r.Age * 1.6f, 11f);
         if (charge <= 0f)
             return;
 
-        // Tiny spokes preview the eight trajectories. The alarming red bubble freezes before it bursts.
+        // The five warning rays use the very same directions as the actual spray.
         var flash = 0.5f - 0.5f * Mathf.Cos(6f * Mathf.Pi * charge);
-        var color = r.Mine ? new Color("ff785c") : new Color("d6ff45");
-        if (r.Mine)
-            canvas.DrawCircle(Vector2.Zero, 19f + flash * 3f, new Color(1f, 0.94f, 0.82f, flash * 0.8f), antialiased: true);
+        var color = r.Mine ? new Color("ffa090") : new Color("c1e384");
         for (var i = 0; i < DanmakuMytePlan.DropCount; i++)
         {
-            var axis = Vector2.FromAngle(i * Mathf.Tau / DanmakuMytePlan.DropCount);
+            var axis = DanmakuMytePlan.DropVelocity(i, r.Reinforced).Normalized();
             canvas.DrawLine(axis * (25f + charge * 3f), axis * (28f + 12f * charge),
                 color.Lerp(Colors.White, flash * 0.7f), 2f + charge, true);
         }
@@ -470,12 +463,20 @@ internal static class DanmakuMyteProjectiles
             return;
         }
 
-        if (runtime.Kind == Kind.Bubble)
+        if (runtime.Surface is { } material)
         {
-            runtime.Liquid!.QueueRedraw();
-            var squash = runtime.Mine ? 0f : Mathf.Max(0f, 1f - Mathf.Abs(age - DanmakuMytePlan.BubbleFlight) * 12f) * 0.21f;
-            var pulse = Mathf.Sin(age * 19f) * 0.07f - squash;
-            sprite.Scale = new Vector2(1f - pulse, 1f + pulse) * (0.45f + 0.08f * runtime.Charge);
+            material.SetShaderParameter("phase", age + runtime.Phase);
+            // Leave room for the animated contour outside the average hit radius.
+            var size = data.HitboxSize * 1.25f;
+            if (runtime.Kind == Kind.Bubble)
+            {
+                runtime.Liquid!.QueueRedraw();
+                var squash = runtime.Mine ? 0f : Mathf.Max(0f, 1f - Mathf.Abs(age - DanmakuMytePlan.BubbleFlight) * 12f) * 0.21f;
+                size *= new Vector2(1f + squash, 1f - squash) * (1f + 0.18f * runtime.Charge);
+                if (runtime.Mine && runtime.Charge > 0f)
+                    material.SetShaderParameter("flash", 0.4f * (1f - Mathf.Cos(6f * Mathf.Pi * runtime.Charge)));
+            }
+            sprite.Scale = size / sprite.Texture.GetSize();
             return;
         }
 
@@ -573,6 +574,10 @@ internal static class DanmakuMyteProjectiles
         internal Vector2 Origin;
         internal Vector2 Target;
         internal float Drift;
+        internal float Phase;
+        internal Vector2 Side;
+        internal float LastSway;
+        internal ShaderMaterial? Surface;
         internal Sprite2D? Sprite;
         internal bool Mine;
         internal uint FuseWave;

@@ -225,11 +225,11 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
         Node.QueueRedraw();
     }
 
-    internal void Preview(Vector2 start, Vector2 end, float progress)
+    internal void Preview(Vector2 start, Vector2 end, float seconds)
     {
         _previewA = start;
         _previewB = end;
-        _preview = progress;
+        _preview = seconds;
     }
 
     internal void ClearPreview() => _preview = -1f;
@@ -281,7 +281,7 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
         foreach (var stamp in _stamps)
             DrawStamp(stamp);
         if (_preview >= 0f)
-            DrawPreview();
+            DanmakuExclamationWarning.DrawCharge(Surface.Paint, _previewA, _previewB, DanmakuSlumberingBeetlePlan.CollisionDiameter, _preview);
     }
 
     private void Draw()
@@ -338,45 +338,6 @@ internal sealed class DanmakuSlumberingBeetleFx : IDisposable
             Node.DrawCircle(new Vector2(36f, 0f), 5f, new Color("49b6a5"));
         }
         Node.DrawCircle(Vector2.Zero, 14f, new Color("24152c"));
-    }
-
-    private void DrawPreview()
-    {
-        var ground = Surface.Paint;
-        var delta = _previewB - _previewA;
-        var length = delta.Length();
-        if (length < 1f)
-            return;
-
-        ground.DrawSetTransform(_previewA, delta.Angle());
-        const float half = DanmakuSlumberingBeetlePlan.CollisionRadius;
-        var charge = DanmakuSlumberingBeetlePlan.Smooth(_preview);
-        var tint = new Color(1f, 0.35f + 0.17f * charge, 0.41f);
-        ground.DrawRect(new Rect2(0f, -half, length, half * 2f), new Color(tint, 0.12f + charge * 0.12f));
-        for (var edge = -1; edge <= 1; edge += 2)
-        {
-            var a = new Vector2(0f, edge * (half - 1f));
-            var b = new Vector2(length, a.Y);
-            for (var i = 1; i <= 3; i++)
-            {
-                var inset = Vector2.Up * (edge * (i * 4f - 1f));
-                ground.DrawLine(a + inset, b + inset, new Color(tint, (4 - i) * 0.042f), 4f);
-            }
-            ground.DrawLine(a, b, new Color(tint, 0.52f + charge * 0.36f), 2f);
-            ground.DrawLine(a, a + (b - a) * charge, new Color(1f, 0.85f, 0.65f, 0.83f), 2f);
-        }
-        var shift = 64f * (_preview + _preview * _preview);
-        for (var x = shift % 64f; x < length; x += 64f)
-        {
-            var fade = Mathf.Clamp(Mathf.Min(x, length - x) / 24f, 0f, 1f);
-            if (x < 10f)
-                continue;
-            var tip = new Vector2(x, 0f);
-            var ink = new Color(tint, fade * (0.45f + charge * 0.40f));
-            ground.DrawLine(tip - new Vector2(9f, 10f), tip, ink, 3f, true);
-            ground.DrawLine(tip + new Vector2(-9f, 10f), tip, ink, 3f, true);
-        }
-        ground.DrawSetTransform(Vector2.Zero, 0f);
     }
 
     private void DrawImpact()

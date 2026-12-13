@@ -25,6 +25,11 @@ internal static class SlumberingBeetleScenarios
             var attack = DanmakuSlumberingBeetlePlan.PlanCuts(full, box, new Random(seed));
             check(attack.BothSafe, $"seed {seed} keeps a >=90px lane on both cuts ({attack.FirstClearance:F0}, {attack.SecondClearance:F0})");
             check(attack.Staggered, $"seed {seed} staggers the second cut off the first track");
+            var first = DanmakuSlumberingBeetlePlan.Aim(full, box, attack.First, new Vector2(116, 144));
+            var second = DanmakuSlumberingBeetlePlan.Aim(full, box, attack.Second, new Vector2(226, 98));
+            check(first.Horizontal != second.Horizontal && first.Track == (first.Horizontal ? 144 : 116)
+                && second.Track == (second.Horizontal ? 98 : 226),
+                $"seed {seed} re-aims the second roll across the updated target on the other axis");
             check(Outside(attack.First.From, box) && Outside(attack.First.To, box), $"seed {seed} starts and ends the first cut outside the box");
         }
 
@@ -58,6 +63,9 @@ internal static class SlumberingBeetleScenarios
         {
             var directed = DanmakuSlumberingBeetlePlan.MakeCut(box, horizontal, 144f, positive);
             var (startPoint, endPoint) = DanmakuSlumberingBeetlePlan.InteriorSegment(directed, box);
+            var remote = DanmakuSlumberingBeetlePlan.FromImpactEdge(box, (endPoint / box) * box);
+            check(remote.From.DistanceTo(directed.From) < 0.01f && remote.To.DistanceTo(directed.To) < 0.01f,
+                "the normalized host warning preserves the roll direction and track");
             check((endPoint - startPoint).Normalized().Dot((directed.To - directed.From).Normalized()) > 0.999f
                 && endPoint == DanmakuSlumberingBeetlePlan.ImpactEdge(directed, box),
                 "preview chevrons lead to the actual impact edge on all four sides");
@@ -84,6 +92,10 @@ internal static class SlumberingBeetleScenarios
         var pockets = DanmakuSlumberingBeetlePlan.PlanCuts(fourNotches, box, new Random(9));
         check(pockets.BothSafe && pockets.Staggered && pockets.FirstClearance == 90f,
             "when all through lanes are pinched, both cuts preserve at least a 90x90 corner pocket");
+        var narrowAim = DanmakuSlumberingBeetlePlan.Aim(fourNotches, box, pockets.First, box * 0.5f);
+        check(narrowAim.Track == 168f, "the rolling beetle can target the central crossing while a corner refuge remains");
+        var tightAim = DanmakuSlumberingBeetlePlan.Aim(tight, new Vector2(160f, 160f), cramped.First, new Vector2(80, 80));
+        check(tightAim == cramped.First, "the roll keeps its original route if tracking would leave no refuge");
 
         // A simultaneous Silk attack can remove the advertised impact point before the ball lands.
         var current = full;
@@ -113,8 +125,9 @@ internal static class SlumberingBeetleScenarios
             "the ride takes the shorter way around the frame");
 
         var bounds = new Rect2(Vector2.Zero, box);
-        var open = DanmakuSlumberingBeetlePlan.PushLeft(new Rect2(180f, 160f, 16f, 16f), 26f, [], null, bounds);
-        check(Mathf.IsEqualApprox(open, 26f), $"an open lane accepts the full 26px nudge (actual {open:F2})");
+        var open = DanmakuSlumberingBeetlePlan.PushLeft(new Rect2(180f, 160f, 16f, 16f),
+            DanmakuSlumberingBeetlePlan.OpenPush, [], null, bounds);
+        check(Mathf.IsEqualApprox(open, 36f), $"an open lane accepts the full 36px nudge (actual {open:F2})");
         Rect2[] wall = [new(0f, 0f, 180f, 336f)];
         var blocked = DanmakuSlumberingBeetlePlan.PushLeft(new Rect2(200f, 160f, 16f, 16f), 40f, wall, null, bounds);
         var stopped = new Rect2(200f - blocked, 160f, 16f, 16f);

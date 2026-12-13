@@ -69,6 +69,7 @@ public static class LiveCombatProbe
     private static bool _presentationChecked;
     private static bool _wasActive;
     private static bool _sawReplicas;
+    private static bool _sawGroupAttack;
     private static bool _voted;
     private static bool _pause;
     private static bool _gold;
@@ -209,6 +210,14 @@ public static class LiveCombatProbe
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
         }
         _wasActive = active;
+        if (active && !_sawGroupAttack && _suite == HiveSuite && _endedRound == 1
+            && encounter.Name is "Bowlbugs" or "Beetle" && GetBulletField() is { } groupField
+            && groupField.GetType().GetField("_simulationLeaseCount", Instance)?.GetValue(groupField) is int leases
+            && leases == state.Enemies.Count)
+        {
+            _sawGroupAttack = true;
+            GD.Print($"BBT_SMOKE {encounter.Name} simultaneous attacks {leases}");
+        }
         if (active && encounter.CheckReplicas && !_sawReplicas && HasReplicas())
         {
             _sawReplicas = true;
@@ -224,8 +233,14 @@ public static class LiveCombatProbe
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
         GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
         if (_suite == HiveSuite && _endedRound == 2 && encounter.Name is "Bowlbugs" or "Beetle")
-            Check(state.Enemies.Any(enemy => enemy.Monster is MegaCrit.Sts2.Core.Models.Monsters.BowlbugRock
-                { NextMove.Id: "STUNNED" }), $"{encounter.Name} headbutt did not stun the rock");
+        {
+            Check(_sawGroupAttack, $"{encounter.Name} headbutt suppressed a companion attack");
+            var expected = encounter.Name == "Beetle" ? "STUNNED" : "HEADBUTT_MOVE";
+            var rock = state.Enemies.Select(enemy => enemy.Monster)
+                .OfType<MegaCrit.Sts2.Core.Models.Monsters.BowlbugRock>().Single();
+            Check(rock.NextMove.Id == expected, $"{encounter.Name} expected {expected}, saw {rock.NextMove.Id}");
+            GD.Print($"BBT_SMOKE {encounter.Name} rock {rock.NextMove.Id}");
+        }
         if (_endedRound >= encounter.LastRound && !encounter.DeathVote)
         {
             CompleteEncounter(encounter, state);
@@ -250,7 +265,7 @@ public static class LiveCombatProbe
             return;
         }
         _previous = state;
-        _entered = _sawReplicas = _wasActive = false;
+        _entered = _sawReplicas = _sawGroupAttack = _wasActive = false;
         _endedRound = _phases = 0;
         FrameTimes.Clear();
     }
@@ -269,10 +284,15 @@ public static class LiveCombatProbe
         GD.Print("BBT_SMOKE CD Bagel awarded 14 once");
     }
 
-    private static bool HasReplicas()
+    private static object? GetBulletField()
     {
         var arena = _arena.GetValue(null);
-        var field = arena?.GetType().GetProperty("BulletField", Instance)?.GetValue(arena);
+        return arena?.GetType().GetProperty("BulletField", Instance)?.GetValue(arena);
+    }
+
+    private static bool HasReplicas()
+    {
+        var field = GetBulletField();
         return field?.GetType().GetField("_networkReplicas", Instance)?.GetValue(field)
             is System.Collections.IDictionary { Count: > 0 };
     }

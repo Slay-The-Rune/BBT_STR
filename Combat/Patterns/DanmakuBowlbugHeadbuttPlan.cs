@@ -8,10 +8,9 @@ using MegaCrit.Sts2.Core.Models.Monsters;
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed record DanmakuBowlbugHeadbuttPlan(
-    DanmakuBowlbugHeadbuttPlan.Guard[] Cards, DanmakuBowlbugHeadbuttPlan.Rider[] Riders)
+    DanmakuBowlbugHeadbuttPlan.Guard[] Cards, MonsterModel[] Helpers)
 {
     internal record struct Guard(ulong Owner, CardModel Card);
-    internal record struct Rider(MonsterModel Monster, string Move);
 
     private static readonly AccessTools.FieldRef<CombatHistoryEntry, int> HistoryRound =
         AccessTools.FieldRefAccess<CombatHistoryEntry, int>("<RoundNumber>k__BackingField");
@@ -34,11 +33,9 @@ internal sealed record DanmakuBowlbugHeadbuttPlan(
             .Select(e => e.CardPlay!).Distinct()
             .Select(play => new Guard(play.Player.NetId, play.Card)).ToArray();
         var helpers = enemy is BowlbugRock
-            ? combat.Enemies.Where(c => c.IsAlive && IsRider(c.Monster)).OrderBy(c => c.CombatId)
-                .Select(c => new Rider(c.Monster!, c.Monster!.NextMove.Id)).ToArray()
+            ? combat.Enemies.Where(c => c.IsAlive && c.Monster is BowlbugEgg or BowlbugNectar or BowlbugSilk).OrderBy(c => c.CombatId)
+                .Select(c => c.Monster!).ToArray()
             : [];
         return new(cards, helpers);
     }
-
-    internal static bool IsRider(MonsterModel? monster) => monster is BowlbugEgg or BowlbugNectar or BowlbugSilk;
 }

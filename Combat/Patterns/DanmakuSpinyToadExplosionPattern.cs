@@ -22,7 +22,8 @@ internal static partial class DanmakuSpinyToadExplosionPattern
     private const float ImpactSeconds = 0.12f;
     private const float BurstTellSeconds = 0.42f;
     private const float BurstRecoverySeconds = 0.52f;
-    private const int SpikeCount = 12;
+    private const int SpikesPerWave = 8;
+    private const int SpikeCount = 2 * SpikesPerWave;
 
     // 节点和伤害对象随关框释放。跨回合只保留该只蟾蜍的轨道和锚点。
     private static readonly ConditionalWeakTable<MonsterModel, SpikePlan[]> Pending = new();

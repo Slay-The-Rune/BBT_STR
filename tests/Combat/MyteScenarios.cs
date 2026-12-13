@@ -82,8 +82,13 @@ internal static class MyteScenarios
             && DanmakuMytePlan.BounceHeight(flight + bounce + 0.1f) == 0f,
             "green bubbles land and spring up once before charging");
         var radial = Enumerable.Range(0, DanmakuMytePlan.DropCount).Select(i => DanmakuMytePlan.DropVelocity(i, false)).ToArray();
-        check(radial.Length == 8 && radial.Select((v, i) => v.AngleTo(radial[(i + 1) % radial.Length]))
-            .All(angle => Mathf.IsEqualApprox(angle, Mathf.Pi / 4f)), "scatter covers eight equally spaced directions");
+        check(radial.Length == 5 && radial.Select((v, i) => v.AngleTo(radial[(i + 1) % radial.Length]))
+            .All(angle => Mathf.IsEqualApprox(angle, Mathf.Tau / 5f)), "scatter covers five equally spaced directions");
+        check(DanmakuMytePlan.DropSway(0f, 0.8f) == 0f && DanmakuMytePlan.DropSway(0.06f, 1f) == 0f,
+            "splash starts along the warning rays before the drift kicks in");
+        var drift = Enumerable.Range(0, 120).Select(i => DanmakuMytePlan.DropSway(i / 30f, 1f)).ToArray();
+        check(drift.Min() < -2f && drift.Max() > 2f && drift.All(d => Mathf.Abs(d) <= 5f),
+            "floating venom sways on both sides without jumping off course");
         foreach (var rate in new[] { 30, 60, 100 })
         {
             var safe = true;

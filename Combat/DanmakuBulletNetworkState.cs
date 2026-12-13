@@ -84,7 +84,7 @@ internal sealed class DanmakuBulletNetworkState
 
     private readonly HashSet<(DanmakuBulletKey Bullet, int Round, ulong Player)> _requested = [];
     private readonly Dictionary<DanmakuBulletKey, int> _safeConsumes = [];
-    private int _accepted;
+    private readonly Dictionary<DanmakuBulletKey, int> _accepted = [];
 
     private DanmakuBulletNetworkState(ICombatState combat)
     {
@@ -97,7 +97,7 @@ internal sealed class DanmakuBulletNetworkState
         ByCombat.GetValue(combat, static state => new DanmakuBulletNetworkState(state));
 
     internal static bool HasPending(ICombatState? combat) => combat != null
-        && ByCombat.TryGetValue(combat, out var state) && (state._requested.Count > 0 || state._accepted > 0);
+        && ByCombat.TryGetValue(combat, out var state) && (state._requested.Count > 0 || state._accepted.Count > 0);
 
     internal static void EndCombat(ICombatState? combat)
     {
@@ -154,6 +154,9 @@ internal sealed class DanmakuBulletNetworkState
     internal bool WasApplied(DanmakuBulletKey bullet, int round, ulong player) =>
         _applied.Contains((bullet, round, player));
 
+    internal bool HasSettled(DanmakuBulletKey bullet, int round, ulong player) =>
+        WasApplied(bullet, round, player) && !_accepted.ContainsKey(bullet);
+
     internal bool TryApply(DanmakuBulletKey bullet, int round, ulong player, bool consumes)
     {
         if (IsConsumed(bullet) || !_applied.Add((bullet, round, player)))
@@ -173,14 +176,17 @@ internal sealed class DanmakuBulletNetworkState
 
     internal void Accept(DanmakuBulletKey bullet, bool safeConsume)
     {
-        _accepted++;
+        _accepted[bullet] = _accepted.GetValueOrDefault(bullet) + 1;
         if (safeConsume)
             _safeConsumes[bullet] = _safeConsumes.GetValueOrDefault(bullet) + 1;
     }
 
     internal void Finish(DanmakuBulletKey bullet, bool safeConsume)
     {
-        _accepted--;
+        if (_accepted[bullet] == 1)
+            _accepted.Remove(bullet);
+        else
+            _accepted[bullet]--;
         if (!safeConsume)
             return;
 

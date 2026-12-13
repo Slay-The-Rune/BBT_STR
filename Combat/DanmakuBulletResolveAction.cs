@@ -1,4 +1,4 @@
-﻿using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -85,7 +85,7 @@ internal static class DanmakuBulletResolveAction
     /// <summary>结算几何碰撞伤害，可在有效命中后向弃牌堆加入一张伤口而不弹出预览。</summary>
     internal static async Task ResolveContactAsync(
         Creature target, MonsterModel attacker, int damage, string site, uint ordinal,
-        bool addWoundWithoutPreview = false, bool ignoreInvulnerability = false)
+        bool addWoundWithoutPreview = false, bool ignoreInvulnerability = false, bool reportMiss = false)
     {
         var effect = addWoundWithoutPreview ? DanmakuHitEffect.WoundWithoutPreview : DanmakuHitEffect.None;
         if (!UsesActionQueue)
@@ -97,8 +97,14 @@ internal static class DanmakuBulletResolveAction
 
         if (RunManager.Instance is not { NetService.IsConnected: true } run
             || target.Player is not { } player || !LocalContext.IsMe(player)
-            || target.CombatState is not { } combat || target.IsDead || damage <= 0
-            || (!ignoreInvulnerability && DanmakuInvulnerability.IsInvulnerable(target)))
+            || target.CombatState is not { } combat)
+            return;
+
+        // An attack that branches on actual block needs confirmation from the target even
+        // when local invulnerability prevented damage. Other contacts still skip the action.
+        var applyDamage = !target.IsDead && damage > 0 &&
+            (ignoreInvulnerability || !DanmakuInvulnerability.IsInvulnerable(target));
+        if (!applyDamage && !reportMiss)
             return;
 
         if (DanmakuBulletNetworkState.PatternEmission is not { } emission
@@ -110,7 +116,7 @@ internal static class DanmakuBulletResolveAction
 
         var hit = new DanmakuBulletResolveNetAction(
             emission.Contact(site, ordinal), combat.RoundNumber, attackerId, damage, 0,
-            effect, ApplyDamage: true, Consumes: false);
+            effect, ApplyDamage: applyDamage, Consumes: false);
         TryEnqueue(run, combat, player, attacker, hit);
     }
 

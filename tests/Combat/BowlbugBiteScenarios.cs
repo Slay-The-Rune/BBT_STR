@@ -24,6 +24,11 @@ internal static class BowlbugBiteScenarios
         var b = DanmakuBowlbugCharge.Throw(Vector2.Zero, 0.6f);
         check(a.X < 0 && a.Y > 0 && (a.X * 2 == b.X) && (a.Y * 4 == b.Y),
             "the broken-wall exit follows a horizontal projectile under gravity");
+        var shift = DanmakuBowlbugCharge.FrameShift(0.5f);
+        var angle = DanmakuBowlbugCharge.FrameAngle(0.5f);
+        check(shift.X < 0 && shift.Y > 0 && angle < 0 &&
+              DanmakuBowlbugCharge.FrameShift(1f).Y == 4 * shift.Y && DanmakuBowlbugCharge.FrameAngle(1f) == angle * 2,
+            "the broken arena spins at a steady rate as it accelerates down and left");
         check(DanmakuBowlbugCharge.LeftWall([new(0, 0), new(100, 0), new(100, 100), new(0, 100), new(25, 50)], 50) == 25,
             "the finishing blow meets a pre-existing bite on the actual left edge");
 

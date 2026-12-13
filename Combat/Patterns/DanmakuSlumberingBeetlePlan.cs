@@ -21,8 +21,8 @@ internal static class DanmakuSlumberingBeetlePlan
     internal const float WaveGraze = 2f;
     internal const float WaveSeconds = 0.8f;
     internal const float WaveBandThickness = 40f;
-    internal const float OpenPush = 26f;
-    internal const float CrowdedPush = 10f;
+    internal const float OpenPush = 36f;
+    internal const float CrowdedPush = 12f;
 
     internal static float OutsidePadding => FrameBorder + VisualDiameter * 0.5f + 4f;
     internal static float ScaleRatio => CurledVisualScale / HomeVisualScale;
@@ -80,17 +80,42 @@ internal static class DanmakuSlumberingBeetlePlan
         }
 
         var first = pool[random.Next(pool.Count)];
-        var rest = pool.Where(option =>
-            option.Horizontal != first.Horizontal || Mathf.Abs(option.Track - first.Track) >= 48f).ToList();
+        var rest = pool.Where(option => option.Horizontal != first.Horizontal).ToList();
         if (rest.Count == 0)
-            rest = pool.Where(option =>
-                option.Horizontal != first.Horizontal || Mathf.Abs(option.Track - first.Track) >= 16f).ToList();
+            rest = pool.Where(option => Mathf.Abs(option.Track - first.Track) >= 48f).ToList();
+        if (rest.Count == 0)
+            rest = pool.Where(option => Mathf.Abs(option.Track - first.Track) >= 16f).ToList();
         var second = rest.Count > 0 ? rest[random.Next(rest.Count)] : first;
         var positive = random.Next(2) == 0;
         var secondPositive = second.Horizontal == first.Horizontal ? !positive : random.Next(2) == 0;
         return new PlannedAttack(
             MakeCut(box, first.Horizontal, first.Track, positive), first.Lane.Clearance,
             MakeCut(box, second.Horizontal, second.Track, secondPositive), second.Lane.Clearance);
+    }
+
+    // Roll around the rim first, then line up on a live soul. A newly bitten
+    // pocket can still offer a refuge even when a full escape lane is gone.
+    internal static Cut Aim(IReadOnlyList<Vector2> wall, Vector2 box, Cut approach, Vector2 target)
+    {
+        var horizontal = approach.Horizontal;
+        var span = horizontal ? box.Y : box.X;
+        const float inset = CollisionRadius + 4f;
+        if (span <= 2f * inset || wall.Count < 3)
+            return approach;
+        var track = Mathf.Clamp(horizontal ? target.Y : target.X, inset, span - inset);
+        var lane = Measure(wall, box, horizontal, track);
+        if (lane.Coverage > 0f && (lane.Safe || HasRefuge(wall, horizontal, track, 1f)
+                || HasRefuge(wall, horizontal, track, -1f)))
+            return MakeCut(box, horizontal, track, approach.Positive);
+        return approach;
+    }
+
+    // One synchronized wall point encodes both the axis and the direction.
+    internal static Cut FromImpactEdge(Vector2 box, Vector2 edge)
+    {
+        var horizontal = edge.X < 1f || edge.X > box.X - 1f;
+        return MakeCut(box, horizontal, horizontal ? edge.Y : edge.X,
+            horizontal ? edge.X > box.X * 0.5f : edge.Y > box.Y * 0.5f);
     }
 
     // Once Silk has removed several edges, a full-width clear lane may be
@@ -106,24 +131,29 @@ internal static class DanmakuSlumberingBeetlePlan
 
         void Check(Option option, float sign)
         {
-            float Distance(Vector2 p) => sign * ((option.Horizontal ? p.Y : p.X) - option.Track) - CollisionRadius;
-            var side = new List<Vector2>(polygon.Count + 2);
-            var previous = polygon[^1];
-            var a = Distance(previous);
-            foreach (var point in polygon)
-            {
-                var b = Distance(point);
-                if ((a < 0f) != (b < 0f))
-                    side.Add(previous.Lerp(point, a / (a - b)));
-                if (b >= 0f)
-                    side.Add(point);
-                previous = point;
-                a = b;
-            }
-
-            if (DanmakuBowlbugBiteGeometry.FitsSquare(side, SafeLane))
+            if (HasRefuge(polygon, option.Horizontal, option.Track, sign))
                 safe.Add(option with { Lane = new Lane(SafeLane, option.Lane.Coverage) });
         }
+    }
+
+    private static bool HasRefuge(IReadOnlyList<Vector2> polygon, bool horizontal, float track, float sign)
+    {
+        float Distance(Vector2 p) => sign * ((horizontal ? p.Y : p.X) - track) - CollisionRadius;
+        var side = new List<Vector2>(polygon.Count + 2);
+        var previous = polygon[^1];
+        var a = Distance(previous);
+        foreach (var point in polygon)
+        {
+            var b = Distance(point);
+            if ((a < 0f) != (b < 0f))
+                side.Add(previous.Lerp(point, a / (a - b)));
+            if (b >= 0f)
+                side.Add(point);
+            previous = point;
+            a = b;
+        }
+
+        return DanmakuBowlbugBiteGeometry.FitsSquare(side, SafeLane);
     }
 
     internal static Lane Measure(IReadOnlyList<Vector2> polygon, Vector2 box, bool horizontal, float track)

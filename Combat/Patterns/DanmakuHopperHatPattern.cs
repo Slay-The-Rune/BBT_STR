@@ -42,7 +42,11 @@ internal static class DanmakuHopperHatPattern
 
         var marker = stage.CardMarker;
         var localId = arena.LocalSoul?.BoundPlayerNetId;
-        var players = combat.PlayerCreatures.Select(creature => creature.Player).OfType<Player>().ToArray();
+        // Choice IDs are part of the combat checksum. Reserve before the first contact,
+        // never on a local animation boundary while the other peer is still taking hits.
+        var sync = DanmakuBulletResolveAction.UsesActionQueue ? RunManager.Instance.PlayerChoiceSynchronizer : null;
+        var players = combat.PlayerCreatures.Select(creature => creature.Player).OfType<Player>()
+            .Select(player => (Player: player, Id: sync?.ReserveChoiceId(player) ?? 0u)).ToArray();
         var card = DanmakuHopperStage.MakeCard(portal, DanmakuHopperStage.DisplayedCard(enemy, localId), 0.19f);
         if (card != null)
         {
@@ -117,7 +121,8 @@ internal static class DanmakuHopperHatPattern
             foreach (var (player, hat) in choices)
             {
                 if (hat != winningHat && enemy.Creature.IsAlive && player.Creature.IsAlive)
-                    await DanmakuBulletHit.TryApplyHitAsync(player.Creature, enemy, damage, ignoreInvulnerability: true);
+                    await DanmakuBulletResolveAction.ResolveContactAsync(player.Creature, enemy, damage,
+                        "hopper.wrong-hat", 0, ignoreInvulnerability: true);
             }
 
             if (choices.Any(choice => choice.Hat == winningHat) && enemy.Creature.IsAlive)
@@ -167,7 +172,7 @@ internal static class DanmakuHopperHatPattern
         + bounds.Size * new Vector2((index + 0.5f) / 3f, 0.55f);
 
     private static async Task<(Player Player, int? Hat)[]> SelectHatsAsync(Node2D layer, DanmakuArena arena,
-        MonsterModel enemy, Rect2 bounds, Player[] players, DanmakuHopperHat[] hats)
+        MonsterModel enemy, Rect2 bounds, (Player Player, uint Id)[] players, DanmakuHopperHat[] hats)
     {
         var countdown = new Label
         {
@@ -210,13 +215,12 @@ internal static class DanmakuHopperHatPattern
         {
             if (!DanmakuBulletResolveAction.UsesActionQueue)
             {
-                var local = players.FirstOrDefault(LocalContext.IsMe) ?? players.FirstOrDefault();
+                var local = players.FirstOrDefault(p => LocalContext.IsMe(p.Player)).Player ?? players.FirstOrDefault().Player;
                 return local == null ? [] : [(local, await SelectLocalAsync(local))];
             }
 
             var sync = RunManager.Instance.PlayerChoiceSynchronizer;
-            var reservations = players.Select(player => (Player: player, Id: sync.ReserveChoiceId(player))).ToArray();
-            return await Task.WhenAll(reservations.Select(async entry =>
+            return await Task.WhenAll(players.Select(async entry =>
             {
                 if (LocalContext.IsMe(entry.Player))
                 {

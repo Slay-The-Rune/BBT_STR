@@ -19,7 +19,8 @@ internal sealed class DanmakuBowlbugStage : IDisposable
     private Vector2 _start, _end, _body, _impact, _dizzy;
     private float _charge = -1f, _burst = -1f, _fall = -1f, _fade = 1f, _stars = -1f;
     private bool _final, _dash, _block;
-    private Vector2[]? _frame;
+    private Node2D? _frame;
+    private Vector2 _interiorHome;
     private float _clock;
 
     internal Node2D Layer { get; } = new() { Name = "BowlbugHeadbutt", ZIndex = 6 };
@@ -78,7 +79,7 @@ internal sealed class DanmakuBowlbugStage : IDisposable
         foreach (var card in _cards)
         {
             card.Previous = card.Node.Position;
-            card.Node.Visible = card.Soul.ParticipatesInDanmaku && _fade > 0;
+            card.Node.Visible = card.Soul.ParticipatesInDanmaku && !card.Soul.IsScriptHidden && _fade > 0;
             if (!card.Node.Visible)
                 continue;
             var center = card.Soul.GetHitbox().GetCenter();
@@ -105,7 +106,7 @@ internal sealed class DanmakuBowlbugStage : IDisposable
         ulong player = 0;
         void TryHit(DanmakuSoul soul, Vector2 old, Vector2 now, float radius, BowlbugContact type)
         {
-            if (!soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong id)
+            if (!soul.ParticipatesInDanmaku || soul.IsScriptHidden || soul.BoundPlayerNetId is not ulong id)
                 return;
             var t = Contact(start, end, old, now, radius);
             if (t < 0 || t >= first)
@@ -152,10 +153,24 @@ internal sealed class DanmakuBowlbugStage : IDisposable
     {
         if (_frame == null)
         {
-            var size = _arena.Interior.Size;
-            _frame = polygon ?? [new(-6, -6), new(size.X + 6, -6), size + Vector2.One * 6, new(-6, size.Y + 6)];
-            var fill = _arena.Interior.GetNodeOrNull<Polygon2D>("ChompFill");
-            var edge = _arena.Interior.GetNodeOrNull<Line2D>("ChompBorder");
+            var interior = _arena.Interior;
+            var size = interior.Size;
+            var points = polygon ?? [new(-6, -6), new(size.X + 6, -6), size + Vector2.One * 6, new(-6, size.Y + 6)];
+            var fill = interior.GetNodeOrNull<Polygon2D>("ChompFill");
+            var edge = interior.GetNodeOrNull<Line2D>("ChompBorder");
+            var pivot = interior.PivotOffset;
+            var angle = interior.Rotation;
+            _interiorHome = interior.Position;
+            // Move the playable surface itself: the real souls, bite marks and pools all
+            // share the exact same pivot. Only the flying rock and sparks stay in world space.
+            _arena.SetSoulsInputEnabled(false);
+            var anchor = Layer.GlobalTransform;
+            Layer.TopLevel = true;
+            Layer.GlobalTransform = anchor;
+            interior.PivotOffset = size * 0.5f;
+            var broken = _frame = new Node2D { Name = "BrokenBowlbugFrame", ZIndex = -1 };
+            broken.Draw += () => DrawFrame(broken, points, _impact);
+            interior.AddChild(broken);
             _arena.FrameShattered = true;
             _arena.SetDefaultChromeVisible(false);
             fill?.Hide();
@@ -164,6 +179,10 @@ internal sealed class DanmakuBowlbugStage : IDisposable
             {
                 if (!GodotObject.IsInstanceValid(_arena.Node))
                     return;
+                if (GodotObject.IsInstanceValid(broken)) broken.QueueFree();
+                interior.PivotOffset = pivot;
+                interior.Position = _interiorHome;
+                interior.Rotation = angle;
                 _arena.FrameShattered = false;
                 _arena.SetDefaultChromeVisible(polygon == null);
                 if (GodotObject.IsInstanceValid(fill)) fill!.Show();
@@ -171,12 +190,14 @@ internal sealed class DanmakuBowlbugStage : IDisposable
             };
         }
         _fall = t;
+        _arena.Interior.Position = _interiorHome + FrameShift(t);
+        _arena.Interior.Rotation = FrameAngle(t);
     }
 
     private void Draw()
     {
         if (_frame != null)
-            DrawFrame(_frame);
+            DrawShards();
         foreach (var card in _cards)
         {
             if (!card.Node.Visible)
@@ -191,31 +212,7 @@ internal sealed class DanmakuBowlbugStage : IDisposable
         var normal = forward.Orthogonal();
         var color = _final ? new Color("ff6535") : Gold;
         if (_charge >= 0)
-        {
-            var t = _charge;
-            var alpha = Mathf.Min(t * 7f, 1f);
-            Layer.DrawLine(_start, _end, new Color(color, alpha * (0.055f + t * 0.1f)), Radius * 2);
-            foreach (var sign in new[] { -1f, 1f })
-            {
-                var delta = normal * Radius * sign;
-                Layer.DrawLine(_start + delta, _end + delta, new Color(color, alpha * 0.75f), 1.4f, true);
-            }
-            for (var i = 0; i < 10; i++)
-            {
-                var p = _start.Lerp(_end, Mathf.PosMod(i * 0.1f + t * t * 0.6f, 1f));
-                Layer.DrawPolyline([p - forward * 9 + normal * 9, p, p - forward * 9 - normal * 9],
-                    new Color(color, alpha * 0.67f), 2, true);
-            }
-            var focus = _start - forward * (t * t * (_final ? 52 : 22));
-            for (var i = 0; i < (_final ? 26 : 11); i++)
-            {
-                var v = Vector2.FromAngle(i * 2.4f + t);
-                var r = 33f + 68f * Mathf.PosMod(i * 0.37f - t * 2.6f, 1f);
-                Layer.DrawLine(focus + v * r, focus + v * (r + 6 + t * 17), new Color(color, alpha * t), 2.2f, true);
-            }
-            Layer.DrawArc(focus, 37 + 42 * (1 - t), 0, Mathf.Tau, 54,
-                new Color(Gold, alpha * t), _final ? 4 : 2, true);
-        }
+            DanmakuExclamationWarning.DrawCharge(Layer, _start, _end, Radius * 2, _clock);
         if (_dash)
         {
             for (var i = -5; i <= 5; i++)
@@ -227,13 +224,9 @@ internal sealed class DanmakuBowlbugStage : IDisposable
         }
     }
 
-    private void DrawFrame(Vector2[] points)
+    private static void DrawFrame(Node2D frame, Vector2[] points, Vector2 impact)
     {
-        var pivot = _arena.Interior.Size / 2;
-        var shift = new Vector2(-172 * _fall, 1330 * _fall * _fall);
-        var angle = -1.12f * _fall;
-        Layer.DrawSetTransform(pivot + shift - pivot.Rotated(angle), angle);
-        Layer.DrawColoredPolygon(points, Colors.Black);
+        frame.DrawColoredPolygon(points, Colors.Black);
         var color = DanmakuArena.FrameGreen;
         for (var i = 0; i < points.Length; i++)
         {
@@ -244,11 +237,15 @@ internal sealed class DanmakuBowlbugStage : IDisposable
             {
                 var p = a.Lerp(b, (float)j / count);
                 var q = a.Lerp(b, (j + 1f) / count);
-                if (p.DistanceTo(_impact) > 47)
-                    Layer.DrawLine(p - (q - p).Normalized(), q, color, 12f);
+                if (p.DistanceTo(impact) > 47)
+                    frame.DrawLine(p - (q - p).Normalized(), q, color, 12f);
             }
         }
-        Layer.DrawSetTransform(Vector2.Zero);
+    }
+
+    private void DrawShards()
+    {
+        var color = DanmakuArena.FrameGreen;
         for (var i = 0; i < 18; i++)
         {
             var v = Vector2.Left.Rotated((i - 8.5f) * 0.18f) * (135 + i * 91 % 460);
@@ -262,16 +259,19 @@ internal sealed class DanmakuBowlbugStage : IDisposable
         if (_burst is >= 0 and < 1)
         {
             var t = _burst;
-            var color = _block ? Frost : Gold;
+            var color = _frame != null ? DanmakuArena.FrameGreen : _block ? Frost : Gold;
             var end = Mathf.Sqrt(t);
-            _fx.DrawCircle(_impact, 56 * (1 - t), new Color(color, 0.34f * (1 - t)));
-            _fx.DrawArc(_impact, 19 + 96 * end, 0, Mathf.Tau, 60, new Color(color, 1 - t), 5 * (1 - t), true);
+            if (_frame == null)
+            {
+                _fx.DrawCircle(_impact, 56 * (1 - t), new Color(color, 0.34f * (1 - t)));
+                _fx.DrawArc(_impact, 19 + 96 * end, 0, Mathf.Tau, 60, new Color(color, 1 - t), 5 * (1 - t), true);
+            }
             for (var i = 0; i < 26; i++)
             {
                 var dir = Vector2.FromAngle(i * 2.4f);
                 var r = end * (60 + i * 63 % 97);
                 _fx.DrawLine(_impact + dir * r, _impact + dir * (r + 48 * (1 - t)),
-                    new Color(i % 2 == 0 ? color : Colors.White, 1 - t), 2 + i % 4, true);
+                    new Color(_frame != null || i % 2 == 0 ? color : Colors.White, 1 - t), 2 + i % 4, true);
             }
         }
         if (_stars < 0) return;

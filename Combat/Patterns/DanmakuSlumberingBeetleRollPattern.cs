@@ -17,10 +17,10 @@ internal static class DanmakuSlumberingBeetleRollPattern
 
     private const string RollSfx = "event:/sfx/enemy/enemy_attacks/slumbering_beetle/slumbering_beetle_roll";
     private const float EntrySeconds = 0.35f;
-    private const float RideSeconds = 0.55f;
-    private const float RideAcrossSeconds = 0.78f;
-    private const float SkidSeconds = 0.45f;
-    private const float CutSeconds = 0.50f;
+    private const float RideSeconds = 0.48f;
+    private const float RideAcrossSeconds = 0.43f;
+    private const float SkidSeconds = 0.41f;
+    private const float CutSeconds = 0.33f;
     private const float ImpactSeconds = 0.12f;
     private const float ReturnSeconds = 0.68f;
     private const float SettleSeconds = 0.40f;
@@ -70,19 +70,24 @@ internal static class DanmakuSlumberingBeetleRollPattern
                 var launchPoint = DanmakuSlumberingBeetlePlan.PointOnPerimeter(_box, launchDistance);
                 if (!await Fly(home, launchPoint))
                     return;
-                if (!await Ride(launchDistance, plan.First.EntryDistance, RideSeconds))
-                    return;
-                if (!await Skid(plan.First))
-                    return;
-                if (!await Cut(plan.First))
-                    return;
-                if (!await Ride(plan.First.ExitDistance, plan.Second.EntryDistance, RideAcrossSeconds))
-                    return;
-                if (!await Skid(plan.Second))
-                    return;
-                if (!await Cut(plan.Second))
-                    return;
-                if (!await ReturnHome(plan.Second.ExitDistance, home))
+                var distance = launchDistance;
+                for (var strike = 0; strike < 2; strike++)
+                {
+                    var approach = strike == 0 ? plan.First : plan.Second;
+                    if (!await Ride(distance, approach.EntryDistance, strike == 0 ? RideSeconds : RideAcrossSeconds))
+                        return;
+                    var soul = DanmakuTunnelerPattern.PickTarget(arena, random);
+                    var target = soul?.GetTrailSampleCenterAhead(strike == 0 ? 0.10f : 0.15f) ?? _box * 0.5f;
+                    var wall = DanmakuBowlbugBiteBox.TryGetActivePolygon(_enemy.CombatState) ?? _polygon;
+                    var aimed = DanmakuSlumberingBeetlePlan.Aim(wall, _box, approach, target);
+                    var edge = await DanmakuTunnelerAimSync.LockAsync(_enemy, arena.BulletCoordinateBounds,
+                        DanmakuSlumberingBeetlePlan.ImpactEdge(aimed, _box), PatternId, strike);
+                    var cut = DanmakuSlumberingBeetlePlan.FromImpactEdge(_box, edge);
+                    if (!await Skid(approach.EntryDistance, cut) || !await Cut(cut))
+                        return;
+                    distance = cut.ExitDistance;
+                }
+                if (!await ReturnHome(distance, home))
                     return;
 
                 _ball?.Dispose();
@@ -126,10 +131,12 @@ internal static class DanmakuSlumberingBeetleRollPattern
             });
         }
 
-        private async Task<bool> Skid(DanmakuSlumberingBeetlePlan.Cut cut)
+        private async Task<bool> Skid(float approachDistance, DanmakuSlumberingBeetlePlan.Cut cut)
         {
             SfxCmd.Play(RollSfx);
-            var point = cut.From;
+            DanmakuCombatSounds.PlayAlert();
+            var clockwise = DanmakuSlumberingBeetlePlan.ChooseClockwise(approachDistance, cut.EntryDistance,
+                DanmakuSlumberingBeetlePlan.PerimeterLength(_box));
             var into = (cut.To - cut.From).Normalized();
             var segment = DanmakuSlumberingBeetlePlan.InteriorSegment(cut, _box);
             var nextMud = 0.08f;
@@ -137,9 +144,11 @@ internal static class DanmakuSlumberingBeetleRollPattern
             var sign = cut.Positive ? 1f : -1f;
             var ok = await Play(SkidSeconds, (t, _) =>
             {
+                var point = DanmakuSlumberingBeetlePlan.ArcPoint(_box, approachDistance, cut.EntryDistance, clockwise,
+                    DanmakuSlumberingBeetlePlan.Smooth(t / 0.38f));
                 var slip = 6f * Mathf.Sin(t * Mathf.Pi) + 1.5f * Mathf.Sin(t * Mathf.Tau * 5f);
                 Pose(point - into * slip, 1f, startSpin + sign * (4f * t + 6f * t * t), t);
-                _fx.Preview(segment.Start, segment.End, t);
+                _fx.Preview(segment.Start, segment.End, t * SkidSeconds);
                 if (t < nextMud)
                     return;
                 nextMud += 0.2f;

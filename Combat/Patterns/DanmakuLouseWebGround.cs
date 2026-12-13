@@ -127,7 +127,7 @@ internal static class DanmakuLouseWebGround
 
     private sealed class Surface
     {
-        private static readonly Color Silk = new(0.66f, 0.86f, 1f);
+        private static readonly Color Silk = new("edeae1");
         private readonly DanmakuArena _arena;
         private readonly List<Web> _webs;
         private readonly Node2D _visual = new()
@@ -215,14 +215,11 @@ internal static class DanmakuLouseWebGround
                 }
 
                 var t = Mathf.Clamp(web.Age / SettleSeconds, 0f, 1f);
-                var spread = 1f - Mathf.Pow(1f - t, 4f) + 0.09f * Mathf.Sin(Mathf.Pi * t);
+                // 初次接触时就铺满伤害范围，用蛛丝本身的颜色和回弹提示判定时段。
+                var spread = 1f + 0.1f * Mathf.Sin(Mathf.Pi * t);
                 var size = Vector2.One * (2f * Radius * spread);
-                // 判定全程为 50px。蛛网还在铺开的前几帧也把真实危险范围画足。
                 if (t < 1f)
                 {
-                    var red = new Color(1f, 0.28f, 0.2f);
-                    _visual.DrawCircle(center, Radius, new Color(red, 0.27f));
-                    _visual.DrawArc(center, Radius, 0f, Mathf.Tau, 48, red, 3f, true);
                     for (var i = 0; i < 8; i++)
                     {
                         var dir = Vector2.FromAngle(i * Mathf.Tau / 8f + 0.16f);
@@ -232,8 +229,7 @@ internal static class DanmakuLouseWebGround
                     }
                 }
 
-                _visual.DrawCircle(center, Radius * spread, new Color(Silk, 0.10f));
-                var tint = Colors.White.Lerp(new Color(Silk, 0.67f), t);
+                var tint = new Color("ff9273").Lerp(new Color(Silk, 0.72f), t);
                 if (texture != null && size.X > 0f)
                 {
                     var angle = (web.Relative.X + 1.73f * web.Relative.Y) * Mathf.Tau;
@@ -241,7 +237,6 @@ internal static class DanmakuLouseWebGround
                     _visual.DrawTextureRect(texture, new Rect2(-size * 0.5f, size), false, tint);
                     _visual.DrawSetTransform(Vector2.Zero);
                 }
-                _visual.DrawArc(center, Radius, 0f, Mathf.Tau, 48, new Color(Silk, 0.3f), 1.25f, true);
             }
         }
 

@@ -273,6 +273,22 @@ Check(queue.Count == beforeBiteContact + 1, "spit wall-impact ignores invulnerab
 await queue[beforeBiteContact].ExecuteForTest();
 Check(DanmakuBulletHit.Damage[^1] == (target, r2, 5), "queued spit wall-impact deals the second hit damage");
 
+var beforeRock = queue.Count;
+var beforeRockDamage = DanmakuBulletHit.Damage.Count;
+DanmakuInvulnerability.Invulnerable = true;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 100, 0, 15, async (attacker, damage) =>
+{
+    var network = DanmakuBulletNetworkState.For(remote);
+    var contact = DanmakuBulletNetworkState.PatternEmission!.Contact("bowlbug.charge", 0);
+    await DanmakuBulletResolveAction.ResolveContactAsync(target, attacker, damage, "bowlbug.charge", 0, reportMiss: true);
+    Check(queue.Count == beforeRock + 1 && !network.HasSettled(contact, remote.RoundNumber, player.NetId),
+        "invulnerable headbutt sends a confirmation and waits for execution");
+    await queue[beforeRock].ExecuteForTest();
+    Check(network.HasSettled(contact, remote.RoundNumber, player.NetId) && DanmakuBulletHit.Damage.Count == beforeRockDamage,
+        "headbutt confirmation without damage releases the rock");
+});
+DanmakuInvulnerability.Invulnerable = false;
+
 var beforeMytes = queue.Count;
 var beforeMyteDamage = DanmakuBulletHit.Damage.Count;
 var sharedToxic = new HashSet<ulong>();
