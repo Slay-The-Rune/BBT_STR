@@ -35,6 +35,7 @@ internal static class DanmakuMultiplayerNetRegistration
         DanmakuSoulPositionSync.EnsureNetHandlerRegistered();
         DanmakuTunnelerAimSync.EnsureNetHandlerRegistered();
         DanmakuBowlbugImpactSync.EnsureNetHandlerRegistered();
+        DanmakuKinSync.EnsureNetHandlerRegistered();
         DanmakuDeathDecisionVoteSync.EnsureNetHandlersRegistered();
         DanmakuTimeStopController.EnsureNetHandlerRegistered();
         DanmakuShrinkFractionSync.EnsureNetHandlerRegistered();
@@ -52,6 +53,7 @@ internal static class DanmakuMultiplayerNetRegistration
         DanmakuSoulPositionSync.ClearNetHandlerBinding();
         DanmakuTunnelerAimSync.ClearNetHandlerBinding();
         DanmakuBowlbugImpactSync.ClearNetHandlerBinding();
+        DanmakuKinSync.ClearNetHandlerBinding();
         DanmakuDeathDecisionVoteSync.ClearNetHandlerBinding();
         DanmakuTimeStopController.ClearNetHandlerBinding();
         DanmakuShrinkFractionSync.ClearNetHandlerBinding();

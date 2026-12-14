@@ -30,6 +30,8 @@ public static partial class LiveCombatProbe
     private sealed record Encounter(string Name, string Id, string Monster, int LastRound,
         bool CheckReplicas = false, bool DeathVote = false);
 
+    private static readonly Encounter Kin = new("Kin", "THE_KIN_BOSS", "KinPriest", 13);
+    private static readonly Dictionary<int, ulong> KinShields = [];
     private static readonly Encounter Cubex = new("Cubex", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 4);
     private static readonly Encounter Beast = new("Beast", "CEREMONIAL_BEAST_BOSS", "CeremonialBeast", 7);
     // End on the player turn after the final move under test.
@@ -97,8 +99,10 @@ public static partial class LiveCombatProbe
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _suite = _gold ? [Cubex]
+            : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
+        if (_suite[0] == Kin) PrepareKin();
         _tree.ProcessFrame += Tick;
     }
 
@@ -186,6 +190,9 @@ public static partial class LiveCombatProbe
         }
 
         var encounter = _suite[_index];
+        if (!_entered && run.CurrentRoom != null && encounter == Kin
+            && !KinRoomReady(manager.NetService.Type == NetGameType.Host))
+            return;
         if (!_entered && run.CurrentRoom != null && manager.NetService.Type == NetGameType.Host)
         {
             _entered = true;
@@ -232,6 +239,12 @@ public static partial class LiveCombatProbe
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
         }
         _wasActive = active;
+        if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
+            && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
+        {
+            KinShields.Add(_endedRound, seat);
+            GD.Print($"BBT_SMOKE Kin shield {_endedRound} owner {seat}");
+        }
         if (active && !_sawGroupAttack && _suite == HiveSuite && _endedRound == 1
             && encounter.Name is "Bowlbugs" or "Beetle" && GetBulletField() is { } groupField
             && groupField.GetType().GetField("_simulationLeaseCount", Instance)?.GetValue(groupField) is int leases
@@ -281,6 +294,16 @@ public static partial class LiveCombatProbe
             Check(_rubyGhostId != 0, "seeded assassin did not produce a bound afterimage");
             Check(GodotObject.InstanceFromId(_rubyGhostId) is not Node ghost || ghost.IsQueuedForDeletion(),
                 "assassin afterimage survived its move");
+        }
+        if (encounter == Kin)
+        {
+            CheckKin();
+            Check(_phases == 12, $"Kin opened {_phases} phases");
+            int[] expected = [1, 2, 4, 5, 6, 7, 8, 9, 10, 12];
+            Check(KinShields.Keys.SequenceEqual(expected), "Kin took a seat on the transfer or a red round");
+            for (var i = 0; i < expected.Length; i++)
+                Check(KinShields[expected[i]] == state.Players[i % state.Players.Count].NetId,
+                    $"Wrong Kin shield owner on round {expected[i]}");
         }
         if (encounter.Name == "Slimes")
             Check(_phases == _endedRound - 1, "Slimes did not share one danmaku phase per enemy turn");

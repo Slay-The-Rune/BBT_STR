@@ -444,10 +444,20 @@ internal sealed partial class DanmakuArena
 
     private async Task PlaySoulAppearFromAnchorAsync(DanmakuSoul soul, Control transitionParent, Vector2 startGlobal)
     {
-        await soul.PlayAppearAsync(transitionParent, startGlobal, GetPlayableCenterGlobal, AwaitTransitionFrameAsync);
+        var offset = soul.BoundPlayerNetId is ulong id
+            ? DanmakuPhase.WorkOpenConfig?.SoulArrivals?.GetValueOrDefault(id) ?? Vector2.Zero
+            : Vector2.Zero;
+        Vector2 Destination() => GetPlayableCenterGlobal()
+            + _interior.GetGlobalTransformWithCanvas().BasisXform(offset);
+        await soul.PlayAppearAsync(transitionParent, startGlobal, Destination, AwaitTransitionFrameAsync);
         if (!GodotObject.IsInstanceValid(soul.Node) || soul.Node.IsQueuedForDeletion())
             return;
         soul.FinishAppearInInterior(_interior);
+        if (offset != Vector2.Zero)
+        {
+            soul.Node.Position += offset;
+            soul.ClampIntoPlayable();
+        }
         soul.SetSoulVisible(true);
     }
 

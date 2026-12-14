@@ -120,6 +120,8 @@ internal static class DanmakuGreenSoulGameplay
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Green;
 
     internal static DanmakuGreenSoulGuideShape GuideShape => _guideShape;
+    internal static Vector2 ShieldFacing => DirToScreen(_dirDegrees);
+    internal static Vector2 IntendedFacing => DirToScreen(_idealDirDegrees);
 
     /// <summary>供后续弹幕选用正方形参考线；测试 <c>dm 1001 0</c> 在开阶段已设好。正方形仅四向。</summary>
     internal static void SetGuideShape(DanmakuGreenSoulGuideShape shape)
@@ -233,6 +235,14 @@ internal static class DanmakuGreenSoulGameplay
         DanmakuTensionPoints.AddInternal(
             BetPower.ApplyGrazeBonus(DanmakuGraze.FirstEntryTp(grazePoints), id),
             id);
+    }
+
+    // Echo the two followers' high five. No second parry, sound, or TP award.
+    internal static void EchoOverheadClap()
+    {
+        if (!IsActive || _guideShape != DanmakuGreenSoulGuideShape.Square || ShieldFacing.Y > -0.71f) return;
+        _bump = BumpPx * 3;
+        _justFlash = JustFlashStart;
     }
 
     private static void PlayBlockFeedback(bool perfect)
@@ -557,6 +567,9 @@ internal static class DanmakuGreenSoulGameplay
 
     private static DanmakuGreenSoulGuideShape ResolveGuideShapeFromDebug()
     {
+        if (DanmakuPhase.WorkOpenConfig?.SquareShield == true)
+            return DanmakuGreenSoulGuideShape.Square;
+
         if (DanmakuDebugOverride.TryPeekConsumed(out var patternId, out _)
             && patternId == DanmakuGreenSoulTestPattern.SquarePatternId)
             return DanmakuGreenSoulGuideShape.Square;

@@ -319,6 +319,10 @@ namespace BBT_STR.Combat {
         internal static void Reset() { }
     }
     internal static class DanmakuExoskeletonTurn { internal static void Snapshot(ICombatState combat) { } }
+    internal static class DanmakuKinTurn {
+        internal static void Snapshot(ICombatState combat) { }
+        internal static DanmakuArenaOpenConfig PreviewOpening(int id) => new() { SquareShield = true };
+    }
     internal static class DanmakuInkletSlip { internal static void Clear() { } }
     internal static class DanmakuInvulnerability { internal static void ResetHitDuration() { } }
 }
