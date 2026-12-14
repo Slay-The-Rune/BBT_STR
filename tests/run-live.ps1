@@ -5,7 +5,10 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateRange(0, 500)][int] $KinDelayMs = 0,
+    [ValidateRange(0, 200)][int] $KinJitterMs = 0,
+    [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -50,6 +53,9 @@ $metadata = [ordered]@{
     TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
     Game = $release
     Scenario = $Scenario
+    KinDelayMs = $KinDelayMs
+    KinJitterMs = $KinJitterMs
+    KinReturn = [bool]$KinReturn
     Windowed = [bool]$Windowed
     FileHashes = [ordered]@{}
 }
@@ -78,6 +84,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
+    if ($Scenario -eq 'Kin') {
+        $argsList += @('--bbt-kin', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($KinReturn) { $argsList += '--bbt-kin-return' }
+    }
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
 
@@ -103,6 +113,42 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
 
 function Has-Line([string] $log, [string] $pattern) {
     (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern $pattern -Quiet)
+}
+
+function Measure-KinIntervals([string[]] $files, [int] $contacts) {
+    # Only the active client sets the pace. Compare successive wall-clock
+    # contacts with their 30 Hz timeline, excluding pauses between rounds.
+    $owners = @{}
+    $offsets = [System.Collections.Generic.List[double]]::new()
+    foreach ($file in $files) {
+        $previous = -1
+        $pattern = '^BBT_SMOKE Kin time (\d+) (\d+) (\d+) controls=True$'
+        foreach ($row in Select-String -LiteralPath $file -Pattern $pattern) {
+            $fields = $row.Matches[0].Groups
+            $turn = [int]$fields[1].Value
+            $frame = [int]$fields[2].Value
+            $timeMs = [long]$fields[3].Value
+            if ($owners.ContainsKey($turn) -and $owners[$turn] -ne $file) {
+                throw "Both players controlled the Kin shield on turn $turn"
+            }
+            $owners[$turn] = $file
+            if ($turn -eq $previous) {
+                $ideal = ($frame - $lastFrame) * (1000.0 / 30)
+                $offsets.Add([Math]::Abs($timeMs - $lastTimeMs - $ideal))
+            }
+            $previous = $turn
+            $lastFrame = $frame
+            $lastTimeMs = $timeMs
+        }
+    }
+    if ($owners.Count -ne 10 -or $offsets.Count -ne ($contacts - 10)) {
+        throw "Incomplete Kin seat timing for $contacts contacts"
+    }
+    $offsets.Sort()
+    $p50 = $offsets[[int][Math]::Floor($offsets.Count * 0.5)]
+    $p95 = $offsets[[int][Math]::Floor($offsets.Count * 0.95)]
+    Write-Output ('Kin owner intervals {0} absolute error in ms. Median {1:F1}  P95 {2:F1}  Max {3:F1}' -f
+        $offsets.Count, $p50, $p95, $offsets[-1])
 }
 
 function Test-BeastPlow([string] $log) {
@@ -184,7 +230,22 @@ try {
             Test-BeastPlow $guestLog
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
-        foreach ($pattern in @($healthPattern, $checksumPattern)) {
+        $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Kin') {
+            $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')
+            $expectedContacts = if ($KinReturn) { 135 } else { 132 }
+            Measure-KinIntervals $logs $expectedContacts
+            $lastSide = if ($KinReturn) { 'Left' } else { 'Right' }
+            foreach ($file in $logs) {
+                if (!(Has-Line $file "^BBT_SMOKE Kin contact 8 164 $lastSide blocked=True")) {
+                    throw "The seated player did not catch the last charge in $file"
+                }
+            }
+            if (!(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
+                throw "The Kin did not resolve any queued hits. See $hostLog"
+            }
+        }
+        foreach ($pattern in $patterns) {
             $hostRows = @(Select-String -LiteralPath $hostLog -Pattern $pattern | ForEach-Object Line)
             $guestRows = @(Select-String -LiteralPath $guestLog -Pattern $pattern | ForEach-Object Line)
             $newline = [Environment]::NewLine

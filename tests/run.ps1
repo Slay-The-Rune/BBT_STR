@@ -2,7 +2,7 @@ param([string] $Sts2Path, [string] $Sts2ExpectedVersion)
 
 $ErrorActionPreference = 'Stop'
 
-foreach ($name in @('Combat', 'Hits', 'Save', 'Seek', 'Room')) {
+foreach ($name in @('Combat', 'Hits', 'Save', 'Seek', 'Room', 'Kin')) {
     Write-Host "Running $name regression"
     $project = Join-Path $PSScriptRoot "$name/$name.csproj"
     & dotnet run --project $project --configuration Release -p:NuGetAudit=false

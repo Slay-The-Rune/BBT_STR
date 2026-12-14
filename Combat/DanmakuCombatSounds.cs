@@ -197,6 +197,8 @@ internal static class DanmakuCombatSounds
         TryPreload(SmashBurstPath, "smash_burst");
         TryPreload(SmashRumblePath, "smash_rumble");
         TryPreload(GreenBlockPath, "green_block");
+        TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_leftblock.wav"), "kin_left");
+        TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_rightblock.wav"), "kin_right");
         TryPreload(PerfectBlockPath, "green_perfect_block");
         TryPreload(ShieldTurnPath, "green_shield_turn");
         TryPreload(GreatShinePath, "great_shine");
@@ -226,6 +228,10 @@ internal static class DanmakuCombatSounds
 
     /// <summary>绿魂盾挡住可消弹时播放 <c>bell.wav</c>。</summary>
     internal static void PlayGreenBlock() => PlaySound(GreenBlockPath);
+
+    internal static void PlayKinImpact(bool left, float volume = 1f) =>
+        PlaySound(Path.Combine(ModAudiosDir, "sounds", left ? "kin_leftblock.wav" : "kin_rightblock.wav"),
+            volumeMultiplier: volume);
 
     internal static void PlayPerfectBlock() => PlaySound(PerfectBlockPath);
 

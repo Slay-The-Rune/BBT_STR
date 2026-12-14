@@ -20,6 +20,7 @@ internal static class DanmakuArenaOpenSetup
                 DanmakuCeremonialBeastCryPattern.PatternId when difficulty == 1 =>
                     DanmakuCeremonialBeastCryPattern.BellOpeningConfig(),
                 DanmakuCeremonialBeastCryPattern.PatternId or DanmakuCeremonialBeastStompPattern.PatternId => Orange(),
+                >= 65 and <= 69 or >= 81 and <= 92 => DanmakuKinTurn.PreviewOpening(id),
                 DanmakuBlueSoulTestPattern.PatternId => new() { Layout = DanmakuArenaLayout.BlueTest },
                 DanmakuExoskeletonScore.SkitterId or DanmakuExoskeletonScore.MandiblesId => requested with
                 {

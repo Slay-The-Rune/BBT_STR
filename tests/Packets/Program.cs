@@ -30,6 +30,8 @@ CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeSt
     ("Phase", nextPhase), ("Confirmed", true)));
 CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
 
+CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
+CheckPacket("Kin withdrawn impact", Construct("DanmakuKinCue", nextPhase, (byte)40, (byte)4));
 CheckPacket("host rock interception with full-width player ID",
     Construct("DanmakuBowlbugImpact", phase, 65540u, 2, 0.4375f,
         Enum.Parse(Find("BowlbugContact"), "Card"), 0xFEDCBA9889ABCDEFUL));
