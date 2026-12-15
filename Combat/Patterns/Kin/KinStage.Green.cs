@@ -91,7 +91,7 @@ internal sealed partial class KinStage
 
             if (left > 14) continue;
             var center = Projectile(beat, _f);
-            var heading = (center - Projectile(beat, _f - 0.25f)).Angle();
+            var heading = (-axis).Angle();
             var tint = !live ? Quiet : beat.Fold ? new Color(2.1f, 1.77f, 0.64f) : Bright;
             var scale = depth == 0 ? 1 : 0.86f;
             var part = beat.Group.Part;
@@ -109,7 +109,7 @@ internal sealed partial class KinStage
             }
             else if (part is KinPart.Slash or KinPart.Out or KinPart.Back)
             {
-                var scythe = part != KinPart.Slash && beat.Last;
+                var scythe = part != KinPart.Slash && (beat.Last || beat == _score.GiantHand?.Incoming);
                 var size = scythe ? 50 : 38;
                 for (var trail = 3; trail >= 0; --trail)
                 {
@@ -126,8 +126,12 @@ internal sealed partial class KinStage
             }
             else
             {
-                var trail = Projectile(beat, _f - 5);
+                // Once inside, the streak must follow the incoming edge. Sampling
+                // the previous outside half turn draws a false diagonal on a fold.
+                var trail = Projectile(beat, Mathf.Max(beat.At - 14, _f - 5));
                 Ray(_ink, trail, center, 13 * scale, Opacity(tint, alpha));
+                if (Theatre)
+                    Stamp(_ink, Leaf, center, new Vector2(40, 16) * scale, heading, Opacity(tint, alpha));
                 Stamp(_ink, Flash, center, Vector2.One * 32 * scale, _f * 0.17f, Opacity(tint, alpha));
             }
 

@@ -133,7 +133,7 @@ internal sealed class DanmakuKinPattern
             if (score.Id == 86)
             {
                 _shifting = true;
-                _arena.ApplyLayoutOffset(_baseOffset + KinMotion.RunOffset(frame, score.End));
+                _arena.ApplyLayoutOffset(_baseOffset + _stage.CarryOffset(frame));
                 if (frame > score.Beats[^1].At)
                 {
                     var stretch = 27 * KinMotion.Pulse(frame, score.End - 15, 8);
@@ -151,6 +151,11 @@ internal sealed class DanmakuKinPattern
                 {
                     end = score.End;
                     break;
+                }
+                if (score.Id == 84 && beat.Last)
+                {
+                    score.AnswerPalm(result is KinDefense.Block or KinDefense.Perfect);
+                    end = score.End;
                 }
                 if (score.Id == 88 && beat is { Last: true, Group.Role: KinRole.A })
                 {
