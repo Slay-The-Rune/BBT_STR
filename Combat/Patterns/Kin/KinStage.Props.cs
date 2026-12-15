@@ -113,7 +113,8 @@ internal sealed partial class KinStage
     {
         if (_score.Id == 86)
         {
-            var t = Ease(_f, 11, 31) * (1 - Ease(_f, _score.End - 49, _score.End - 24));
+            Footfalls();
+            var t = Ease(_f, 11, 31) * (1 - Ease(RoadTime(_f), _plannedEnd - 49, _plannedEnd - 24));
             for (var i = 0; i < 36; ++i)
             {
                 var x = 560 - Mathf.PosMod(_f * (i % 2 == 0 ? 19 : 27) + i * 274, 1120);
@@ -139,7 +140,7 @@ internal sealed partial class KinStage
                     Opacity(i % 4 == 0 ? Bright : Sun, 0.88f * (1 - Ease(t, 0.7f, 1))));
             }
         }
-        if (_score.Id is 84 or 89 or 92) WindHand();
+        if (_score.GiantHand is { } hand && Present(hand.Outgoing.Group.Role)) WindHand(hand);
     }
 
     private void Flakes(Vector2 p, float age, int count, float speed)
@@ -180,12 +181,20 @@ internal sealed partial class KinStage
         }
     }
 
+    private void HeldHook(Vector2 center, float size, float angle, Color tint, float alpha)
+    {
+        if (alpha <= 0) return;
+        var scale = new Vector2(1, 1.03f) * size;
+        Stamp(_ink, StillHook, center + Vector2.Down * 3, scale, angle, Opacity(Colors.Black, 0.72f * alpha));
+        Stamp(_ink, StillHook, center, scale, angle, Opacity(tint, alpha));
+    }
+
     private void Snag()
     {
         var left = _score.Id == 82;
         var start = left ? 67 : 93;
         var wedged = left ? _score.Slam >= 0 : !_score.Intercepted;
-        var release = left ? wedged ? _score.Slam + 25 : _score.End - 7 : wedged ? 168 : 181;
+        var release = left ? wedged ? _score.Slam + 25 : _score.End - 7 : wedged ? 168 : 189;
         var h = HookPeg();
         if (left && !wedged)
         {
@@ -229,7 +238,16 @@ internal sealed partial class KinStage
                 _ink.DrawPolyline([rim - normal * 13, rim + normal * 3, rim - along * sign * 6 + normal * 9], tint, 3);
             }
         }
-        Stamp(_ink, Hook, axis, new(39, 46), twist + caught * 0.81f, Opacity(Sun, visible));
+        var size = 46 + 15 * caught;
+        // The snagged blade shivers. Once both hands arrive, its weight
+        // swings once with their skid and then settles between the palms.
+        var settle = 0.73f + 0.22f * Pulse(_f, 175, 4) - 0.16f * Pulse(_f, 181, 5);
+        var angle = Mathf.Lerp(twist, settle, caught);
+        var metal = new Color(1.36f, 1.45f, 1.48f).Lerp(Ice, pull * 0.73f);
+        // The wooden haft is below and to the right of the attachment's
+        // centre. Let the head swivel above their joined hands.
+        var handle = new Vector2(11, 12).Rotated(angle) * (size / 58 * caught);
+        HeldHook(axis - handle, size, angle, metal, visible);
         if (!left && caught < 1) Stamp(_ink, Core, axis, new(17, 17), 0,
             Opacity(Flame, visible * (0.65f + 0.33f * Mathf.Sin(_f * 0.63f))));
     }
@@ -265,22 +283,6 @@ internal sealed partial class KinStage
                 var age = _f - _score.Beats[^1].At + 21;
                 var at = p + new Vector2(age * Mathf.Sin(i * 1.8f) * 4, -age * (i % 5 + 2) + age * age * 0.36f);
                 Stamp(_ink, Hay, at, new(8, 16), 0.35f * age + i, Opacity(Sun, 1 - age / 22));
-            }
-        }
-        if (_score.Id is 84 or 92)
-        {
-            var clap = _score.Id == 84 ? 165 : 183;
-            if (_f >= clap && _f < clap + 9 && Present(KinRole.B) && Present(KinRole.A)
-                && (_score.Id == 92 || _deflected && _command == KinSide.Left))
-            {
-                var final = _score.Id == 92;
-                var p = final ? new Vector2(0, -249) : new Vector2(-242, -61);
-                var age = _f - clap;
-                var size = (final ? 130 : 71) * (1 - age / 14);
-                var color = Opacity(Ice, 1 - Ramp(age, 0, 9));
-                if (final) Stamp(_ink, Glow, p, new(220, 160), 0, Opacity(Flame, color.A * 0.62f));
-                Stamp(_ink, Flash, p, Vector2.One * size, age * 0.18f, color);
-                Flakes(p, age, final ? 25 : 14, final ? 15 : 9);
             }
         }
     }

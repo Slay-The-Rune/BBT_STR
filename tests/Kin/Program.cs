@@ -24,6 +24,21 @@ for (var seed = 0; seed < 4; seed++)
         if (score.ChooseAt >= 0) score.Lock(KinSide.Right);
         if (id == 88) score.Catch(true);
         var beats = score.Beats;
+        if (id is 89 or 92)
+        {
+            var hand = score.GiantHand ?? throw new InvalidOperationException("Lost the returning hook");
+            Check(hand.Outgoing == beats.Last(b => b.Group.Part == KinPart.Out)
+                && hand.Incoming == beats.First(b => b.Group.Part == KinPart.Back)
+                && hand.Incoming.Side == KinScore.Opposite(hand.Outgoing.Side),
+                $"Hand points at the wrong return edge {id} seed {seed}");
+            Check(hand.Grab == hand.Outgoing.At + 7 && hand.Release - hand.Grab >= 12
+                && hand.Edge == hand.Incoming.At - 14 && hand.Edge - hand.Release >= 6,
+                $"No readable grip or throw {id} seed {seed}");
+        }
+        else Check(score.GiantHand == null, $"Hand without a hook in {id}");
+        if (id == 92)
+            Check(score.Clap == beats[^1].At + 24 && score.End - score.Clap == 38,
+                "The overhead high five lost its windup or landing");
         Check(beats.Count == counts[id - 81], $"Scene {id} has {beats.Count} contacts");
         edges += beats.Count;
         folds += beats.Count(b => b.Fold);
@@ -38,7 +53,7 @@ for (var seed = 0; seed < 4; seed++)
             if (beats[i].At - beats[i - 1].At <= 12) fast++;
         }
     }
-    Check((edges, changes, fast, folds, span, duration) == (132, 96, 86, 21, 1259, 2442),
+    Check((edges, changes, fast, folds, span, duration) == (132, 96, 86, 21, 1269, 2502),
         $"Green pressure changed. {edges}, {changes}, {fast}, {folds}, {span}, {duration}");
 }
 
@@ -48,12 +63,16 @@ foreach (var blocked in new[] { false, true })
     var lead = KinScore.Create(KinCast.Preview(84), 0, false, false, 0);
     lead.Lock(side);
     Check(lead.Beats[0].Side == side && lead.Beats[^1].Side == side, "Wrong cue side");
+    lead.AnswerPalm(blocked);
+    var highFive = blocked && side == KinSide.Left;
+    Check(lead.Clap == (highFive ? 177 : -1) && lead.End == (highFive ? 212 : 177),
+        "High five without a matching deflection, or missing recoil");
     var score = KinScore.Create(KinCast.Preview(88), 1, false, false, 0);
     score.Lock(side);
     score.Catch(blocked);
     var caught = side == KinSide.Right && blocked;
     Check(score.Intercepted == caught && score.Beats.Count == (caught ? 13 : 16)
-        && score.End == (caught ? 197 : 230), "Wrong return path");
+        && score.End == (caught ? 211 : 230), "Wrong return path");
     Check(score.Beats[7].At - score.ChooseAt >= 18, "Too late to see A");
     var lostHook = KinScore.Create(KinCast.Preview(88), 1, false, false, 0);
     lostHook.Lock(side);
@@ -80,6 +99,9 @@ foreach (var difficulty in new[] { 0, 1 })
     if ((mask & 2) != 0) cast = cast with { B = KinMove.None };
     var score = KinScore.Create(cast, difficulty, red, id == 81, 0);
     if (score.Id == 88) score.Catch(false);
+    if (score.Id == 84) score.AnswerPalm(true);
+    if (mask != 0) Check(score.Clap < 0, "A lone follower clapped");
+    if (cast.A == 0) Check(score.GiantHand == null, "The hand caught a dead thrower's hook");
     var key = $"{id} mask={mask} red={red} d={difficulty}";
     Check(score.HasDamage == KinScore.Roles.Any(r => cast[r] >= KinMove.Slash), $"Empty turn {key}");
     Check(score.Slam < 0 || (cast.A == KinMove.Slash || cast.B == KinMove.Slash), $"Ghost slam {key}");
@@ -245,7 +267,8 @@ foreach (var id in new[] { 81, 82, 84, 85, 86, 87, 88, 89, 90, 92 })
                 $"Living actor was retimed after {id} F{gone.At}");
         else
             Check(interrupted.End <= gone.At + 15 && interrupted.Beats.Count == i + 1
-                && interrupted.Slam == -1 && interrupted.Sweeps.Count == 0, $"Empty box after {id} F{gone.At}");
+                && interrupted.Slam == -1 && interrupted.Sweeps.Count == 0
+                && interrupted.GiantHand == null && interrupted.Clap == -1, $"Empty box after {id} F{gone.At}");
     }
 }
 

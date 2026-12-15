@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 public static partial class LiveCombatProbe
 {
@@ -84,8 +85,56 @@ public static partial class LiveCombatProbe
     private static object ReadKin(object target, string property) =>
         target.GetType().GetProperty(property, Instance | BindingFlags.Public)!.GetValue(target)!;
 
+    // Sample the real scene on both peers, independently of which player is
+    // holding the shield. A moving box alone must not pass the chase check.
+    private static readonly Dictionary<Control, (Vector2 Position, Color Light)> Forest = [];
+    private static bool _leftScreen, _parallax;
+    private static readonly HashSet<int> PalmContacts = [];
+
+    private static void ObserveKinActing(object stage, float frame)
+    {
+        if (_endedRound == 6 && NCombatRoom.Instance is { } room)
+        {
+            var allies = room.SceneContainer.GetNode<Control>("AllyContainer");
+            var enemies = room.SceneContainer.GetNode<Control>("EnemyContainer");
+            if (Forest.Count == 0)
+            {
+                foreach (var layer in room.Background.GetChildren().OfType<Control>()
+                    .Append(allies).Append(enemies).Append(room.BackCombatVfxContainer))
+                    Forest.Add(layer, (layer.Position, layer.Modulate));
+            }
+            if (frame is > 78 and < 111)
+            {
+                var width = room.SceneContainer.Size.X;
+                _leftScreen |= width > 0 && Mathf.Abs(allies.Position.X - Forest[allies].Position.X) > width
+                    && Mathf.Abs(enemies.Position.X - Forest[enemies].Position.X) > width;
+                var far = room.Background.GetNode<Control>("Layer_01");
+                var near = room.Background.GetNode<Control>("Layer_04");
+                var trees = Mathf.Abs(far.Position.X - Forest[far].Position.X);
+                var wall = Mathf.Abs(near.Position.X - Forest[near].Position.X);
+                _parallax |= trees > 0 && wall > trees;
+            }
+        }
+        if (_endedRound is not (4 or 12) || frame < 165 || PalmContacts.Contains(_endedRound)) return;
+        var score = stage.GetType().GetField("_score", Instance)!.GetValue(stage)!;
+        var at = (int)ReadKin(score, "Clap");
+        if (at < 0 || frame < at || frame > at + 7) return;
+        var actors = (IDictionary)stage.GetType().GetField("_actors", Instance)!.GetValue(stage)!;
+        var pair = actors.Keys.Cast<object>().Where(key => key.ToString() is "A" or "B")
+            .Select(key => actors[key]!).ToArray();
+        if (pair.Length != 2) return;
+        Vector2 Center(object rig) => (Vector2)ReadKin(ReadKin(rig, "Current"), "Center");
+        Vector2 Wrist(object rig) => (Vector2)rig.GetType().GetMethod("Bone", Instance)!.Invoke(rig, ["hand_back"])!;
+        var separation = Center(pair[0]).DistanceTo(Center(pair[1]));
+        var palms = Wrist(pair[0]).DistanceTo(Wrist(pair[1]));
+        if (separation < 180 || palms > 22) return;
+        PalmContacts.Add(_endedRound);
+        GD.Print($"BBT_SMOKE Kin clap {_endedRound} centers={separation:F1} wrists={palms:F1}");
+    }
+
     private static void DriveKin(object __instance, float frame)
     {
+        ObserveKinActing(__instance, frame);
         if (_sceneIndex != _endedRound)
         {
             _sceneIndex = _endedRound;
@@ -136,6 +185,11 @@ public static partial class LiveCombatProbe
 
     private static void CheckKin()
     {
+        Check(_leftScreen && _parallax, "Kin: the combatants or forest did not leave the original view");
+        Check(Forest.All(p => p.Key.Position.IsEqualApprox(p.Value.Position)
+            && p.Key.Modulate.IsEqualApprox(p.Value.Light)), "Kin: camera or room lighting failed to reset");
+        Check(PalmContacts.SetEquals([4, 12]), "Kin: the two high fives did not meet with clear body separation");
+        GD.Print($"BBT_SMOKE Kin forest departed, parallax and restoration verified on {Forest.Count} nodes");
         Check(_contacts == (_wrongSide ? 135 : 132), $"Unexpected Kin return branch, {_contacts} contacts");
         foreach (var (round, expected) in new[] { (4, 10), (7, 16), (8, _wrongSide ? 16 : 13), (9, 16) })
             Check(Defended.GetValueOrDefault(round) == expected,

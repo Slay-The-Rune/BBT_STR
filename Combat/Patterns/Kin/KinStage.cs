@@ -1,5 +1,6 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using static BBT_STR.Combat.Patterns.KinMotion;
 using static BBT_STR.Combat.Patterns.KinArt;
 using Pose = BBT_STR.Combat.Patterns.KinRig.Pose;
@@ -29,7 +30,7 @@ internal sealed partial class KinStage : IDisposable
     private Vector2 Eye => Socket(KinRole.Priest, "face", FlameTip);
     private KinSide _command;
     private KinRole _palm;
-    private bool _answered, _deflected;
+    private bool _answered, _deflected, _lastReturnBlocked;
     private bool _disposed;
     private const string Minion = "event:/sfx/enemy/enemy_attacks/the_kin_minion/the_kin_minion_";
     private const string Priest = "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_";
@@ -75,6 +76,7 @@ internal sealed partial class KinStage : IDisposable
 
     private void NextShot(Shot shot)
     {
+        EndChase();
         _shot = shot;
         _last = -1;
         _strikes.Clear();
@@ -94,10 +96,18 @@ internal sealed partial class KinStage : IDisposable
     internal void Begin(KinScore score)
     {
         _score = score;
+        _plannedEnd = _coastEnd = score.End;
+        _aloneAt = -1;
         _startAt = _arena.LocalSoul?.GetHitbox().GetCenter() - _arena.PlayableBounds.GetCenter() ?? Vector2.Zero;
-        _deflected = false;
+        _deflected = _lastReturnBlocked = false;
         _calledSide = score.Id == 88 ? -1f : 1f;
         NextShot(Shot.Play);
+        if (score.Id == 86 && Present(KinRole.A) && Present(KinRole.B)
+            && NCombatRoom.Instance is { } room)
+        {
+            _chase = new KinChase(room, _arena.Node);
+            _chase.Behind.Draw += Roadside;
+        }
         _last = score.Start - 1;
     }
 
@@ -107,6 +117,7 @@ internal sealed partial class KinStage : IDisposable
         _f = frame;
         if (_score.Id == 84 && _f >= 10 || _score.Id == 88 && _f >= _score.ChooseFrom)
             _calledSide = Mathf.MoveToward(_calledSide, _command == KinSide.Left ? -1 : 1, Step * 0.13f);
+        if (_score.Id == 86) CheckCarriers();
         _strikes.RemoveAll(s => _f - s.Beat.At > 24);
         SoundCues();
         Update();
@@ -115,6 +126,7 @@ internal sealed partial class KinStage : IDisposable
     internal void Impact(KinBeat beat, bool blocked, bool live, bool perfect)
     {
         _strikes.Add(new Strike(beat, blocked, live, perfect));
+        if (beat.Last && beat.Group.Part == KinPart.Back) _lastReturnBlocked = blocked;
         if (!beat.Last || beat.Group.Part != KinPart.Slash) return;
         _deflected = blocked;
         if (blocked) DanmakuCombatSounds.PlayKinImpact(beat.Side == KinSide.Left, 0.9f);
@@ -177,22 +189,32 @@ internal sealed partial class KinStage : IDisposable
             if (Crossed(sweep.Start - 2) && Present(sweep.Group.Role))
                 DanmakuTutorialSounds.PlaySwing();
         if (_score.ChooseAt >= 0 && Crossed(_score.ChooseAt)) DanmakuCombatSounds.PlayBoltStick();
+        if (Following && Crossed(36)) DanmakuTutorialSounds.PlaySwing();
+        if (Following && Crossed(_coastEnd - 15)) DanmakuCombatSounds.PlayColonImpact(0.42f);
+        if (Theatre && Present(KinRole.B) && Crossed(108)) DanmakuTutorialSounds.PlaySwing();
         var finale = _score.Id == 92 && Present(KinRole.A);
-        if (finale && Crossed(82)) DanmakuCombatSounds.PlayFogmogHeartbeat();
-        if (finale && Crossed(102)) DanmakuCombatSounds.PlayGreatShine(0.82f);
-        var clap = finale && Crossed(183) && Present(KinRole.B);
-        if (clap && _strikes.Any(s => s.Beat is { Group.Part: KinPart.Back, Last: true } && s.Blocked))
-            DanmakuGreenSoulGameplay.EchoOverheadClap();
-        if (clap
-            || (_score.Id == 84 && Crossed(165) && _deflected && _command == KinSide.Left
-                && Present(KinRole.A) && Present(KinRole.B))
-            || (_score.Intercepted && Crossed(175) && Present(KinRole.A) && Present(KinRole.B)))
+        if (_score.GiantHand is { } hand && Present(hand.Outgoing.Group.Role))
+        {
+            if (Crossed(hand.Grab)) DanmakuCombatSounds.PlayFogmogHeartbeat();
+            if (Crossed(hand.Release))
+            {
+                if (finale) DanmakuCombatSounds.PlayGreatShine(0.82f);
+                else DanmakuTutorialSounds.PlaySwing();
+            }
+        }
+        if (Clapping && Crossed(_score.Clap))
+        {
+            if (finale && _lastReturnBlocked) DanmakuGreenSoulGameplay.EchoOverheadClap();
+            DanmakuCombatSounds.PlayKinImpact(true, 0.8f);
+        }
+        if (_score.Intercepted && Crossed(175) && Present(KinRole.A) && Present(KinRole.B))
             DanmakuCombatSounds.PlayKinImpact(true, 0.8f);
     }
 
     private void Update()
     {
         _back.Position = _arena.PlayableBounds.GetCenter();
+        _chase?.Pan(Lap, _arena.Interior.Position + _back.Position);
         foreach (var (role, actor) in _actors)
         {
             var pose = PoseActor(role, actor);
@@ -201,7 +223,6 @@ internal sealed partial class KinStage : IDisposable
             Anchor(role, actor);
         }
         if (_shot == Shot.Play) LatchLaunches();
-        RunScenery();
         _back.QueueRedraw();
         _ink.QueueRedraw();
         _white.QueueRedraw();
@@ -216,17 +237,18 @@ internal sealed partial class KinStage : IDisposable
             SetPiece();
             FeedShots();
             DrawRebounds();
+            ClapBurst();
             if (_score.ReturnsShield || _score is { RedIn: true, IsPrelude: true }
                 || (_score.Slam >= 0 && _f >= _score.Slam)) DrawRed();
         }
         if (_shot == Shot.Folding) RoofFold();
         foreach (var (role, actor) in _actors)
         {
-            if (!actor.Showing) continue;
+            if (!actor.Showing || Following && role is KinRole.Priest or KinRole.C) continue;
             var pose = actor.Current;
             if (_shot == Shot.Play && _score.Id == 85 && role == KinRole.A)
                 Reflections(actor);
-            if (_shot == Shot.Play && _score.Id == 87 && role == KinRole.A)
+            if (_shot == Shot.Play && role == KinRole.A && Theatre)
                 HandTheatre(actor);
             if (actor.Velocity.LengthSquared() > 85)
                 for (var i = 4; i > 0; i--)
@@ -235,7 +257,9 @@ internal sealed partial class KinStage : IDisposable
                     actor.Draw(_back, pose with { Center = pose.Center - shift, Tilt = pose.Tilt - i * 0.1f },
                         new Color(1, 0.88f, 0.60f, (5 - i) * 0.044f));
                 }
-            actor.Draw(_back, pose, Colors.White);
+            var color = _shot == Shot.Play && role == KinRole.B && Theatre
+                ? Colors.White.Lerp(new Color("081610"), Ease(_f, 66, 73) * (1 - Ease(_f, 108, 113))) : Colors.White;
+            actor.Draw(_back, pose, color);
         }
         if (_actors.TryGetValue(KinRole.Priest, out var priest) && priest.Showing && !priest.HasTorch) Torch();
     }
@@ -246,6 +270,8 @@ internal sealed partial class KinStage : IDisposable
         if (_shot == Shot.Drawing) PaintLines();
         if (_shot == Shot.Play)
         {
+            if (Theatre) ProjectShots();
+            if (_score.GiantHand is { } hand && Present(hand.Outgoing.Group.Role)) TossHook(hand);
             if (_score.Beats.Count > 0 && (_score.Slam < 0 || _f < _score.Slam)) DrawGreen();
             if (_score.Id is 84 or 88 && _f >= _score.ChooseFrom && _f <= _score.ChooseAt + 6) Footprints();
             Props();
@@ -257,8 +283,9 @@ internal sealed partial class KinStage : IDisposable
     private void Highlights()
     {
         if (_disposed) return;
-        foreach (var actor in _actors.Values)
+        foreach (var (role, actor) in _actors)
         {
+            if (Following && role is KinRole.Priest or KinRole.C) continue;
             var pose = actor.Current;
             if (pose.Light > 0) actor.Draw(_white, pose, new Color(1, 1, 1, pose.Light));
         }
@@ -269,12 +296,7 @@ internal sealed partial class KinStage : IDisposable
         if (_disposed) return;
         _disposed = true;
         foreach (var actor in _actors.Values) actor.Dispose();
-        if (_scenery != null && GodotObject.IsInstanceValid(_scenery))
-        {
-            _scenery.Draw -= PassingTrees;
-            _scenery.Hide();
-            _scenery.QueueFree();
-        }
+        EndChase();
         if (!GodotObject.IsInstanceValid(_back)) return;
         _back.Hide();
         _back.Draw -= Backdrop;

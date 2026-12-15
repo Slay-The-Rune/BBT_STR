@@ -59,6 +59,15 @@ internal readonly record struct KinGroup(KinRole Role, KinPart Part)
 }
 
 internal readonly record struct KinBeat(int At, KinGroup Group, KinSide Side, bool Fold, bool Last);
+// In 89 and 92 a single visible hook connects two distinct damage groups.
+// Animation, sound and the first returning shield cue share these contacts.
+internal readonly record struct KinHand(KinBeat Outgoing, KinBeat Incoming)
+{
+    internal int Grab => Outgoing.At + 7;
+    internal int Release => Incoming.At - 21;
+    internal int Edge => Incoming.At - 14;
+}
+
 internal readonly record struct KinShade(int Start, int Stop, int End, int From, int To, int Width, KinPart Part)
 {
     internal float Center(float frame) => From + (To - From) * Math.Clamp((frame - Start) / (Stop - Start), 0, 1);
@@ -99,6 +108,9 @@ internal sealed class KinScore
     internal int ChooseAt { get; private set; } = -1;
     internal int ChooseFrom => Id == 88 ? 87 : 0;
     internal bool Intercepted { get; private set; }
+    internal int Clap { get; private set; } = -1;
+    internal KinHand? GiantHand { get; private set; }
+    internal const int FinaleHold = 10;
 
     private KinScore(KinCast cast, int difficulty, bool red, bool paint)
     {
@@ -252,8 +264,16 @@ internal sealed class KinScore
                 break;
             case 92:
                 Line(a, KinPart.Out, "LDdRLUL", 30, 38, 46, 55, 64, 72, 81);
-                Line(a, KinPart.Back, "RuDDLRdU", 112, 120, 129, 137, 146, 155, 163, 172);
-                End = 198;
+                // Leave the hook motionless in the priest's palm for a beat.
+                const int back = 112 + FinaleHold;
+                Line(a, KinPart.Back, "RuDDLRdU", back, back + 8, back + 17, back + 25,
+                    back + 34, back + 43, back + 51, back + 60);
+                End = Beats[^1].At + 26;
+                if (Cast.B == KinMove.Dance)
+                {
+                    Clap = Beats[^1].At + 24;
+                    End = Clap + 38;
+                }
                 break;
             default: throw new InvalidOperationException($"No Kin staging for {Id}");
         }
@@ -273,6 +293,10 @@ internal sealed class KinScore
             }
             End = Beats[^1].At + tail;
         }
+
+        if (Id is 89 or 92 && Cast.A == KinMove.Throw)
+            GiantHand = new KinHand(Beats.Last(b => b.Group.Part == KinPart.Out),
+                Beats.First(b => b.Group.Part == KinPart.Back));
 
         if ((Id is 82 or 90) && Beats[^1].Group.Part == KinPart.Slash)
         {
@@ -351,6 +375,8 @@ internal sealed class KinScore
         }
     }
 
+    internal int WithdrawnEnd(KinBeat gone) => Math.Min(End, gone.At + 15);
+
     // On the first withdrawn contact, trim only a wholly vacant tail.
     // No later living attack can change its announced time. In 88 the
     // thrower's return has not been scheduled yet when A is charging.
@@ -361,10 +387,21 @@ internal sealed class KinScore
         for (var i = next; i < Beats.Count; i++)
             if (Beats[i].Group.Role != gone.Group.Role) return false;
         Beats.RemoveRange(next, Beats.Count - next);
-        End = Math.Min(End, gone.At + 15);
+        End = WithdrawnEnd(gone);
+        GiantHand = null;
+        Clap = -1;
         Slam = -1;
         Sweeps.Clear();
         return true;
+    }
+
+    // Only the synchronized final deflection can send B into A's waiting palm.
+    internal void AnswerPalm(bool blocked)
+    {
+        if (Id != 84 || !blocked || Beats[^1].Side != KinSide.Left
+            || Cast.A != KinMove.Dance || Cast.B != KinMove.Slash) return;
+        Clap = Beats[^1].At + 21;
+        End = Clap + 35;
     }
 
     internal void Catch(bool blocked, bool hookPresent = true)
@@ -376,7 +413,11 @@ internal sealed class KinScore
             return;
         }
         Intercepted = blocked && Beats[^1].Side == KinSide.Right;
-        if (Intercepted) return;
+        if (Intercepted)
+        {
+            End = 211;
+            return;
+        }
         Line(KinRole.B, KinPart.Back, "RDl", 188, 198, 208);
         End = 230;
     }

@@ -18,6 +18,9 @@ internal static class KinArt
     internal static readonly Texture2D Static = GD.Load<Texture2D>(Fx + "kin_priest/soul_beam_static.png");
     internal static readonly Texture2D Burst = GD.Load<Texture2D>(Fx + "kin_priest/kin_grenade_blast.png");
     internal static readonly Texture2D Hook = Cut(Follower, 184, 72, 47, 54);
+    // The airborne attachment bakes in rotational blur. Resolve the same
+    // follower's weapon_back when its spin is arrested in a hand or the rim.
+    internal static readonly Texture2D StillHook = Cut(Follower, 188, 10, 58, 60);
     internal static readonly Texture2D Slash = Cut(Follower, 110, 72, 72, 55);
     internal static readonly Texture2D Fist = Cut(Follower, 248, 23, 22, 22);
     internal static readonly Texture2D Shadow = Cut(Follower, 2, 15, 116, 24);

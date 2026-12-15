@@ -14,7 +14,9 @@ internal sealed partial class KinStage
             t < 0.35f ? a.Right : b.Right, clip.Clip, clip.Track,
             Mathf.Lerp(a.Raise, b.Raise, t), Mathf.Lerp(a.Look, b.Look, t),
             Mathf.Lerp(a.Light, b.Light, t), Mathf.Lerp(a.Alpha, b.Alpha, t),
-            Mathf.Lerp(a.Stride, b.Stride, t), Mathf.Lerp(a.Lift, b.Lift, t));
+            Mathf.Lerp(a.Stride, b.Stride, t), Mathf.Lerp(a.Lift, b.Lift, t),
+            Mathf.Lerp(a.Palm, b.Palm, t), Mathf.Lerp(a.Reach, b.Reach, t),
+            Mathf.Lerp(a.Support, b.Support, t));
     }
 
     private enum Lane { Auto, Over, Under }
@@ -77,26 +79,22 @@ internal sealed partial class KinStage
             if (!a) Touch(HookPeg() + new Vector2(13, -2), Ease(_f, 86, 95) * (1 - Ease(_f, 108, 121)));
             if (_score.Intercepted)
             {
-                var grasp = Ease(_f, a ? 171 : 169, a ? 175 : 177) * (1 - Ease(_f, 184, 189));
-                Touch(CaughtHook() + new Vector2(a ? -10 : 10, a ? 3 : -3), grasp);
+                var grasp = Ease(_f, a ? 171 : 169, a ? 175 : 177) * (1 - Ease(_f, 188, 195));
+                // Stack the two wrists on the wooden grip, below the metal.
+                Touch(CaughtHook() + (a ? new Vector2(-2, 5) : new Vector2(4, -4)), grasp);
             }
         }
-        if (_score.Id == 92 && Present(KinRole.A) && Present(KinRole.B))
+        if (_score.Id == 92 && !a && _actors.TryGetValue(KinRole.A, out var other) && other.Showing)
+            Touch(other.Current.Center + Vector2.Up * 43, Ease(_f, 79, 88)
+                * (1 - Ease(_f, 108 + KinScore.FinaleHold, 119 + KinScore.FinaleHold)));
+        // Pin the heels of the palms only during contact. The arms themselves
+        // perform the lift and swing, so the bodies stay well apart.
+        if (Clapping)
         {
-            // One hand comes up early. The other accelerates and catches up.
-            var open = 1 - Ease(_f, a ? 173 : 175, 183);
-            var x = (a ? -1 : 1) * (5 + open * 24 + 9 * Ease(_f, 183, 189));
-            if (!a && _actors.TryGetValue(KinRole.A, out var other))
-                Touch(other.Current.Center + Vector2.Up * 43, Ease(_f, 79, 88) * (1 - Ease(_f, 108, 119)));
-            Touch(new Vector2(x, -254 + open * (a ? 5 : 33) + 6 * Pulse(_f, 184, 4)),
-                Ease(_f, 165, 178) * (1 - Ease(_f, 186, 192)));
-        }
-        if (_score.Id == 81 && a && Present(KinRole.B))
-            Touch(new Vector2(-247, -61), Ease(_f, 139, 154) * (1 - Ease(_f, 160, 169)));
-        if (_score.Id == 84 && _command == KinSide.Left && Present(KinRole.A) && Present(KinRole.B))
-        {
-            var tap = Ease(_f, a ? 152 : 157, 165) * (1 - Ease(_f, 166, 173));
-            if (a || _deflected) Touch(new Vector2(a ? -247 : -237, -61), tap);
+            var age = _f - _score.Clap;
+            var pad = actor.Current.Scale * 25;
+            Touch(ClapPoint + Vector2.Right * (a ? -pad : pad),
+                Ease(age, -2, 0) * (1 - Ease(age, 7, 10)));
         }
         if (_score.Id == 82 && a && _score.Slam >= 0 && Present(KinRole.B))
         {
@@ -107,8 +105,9 @@ internal sealed partial class KinStage
             Touch(new Vector2(65, 0), Pulse(_f, _score.Slam - 19, 6));
         if (_score.Id == 86)
         {
-            var hold = Ease(_f, a ? 27 : 15, a ? 36 : 23) * (1 - Ease(_f, _score.End - 27, _score.End - 13));
-            var x = (a ? -1 : 1) * (154 + 7 * Mathf.Sin(_f * 0.23f));
+            var hold = Ease(_f, a ? 27 : 15, a ? 36 : 23)
+                * (1 - Ease(RoadTime(_f), _plannedEnd - 27, _plannedEnd - 13));
+            var x = Mathf.Lerp(a ? -145 : 160, 35, Alone) + 4 * Mathf.Sin(_f * 0.23f);
             Touch(new Vector2(x, 177), hold);
         }
         if (_score.Id == 91)
@@ -122,6 +121,8 @@ internal sealed partial class KinStage
     private Pose PoseActor(KinRole role, KinRig actor)
     {
         var home = actor.Home;
+        if (_chase != null && _sources[role].StandIn)
+            home = home with { Center = home.Center - new Vector2(_chase.Scroll, 0) - _arena.LayoutOffset };
         var start = _entrances[role];
         if (_shot == Shot.Folding)
         {
@@ -150,7 +151,8 @@ internal sealed partial class KinStage
 
         if (role == KinRole.Priest)
             return _score.IsPrelude ? home with { Look = 9 * Pulse(_f, 30, 17) } : PriestPose(home);
-        var landing = _score.ReturnsShield ? 0 : Ease(_f, _score.End - 12, _score.End);
+        var exitTime = Clapping || _score.Intercepted ? 17 : 12;
+        var landing = _score.ReturnsShield ? 0 : Ease(_f, _score.End - exitTime, _score.End);
         // Let the thrower clear the path before A comes round the bottom.
         var wait = _score.Id == 88 && role == KinRole.A ? 17 : _score.Start;
         if (_score.IsPrelude != (role == KinRole.C))
@@ -166,7 +168,12 @@ internal sealed partial class KinStage
             84 when _score.Cast[role] == KinMove.Slash => 10,
             _ => _score.Cast[role] == KinMove.Throw ? 15 : 22
         };
-        var entry = _score.Id == 85 && role == KinRole.A ? Lane.Over : Lane.Auto;
+        var entry = role != KinRole.A ? Lane.Auto : _score.Id switch
+        {
+            85 => Lane.Over,
+            87 => Lane.Under,
+            _ => Lane.Auto
+        };
         var pose = Travel(start, target, Ease(_f, wait, wait + inTime), _score.Id == 81 ? 26 : 85, entry);
         var exit = _score.Id switch
         {
@@ -238,15 +245,16 @@ internal sealed partial class KinStage
         }
         if (_score.Cast.Priest == KinMove.Beam)
         {
-            var fire = _score.Shades.Count > 0 ? _score.Shades[0].Start : 28;
-            var track = 12 * Ease(_f, fire - 15, fire) + 21 * Ramp(_f, fire, _score.End - 25)
+            var fire = _score.Shades.Count > 0 ? _score.Shades[0].Start
+                : Theatre ? LeaveBird(_score.Beats[0]) : 28;
+            var track = 12 * Ease(_f, Math.Max(0, fire - 15), fire) + 21 * Ramp(_f, fire, _score.End - 25)
                 + 21 * Ease(_f, _score.End - 25, _score.End);
             return stance with { Clip = "attack_laser", Track = track, Light = Pulse(_f, fire, 5) * 0.42f };
         }
 
         var first = _score.Beats.FindIndex(b => b.Group.Role == KinRole.Priest);
         if (first < 0) return stance;
-        var release = _score.Beats[first].At - Lead(KinPart.Frail);
+        var release = _score.Beats[first].At - Lead(_score.Beats[first].Group.Part);
         var ahead = _f - release;
         if (ahead is < -16 or > 38) return stance with { Tilt = -0.06f * Pulse(_f, _score.End - 35, 20) };
         var windUp = ahead < 0 ? 16 * Ramp(_f, Mathf.Max(0, release - 16), release) : 16 + ahead;
@@ -301,14 +309,15 @@ internal sealed partial class KinStage
             Look = Mathf.Sin(t * 0.18f) * 6, Center = rest.Center + Vector2.Up * 15 * Pulse(t % 28, 14, 12) };
         if (_score.Id == 81 && _f > 98 && Present(KinRole.B))
         {
-            // The same palm will be in the same place on turn four. This
+            // Repeat the open-palm invitation in the fourth turn. This
             // time its partner has already kicked away from the left edge.
             var wait = Ease(_f, 98, 148);
             var scratch = Pulse(_f, 171, 9);
             var glance = Ease(_f, 153, 163);
-            var spot = new Vector2(-326, 81 - 107 * wait + 9 * scratch);
-            var offer = new Pose(spot, 0.158f, 0.23f * scratch, 1 - 0.08f * glance,
-                true, "attack_boomerang", 14 + 3 * scratch, Raise: 0.37f + 1.9f * scratch,
+            var spot = new Vector2(-362, 81 - 122 * wait + 9 * scratch);
+            var offer = new Pose(spot, 0.197f, 0.23f * scratch, 1 - 0.08f * glance,
+                true, "attack_boomerang", 14 + 3 * scratch, Raise: 1.9f * scratch,
+                Palm: Ease(_f, 135, 148) * (1 - Ease(_f, 160, 168)),
                 Look: 14 * glance - 22 * scratch, Stride: (1 - wait) * 65 * Mathf.Sin(t * 0.52f),
                 Lift: (1 - wait) * 43 * Mathf.Cos(t * 0.52f));
             return Blend(dancer, offer, Ease(_f, 98, 123), 21);
@@ -316,6 +325,14 @@ internal sealed partial class KinStage
         if (_score.Id == 84)
         {
             dancer = dancer with { Center = new Vector2(-327, 123 + 11 * Mathf.Sin(t * 0.35f)) };
+            if (_command == KinSide.Left && Present(KinRole.B))
+            {
+                if (Clapping) return HighFive(true, _f - _score.Clap, false);
+                var offer = HighFive(true, _f - 177, false);
+                var fail = Ease(_f, 157, 167);
+                offer = offer with { Palm = offer.Palm * (1 - fail), Reach = 0, Look = offer.Look + 18 * fail };
+                return Blend(dancer, offer, Ease(_f, 129, 153), 31);
+            }
             var join = Ease(_f, 132, 156);
             var ready = new Pose(new Vector2(-375, -54), 0.158f, Right: true, Clip: "attack_boomerang",
                 Track: 15, Raise: join, Look: 6);
@@ -420,7 +437,10 @@ internal sealed partial class KinStage
                 Squash = 1 - 0.21f * stomp, Stride = 93 * stomp, Lift = 51 * Pulse(delta, -21, 4) };
         }
         if (_score.Id == 87)
+        {
             start = start with { Center = foot + Vector2.Up * (43 + 42 * Mathf.Abs(sway)), Raise = 0.85f };
+            if (Theatre) start = Swallowed(start);
+        }
         if (_score.Id == 88)
         {
             var v = Ease(t, 87, 111);
@@ -460,6 +480,7 @@ internal sealed partial class KinStage
             var attack = new Pose(launch, 0.161f, (side ? 1 : -1) * (Mathf.Tau * rush - 0.15f * coil),
                 1 - 0.26f * coil + 0.07f * Mathf.Sin(rush * Mathf.Pi), side,
                 "attack_slash", 6 * Ramp(delta, -10, 0), Light: flash * 0.92f);
+            if (Theatre) return Travel(start, attack, LeaveBill, 43, Lane.Over);
             var sling = (_score.Id == 81 && Present(KinRole.A)) || (_score.Id == 82 && Present(KinRole.B));
             return Blend(start, attack, sling ? Ease(delta, -9, -6) : Ease(delta, -16, -10));
         }
@@ -476,11 +497,8 @@ internal sealed partial class KinStage
         var spin = sign * Mathf.Tau * Ease(delta, 0, length);
         var bounce = new Pose(position, 0.158f, spin, 1 - 0.24f * Pulse(delta, 0, 3),
             side, "attack_slash", 6 + 18 * after, Light: 0.56f * Pulse(delta, 0, 3));
-        if (highFive && _deflected)
-        {
-            var present = new Pose(new Vector2(-163, -55), 0.163f, Right: false, Clip: "attack_boomerang", Track: 15, Raise: 0.56f);
-            return Blend(bounce, present, Ease(delta, 2, 8));
-        }
+        if (highFive && Clapping)
+            return Blend(bounce, HighFive(false, _f - _score.Clap, false), Ease(delta, 3, 12), 24);
         if (_score.Intercepted)
         {
             var skid = Pulse(_f, 177, 8);
@@ -506,14 +524,18 @@ internal sealed partial class KinStage
 
     private Pose Carry(KinRole role, Pose rest)
     {
-        var x = role == KinRole.A ? -196 : 115;
-        var step = _f * 0.66f + (x < 0 ? 1 : 0);
-        var brake = Ease(_f, role == KinRole.A ? 145 : 135, role == KinRole.A ? 156 : 146);
-        var trip = Pulse(_f, 155, 10);
+        var f = RoadTime(_f);
+        var x = Mathf.Lerp(role == KinRole.A ? -196 : 115, -14, Alone);
+        var step = _f * 0.66f + (role == KinRole.A ? 1 : 0);
+        var brake = Ease(f, role == KinRole.A ? 145 : 135, role == KinRole.A ? 156 : 146);
+        var trip = Pulse(f, 155, 10);
         var pos = new Vector2(x + brake * 13, 219 + 5 * Mathf.Sin(step) - trip * 9);
-        var carry = new Pose(pos, 0.154f, 0.17f * Mathf.Sin(step) * (1 - brake) - 0.46f * trip,
-            1 - 0.10f * Mathf.Cos(step), true, "attack_boomerang", 14 + 2 * Mathf.Sin(step),
-            Raise: 2.1f + 0.19f * Mathf.Cos(step), Stride: 95 * Mathf.Sin(step) * (1 - brake), Lift: 57 * Mathf.Cos(step) * (1 - brake));
+        var weight = Ease(_f, role == KinRole.A ? 29 : 16, role == KinRole.A ? 36 : 24)
+            * (1 - Ease(f, _plannedEnd - 25, _plannedEnd - 13));
+        var carry = new Pose(pos, 0.174f + 0.026f * weight, 0.13f * Mathf.Sin(step) * (1 - brake) - 0.46f * trip,
+            1 - 0.089f * Mathf.Cos(step) - 0.14f * Pulse(_f, 32, 5) - 0.07f * Alone, true, "attack_boomerang", 14,
+            Raise: 2.1f + 0.15f * Mathf.Cos(step), Stride: 104 * Mathf.Sin(step) * (1 - brake) + 77 * trip,
+            Lift: 65 * Mathf.Cos(step) * (1 - brake), Support: weight);
         if (role == KinRole.A)
         {
             var duck = Pulse(_f, 26, 6);
@@ -528,18 +550,19 @@ internal sealed partial class KinStage
     {
         var a = role == KinRole.A;
         var late = a ? 0 : -4;
-        var duck = Ease(_f, 78 + late, 95 + late) * (1 - Ease(_f, 111, 129));
+        var f = _f - KinScore.FinaleHold * Ease(_f, 95, 111 + KinScore.FinaleHold);
+        var duck = Ease(_f, 78 + late, 95 + late) * (1 - Ease(f, 111, 129));
         var wait = rest with { Center = new Vector2(a ? -258 : 248, 47 + duck * 29),
             Clip = a ? "attack_boomerang" : "buff", Track = a ? 15 + 3 * Mathf.Sin(_f * 0.62f) : _f,
             Squash = 1 - duck * 0.19f, Look = 12 * duck, Tilt = 0.17f * duck };
-        if (!a && Present(KinRole.A) && _f is > 58 and < 144)
+        if (!a && Present(KinRole.A) && f is > 58 and < 144)
         {
             var shield = new Pose(new Vector2(-334, -43 + 18 * duck), 0.17f,
                 Tilt: 0.21f, Right: true, Clip: "attack_boomerang", Track: 15, Raise: -0.14f);
             // Crouch under the frame on the way in. The giant hand has
             // dispersed by the return, so go over the top, clear of the next cut.
-            var approach = Ease(_f, 58, 85) * (1 - Ease(_f, 112, 144));
-            var shelter = Travel(wait, shield, approach, 36, _f >= 112 ? Lane.Over : Lane.Under);
+            var approach = Ease(_f, 58, 85) * (1 - Ease(f, 112, 144));
+            var shelter = Travel(wait, shield, approach, 36, f >= 112 ? Lane.Over : Lane.Under);
             var low = Ease(shelter.Center.Y, 133, 214);
             var step = _f * 0.91f;
             return shelter with
@@ -554,18 +577,14 @@ internal sealed partial class KinStage
         if (!Present(KinRole.A) || !Present(KinRole.B))
         {
             // A reaches for its own returning hook. B notices the empty side.
-            var call = Ease(_f, 139, 170);
+            var call = Ease(f, 139, 170);
             if (!a) return wait with { Look = wait.Look - 17 * call, Squash = 1 - 0.13f * call };
             var catchOwn = new Pose(new Vector2(-63, -243), 0.17f, Right: true,
-                Clip: "attack_boomerang", Track: 15 + 17 * Ease(_f, 177, 190), Raise: 0.21f * call);
+                Clip: "attack_boomerang", Track: 15 + 17 * Ease(f, 177, 190), Raise: 0.21f * call);
             return Travel(wait, catchOwn, call, 88);
         }
-        var join = Ease(_f, a ? 142 : 146, a ? 177 : 180);
-        var bounce = Pulse(_f, 183, 7);
-        var x = (a ? -1 : 1) * (80 - 6 * bounce);
-        var meet = new Pose(new Vector2(x, -218 - bounce * 15), 0.174f, 0, 1 - bounce * 0.12f, a,
-            "attack_boomerang", 14, Raise: Ease(_f, a ? 166 : 163, 183) * 1.38f);
-        return Travel(wait, meet, join, 96);
+        var age = _f - _score.Clap;
+        return Travel(wait, HighFive(a, age, true), Ease(age, a ? -52 : -49, a ? -28 : -20), 84);
     }
 
     private Pose Shelter(KinRole role)

@@ -32,7 +32,9 @@ internal sealed class KinRig : IDisposable
     private MegaSkeleton? _skeleton;
     private MegaBone? _upper;
     private MegaBone? _lower;
-    private MegaBone? _neck;
+    private MegaBone? _neck, _wrist, _frontArm, _forearm, _frontWrist;
+    private float _wristRest, _frontArmRest, _forearmRest, _frontWristRest;
+    private Vector2 _palmScale;
     private StepTarget? _frontFoot, _backFoot;
     private float _upperRest, _lowerRest, _neckRest;
     private bool _posed, _hooked, _thrown, _show;
@@ -44,7 +46,8 @@ internal sealed class KinRig : IDisposable
 
     internal readonly record struct Pose(Vector2 Center, float Scale, float Tilt = 0, float Squash = 1,
         bool Right = false, string Clip = "idle_loop", float Track = 0, float Raise = 0,
-        float Look = 0, float Light = 0, float Alpha = 1, float Stride = 0, float Lift = 0);
+        float Look = 0, float Light = 0, float Alpha = 1, float Stride = 0, float Lift = 0,
+        float Palm = 0, float Reach = 0, float Support = 0);
 
     internal Pose Current { get; private set; }
     internal bool Live => (_retiring || _source.Monster.Creature.IsAlive) && GodotObject.IsInstanceValid(_body);
@@ -162,6 +165,10 @@ internal sealed class KinRig : IDisposable
             _skeleton.SetSlotsToSetupPose();
             _upper = _skeleton.FindBone("arm_back_upper");
             _lower = _skeleton.FindBone("arm_back_lower");
+            _wrist = _skeleton.FindBone("hand_back");
+            _frontArm = _skeleton.FindBone("arm_front_upper");
+            _forearm = _skeleton.FindBone("arm_front_lower");
+            _frontWrist = _skeleton.FindBone("hand_front");
         }
         _neck = _skeleton.FindBone(_priest ? "head" : "body_upper");
         if (_skeleton.FindBone(_priest ? "leg_f_ik" : "leg_front_ik") is { } front)
@@ -223,8 +230,25 @@ internal sealed class KinRig : IDisposable
         for (var i = 0; i < _hidden.Count; ++i)
             if (i == 0 || !_priest || _thrown)
                 _hidden[i].BoundObject.Call("set_attachment", default(Variant)).Dispose();
-        _upperRest = Bend(_upper, -Current.Raise * 56);
-        _lowerRest = Bend(_lower, Current.Raise * 17);
+        // On the empty-hand frame of the throw, cock the elbow first. The
+        // shoulder leads the swing, the palm stays upright at full extension
+        // and the free arm sweeps behind the body to take up the momentum.
+        var (open, reach) = (Current.Palm, Current.Reach);
+        _upperRest = Bend(_upper, -Current.Raise * 56 + 2 * open - 37 * reach);
+        _lowerRest = Bend(_lower, Current.Raise * 17 - 82 * open + 87 * reach);
+        var support = Current.Support;
+        if ((open > 0 || support > 0) && _wrist != null)
+        {
+            _wristRest = Bend(_wrist, -15 * open - 56 * reach + 77 * support);
+            _frontArmRest = Bend(_frontArm, 61 * open + 49 * reach - 104 * support);
+            _forearmRest = Bend(_forearm, 12 * open - 6 * support);
+            _frontWristRest = Bend(_frontWrist, 97 * support);
+            using var x = _wrist.BoundObject.Call("get_scale_x");
+            using var y = _wrist.BoundObject.Call("get_scale_y");
+            _palmScale = new Vector2(x.AsSingle(), y.AsSingle());
+            _wrist.SetScaleX(_palmScale.X * (1 + 0.25f * open));
+            _wrist.SetScaleY(_palmScale.Y * (1 + 0.18f * open - 0.29f * reach));
+        }
         _neckRest = Bend(_neck, Current.Look);
         _frontFoot?.Shift(Current.Stride, Current.Lift);
         _backFoot?.Shift(-Current.Stride, -Current.Lift);
@@ -262,6 +286,15 @@ internal sealed class KinRig : IDisposable
             // Never accumulate the last frame's additive pose on an unkeyed bone.
             _upper?.SetRotation(_upperRest);
             _lower?.SetRotation(_lowerRest);
+            if ((pose.Palm > 0 || pose.Support > 0) && _wrist != null)
+            {
+                _wrist.SetRotation(_wristRest);
+                _wrist.SetScaleX(_palmScale.X);
+                _wrist.SetScaleY(_palmScale.Y);
+                _frontArm?.SetRotation(_frontArmRest);
+                _forearm?.SetRotation(_forearmRest);
+                _frontWrist?.SetRotation(_frontWristRest);
+            }
             _neck?.SetRotation(_neckRest);
             _frontFoot?.Restore();
             _backFoot?.Restore();
@@ -357,6 +390,10 @@ internal sealed class KinRig : IDisposable
         foreach (var slot in _hidden) slot.Dispose();
         _upper?.Dispose();
         _lower?.Dispose();
+        _wrist?.Dispose();
+        _frontArm?.Dispose();
+        _forearm?.Dispose();
+        _frontWrist?.Dispose();
         _neck?.Dispose();
         _frontFoot?.Dispose();
         _backFoot?.Dispose();

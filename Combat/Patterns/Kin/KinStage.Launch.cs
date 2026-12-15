@@ -14,6 +14,7 @@ internal sealed partial class KinStage
 
     private void LatchLaunches()
     {
+        if (Theatre) return;
         for (var i = 0; i < _score.Beats.Count; ++i)
         {
             var beat = _score.Beats[i];
@@ -26,12 +27,12 @@ internal sealed partial class KinStage
                     _kicks.Add(beat, Socket(role, "hand_front", Hand(role)));
                 continue;
             }
+            if (group.Part == KinPart.Back && _score.GiantHand != null) continue;
             if (_launch.ContainsKey(group) || _f < beat.At - Lead(group.Part)) continue;
             var from = group.Part switch
             {
                 KinPart.Frail or KinPart.Weak => Socket(role, "grenade_node", Hand(role)),
                 KinPart.Out => Socket(role, "weapon_sickle", Hand(role)),
-                KinPart.Back when _score.Id == 92 => HeldHook(),
                 KinPart.Back when _score.Id == 88 => HookPeg(),
                 KinPart.Back => ReturnBend(role),
                 _ => Eye
@@ -40,11 +41,13 @@ internal sealed partial class KinStage
         }
     }
 
-    private static int Lead(KinPart part) => part switch
+    private int Lead(KinPart part) => part switch
     {
         KinPart.Out => 16,
         KinPart.Back => 20,
+        KinPart.Weak when Following => 36,
         KinPart.Frail or KinPart.Weak => 21,
+        KinPart.Light1 or KinPart.Light2 or KinPart.Light3 when Theatre => FeatherLead,
         _ => 22
     };
 
@@ -86,7 +89,7 @@ internal sealed partial class KinStage
 
     private void FeedShots()
     {
-        if (_score.Beats.Count == 0) return;
+        if (_score.Beats.Count == 0 || Theatre) return;
         var beats = _score.Beats;
         for (var i = 0; i < beats.Count; ++i)
         {
@@ -100,7 +103,7 @@ internal sealed partial class KinStage
             var lead = g.Part == KinPart.Slash ? 22 : Lead(g.Part);
             var start = outOfHand ? b.At - lead : beats[i - 1].At - 14;
             var end = b.At - 14;
-            if (first && g.Part == KinPart.Back && _score.Id == 92) start = 94;
+            if (b == _score.GiantHand?.Incoming) continue;
             if (_f < start || _f >= end) continue;
             var active = !_spent.Contains(g);
             var alpha = active ? 1 : 0.55f;
@@ -145,25 +148,19 @@ internal sealed partial class KinStage
         }
     }
 
-    // Light is projected from the eye through the shadow, then the separate
-    // glints move inwards. No aiming line ever sweeps across the SOUL.
     private void FeedBeam(KinBeat beat, int start, int end, Vector2 from, bool live)
     {
-        var theater = _score.Id == 87 && Present(KinRole.A);
-        var lamp = theater ? new Vector2(104, -237) : Eye;
         var color = live ? Flame : Quiet;
         var used = Ramp(_f, start, end);
-        var at = Traverse(beat, from, start, _f);
-        var source = theater && start == beat.At - 22 ? lamp : from;
-        if (theater) at = Traverse(beat, source, start, _f);
+        var tip = Traverse(beat, from, start, _f);
+        var at = tip;
         var energy = 0.25f + 0.57f * Mathf.Sin(used * Mathf.Pi);
         for (var i = 1; i <= 4; ++i)
         {
-            var behind = Traverse(beat, source, start, _f - i * 0.61f);
+            var behind = Traverse(beat, from, start, _f - i * 0.61f);
             Ray(_back, behind, at, 18 - i * 2, Opacity(color, 0.28f * energy));
             at = behind;
         }
-        var tip = Traverse(beat, source, start, _f);
         Stamp(_back, Flash, tip, new(41, 37), _f * 0.26f, Opacity(beat.Fold ? Sun : Ice, energy));
     }
 
@@ -178,8 +175,6 @@ internal sealed partial class KinStage
         return HookPeg() + new Vector2(107 * slide - 5 * Ease(_f, 183, 187), 14 * slide);
     }
 
-    private static Vector2 HeldHook() => new(26, -217);
-
     private void DrawRebounds()
     {
         foreach (var hit in _strikes)
@@ -189,12 +184,12 @@ internal sealed partial class KinStage
             if (!b.Last || b.Group.Part is not (KinPart.Out or KinPart.Back) || time < 0 || time > 14
                 || !Present(b.Group.Role)) continue;
             var sticks = b.Group.Part == KinPart.Out && _score.Id is 82 or 88;
-            var held = b.Group.Part == KinPart.Out && _score.Id == 92;
-            var v = Ramp(time, 0, held ? 7 : 12);
+            if (b == _score.GiantHand?.Outgoing) continue;
+            var v = Ramp(time, 0, 12);
             var a = Dir(b.Side) * (hit.Blocked ? 61 : 21);
-            var to = sticks ? HookPeg() : held ? HeldHook()
+            var to = sticks ? HookPeg()
                 : b.Group.Part == KinPart.Back ? Hand(b.Group.Role) : ReturnBend(b.Group.Role);
-            if (time > 12 && (sticks || held)) continue;
+            if (time > 12 && sticks) continue;
             var bounce = Arc(a, to, 1 - (1 - v) * (1 - v), 37);
             var alpha = (hit.Live ? 1 : 0.51f) * (1 - Ease(v, 0.72f, 1));
             Stamp(_back, Hook, bounce, new(43, 49), -_f * 0.62f, Opacity(Bright, alpha));
