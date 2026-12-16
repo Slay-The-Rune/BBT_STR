@@ -1,0 +1,4 @@
+interface:
+  display_name: "杀戮尖塔 2 弹幕实机录制"
+  short_description: "只录弹幕回合，导出带战斗音效和无声剪辑版的 1080p60 实机视频"
+  default_prompt: "用 $sts2-danmaku-capture 录制刚做完的弹幕，交付 1080p60 审查片和无声宣传素材。"

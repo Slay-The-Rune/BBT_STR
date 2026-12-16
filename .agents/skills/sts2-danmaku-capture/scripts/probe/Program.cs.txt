@@ -1,0 +1,521 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Text.Json;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Modding;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using Process = System.Diagnostics.Process;
+
+[ModInitializer(nameof(Initialize))]
+public static class LiveCombatProbe
+{
+    const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+    static readonly Vector2I Resolution = new(1920, 1080);
+    static readonly Dictionary<(int Turn, int Frame), Key[]> Inputs = new();
+    static readonly HashSet<int> Manual = new();
+    static readonly Key[] Allowed = [Key.Left, Key.Right, Key.Up, Key.Down, Key.Shift, Key.Z, Key.X];
+    static Key[] held = [];
+    static SceneTree tree = null!;
+    static Assembly mod = null!;
+    static LosslessEncoder? encoder;
+    static bool ready, menuOpened, entered, closing, autoKin;
+    static int menuFrames, turn, limit, difficulty, frame, counter, tail;
+    static ulong seed;
+    static int[] overrides = [];
+    static string encounter = "";
+    static decimal? hp;
+    static long target;
+    static string shot = "Edge";
+    static int pattern;
+    static float f;
+
+    static string Env(string key, string fallback = "") =>
+        System.Environment.GetEnvironmentVariable("QA_" + key) ?? fallback;
+
+    public static void Initialize()
+    {
+        // Never start a recording when the probe is accidentally loaded outside the launcher.
+        if (Env("OUT") == "") return;
+        tree = (SceneTree)Engine.GetMainLoop();
+        try
+        {
+            encounter = Env("FIGHT", "THE_KIN_BOSS");
+            seed = ulong.Parse(Env("SEED", "20261121"));
+            limit = int.Parse(Env("LIMIT", "12"));
+            difficulty = int.Parse(Env("HARD", "1"));
+            overrides = Env("DMS").Split(',').Select(s => string.IsNullOrWhiteSpace(s) ? 0 : int.Parse(s)).ToArray();
+            if (limit <= 0 || difficulty < 0 || overrides.Any(dm => dm < 0))
+                throw new ArgumentException("Expected positive QA_LIMIT and nonnegative QA_DMS / QA_HARD");
+            autoKin = Env("AUTO", "none") switch
+            {
+                "kin" => true,
+                "none" => false,
+                _ => throw new ArgumentException("Expected QA_AUTO=kin or none")
+            };
+            if (Env("INPUTS") is { Length: > 0 } file) LoadInputs(file);
+            tree.Root.Unfocusable = true;
+            tree.Root.Position = new Vector2I(-5000, -4500);
+            mod = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "BBT_STR");
+            InstallHooks();
+            encoder = new LosslessEncoder(Env("FF"), Env("OUT"));
+            tree.ProcessFrame += Tick;
+            RenderingServer.FramePostDraw += Take;
+            GD.Print("QA start " + encounter);
+        }
+        catch (Exception ex) { Stop(ex); }
+    }
+
+    static void LoadInputs(string file)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        foreach (var row in doc.RootElement.EnumerateArray())
+        {
+            int t = row.GetProperty("turn").GetInt32(), n = row.GetProperty("frame").GetInt32();
+            var keys = row.GetProperty("keys").EnumerateArray().Select(k =>
+            {
+                var name = k.GetString();
+                if (!Enum.TryParse<Key>(name, out var key) || !Allowed.Contains(key) || name != key.ToString())
+                    throw new ArgumentException($"Unsupported key {name} at turn {t} frame {n}");
+                return key;
+            }).Distinct().ToArray();
+            if (t < 1 || t > limit || n < 0 || !Inputs.TryAdd((t, n), keys))
+                throw new ArgumentException($"Out-of-range or duplicate input at turn {t} frame {n}");
+            Manual.Add(t);
+        }
+    }
+
+    static void Tick()
+    {
+        if (closing) return;
+        try { Step(); }
+        catch (Exception ex) { Stop(ex); }
+    }
+
+    static void Step()
+    {
+        if (!ready)
+        {
+            if (!menuOpened && NGame.Instance?.MainMenu is { } menu && menu.IsNodeReady())
+            {
+                if (++menuFrames < 30 || NAssetLoader.Instance.IsProcessing()) return;
+                menuOpened = true;
+                tree.Root.Position = new Vector2I(-5000, -4500);
+                var submenu = menu.OpenSingleplayerSubmenu();
+                submenu.GetType().GetMethod("OpenCharacterSelect", Flags)!.Invoke(submenu, [null]);
+                return;
+            }
+            if (Find<NCharacterSelectScreen>(tree.Root) is { Lobby.Players.Count: 1 } select)
+            {
+                ready = true;
+                select.Lobby.SetReady(true);
+            }
+            return;
+        }
+        if (RunManager.Instance is not { IsInProgress: true } manager
+            || manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } local)
+            return;
+        var combat = CombatManager.Instance;
+        var state = combat.DebugOnlyGetState();
+        if (run.CurrentRoom != null && !entered)
+        {
+            entered = true;
+            manager.ActionQueueSynchronizer.RequestEnqueue(new ConsoleCmdGameAction(local,
+                $"fight {encounter} {seed}", inCombat: state != null));
+            return;
+        }
+        if (turn > 0)
+        {
+            var health = local.Creature.CurrentHp;
+            if (health != hp) GD.Print($"QA hp {turn} {frame} {health} {hp}");
+            hp = health;
+            if (!combat.IsInProgress || health <= 0)
+                throw new InvalidOperationException($"Combat ended early on turn {turn}, hp {hp}");
+            HideOverlays();
+            // ProcessFrame runs before movement. If an arena appears later this tick,
+            // Take also checks frame 0 before accepting its first rendered image.
+            if (Manual.Contains(turn) && Inputs.ContainsKey((turn, frame)) && InShot().Active)
+                ApplyInput();
+        }
+        if (!combat.IsInProgress || state == null || local.PlayerCombatState == null || state.Enemies.Count == 0
+            || state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled
+            || manager.ActionQueueSynchronizer.CombatState != ActionSynchronizerCombatState.PlayPhase
+            || local.PlayerCombatState.TurnNumber <= turn || tail > 0) return;
+
+        if (turn == 0)
+        {
+            tree.Root.Size = Resolution;
+            HideOverlays();
+            GD.Print("QA lineup " + string.Join(", ", state.Enemies.Select(e => e.Monster?.GetType().Name)));
+        }
+        if (turn > 0 && turn <= overrides.Length && overrides[turn - 1] > 0 &&
+            (bool)StaticProp("DanmakuDebugOverride", "HasPending")!)
+        {
+            // An empty enemy turn must not pass an unused override to the next one.
+            Method("DanmakuDebugOverride", "Clear").Invoke(null, null);
+            GD.Print($"QA unused dm {turn} {overrides[turn - 1]}");
+        }
+        hp = local.Creature.CurrentHp;
+        if (local.PlayerCombatState.TurnNumber > limit) { Stop(); return; }
+        turn = local.PlayerCombatState.TurnNumber;
+        frame = 0;
+        SetKeys([]);
+        if (turn <= overrides.Length && overrides[turn - 1] is > 0 and var dm)
+        {
+            if (!(bool)Method("DanmakuDebugOverride", "TrySet").Invoke(null, [dm, difficulty])!)
+                throw new InvalidOperationException($"Cannot launch dm {dm} at difficulty {difficulty}");
+            GD.Print("QA dm " + dm);
+        }
+        GD.Print($"QA player turn {turn} hp {hp} block {local.Creature.Block} " +
+            string.Join(", ", state.Enemies.Select(e => e.Monster?.NextMove?.Id)));
+        manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(local, turn));
+    }
+
+    static T? Find<T>(Node node) where T : Control
+    {
+        if (node is T { Visible: true } match) return match;
+        foreach (var child in node.GetChildren())
+            if (Find<T>(child) is { } found) return found;
+        return null;
+    }
+
+    static readonly string[] OverlayPaths =
+    [
+        "/root/Game/RitsuToastHost", "/root/Game/RitsuToastHost/Root",
+        "/root/Game/RootSceneContainer/Run/GlobalUi/DebugInfo", "/root/BBT_STR_AchievementRuntime"
+    ];
+
+    static void HideOverlays()
+    {
+        foreach (var path in OverlayPaths)
+        {
+            var node = tree.Root.GetNodeOrNull<Node>(path);
+            if (node is CanvasItem { Visible: true } item) item.Hide();
+            if (node is CanvasLayer { Visible: true } layer) layer.Visible = false;
+        }
+    }
+
+    static void SetKeys(Key[] next)
+    {
+        foreach (var key in Allowed)
+        {
+            bool down = next.Contains(key);
+            if (held.Contains(key) == down) continue;
+            using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down };
+            Input.ParseInputEvent(ev);
+        }
+        held = next;
+    }
+
+    static void ApplyInput()
+    {
+        if (!Inputs.Remove((turn, frame), out var keys)) return;
+        SetKeys(keys);
+        GD.Print($"QA input {turn} {frame} [{string.Join(",", keys)}]");
+    }
+
+    static (bool Active, bool Visible, bool Flying) InShot()
+    {
+        bool visible = (bool)StaticProp("DanmakuArenaHost", "IsVisible")!;
+        bool flying = StaticProp("DanmakuArenaHost", "Arena") is { } arena &&
+            Prop(arena, "LocalSoul") is { } soul && (bool)Prop(soul, "IsTransitioning")!;
+        return (visible || flying, visible, flying);
+    }
+
+    static void Take()
+    {
+        if (closing || turn == 0) return;
+        try
+        {
+            var (active, visible, flying) = InShot();
+            if (active)
+            {
+                tail = 4;
+                if (Manual.Contains(turn)) ApplyInput();
+            }
+            else
+            {
+                if (held.Length != 0) SetKeys([]);
+                if (tail == 0) { target = 0; return; }
+                tail--;
+            }
+
+            // Count rendered frames, not score updates. A single score beat can span
+            // several draws during hit stop. A fold can also begin on the same tick.
+            using var img = tree.Root.GetTexture().GetImage();
+            if (img.GetSize() != Resolution) throw new InvalidOperationException("Wrong size " + img.GetSize());
+            if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+            int queued = encoder!.Push(img.GetData());
+            long now = (long)Time.GetTicksUsec();
+            GD.Print(FormattableString.Invariant($"FILM {counter++} {turn} {Engine.GetProcessFrames()} {now} {(visible ? 1 : 0)} {(flying ? 1 : 0)} {shot} {f:0.00} {queued}"));
+            frame++;
+
+            // Keep effects based on real ticks from racing ahead of a --fixed-fps 60 run.
+            if (target == 0 || now > target + 20000) target = now;
+            target += 16667;
+            if (target - now > 2400) Thread.Sleep((int)((target - now - 1700) / 1000));
+            while ((long)Time.GetTicksUsec() < target) Thread.SpinWait(40);
+        }
+        catch (Exception ex) { Stop(ex); }
+    }
+
+    static void Stop(Exception? failure = null)
+    {
+        if (closing) return;
+        closing = true;
+        try
+        {
+            if (encoder != null)
+            {
+                tree.ProcessFrame -= Tick;
+                RenderingServer.FramePostDraw -= Take;
+                SetKeys([]);
+                int rc = encoder.Finish();
+                GD.Print($"FILM END {counter} rc={rc}");
+                if (rc != 0) throw new IOException($"FFmpeg failed ({rc}). See encoder.log");
+            }
+            if (counter == 0) throw new InvalidOperationException("No danmaku frames captured");
+        }
+        catch (Exception ex) { failure ??= ex; }
+        foreach (var key in Inputs.Keys)
+            GD.Print($"QA unused input {key.Turn} {key.Frame}");
+        if (failure == null) GD.Print("QA PASS " + hp);
+        else GD.Print("QA FAILED " + failure);
+        tree.Quit(failure == null ? 0 : 1);
+    }
+
+    static Type CombatType(string type) => mod.GetType("BBT_STR.Combat." + type, true)!;
+    static MethodInfo Method(string type, string name) => CombatType(type).GetMethod(name, Flags)
+        ?? throw new MissingMethodException(type, name);
+    static object? StaticProp(string type, string name) =>
+        CombatType(type).GetProperty(name, Flags)!.GetValue(null);
+    static object? Prop(object obj, string name) => obj.GetType().GetProperty(name, Flags)!.GetValue(obj);
+    static object? Field(object obj, string name) => obj.GetType().GetField(name, Flags)!.GetValue(obj);
+
+    static void InstallHooks()
+    {
+        var harmony = new Harmony("BBT.danmaku.capture");
+        HarmonyMethod Hook(string name) => new(typeof(LiveCombatProbe).GetMethod(name, Flags)!);
+        void Prefix(string type, string name, string hook) =>
+            harmony.Patch(Method(type, name), prefix: Hook(hook));
+
+        harmony.Patch(typeof(SaveManager).GetMethod(nameof(SaveManager.SeenFtue), [typeof(string)])!,
+            prefix: Hook(nameof(SkipTutorial)));
+        Prefix("DanmakuSoul", "OnProcessFrameSignal", nameof(ClockSoul));
+        Prefix("DanmakuGreenSoulGameplay", "OnProcessFrameSignal", nameof(ClockGreen));
+        Prefix("DanmakuDeathSource", "BeginDanmakuDamage", nameof(ResolvedHit));
+        Prefix("DanmakuCombatSounds", "PlaySound", nameof(Sfx));
+        Prefix("DanmakuTutorialSounds", "Play", nameof(TutorialSfx));
+        harmony.Patch(typeof(SfxCmd).GetMethod(nameof(SfxCmd.Play), [typeof(string), typeof(float)])!,
+            prefix: Hook(nameof(NativeSfx)));
+
+        if (overrides.Any(id => id > 0))
+            harmony.Patch(Method("DanmakuDebugOverride", "TryTakeConsumed"), postfix: Hook(nameof(OnOverride)));
+        if (!autoKin) return;
+        void After(string type, string name, string hook) =>
+            harmony.Patch(Method("Patterns." + type, name), postfix: Hook(hook));
+        After("KinStage", "Update", nameof(UpdateKin));
+        After("KinStage", "Impact", nameof(Impact));
+        After("KinStage", "Dispose", nameof(EndKin));
+        After("DanmakuKinPattern", "Hit", nameof(Hit));
+    }
+
+    // Suppress two blocking dialogs for this process only, without touching the save.
+    static bool SkipTutorial(string __0, ref bool __result)
+    {
+        if (__0 is not ("combat_rules_ftue" or "shuffle_ftue")) return true;
+        __result = true;
+        return false;
+    }
+
+    // Select the mod's 1/60 fallback even when viewport readback takes several ticks.
+    static void ClockGreen(ref ulong ____lastTickMsec) => ____lastTickMsec = 0;
+    static void ClockSoul(ref ulong ____lastSignalTickMsec) => ____lastSignalTickMsec = 0;
+
+    // Record accepted hits even when armor or a zero-damage preview keeps HP unchanged.
+    static void ResolvedHit()
+    {
+        if (turn > 0 && !closing) GD.Print($"QA contact {turn} {frame}");
+    }
+
+    static void OnOverride(bool __result, int __0, int __1)
+    {
+        if (__result) GD.Print($"QA applied {turn} {__0} {__1}");
+    }
+
+    static void Sfx(string __0, float __1, float __2)
+    {
+        if (turn > 0 && !closing)
+            GD.Print(FormattableString.Invariant($"FX\t{turn}\t{counter}\t{Engine.GetProcessFrames()}\t{__1}\t{__2}\t{Path.GetFileName(__0)}"));
+    }
+
+    static void TutorialSfx(string __0, float __1, float __2) => Sfx(__0, __2, __1);
+
+    static void NativeSfx(string __0, float __1)
+    {
+        if (turn > 0 && !closing && __0?.StartsWith("event:/sfx/", StringComparison.Ordinal) == true)
+            GD.Print(FormattableString.Invariant($"VFX\t{turn}\t{counter}\t{Engine.GetProcessFrames()}\t{__1}\t{__0}"));
+    }
+
+    // Kin-only automatic controller. The generic recorder does not look up Kin fields.
+    static void Impact(object __0, bool __1, bool __2, bool __3) =>
+        GD.Print($"QA strike {turn} {Prop(__0, "At")} {Prop(__0, "Side")} {(__1 ? "block" : "miss")} {__2} {__3} {StaticProp("DanmakuGreenSoulGameplay", "ShieldFacing")}");
+
+    static void Hit(object __0) => GD.Print($"QA damage {turn} {f:0.0} {__0}");
+
+    static void EndKin()
+    {
+        GD.Print($"QA end {turn} f={f:0.0}");
+        shot = "Edge";
+        if (!Manual.Contains(turn)) SetKeys([]);
+    }
+
+    static void UpdateKin(object __instance)
+    {
+        if (closing) return;
+        try
+        {
+            var kind = Field(__instance, "_shot")!.ToString()!;
+            var score = Field(__instance, "_score");
+            int id = score == null ? 0 : (int)Prop(score, "Id")!;
+            float at = (float)Field(__instance, "_f")!;
+            if (kind != shot || id != pattern || at < f)
+                GD.Print($"QA stage {turn} {id} {kind} {at} shield {StaticProp("DanmakuGreenSoulGameplay", "ShieldFacing")} " +
+                    (score == null ? "" : Prop(score, "Cast")));
+            shot = kind;
+            pattern = id;
+            f = at;
+            if (Manual.Contains(turn)) return;
+            if (kind == "Palm") SetKeys([Enum.Parse<Key>(Field(__instance, "_command")!.ToString()!)]);
+            else if (kind == "Play" && score != null) DriveKin(__instance, score);
+            else SetKeys([]);
+        }
+        catch (Exception ex) { Stop(ex); }
+    }
+
+    static void DriveKin(object stage, object score)
+    {
+        int slam = (int)Prop(score, "Slam")!;
+        if ((slam >= 0 && f >= slam) || (bool)Prop(score, "RedIn")!)
+        {
+            DriveRed(stage, score, slam);
+            return;
+        }
+        if (pattern != 66 && f < (int)Prop(score, "ChooseAt")! && f >= (int)Prop(score, "ChooseFrom")!)
+        {
+            SetKeys([pattern == 88 ? Key.Right : Key.Left]);
+            return;
+        }
+        foreach (var beat in (IEnumerable)Prop(score, "Beats")!)
+        {
+            int at = (int)Prop(beat, "At")!;
+            if (at <= f) continue;
+            if (at - f <= 3.5f)
+            {
+                SetKeys([Enum.Parse<Key>(Prop(beat, "Side")!.ToString()!)]);
+                return;
+            }
+            break;
+        }
+        SetKeys([]);
+    }
+
+    static void DriveRed(object stage, object score, int slam)
+    {
+        if (slam >= 0 && f < slam + 10) { SetKeys([]); return; }
+        var arena = Field(stage, "_arena")!;
+        if (Prop(arena, "LocalSoul") is not { } soul) { SetKeys([]); return; }
+        var hitbox = (Rect2)soul.GetType().GetMethod("GetHitbox", Flags)!.Invoke(soul, null)!;
+        var pos = hitbox.GetCenter() - ((Rect2)Prop(arena, "PlayableBounds")!).GetCenter();
+        float x = 0, y = 0;
+        foreach (var shade in (IEnumerable)Prop(score, "Shades")!)
+        {
+            int start = (int)Prop(shade, "Start")!, stop = (int)Prop(shade, "Stop")!;
+            int from = (int)Prop(shade, "From")!, to = (int)Prop(shade, "To")!;
+            x = from + (to - from) * Math.Clamp((f + 4 - start) / (stop - start), 0, 1);
+            if (f < stop) break;
+        }
+        if (slam >= 0) x = -29;
+        foreach (var sweep in (IEnumerable)Prop(score, "Sweeps")!)
+        {
+            if (f >= (int)Prop(sweep, "Start")! + 6) continue;
+            y = (bool)Prop(sweep, "Below")! ? 25 : -25;
+            break;
+        }
+        List<Key> keys = [];
+        if (Math.Abs(pos.X - x) >= 5) keys.Add(pos.X > x ? Key.Left : Key.Right);
+        if (Math.Abs(pos.Y - y) >= 4) keys.Add(pos.Y > y ? Key.Up : Key.Down);
+        SetKeys(keys.ToArray());
+    }
+}
+
+// The bounded queue caps unencoded RGBA frames at about 103 MiB. Consume stderr
+// independently to keep a failed encoder from blocking the frame writer.
+internal sealed class LosslessEncoder
+{
+    readonly BlockingCollection<byte[]> queue = new(13);
+    readonly Process process;
+    readonly Task writer, errors;
+
+    internal LosslessEncoder(string ffmpeg, string folder)
+    {
+        var options = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpeg, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardError = true
+        };
+        const string args = "-hide_banner -loglevel warning -nostdin -f rawvideo -pixel_format rgba " +
+            "-video_size 1920x1080 -framerate 60 -i pipe:0 -an -c:v libx264rgb -threads 5 " +
+            "-crf 0 -preset ultrafast -g 60 -pix_fmt bgr0 -n";
+        foreach (string arg in args.Split(' ')) options.ArgumentList.Add(arg);
+        options.ArgumentList.Add(Path.Combine(folder, "rig.mkv"));
+        process = Process.Start(options) ?? throw new IOException("Could not start FFmpeg");
+        errors = Task.Run(() =>
+        {
+            using var log = File.Create(Path.Combine(folder, "encoder.log"));
+            process.StandardError.BaseStream.CopyTo(log);
+        });
+        writer = Task.Run(() =>
+        {
+            using var stream = process.StandardInput.BaseStream;
+            foreach (var bytes in queue.GetConsumingEnumerable()) stream.Write(bytes);
+        });
+    }
+
+    internal int Push(byte[] bytes)
+    {
+        if (writer.IsCompleted || process.HasExited || errors.IsFaulted || !queue.TryAdd(bytes, 5000))
+            throw new IOException("FFmpeg failed or stopped accepting frames. See encoder.log");
+        return queue.Count;
+    }
+
+    internal int Finish()
+    {
+        queue.CompleteAdding();
+        try
+        {
+            if (!process.WaitForExit(15000))
+            {
+                process.Kill();
+                process.WaitForExit(2000);
+                throw new TimeoutException("Timed out finalizing rig.mkv");
+            }
+            errors.GetAwaiter().GetResult();
+            int result = process.ExitCode;
+            if (result == 0) writer.GetAwaiter().GetResult();
+            return result;
+        }
+        finally { process.Dispose(); }
+    }
+}
