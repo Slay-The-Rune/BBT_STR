@@ -96,16 +96,28 @@ internal sealed class ProphecyInk(int width, int height)
         return ink.Texture();
     }
 
-    private void DrawSeal()
+    internal static ImageTexture Halo()
     {
-        // A high, narrow doorway above a stair that gets wider towards the viewer.
-        for (int y = -125; y <= 125; y++)
-            for (int x = -166; x <= 166; x++)
+        var ink = new ProphecyInk(160, 132);
+        ink.DrawHalo(79, 65);
+        return ink.Texture();
+    }
+
+    private void DrawHalo(int rx, int ry)
+    {
+        for (int y = -ry; y <= ry; y++)
+            for (int x = -rx; x <= rx; x++)
             {
-                float falloff = 1 - x * x / 27556f - y * y / 15625f;
+                float falloff = 1 - x * x / (float)(rx * rx) - y * y / (float)(ry * ry);
                 if (falloff > 0)
                     Dot(x, y, 35, (int)(115 * falloff * falloff));
             }
+    }
+
+    private void DrawSeal()
+    {
+        // A high, narrow doorway above a stair that gets wider towards the viewer.
+        DrawHalo(166, 125);
         for (int i = 0; i < 5; i++)
         {
             int w = 86 - i * 8;

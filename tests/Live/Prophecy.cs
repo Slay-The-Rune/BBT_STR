@@ -14,6 +14,8 @@ using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 
 public static partial class LiveCombatProbe
 {
@@ -92,6 +94,12 @@ public static partial class LiveCombatProbe
         }
         else
         {
+            if (SaveManager.Instance.PrefsSave.FastMode != FastModeType.Instant)
+            {
+                await Wait(() => Property(first, "Page")?.ToString() == "Cracked", "frozen glass");
+                await Wait(() => Property(first, "Page")?.ToString() == "Shattered", "falling glass");
+                GD.Print("BBT_SMOKE prophecy crack and fall before selection");
+            }
             await Wait(() => FindTransform(_tree.Root) != null, "transformation");
             await Frames(35);
             var screen = FindTransform(_tree.Root)!;
@@ -127,8 +135,8 @@ public static partial class LiveCombatProbe
         await Wait(() => events.Events.All(e => e.IsFinished), "readers leaving");
         Check(before == State() && local.Creature.MaxHp == max - 10 && ReferenceEquals(Property(second, "Reading"), reading),
             "Review changed the reading, cost, queues or RNG");
-        Check(events.Events.All(e => Property(e, "WinPercent") == null
-            && (Property(e, "Reading") != null) == (e == second)), "Unexpected multiplayer preview");
+        Check(events.Events.All(e => (Property(e, "Reading") != null) == (e == second)),
+            "Unexpected multiplayer preview");
         GD.Print("BBT_SMOKE prophecy read " + Party());
 
         await Frames(60);

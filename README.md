@@ -81,7 +81,7 @@ Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed
 
 Prophecy can appear in either first act. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 
-The last page can show a solo estimate from an already running [SpireAdvisor](https://github.com/YuuLuo/spire-advisor). A fresh response for the current event is required. The mod never launches a server or sends a request. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
+The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text and controls retain the game's fonts. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
 
 Run the regression suite from the repository root. Passing `-Sts2Path` also runs packet tests against the installed game's serializer.
 

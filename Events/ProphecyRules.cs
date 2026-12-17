@@ -1,6 +1,6 @@
 namespace BBT_STR.Events;
 
-internal enum ProphecyPage { Sealed, Hand, Encounters, Ancients, Shattered, Departed }
+internal enum ProphecyPage { Sealed, Hand, Encounters, Ancients, Freezing, Cracked, Shattered, Departed }
 
 // Forecasting works on lists of values, never a live card pile, room queue or combat hook.
 internal static class ProphecyRules

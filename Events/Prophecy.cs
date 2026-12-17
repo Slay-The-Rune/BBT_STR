@@ -12,6 +12,8 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2RitsuLib.Interop.AutoRegistration;
@@ -25,12 +27,13 @@ public sealed class Prophecy : ModEventTemplate
 {
     private const string Portrait = "res://BBT_STR/images/events/prophecy.png";
     private const int Cost = ProphecyRules.Cost;
+    private const float CrackHold = 20f / 30f;
+    private const float FallTime = 1.1f;
     private bool _chosen;
-    private ProphecyAdvisor? _advisor;
 
     internal ProphecyPage Page { get; private set; }
     internal ProphecyReading? Reading { get; private set; }
-    internal int? WinPercent { get; private set; }
+    internal float FreezeSeconds { get; private set; }
 
     public override bool IsShared => false;
     public override string? CustomInitialPortraitPath => Portrait;
@@ -79,9 +82,6 @@ public sealed class Prophecy : ModEventTemplate
         }
 
         _chosen = true;
-        bool local = LocalContext.IsMe(player);
-        if (local && player.RunState.Players.Count == 1)
-            _advisor = ProphecyAdvisor.Observe();
         await CreatureCmd.LoseMaxHp(new ThrowingPlayerChoiceContext(), player.Creature, Cost, null);
         if (player.Creature.IsDead)
         {
@@ -90,7 +90,7 @@ public sealed class Prophecy : ModEventTemplate
         }
 
         // The choice and page indices are synchronized. All preview data stays on the viewing client.
-        if (local)
+        if (LocalContext.IsMe(player))
             Reading = ProphecyReading.Capture(player);
         Show(ProphecyPage.Hand);
     }
@@ -107,10 +107,19 @@ public sealed class Prophecy : ModEventTemplate
         }
 
         _chosen = true;
+        bool local = LocalContext.IsMe(player) && TestMode.IsOff;
+        var speed = TestMode.IsOn ? FastModeType.Instant : SaveManager.Instance.PrefsSave.FastMode;
+        FreezeSeconds = speed == FastModeType.Fast ? 0.55f : 1.1f;
+        Page = ProphecyPage.Freezing;
+        await Cmd.Wait(FreezeSeconds, ignoreCombatEnd: true);
+        Page = ProphecyPage.Cracked;
+        if (local && speed != FastModeType.Instant)
+            DanmakuCombatSounds.PlaySoulBreak();
+        await Cmd.CustomScaledWait(CrackHold / 2, CrackHold, ignoreCombatEnd: true);
         Page = ProphecyPage.Shattered;
-        if (LocalContext.IsMe(player) && TestMode.IsOff)
-            DanmakuCombatSounds.PlayKnightBoxBreak();
-        await Cmd.CustomScaledWait(0.42f, 0.85f, ignoreCombatEnd: true);
+        if (local)
+            DanmakuCombatSounds.PlayProphecyShatter();
+        await Cmd.CustomScaledWait(FallTime / 2, FallTime, ignoreCombatEnd: true);
         var selection = await CardSelectCmd.FromDeckForTransformation(player,
             new CardSelectorPrefs(CardSelectorPrefs.TransformSelectionPrompt, 1));
         var target = selection.SingleOrDefault();
@@ -158,21 +167,9 @@ public sealed class Prophecy : ModEventTemplate
 
     private void Finish()
     {
-        _advisor = null;
         var broken = Page == ProphecyPage.Shattered;
         Page = broken ? ProphecyPage.Shattered : ProphecyPage.Departed;
         SetEventFinished(PageDescription(broken ? "BROKEN" : "DONE"));
-    }
-
-    internal void PollAdvisor()
-    {
-        if (_advisor == null || IsFinished || Reading == null)
-            return;
-        if (_advisor.TryRead(this, out var value))
-        {
-            WinPercent = value;
-            _advisor = null;
-        }
     }
 
     internal static string Text(string key) =>
