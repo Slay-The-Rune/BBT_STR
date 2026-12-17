@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Pause', 'Bagel', 'Prophecy')][string] $Scenario = 'Combat',
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -80,6 +80,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
+    if ($Scenario -eq 'Prophecy') { $argsList += '--bbt-prophecy' }
 
     $oldApp = $env:APPDATA
     $oldLocal = $env:LOCALAPPDATA
@@ -177,6 +178,9 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE complete$' $guestPlayer
         $healthPattern = '^BBT_SMOKE \w+ play \d+ health '
         $checksumPattern = '^BBT_SMOKE checksum '
+        if ($Scenario -eq 'Prophecy') {
+            $healthPattern = '^BBT_SMOKE prophecy (mixed|read) '
+        }
         if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
             throw "The beast scenario did not execute a queued collision. See $hostLog"
         }
@@ -200,6 +204,7 @@ try {
         'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
         'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
         'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
+        'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
     )
     $failure = Select-String -LiteralPath $logs -Pattern $errors | Select-Object -First 1
     if ($failure) { throw "Regression in $($failure.Path) line $($failure.LineNumber): $($failure.Line)" }

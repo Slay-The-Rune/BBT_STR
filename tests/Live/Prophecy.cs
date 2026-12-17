@@ -1,0 +1,150 @@
+using System.Collections;
+using System.Reflection;
+using System.Text.Json;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
+using MegaCrit.Sts2.Core.DevConsole;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
+using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+
+public static partial class LiveCombatProbe
+{
+    private static bool _prophecy;
+    private static Task? _prophecyCheck;
+
+    private static async Task CheckProphecy(RunManager manager, RunState run, Player local)
+    {
+        const string id = "BBT_STR_EVENT_PROPHECY";
+        bool host = manager.NetService.Type == NetGameType.Host;
+        var events = manager.EventSynchronizer;
+        var json = new JsonSerializerOptions { IncludeFields = true };
+        string State() => JsonSerializer.Serialize(new
+        {
+            Rng = run.Rng.ToSerializable(),
+            Players = run.Players.Select(p => p.PlayerRng.ToSerializable()),
+            Rooms = run.Acts.Select(a => a.ToSave().SerializableRooms)
+        }, json);
+        string Party() => string.Join(" | ", run.Players.Select(p =>
+            $"{p.Creature.CurrentHp}/{p.Creature.MaxHp} " + string.Join(',', p.Deck.Cards.Select(c => c.Id.Entry))));
+        static object? Property(object obj, string name) =>
+            obj.GetType().GetProperty(name, Instance | BindingFlags.Public)!.GetValue(obj);
+        static IEnumerable<object> Items(object obj, string name) => ((IEnumerable)Property(obj, name)!).Cast<object>();
+        async Task Frames(int count)
+        {
+            for (int i = 0; i < count; i++)
+                await _tree.ToSignal(_tree, SceneTree.SignalName.ProcessFrame);
+        }
+        async Task Wait(Func<bool> done, string step)
+        {
+            for (int i = 0; i < 1800 && !done(); i++)
+                await Frames(1);
+            Check(done(), $"Timed out during {step}");
+        }
+        void Command(string text)
+        {
+            if (host)
+                manager.ActionQueueSynchronizer.RequestEnqueue(new ConsoleCmdGameAction(local, text, inCombat: false));
+        }
+        async Task<EventModel> Enter(EventModel? previous)
+        {
+            await Frames(60);
+            NMapScreen.Instance?.Close(false);
+            Command("event " + id);
+            await Wait(() => run.CurrentRoom is EventRoom && events.Events.Count() == 2
+                && events.Events.All(e => e != previous && e.Id.Entry == id && !e.IsFinished && e.CurrentOptions.Count == 2)
+                && NEventRoom.Instance?.Layout?.OptionButtons.Any() == true, "event entry");
+            NMapScreen.Instance?.Close(false);
+            await Frames(35);
+            return events.GetLocalEvent();
+        }
+        async Task Choose(EventModel ev, string name)
+        {
+            int index = ev.CurrentOptions.ToList().FindIndex(o => o.TextKey.EndsWith("." + name));
+            Check(index >= 0 && !ev.CurrentOptions[index].IsLocked, $"Cannot choose {name}");
+            NEventRoom.Instance!.OptionButtonClicked(ev.CurrentOptions[index], index);
+            await Frames(35);
+        }
+
+        // Both paths in the same room. The non-local player must never own the local forecast.
+        var first = await Enter(null);
+        int hp = local.Creature.CurrentHp, max = local.Creature.MaxHp;
+        var original = local.Deck.Cards.ToArray();
+        await Choose(first, host ? "LISTEN" : "SHATTER");
+        if (host)
+        {
+            await Wait(() => Property(first, "Reading") != null, "first reading");
+            await Choose(first, "LEAVE");
+        }
+        else
+        {
+            await Wait(() => FindTransform(_tree.Root) != null, "transformation");
+            await Frames(35);
+            var screen = FindTransform(_tree.Root)!;
+            var card = original.First(c => c.IsTransformable && c.Type != CardType.Quest);
+            Invoke(screen, "OnCardClicked", card);
+            await Frames(35);
+            Invoke(screen, "CompleteSelection", new object[] { null! });
+        }
+        await Wait(() => events.Events.All(e => e.IsFinished), "mixed choices");
+        Check(local.Creature.CurrentHp == (host ? Math.Min(hp, max - 10) : hp - 10)
+            && local.Creature.MaxHp == max - (host ? 10 : 0), "Incorrect cost");
+        Check(local.Deck.Cards.Count == original.Length && local.Deck.Cards.Except(original).Count() == (host ? 0 : 1),
+            "Incorrect transformation count");
+        Check(events.Events.All(e => (Property(e, "Reading") != null) == (host && e == first)), "Forecast leaked");
+        GD.Print("BBT_SMOKE prophecy mixed " + Party());
+
+        // Both readers now share a shuffle stream. Only the host reviews the last page.
+        var second = await Enter(first);
+        var before = State();
+        max = local.Creature.MaxHp;
+        await Choose(second, "LISTEN");
+        await Wait(() => Property(second, "Reading") != null, "second reading");
+        var reading = Property(second, "Reading")!;
+        Check(Items(reading, "Normal").Count() == 3 && Items(reading, "Elite").Count() == 3
+            && Items(reading, "Ancients").Count() == 2, "Incomplete forecast");
+        var predicted = Items(reading, "Hand").Select(d => (ModelId)Property(Property(d, "Value")!, "Id")!).ToArray();
+        if (host)
+        {
+            foreach (string option in new[] { "NEXT", "NEXT", "BACK", "NEXT", "AGAIN" })
+                await Choose(second, option);
+        }
+        await Choose(second, "LEAVE");
+        await Wait(() => events.Events.All(e => e.IsFinished), "readers leaving");
+        Check(before == State() && local.Creature.MaxHp == max - 10 && ReferenceEquals(Property(second, "Reading"), reading),
+            "Review changed the reading, cost, queues or RNG");
+        Check(events.Events.All(e => Property(e, "WinPercent") == null
+            && (Property(e, "Reading") != null) == (e == second)), "Unexpected multiplayer preview");
+        GD.Print("BBT_SMOKE prophecy read " + Party());
+
+        await Frames(60);
+        var next = run.Act.PullNextEncounter(RoomType.Monster).Id;
+        Check(next.Equals(Property(Items(reading, "Normal").First(), "Id")), "Wrong next encounter");
+        Command("fight " + next.Entry);
+        var combat = CombatManager.Instance;
+        await Wait(() => combat.IsInProgress && !combat.PlayerActionsDisabled && local.PlayerCombatState?.TurnNumber == 1
+            && combat.History.Entries.OfType<CardDrawnEntry>().Any(e => e.Card.Owner == local), "opening draw");
+        await Frames(120);
+        var actual = combat.History.Entries.OfType<CardDrawnEntry>().Where(e => e.Card.Owner == local)
+            .Select(e => e.Card.Id).ToArray();
+        Check(predicted.Length != 0 && predicted.SequenceEqual(actual), "Local opening draw differs from prediction");
+        GD.Print($"BBT_SMOKE prophecy matched {actual.Length} opening draws");
+    }
+
+    private static NDeckTransformSelectScreen? FindTransform(Node node)
+    {
+        if (node is NDeckTransformSelectScreen { Visible: true } screen)
+            return screen;
+        foreach (var child in node.GetChildren())
+            if (FindTransform(child) is { } found)
+                return found;
+        return null;
+    }
+}

@@ -4,8 +4,10 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
-using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.RelicPools;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Random;
 using STS2RitsuLib.Interop.AutoRegistration;
 using STS2RitsuLib.Scaffolding.Content;
 
@@ -30,17 +32,22 @@ public sealed class WindChime : ModRelicTemplate
         new EnergyVar(1),
     ];
 
-    public override Task BeforeCombatStart()
+    // This relic uses direct draws from the transformation stream, not the game's seeded sub-shuffle.
+    internal static List<CardModel> SelectDowngrades(IEnumerable<CardModel> deck, Rng rng)
     {
-        var upgraded = Owner.Deck.Cards.Where(card => card.IsUpgraded).ToList();
-        var rng = Owner.PlayerRng.Transformations;
+        var upgraded = deck.Where(card => card.IsUpgraded).ToList();
         for (var i = upgraded.Count - 1; i > 0; i--)
         {
             var swap = rng.NextInt(0, i + 1);
             (upgraded[i], upgraded[swap]) = (upgraded[swap], upgraded[i]);
         }
 
-        var chosen = upgraded.Take(DowngradeCount).ToList();
+        return upgraded.Take(DowngradeCount).ToList();
+    }
+
+    public override Task BeforeCombatStart()
+    {
+        var chosen = SelectDowngrades(Owner.Deck.Cards, Owner.PlayerRng.Transformations);
         if (chosen.Count == 0)
             return Task.CompletedTask;
 

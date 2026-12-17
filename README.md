@@ -61,6 +61,7 @@ Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune
 | Arena lifecycle and hit settlement | [DanmakuPhase.cs](Combat/DanmakuPhase.cs) · [DanmakuParallelEnemyTurn.cs](Combat/DanmakuParallelEnemyTurn.cs) |
 | Bullet patterns and difficulty variants | [DanmakuPatternRegistry.cs](Combat/DanmakuPatternRegistry.cs) · [Combat/Patterns/](Combat/Patterns/) |
 | Gameplay models | [Cards/](Cards/) · [Relics/](Relics/) · [Powers/](Powers/) · [Events/](Events/) |
+| Prophecy event | [Choices](Events/Prophecy.cs) · [Forecast](Events/ProphecyReading.cs) · [Portrait animation](Events/ProphecyGlass.cs) |
 | Godot assets and game text | [BBT_STR/](BBT_STR/) · [Localization tables](BBT_STR/localization/) |
 
 For a new pattern, follow an existing runner and register its `(id, difficulty)` pair. Test it with the console override, then through the enemy move that should trigger it. For player-facing text, keep the keys and format placeholders in sync across `eng`, `zhs`, `zht`, and `jpn`.
@@ -74,8 +75,13 @@ Open the in-game developer console with the backtick key on a US keyboard.
 | `dm <id> <difficulty>` | Overrides the next danmaku move. Try `dm 1010 0` for the orange SOUL test pattern. |
 | `sc <color>` | Overrides the next danmaku SOUL color. Try `sc blue`. |
 | `hb` | Toggles hitbox overlays. |
+| `event BBT_STR_EVENT_PROPHECY` | Opens Prophecy in a test run. In multiplayer, issue it from the host on the map. |
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
+
+Prophecy can appear in either first act. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
+
+The last page can show a solo estimate from an already running [SpireAdvisor](https://github.com/YuuLuo/spire-advisor). A fresh response for the current event is required. The mod never launches a server or sends a request. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
 
 Run the regression suite from the repository root. Passing `-Sts2Path` also runs packet tests against the installed game's serializer.
 

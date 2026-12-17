@@ -22,7 +22,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
 [ModInitializer(nameof(Initialize))]
-public static class LiveCombatProbe
+public static partial class LiveCombatProbe
 {
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic;
     private const BindingFlags Static = BindingFlags.Static | BindingFlags.NonPublic;
@@ -95,6 +95,7 @@ public static class LiveCombatProbe
         _popup = ModType("DanmakuDeathDecisionPopup").GetField("_activePopup", Static)!;
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
+        _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _suite = _gold ? [Cubex]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
@@ -169,6 +170,19 @@ public static class LiveCombatProbe
         {
             _recordingChecksums = true;
             manager.ChecksumTracker.ChecksumGenerated += RecordChecksum;
+        }
+
+        if (_prophecy)
+        {
+            if (run.CurrentRoom == null)
+                return;
+            _prophecyCheck ??= CheckProphecy(manager, run, local);
+            if (_prophecyCheck.IsCompleted)
+            {
+                _prophecyCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
         }
 
         var encounter = _suite[_index];
