@@ -165,6 +165,11 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Prophecy') {
+        Wait-ForLine $hostLog '^BBT_SMOKE prophecy map ready$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
+        New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
+    }
     if ($Scenario -eq 'Pause') {
         Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
         Wait-ForLine $guestLog '^BBT_SMOKE pause guest reached main menu$' $guestPlayer
@@ -206,6 +211,9 @@ try {
         'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
         'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
     )
+    if ($Scenario -eq 'Prophecy') {
+        $errors += 'RunLocationTargetedMessageBuffer.*messages for other locations'
+    }
     $failure = Select-String -LiteralPath $logs -Pattern $errors | Select-Object -First 1
     if ($failure) { throw "Regression in $($failure.Path) line $($failure.LineNumber): $($failure.Line)" }
     Select-String -LiteralPath $logs -Pattern '^BBT_SMOKE (?!checksum )' | ForEach-Object { "$($_.Filename) $($_.Line)" }

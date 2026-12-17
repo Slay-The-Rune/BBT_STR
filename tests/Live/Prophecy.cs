@@ -73,6 +73,13 @@ public static partial class LiveCombatProbe
             await Frames(35);
         }
 
+        // The host can finish loading the map well before its guest. Let the local runner
+        // release both probes together before sending the first room-targeted action.
+        await Wait(() => run.CurrentRoom != null && !manager.NetService.IsGameLoading, "initial map");
+        GD.Print("BBT_SMOKE prophecy map ready");
+        var ready = Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "prophecy-ready");
+        await Wait(() => File.Exists(ready), "both peers on map");
+
         // Both paths in the same room. The non-local player must never own the local forecast.
         var first = await Enter(null);
         int hp = local.Creature.CurrentHp, max = local.Creature.MaxHp;
