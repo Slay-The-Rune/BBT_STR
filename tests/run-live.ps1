@@ -166,6 +166,7 @@ try {
     $logs = @($hostLog, $guestLog)
     if ($Scenario -eq 'Pause') {
         Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE pause guest reached main menu$' $guestPlayer
     }
     elseif ($Scenario -eq 'Bagel') {
         Wait-ForLine $hostLog '^BBT_SMOKE CD Bagel awarded 14 once$' $hostPlayer
@@ -194,6 +195,14 @@ try {
             Write-Output "Matched $($hostRows.Count) records for '$pattern'"
         }
     }
+    $errors = @(
+        'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch'
+        'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
+        'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
+        'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
+    )
+    $failure = Select-String -LiteralPath $logs -Pattern $errors | Select-Object -First 1
+    if ($failure) { throw "Regression in $($failure.Path) line $($failure.LineNumber): $($failure.Line)" }
     Select-String -LiteralPath $logs -Pattern '^BBT_SMOKE (?!checksum )' | ForEach-Object { "$($_.Filename) $($_.Line)" }
     Write-Output "PASS $Scenario on $version. Logs and build hashes are in $work"
 }

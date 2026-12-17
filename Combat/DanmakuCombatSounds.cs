@@ -46,9 +46,9 @@ internal static class DanmakuCombatSounds
 
     private const string KnightCutFileName = "knight_cut.wav";
 
-    private const string WideSlashLowFileName = "snd_wideslash_low.ogg";
+    private const string WideSlashLowFileName = "snd_wideslash_low.wav";
 
-    private const string KnightBoxBreakFileName = "snd_knight_boxbreak.ogg";
+    private const string KnightBoxBreakFileName = "snd_knight_boxbreak.wav";
 
     private const string ChargeShotFireFileName = "snd_chargeshot_fire.wav";
 
@@ -156,7 +156,7 @@ internal static class DanmakuCombatSounds
 
     private static string SmashRumblePath => Path.Combine(ModAudiosDir, "sounds", SmashRumbleFileName);
 
-    private static string PerfectBlockPath => Path.Combine(ModAudiosDir, "sounds", "snd_bell_bounce_short.ogg");
+    private static string PerfectBlockPath => Path.Combine(ModAudiosDir, "sounds", "snd_bell_bounce_short.wav");
 
     private static string ShieldTurnPath => Path.Combine(ModAudiosDir, "sounds", "snd_wing.wav");
 

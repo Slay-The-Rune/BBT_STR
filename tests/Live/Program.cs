@@ -11,6 +11,8 @@ using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect;
@@ -69,12 +71,14 @@ public static class LiveCombatProbe
     private static bool _presentationChecked;
     private static bool _wasActive;
     private static bool _sawReplicas;
+    private static ulong _rubyGhostId;
     private static bool _sawGroupAttack;
     private static bool _voted;
     private static bool _pause;
     private static bool _gold;
     private static Task? _goldCheck;
     private static bool _quitRequested;
+    private static bool _pauseClientStarted;
     private static bool _recordingChecksums;
     private static int _index;
     private static int _phases;
@@ -131,9 +135,13 @@ public static class LiveCombatProbe
             return;
         }
 
-        if (_quitRequested && NGame.Instance?.MainMenu != null)
+        if (_pause && RunManager.Instance is { IsInProgress: true, NetService.Type: NetGameType.Client })
+            _pauseClientStarted = true;
+        if ((_quitRequested || _pauseClientStarted) && !RunManager.Instance.IsInProgress && NGame.Instance?.MainMenu != null)
         {
-            GD.Print("BBT_SMOKE pause save and quit reached main menu");
+            GD.Print(_quitRequested
+                ? "BBT_SMOKE pause save and quit reached main menu"
+                : "BBT_SMOKE pause guest reached main menu");
             Finish();
             return;
         }
@@ -223,6 +231,8 @@ public static class LiveCombatProbe
             _sawReplicas = true;
             GD.Print($"BBT_SMOKE {encounter.Name} network replicas");
         }
+        if (active && encounter.Name == "Ruby" && _rubyGhostId == 0)
+            ObserveAssassinGhost(state);
 
         if (active || state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled
             || local.PlayerCombatState.TurnNumber <= _endedRound)
@@ -252,6 +262,12 @@ public static class LiveCombatProbe
     private static void CompleteEncounter(Encounter encounter, ICombatState state)
     {
         Check(_phases > 0, $"{encounter.Name} did not open a danmaku phase");
+        if (encounter.Name == "Ruby")
+        {
+            Check(_rubyGhostId != 0, "seeded assassin did not produce a bound afterimage");
+            Check(GodotObject.InstanceFromId(_rubyGhostId) is not Node ghost || ghost.IsQueuedForDeletion(),
+                "assassin afterimage survived its move");
+        }
         if (encounter.Name == "Slimes")
             Check(_phases == _endedRound - 1, "Slimes did not share one danmaku phase per enemy turn");
         Check(!encounter.CheckReplicas || _sawReplicas, $"{encounter.Name} did not spawn network replicas");
@@ -268,6 +284,24 @@ public static class LiveCombatProbe
         _entered = _sawReplicas = _sawGroupAttack = _wasActive = false;
         _endedRound = _phases = 0;
         FrameTimes.Clear();
+    }
+
+    private static void ObserveAssassinGhost(ICombatState state)
+    {
+        var assassin = state.Enemies.FirstOrDefault(e => e.Monster is MegaCrit.Sts2.Core.Models.Monsters.AssassinRubyRaider);
+        if (assassin == null || NCombatRoom.Instance?.GetCreatureNode(assassin)?.Visuals is not { } live)
+            return;
+        foreach (var copy in live.GetParent().GetChildren().OfType<NCreatureVisuals>())
+        {
+            if (copy == live || !copy.HasMeta("_bbt_killshot_ghost") || copy.IsQueuedForDeletion())
+                continue;
+            Check(copy.IsVisibleInTree() && copy.Body != null && copy.Body != live.Body && copy.Bounds != null
+                && copy.IntentPosition != null && copy.VfxSpawnPosition != null && copy.SpineBody != null,
+                "assassin afterimage is missing its own visuals or markers");
+            _rubyGhostId = copy.GetInstanceId();
+            GD.Print("BBT_SMOKE Ruby bound assassin afterimage");
+            break;
+        }
     }
 
     private static async Task CheckGold(ICombatState state, CombatRoom room, NetGameType type)
@@ -331,6 +365,11 @@ public static class LiveCombatProbe
 
     private static void CheckPresentation()
     {
+        foreach (var cue in new[] { "snd_bell_bounce_short", "snd_knight_boxbreak", "snd_wideslash_low" })
+        {
+            var sound = ResourceLoader.Load<AudioStreamWav>($"res://BBT_STR/audios/sounds/{cue}.wav");
+            Check(sound != null && sound.GetLength() > 0, $"invalid WAV resource {cue}");
+        }
         using var original = new CanvasItemMaterial();
         var root = new Node2D();
         _tree.Root.AddChild(root);
