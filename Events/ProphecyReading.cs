@@ -9,7 +9,6 @@ using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
-using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Random;
@@ -20,7 +19,7 @@ using static BBT_STR.Events.ProphecyRules;
 namespace BBT_STR.Events;
 
 internal sealed record ForetoldCard(ModelId Id, string Name, CardType Type, bool Upgraded);
-internal sealed record ForetoldFight(ModelId Id, string Name, string Party, bool Variable, bool Danmaku);
+internal sealed record ForetoldFight(ModelId Id, string Name, string Party, bool Danmaku);
 internal sealed record ForetoldRelic(ModelId Id, string Name);
 internal sealed record ForetoldAncient(int Act, ModelId? Id, string Name, ForetoldRelic[] Gifts);
 
@@ -76,7 +75,7 @@ internal sealed record ProphecyReading(
         static string ListCards(Draw<ForetoldCard>[] cards) =>
             string.Join(" · ", cards.Select(d => (d.Extra ? "↳ " : "") + d.Value.Name));
         string Foes(ForetoldFight[] fights) => fights.Length == 0 ? unknown :
-            string.Join(" → ", fights.Select(f => f.Name + (f.Variable ? "…" : "")));
+            string.Join(" → ", fights.Select(f => f.Name));
 
         return page switch
         {
@@ -164,11 +163,11 @@ internal sealed record ProphecyReading(
             var unknown = Prophecy.Text("UNKNOWN");
             var model = ModelDb.GetByIdOrNull<EncounterModel>(id);
             if (model == null)
-                return new ForetoldFight(id, unknown, unknown, true, false);
+                return new ForetoldFight(id, unknown, unknown, false);
             var name = model.Title.Exists() ? model.Title.GetFormattedText() : unknown;
             // Do not execute an arbitrary custom encounter generator during a preview.
             if (model.GetType().Assembly != typeof(EncounterModel).Assembly)
-                return new ForetoldFight(id, name, unknown, true, false);
+                return new ForetoldFight(id, name, unknown, false);
             var (party, danmaku) = Read(id.Entry, () =>
             {
                 var preview = model.ToMutable();
@@ -181,9 +180,7 @@ internal sealed record ProphecyReading(
                         (g.Count() > 1 ? $" ×{g.Count()}" : "")));
                 return (members, preview.MonstersWithSlots.Any(m => DanmakuMonsterKinds.IsDanmakuMonster(m.Item1)));
             }, (unknown, false));
-            bool variable = model is RubyRaidersNormal or FlyconidNormal or SlitheringStranglerNormal
-                or SlimesWeak or SlimesNormal or TwoTailedRatsNormal;
-            return new ForetoldFight(id, name, party, variable, danmaku);
+            return new ForetoldFight(id, name, party, danmaku);
         }).ToArray();
 
     private static ForetoldRelic[] Gifts(Player owner, int act, AncientEventModel model)

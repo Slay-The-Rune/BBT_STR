@@ -283,7 +283,7 @@ internal sealed class ProphecyGlass
             var f = fights[i];
             var slot = Reveal((i - 1) * 238, y + 87, delay + i * 4 + 3);
             Emblem(slot, ProphecyInk.Sign(f.Id.Entry, elite), 1.9f, false);
-            LabelAt(slot, f.Name + (f.Variable ? "…" : ""), 0, 64, 222, 23);
+            LabelAt(slot, f.Name, 0, 64, 222, 23);
             if (f.Party.Length > 0 && f.Party != f.Name)
             {
                 var members = f.Party.Replace(" · ", "\n");
