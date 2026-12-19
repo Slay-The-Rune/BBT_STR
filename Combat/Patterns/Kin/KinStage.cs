@@ -205,7 +205,7 @@ internal sealed partial class KinStage : IDisposable
         if (Clapping && Crossed(_score.Clap))
         {
             if (finale && _lastReturnBlocked) DanmakuGreenSoulGameplay.EchoOverheadClap();
-            DanmakuCombatSounds.PlayKinImpact(true, 0.8f);
+            DanmakuCombatSounds.PlayKinHighFive();
         }
         if (_score.Intercepted && Crossed(175) && Present(KinRole.A) && Present(KinRole.B))
             DanmakuCombatSounds.PlayKinImpact(true, 0.8f);
