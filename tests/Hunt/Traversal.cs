@@ -6,6 +6,89 @@ using Solids = BBT_STR.Combat.DanmakuParkourSolids;
 
 internal static class Traversal
 {
+    // A jump or a delayed dash frame can move farther than the collider's width. In F
+    // this used to skip the right wall completely and strand the soul outside the world.
+    internal static void WallContacts(HunterKillerMaze map)
+    {
+        var cases = 0;
+        foreach (var scale in new[] { 1f, 1.5f, 2f, 2.5f })
+        {
+            Solids.Clear();
+            foreach (var rect in CelesteMap.MeshSolids(map.World.Solids, 8 * scale)) Solids.Add(rect);
+            foreach (var (x, y, dir) in new[] { (940, 312, 1), (20, 112, -1) })
+            foreach (var fps in new[] { 10, 15, 24, 30, 60, 144 })
+            {
+                Blue.Reset();
+                Blue.SetWorldScale(scale);
+                Blue.SetMaxDashes(1);
+                Blue.IgnoreArenaBounds = true;
+                var soul = new DanmakuSoul();
+                soul.Node.Position = new Vector2(x, y) * scale;
+                DanmakuInput.Grab = DanmakuInput.Jump = false;
+                DanmakuInput.Direction = new Vector2(dir, 0);
+                for (var tick = 0; tick < fps; tick++)
+                {
+                    DanmakuInput.Dash = tick == 1;
+                    Blue.Tick(soul, 1d / fps);
+                    var p = soul.Node.Position / scale;
+                    if (Math.Abs(p.X - x) > 0.01f || Solids.IntersectsMovement(soul.Node.Position, soul.GetMovementBoundsInNode()))
+                        throw new Exception($"Crossed wall from ({x},{y}) at {fps} Hz, scale {scale}, tick {tick}, ended at {p}");
+                }
+                cases++;
+            }
+            // A high-speed step must still pass through the A/B opening.
+            var speed = 240f * scale;
+            var left = false;
+            var right = false;
+            var to = Solids.ResolveX(310 * scale, 334 * scale, 128 * scale, new Rect2(-4 * scale, -11 * scale, 8 * scale, 11 * scale),
+                ref speed, ref left, ref right);
+            if (to != 334 * scale || left || right) throw new Exception("Internal passage was sealed");
+        }
+        Console.WriteLine($"PASS {cases} outer-wall dashes, both directions and open internal seams");
+
+        // At the lip of D, a 6px crouching body fits below the overhang. Growing it to
+        // 11px during a wall grab used to force the center into the left perimeter.
+        foreach (var scale in new[] { 1f, 1.5f, 2f, 2.5f })
+        {
+            Solids.Clear();
+            foreach (var rect in CelesteMap.MeshSolids(map.World.Solids, 8 * scale)) Solids.Add(rect);
+            Blue.Reset();
+            Blue.SetWorldScale(scale);
+            Blue.IgnoreArenaBounds = true;
+            var soul = new DanmakuSoul();
+            soul.Node.Position = new Vector2(44.02336f, 230.19879f) * scale;
+            soul.SetPhysicsDucking(true);
+            DanmakuInput.Direction = Vector2.Up;
+            DanmakuInput.Grab = true;
+            DanmakuInput.Dash = DanmakuInput.Jump = false;
+            Blue.Tick(soul, 1d / 60);
+            if (Solids.IntersectsMovement(soul.Node.Position, soul.GetMovementBoundsInNode())
+                || soul.Node.Position.X < 44f * scale || soul.GetMovementBoundsInNode().Size.Y > 6.1f * scale)
+                throw new Exception("A low overhang forced the heart through the wall");
+            DanmakuInput.Grab = false;
+            DanmakuInput.Direction = Vector2.Zero;
+            for (var tick = 0; tick < 30; tick++) Blue.Tick(soul, 1d / 60);
+            if (soul.GetMovementBoundsInNode().Size.Y < 10f * scale) throw new Exception("Crouch did not release");
+        }
+        Console.WriteLine("PASS a low ceiling defers standing until the full heart fits");
+
+        Solids.Clear();
+        foreach (var rect in CelesteMap.MeshSolids(map.World.Solids, 8)) Solids.Add(rect);
+        foreach (var e in map.World.Entities.Where(e => e.Name == "jumpThru"))
+            Solids.AddJumpThru(new Rect2(e.X, e.Y, e.Width, 8));
+        var standing = new Rect2(-4, -11, 8, 11);
+        foreach (var x in new[] { 766f, 774f })
+        {
+            var speed = 1f;
+            var floor = false;
+            var roof = false;
+            var y = Solids.ResolveY(75, 75.1f, x, standing, ref speed, ref floor, ref roof);
+            if (Solids.IntersectsMovement(new Vector2(x, y), standing) || floor != (x == 774))
+                throw new Exception($"Jump-through snap under the C overhang at {x}");
+        }
+        Console.WriteLine("PASS a one-way landing under the C overhang checks headroom");
+    }
+
     // Each replay starts at the real A spawn. No teleport, room reset, dash or wall grab.
     // RJ25/30 means hold right for 25 ticks, jump for 0.23s and advance 30 ticks in total.
     private const string Tour = "ABCFEDADEBEFCBA";

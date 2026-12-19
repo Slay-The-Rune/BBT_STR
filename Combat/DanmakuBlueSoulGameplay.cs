@@ -392,8 +392,7 @@ internal static class DanmakuBlueSoulGameplay
             return;
 
         var dt = (float)delta;
-        soul.SetPhysicsDucking(_ducking);
-        _allowedBounds = soul.GetAllowedNodePositionRect();
+        SyncMovementCollider(soul);
 
         ReadJumpBuffer();
         DanmakuBlueSoulDashFx.Tick(dt);
@@ -433,16 +432,14 @@ internal static class DanmakuBlueSoulGameplay
             return;
         }
 
-        soul.SetPhysicsDucking(_ducking);
-        _allowedBounds = soul.GetAllowedNodePositionRect();
+        SyncMovementCollider(soul);
         TryDashFloorSnap(soul);
 
         // Celeste：下落且能起身则取消蹲姿（在 MoveH/V 之前）。
         if (_speed.Y > 0f && !_onGround && CanUnDuck(soul))
             _ducking = false;
 
-        soul.SetPhysicsDucking(_ducking);
-        _allowedBounds = soul.GetAllowedNodePositionRect();
+        SyncMovementCollider(soul);
 
         MoveAndCollide(soul, dt);
 
@@ -611,7 +608,7 @@ internal static class DanmakuBlueSoulGameplay
     private static void TickNormal(DanmakuSoul soul, float dt)
     {
         // 抓墙进入 Climb（对齐 NormalUpdate）
-        if (IsGrabHeld() && !IsTired && !(_onGround && GetMoveY() == 1))
+        if (IsGrabHeld() && !IsTired && !(_onGround && GetMoveY() == 1) && CanUnDuck(soul))
         {
             if (_speed.Y >= 0f && Math.Sign(_speed.X) != -_facing)
             {
@@ -1605,11 +1602,23 @@ internal static class DanmakuBlueSoulGameplay
         return false;
     }
 
-    private static bool CanUnDuck(DanmakuSoul soul)
+    private static void SyncMovementCollider(DanmakuSoul soul)
     {
-        if (!_ducking)
-            return true;
+        // A buffered hyper or wall grab can end the crouch while the heart is
+        // still under a low ceiling. Expanding inside the rock would cause the
+        // horizontal overlap resolver to shove the heart through the next wall.
+        if (!_ducking && soul.GetMovementBoundsInNode().Size.Y < soul.GetStandingMovementBoundsInNode().Size.Y
+            && !StandingFits(soul))
+            _ducking = true;
 
+        soul.SetPhysicsDucking(_ducking);
+        _allowedBounds = soul.GetAllowedNodePositionRect();
+    }
+
+    private static bool CanUnDuck(DanmakuSoul soul) => !_ducking || StandingFits(soul);
+
+    private static bool StandingFits(DanmakuSoul soul)
+    {
         var standing = soul.GetStandingMovementBoundsInNode();
         var allowed = soul.GetAllowedNodePositionRectFor(standing);
         var pos = soul.Node.Position;

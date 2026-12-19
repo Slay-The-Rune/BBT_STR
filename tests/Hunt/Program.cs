@@ -21,6 +21,7 @@ Check(map.Doors.Count == 7 && map.World.Triggers.Count == 0 && map.World.Entitie
     && Enumerable.Range(0, 48).All(y => tiles[0, y] && tiles[119, y]),
     "sealed six-room hunt, seven open seams, one pursuer and no completion triggers");
 Traversal.Run(map);
+Traversal.WallContacts(map);
 
 var b = Seat(1, new Vector2(335, 120));
 var a = b.At(new Vector2(309, 120));

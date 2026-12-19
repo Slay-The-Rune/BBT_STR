@@ -222,9 +222,9 @@ internal static class DanmakuParkourSolids
 
             if (movingRight)
             {
-                if (prev.End.X <= solid.Position.X + 2f
-                    && rect.End.X > solid.Position.X
-                    && rect.Position.X < solid.Position.X)
+                // Sweep the leading edge. A dash can move the entire heart past the
+                // near face in one tick, even when the far end is already clear.
+                if (prev.End.X <= solid.Position.X + 2f && rect.End.X > solid.Position.X)
                 {
                     x = solid.Position.X - movementInNode.Size.X - movementInNode.Position.X;
                     if (speedX > 0f)
@@ -234,9 +234,7 @@ internal static class DanmakuParkourSolids
             }
             else if (movingLeft)
             {
-                if (prev.Position.X >= solid.End.X - 2f
-                    && rect.Position.X < solid.End.X
-                    && rect.End.X > solid.End.X)
+                if (prev.Position.X >= solid.End.X - 2f && rect.Position.X < solid.End.X)
                 {
                     x = solid.End.X - movementInNode.Position.X;
                     if (speedX < 0f)
@@ -335,7 +333,12 @@ internal static class DanmakuParkourSolids
                 if (feetTo < platform.Position.Y)
                     continue;
 
-                y = platform.Position.Y - movementInNode.Size.Y - movementInNode.Position.Y;
+                var landing = platform.Position.Y - movementInNode.Size.Y - movementInNode.Position.Y;
+                // The 3px landing grace may pull a heart upward. Reject the snap if
+                // the raised head would intersect a solid lip next to the platform.
+                if (landing < fromY && IntersectsMovement(new Vector2(x, landing), movementInNode))
+                    continue;
+                y = landing;
                 if (speedY > 0f)
                     speedY = 0f;
                 onGround = true;
