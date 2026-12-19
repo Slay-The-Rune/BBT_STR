@@ -18,6 +18,7 @@ internal sealed record DanmakuArenaOpenConfig
     internal IReadOnlyDictionary<ulong, Vector2>? SoulArrivals { get; init; }
     internal bool ClampVerticalOffset { get; init; }
     internal DanmakuSoulColor? SoulColor { get; init; }
+    internal DanmakuPurpleSoulMode? PurpleMode { get; init; }
     internal DanmakuOrangeMode OrangeMode { get; init; }
     internal float OrangeParameter { get; init; }
     internal bool InstantCeleste { get; init; }
