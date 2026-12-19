@@ -14,6 +14,7 @@ public static partial class LiveCombatProbe
     private static int _expectedPlayers = 2;
     private static bool _hunterLethal, _hunterHostDied, _switchedPrey;
     private static int _afterDeathTicks;
+    private static bool _holdingDown, _crouched;
     private static readonly HashSet<int> HuntMoves = [];
     private static readonly HashSet<(int, int)> Waypoints = [];
     private static readonly HashSet<string> HuntShots = [];
@@ -114,7 +115,12 @@ public static partial class LiveCombatProbe
                 $"room={room} scale={scale} resolution={_tree.Root.Size}");
             if (Endpoints.TryGetValue(localId, out var last))
             {
-                Check(center.DistanceTo(last) < 4, $"lost landing {last} -> {center}");
+                Check(center.DistanceTo(last) < 0.25f, $"lost landing {last} -> {center}");
+                if (_endedRound == 2 && localId == 1000)
+                {
+                    Check(_crouched, "the guest must end the first pursuit crouching");
+                    GD.Print($"BBT_SMOKE Hunter crouch resumed {last} -> {center}");
+                }
                 _landings++;
             }
         }
@@ -150,6 +156,12 @@ public static partial class LiveCombatProbe
                     Place(159, 48, 128);
                     Place(181, 360, 128);
                     Place(188, 48, 128);
+                    if (tick >= 212)
+                    {
+                        HoldDown(true);
+                        var body = (Rect2)soul.GetType().GetMethod("GetMovementWorldRect", Instance)!.Invoke(soul, null)!;
+                        _crouched |= body.Size.Y / scale < 7;
+                    }
                     break;
                 case 2: Place(7, 64, 360); break;
                 case 3: Place(7, 64, 360); Place(20, 400, 360); break;
@@ -185,8 +197,17 @@ public static partial class LiveCombatProbe
         GD.Print("BBT_SMOKE Hunter shot " + path);
     }
 
+    private static void HoldDown(bool pressed)
+    {
+        if (_holdingDown == pressed) return;
+        using var ev = new InputEventKey { Keycode = Key.Down, PhysicalKeycode = Key.Down, Pressed = pressed };
+        Input.ParseInputEvent(ev);
+        _holdingDown = pressed;
+    }
+
     private static void CheckHunterTurn(ICombatState state)
     {
+        HoldDown(false);
         var tender = state.Players.OrderBy(p => p.NetId).Select(p => p.Creature.GetPower<TenderPower>()?.Amount ?? 0).ToArray();
         Check(tender.All(amount => amount is >= 0 and <= 1), "goop stacked Tender");
         GD.Print($"BBT_SMOKE Hunter powers {_endedRound} {string.Join(',', tender)}");

@@ -430,7 +430,12 @@ internal sealed class DanmakuCelesteRoomHost
                 continue;
 
             if (Hunt != null)
+            {
+                // Reports use the standing center even when the previous action ended crouched.
+                // Clear the old 8x6 collider before restoring that 8x11 center and checking walls.
+                soul.SetPhysicsDucking(false);
                 soul.SetMovementCenter(Hunt.StartPosition(netId) * _scale);
+            }
             else if (DanmakuCelesteSession.TryGetSpawnLocal(netId, out var local))
                 soul.SetMovementCenter(local * _scale);
             else if (player != null)
