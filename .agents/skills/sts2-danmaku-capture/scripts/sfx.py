@@ -17,7 +17,7 @@ SAMPLES = RATE // 60
 # Keep these lists independent of the log. Never discover new sounds by globbing.
 _CLIPS = frozenset("""
     alert.wav bell.wav cue_hit.wav graze.wav heavier_impact.wav hurt.wav
-    Hit,Metal,Arrow,Chainmail_5.mp3 kin_leftblock.wav kin_rightblock.wav
+    Hit,Metal,Arrow,Chainmail_5.mp3 kin_leftblock.wav kin_rightblock.wav kin_highfive.wav
     snd_bell_bounce_short.ogg snd_great_shine.ogg snd_swing.wav snd_wing.wav
     ball_collide.wav ball_pocket.wav pool_break.wav impact.wav shot_and_soul.wav
     paper_rise.wav scratch.wav fall.wav stardrop.wav boost.wav arise.wav

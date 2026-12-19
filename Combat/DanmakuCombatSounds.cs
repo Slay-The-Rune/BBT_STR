@@ -162,6 +162,8 @@ internal static class DanmakuCombatSounds
 
     private static string GreenBlockPath => Path.Combine(ModAudiosDir, "sounds", GreenBlockFileName);
 
+    private static string KinHighFivePath => Path.Combine(ModAudiosDir, "sounds", "kin_highfive.wav");
+
     /// <summary>雾菇浓雾回合的方向语音，素材自带左右声像；上下两声为居中。</summary>
     private static readonly string[] FogmogCueFileNames = ["up.wav", "down.wav", "left.wav", "right.wav", "lead_in.wav"];
 
@@ -199,6 +201,7 @@ internal static class DanmakuCombatSounds
         TryPreload(GreenBlockPath, "green_block");
         TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_leftblock.wav"), "kin_left");
         TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_rightblock.wav"), "kin_right");
+        TryPreload(KinHighFivePath, "kin_highfive");
         TryPreload(PerfectBlockPath, "green_perfect_block");
         TryPreload(ShieldTurnPath, "green_shield_turn");
         TryPreload(GreatShinePath, "great_shine");
@@ -232,6 +235,8 @@ internal static class DanmakuCombatSounds
     internal static void PlayKinImpact(bool left, float volume = 1f) =>
         PlaySound(Path.Combine(ModAudiosDir, "sounds", left ? "kin_leftblock.wav" : "kin_rightblock.wav"),
             volumeMultiplier: volume);
+
+    internal static void PlayKinHighFive() => PlaySound(KinHighFivePath, volumeMultiplier: 0.8f);
 
     internal static void PlayPerfectBlock() => PlaySound(PerfectBlockPath);
 
