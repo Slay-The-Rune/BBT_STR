@@ -7,6 +7,8 @@ internal static class ProphecyRules
 {
     internal const int Cost = 10;
 
+    internal static bool MeetsHealthThreshold(int hp, int maxHp) => maxHp > 0 && 3L * hp >= maxHp;
+
     internal static bool CanListen(int maxHp) => maxHp > Cost;
     internal static bool CanShatter(int hp, bool hasTarget) => hp > Cost && hasTarget;
 

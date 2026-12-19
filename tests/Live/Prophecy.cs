@@ -82,6 +82,9 @@ public static partial class LiveCombatProbe
         var ready = Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath())!, "prophecy-ready");
         await Wait(() => File.Exists(ready), "both peers on map");
 
+        // The console command bypasses random event selection. Test the real picker on a copy first.
+        CheckProphecyEligibility(RunState.FromSerializable(manager.ToSave(null)), id);
+
         // Both paths in the same room. The non-local player must never own the local forecast.
         var first = await Enter(null);
         int hp = local.Creature.CurrentHp, max = local.Creature.MaxHp;
@@ -151,6 +154,33 @@ public static partial class LiveCombatProbe
             .Select(e => e.Card.Id).ToArray();
         Check(predicted.Length != 0 && predicted.SequenceEqual(actual), "Local opening draw differs from prediction");
         GD.Print($"BBT_SMOKE prophecy matched {actual.Length} opening draws");
+    }
+
+    private static void CheckProphecyEligibility(RunState copy, string id)
+    {
+        var prophecy = ModelDb.AllEvents.Single(e => e.Id.Entry == id);
+        var first = copy.Players[0].Creature;
+        var second = copy.Players[1].Creature;
+        first.SetMaxHpInternal(90);
+        second.SetMaxHpInternal(80);
+
+        void CheckParty(int hp1, int hp2, bool expected)
+        {
+            first.SetCurrentHpInternal(hp1);
+            second.SetCurrentHpInternal(hp2);
+            var other = copy.Act.AllEvents.First(e => e.Id != prophecy.Id
+                && !copy.VisitedEventIds.Contains(e.Id) && e.IsAllowed(copy));
+            var rooms = new RoomSet { events = { prophecy, other } };
+            rooms.EnsureNextEventIsValid(copy);
+            Check((rooms.NextEvent == prophecy) == expected, $"Prophecy eligibility at {hp1}/90 and {hp2}/80");
+        }
+
+        CheckParty(30, 27, true);
+        CheckParty(29, 80, false);
+        CheckParty(90, 26, false);
+        CheckParty(30, 0, true);
+        CheckParty(0, 0, false);
+        GD.Print("BBT_SMOKE prophecy HP thresholds and dead players passed");
     }
 
     private static NDeckTransformSelectScreen? FindTransform(Node node)

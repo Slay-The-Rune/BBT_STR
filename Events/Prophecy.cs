@@ -46,7 +46,13 @@ public sealed class Prophecy : ModEventTemplate
             .Where(path => !path.Contains(Id.Entry, StringComparison.OrdinalIgnoreCase)).Append(Portrait).Distinct();
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.CurrentActIndex == 0 && runState.Players.All(p => p.Creature.IsDead || CanListen(p) || CanShatter(p));
+        runState.CurrentActIndex == 0
+        && runState.Players.Any(p => p.Creature.IsAlive)
+        && runState.Players.All(p => p.Creature.IsDead || CanEnter(p));
+
+    private static bool CanEnter(Player p) =>
+        ProphecyRules.MeetsHealthThreshold(p.Creature.CurrentHp, p.Creature.MaxHp)
+        && (CanListen(p) || CanShatter(p));
 
     private static bool CanListen(Player p) => ProphecyRules.CanListen(p.Creature.MaxHp);
     private static bool CanShatter(Player p) => ProphecyRules.CanShatter(p.Creature.CurrentHp,

@@ -8,6 +8,12 @@ void Check(bool ok, string context)
     checks++;
 }
 
+Check(MeetsHealthThreshold(30, 90) && !MeetsHealthThreshold(29, 90), "Exactly one third qualifies");
+Check(MeetsHealthThreshold(27, 80) && !MeetsHealthThreshold(26, 80), "Round a fractional threshold up");
+Check(MeetsHealthThreshold(27, 79) && !MeetsHealthThreshold(26, 79), "One HP past a multiple of three");
+Check(MeetsHealthThreshold(int.MaxValue, int.MaxValue), "Large HP values do not overflow");
+Check(!MeetsHealthThreshold(0, 90) && !MeetsHealthThreshold(0, 0), "Zero HP cannot qualify");
+
 Check(Cost == 10 && !CanListen(10) && CanListen(11), "Max HP must stay positive");
 Check(!CanShatter(10, true) && !CanShatter(50, false) && CanShatter(11, true), "Payable HP and legal target");
 
