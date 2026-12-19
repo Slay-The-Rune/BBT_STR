@@ -14,7 +14,11 @@ Check(MeetsHealthThreshold(27, 79) && !MeetsHealthThreshold(26, 79), "One HP pas
 Check(MeetsHealthThreshold(int.MaxValue, int.MaxValue), "Large HP values do not overflow");
 Check(!MeetsHealthThreshold(0, 90) && !MeetsHealthThreshold(0, 0), "Zero HP cannot qualify");
 
-Check(Cost == 10 && !CanListen(10) && CanListen(11), "Max HP must stay positive");
+Check(Cost == 10 && MinimumMaxHp == 11, "Heeding the prophecy must leave at least one Max HP");
+Check(!MeetsHealthThreshold(1, 1) && !MeetsHealthThreshold(10, 10), "Full HP cannot bypass the Max HP gate");
+Check(!MeetsHealthThreshold(11, 10), "Temporary excess HP cannot substitute for Max HP");
+Check(!MeetsHealthThreshold(3, 11) && MeetsHealthThreshold(4, 11), "Both gates apply at the minimum Max HP");
+Check(MeetsHealthThreshold(11, 11), "A full 11 HP qualifies");
 Check(!CanShatter(10, true) && !CanShatter(50, false) && CanShatter(11, true), "Payable HP and legal target");
 
 string[] rooms = ["A", "B", "C", "D"];

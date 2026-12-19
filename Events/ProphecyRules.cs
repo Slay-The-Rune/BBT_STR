@@ -6,10 +6,11 @@ internal enum ProphecyPage { Sealed, Hand, Encounters, Ancients, Freezing, Crack
 internal static class ProphecyRules
 {
     internal const int Cost = 10;
+    internal const int MinimumMaxHp = Cost + 1;
 
-    internal static bool MeetsHealthThreshold(int hp, int maxHp) => maxHp > 0 && 3L * hp >= maxHp;
+    internal static bool MeetsHealthThreshold(int hp, int maxHp) =>
+        maxHp >= MinimumMaxHp && 3L * hp >= maxHp;
 
-    internal static bool CanListen(int maxHp) => maxHp > Cost;
     internal static bool CanShatter(int hp, bool hasTarget) => hp > Cost && hasTarget;
 
     internal static T[] Peek<T>(IReadOnlyList<T> rooms, int visited)

@@ -51,28 +51,24 @@ public sealed class Prophecy : ModEventTemplate
         && runState.Players.All(p => p.Creature.IsDead || CanEnter(p));
 
     private static bool CanEnter(Player p) =>
-        ProphecyRules.MeetsHealthThreshold(p.Creature.CurrentHp, p.Creature.MaxHp)
-        && (CanListen(p) || CanShatter(p));
+        ProphecyRules.MeetsHealthThreshold(p.Creature.CurrentHp, p.Creature.MaxHp);
 
-    private static bool CanListen(Player p) => ProphecyRules.CanListen(p.Creature.MaxHp);
     private static bool CanShatter(Player p) => ProphecyRules.CanShatter(p.Creature.CurrentHp,
         p.Deck.Cards.Any(c => c.Type != CardType.Quest && c.IsTransformable));
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
-        var listen = CanListen(Owner!);
-        var shatter = CanShatter(Owner!);
-        if (!listen && !shatter)
+        // A forced room can bypass IsAllowed. Never offer a paid choice below the entry threshold.
+        var player = Owner!;
+        if (!CanEnter(player))
             return [LeaveOption()];
 
         return [
-            listen
-                ? new EventOption(this, Listen, InitialOptionKey("LISTEN")).ThatDecreasesMaxHp(Cost)
-                : new EventOption(this, null, InitialOptionKey("NO_LISTEN")),
-            shatter
+            new EventOption(this, Listen, InitialOptionKey("LISTEN")).ThatDecreasesMaxHp(Cost),
+            CanShatter(player)
                 ? new EventOption(this, Shatter, InitialOptionKey("SHATTER"), HoverTipFactory.Static(StaticHoverTip.Transform))
                     .ThatDoesDamage(Cost)
-                : new EventOption(this, null, InitialOptionKey(Owner!.Creature.CurrentHp <= Cost ? "NO_HP" : "NO_CARD"))
+                : new EventOption(this, null, InitialOptionKey(player.Creature.CurrentHp <= Cost ? "NO_HP" : "NO_CARD"))
         ];
     }
 
@@ -81,7 +77,7 @@ public sealed class Prophecy : ModEventTemplate
         var player = Owner!;
         if (_chosen || IsFinished)
             return;
-        if (!CanListen(player))
+        if (!CanEnter(player))
         {
             SetEventState(InitialDescription, GenerateInitialOptions());
             return;
@@ -106,7 +102,7 @@ public sealed class Prophecy : ModEventTemplate
         var player = Owner!;
         if (_chosen || IsFinished)
             return;
-        if (!CanShatter(player))
+        if (!CanEnter(player) || !CanShatter(player))
         {
             SetEventState(InitialDescription, GenerateInitialOptions());
             return;
@@ -129,7 +125,7 @@ public sealed class Prophecy : ModEventTemplate
         var selection = await CardSelectCmd.FromDeckForTransformation(player,
             new CardSelectorPrefs(CardSelectorPrefs.TransformSelectionPrompt, 1));
         var target = selection.SingleOrDefault();
-        if (target == null)
+        if (target == null || !CanEnter(player) || !CanShatter(player))
         {
             _chosen = false;
             Page = ProphecyPage.Sealed;

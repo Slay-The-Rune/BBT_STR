@@ -79,7 +79,7 @@ Open the in-game developer console with the backtick key on a US keyboard.
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
 
-Prophecy can appear in either first act when every living player has at least one third of their own Max HP and a payable choice. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
+Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 
 The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text and controls retain the game's fonts. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
 

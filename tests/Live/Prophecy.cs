@@ -83,7 +83,7 @@ public static partial class LiveCombatProbe
         await Wait(() => File.Exists(ready), "both peers on map");
 
         // The console command bypasses random event selection. Test the real picker on a copy first.
-        CheckProphecyEligibility(RunState.FromSerializable(manager.ToSave(null)), id);
+        await CheckProphecyEligibility(RunState.FromSerializable(manager.ToSave(null)), id);
 
         // Both paths in the same room. The non-local player must never own the local forecast.
         var first = await Enter(null);
@@ -156,7 +156,7 @@ public static partial class LiveCombatProbe
         GD.Print($"BBT_SMOKE prophecy matched {actual.Length} opening draws");
     }
 
-    private static void CheckProphecyEligibility(RunState copy, string id)
+    private static async Task CheckProphecyEligibility(RunState copy, string id)
     {
         var prophecy = ModelDb.AllEvents.Single(e => e.Id.Entry == id);
         var first = copy.Players[0].Creature;
@@ -172,7 +172,8 @@ public static partial class LiveCombatProbe
                 && !copy.VisitedEventIds.Contains(e.Id) && e.IsAllowed(copy));
             var rooms = new RoomSet { events = { prophecy, other } };
             rooms.EnsureNextEventIsValid(copy);
-            Check((rooms.NextEvent == prophecy) == expected, $"Prophecy eligibility at {hp1}/90 and {hp2}/80");
+            Check((rooms.NextEvent == prophecy) == expected,
+                $"Prophecy eligibility at {hp1}/{first.MaxHp} and {hp2}/{second.MaxHp}");
         }
 
         CheckParty(30, 27, true);
@@ -180,7 +181,25 @@ public static partial class LiveCombatProbe
         CheckParty(90, 26, false);
         CheckParty(30, 0, true);
         CheckParty(0, 0, false);
-        GD.Print("BBT_SMOKE prophecy HP thresholds and dead players passed");
+        first.SetMaxHpInternal(1);
+        CheckParty(1, 80, false);
+        var forced = prophecy.ToMutable();
+        await forced.BeginEvent(copy.Players[0], null, false);
+        var leave = forced.CurrentOptions.Single();
+        Check(!leave.IsLocked && leave.TextKey.EndsWith(".LEAVE"), "Only leave is safe at 1/1 HP");
+        await leave.Chosen();
+        Check(forced.IsFinished && first.CurrentHp == 1 && first.MaxHp == 1, "Forced entry charged HP");
+
+        first.SetMaxHpInternal(10);
+        CheckParty(10, 80, false);
+        first.SetMaxHpInternal(11);
+        CheckParty(3, 80, false);
+        CheckParty(4, 80, true);
+        CheckParty(11, 80, true);
+        second.SetMaxHpInternal(1);
+        CheckParty(11, 1, false);
+        CheckParty(11, 0, true);
+        GD.Print("BBT_SMOKE prophecy HP thresholds, dead players and safe exit at 1/1 passed");
     }
 
     private static NDeckTransformSelectScreen? FindTransform(Node node)
