@@ -1,6 +1,8 @@
 using BBT_STR.Combat;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Nodes.Audio;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Backgrounds;
 
 namespace BBT_STR.Patches;
 
@@ -34,4 +36,16 @@ internal static class VanillaActMusicLoadAllBanksPatch
     [HarmonyPrefix]
     [HarmonyPriority(Priority.First)]
     private static void Prefix() => VanillaActMusicBanks.EnsureCurrentActBanks();
+}
+
+// 背景节点先于开战接收状态通知。开战完成前，当前 FMOD 事件仍可能是没有 ringing 的走廊曲。
+[HarmonyPatch(typeof(NCeremonialBeastBgVfx), "UpdateRingingSfx", typeof(CombatState))]
+internal static class CeremonialBeastRingingPatch
+{
+    private static bool Prepare() =>
+        AccessTools.DeclaredMethod(typeof(NCeremonialBeastBgVfx), "UpdateRingingSfx", [typeof(CombatState)])
+            ?.ReturnType == typeof(void);
+
+    private static bool Prefix(CombatState __0) =>
+        CombatManager.Instance is { IsInProgress: true } combat && ReferenceEquals(combat.DebugOnlyGetState(), __0);
 }

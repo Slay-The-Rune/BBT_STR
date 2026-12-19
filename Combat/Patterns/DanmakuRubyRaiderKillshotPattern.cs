@@ -597,8 +597,8 @@ internal static class DanmakuRubyRaiderKillshotPattern
             var copyId = copy.GetInstanceId();
             try
             {
+                // UseInstantiation 的子节点属于副本自己的场景。入树时 NCreatureVisuals 仍需按唯一名绑定身体和定位点。
                 copy.Name = "RubyAssassinAfterimage";
-                ClearUniqueNames(copy, 0);
                 if (copy.TopLevel)
                     copy.TopLevel = false;
                 if (copy.ShowBehindParent)
@@ -1311,19 +1311,6 @@ internal static class DanmakuRubyRaiderKillshotPattern
             EnforceDoomed();
             if (!_lifted && _ghosts.Count == 0 && _doomed.Count == 0)
                 DisarmPreDraw();
-        }
-
-        private static void ClearUniqueNames(Node node, int depth)
-        {
-            if (depth > 8 || !GodotObject.IsInstanceValid(node))
-                return;
-
-            node.UniqueNameInOwner = false;
-            foreach (var child in node.GetChildren())
-            {
-                if (GodotObject.IsInstanceValid(child))
-                    ClearUniqueNames(child, depth + 1);
-            }
         }
 
         private static void QuietDrivers(Node node, int depth)

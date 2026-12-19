@@ -18,6 +18,9 @@ internal static class DanmakuCombatSounds
 
     private const string SoulApartFileName = "soulapart.wav";
 
+    private const string ProphecyCrackleFileName = "snd_glassbreak.wav";
+    private const string ProphecyRingFileName = "ch4_first_intro_breaking.ogg";
+
     private const string AlertFileName = "alert.wav";
 
     /// <summary>对齐 DR <c>snd_heartshot_dr_b</c>：小刀生成预警。</summary>
@@ -46,9 +49,9 @@ internal static class DanmakuCombatSounds
 
     private const string KnightCutFileName = "knight_cut.wav";
 
-    private const string WideSlashLowFileName = "snd_wideslash_low.ogg";
+    private const string WideSlashLowFileName = "snd_wideslash_low.wav";
 
-    private const string KnightBoxBreakFileName = "snd_knight_boxbreak.ogg";
+    private const string KnightBoxBreakFileName = "snd_knight_boxbreak.wav";
 
     private const string ChargeShotFireFileName = "snd_chargeshot_fire.wav";
 
@@ -108,6 +111,10 @@ internal static class DanmakuCombatSounds
 
     private static string SoulApartPath => Path.Combine(ModAudiosDir, "sounds", SoulApartFileName);
 
+    private static string ProphecyCracklePath => Path.Combine(ModAudiosDir, "sounds", ProphecyCrackleFileName);
+    private static string ProphecyRingPath => Path.Combine(ModAudiosDir, "sounds", ProphecyRingFileName);
+    private static string ProphecyImpactPath => Path.Combine(ModAudiosDir, "sounds", "snd_punchmed.wav");
+
     private static string GreatShinePath => Path.Combine(ModAudiosDir, "sounds", GreatShineFileName);
 
     private static string AlertPath => Path.Combine(ModAudiosDir, "sounds", AlertFileName);
@@ -156,7 +163,7 @@ internal static class DanmakuCombatSounds
 
     private static string SmashRumblePath => Path.Combine(ModAudiosDir, "sounds", SmashRumbleFileName);
 
-    private static string PerfectBlockPath => Path.Combine(ModAudiosDir, "sounds", "snd_bell_bounce_short.ogg");
+    private static string PerfectBlockPath => Path.Combine(ModAudiosDir, "sounds", "snd_bell_bounce_short.wav");
 
     private static string ShieldTurnPath => Path.Combine(ModAudiosDir, "sounds", "snd_wing.wav");
 
@@ -179,6 +186,9 @@ internal static class DanmakuCombatSounds
         TryPreload(GrazePath, "graze");
         TryPreload(SoulBreakPath, "soulbreak");
         TryPreload(SoulApartPath, "soulapart");
+        TryPreload(ProphecyCracklePath, "prophecy_glass");
+        TryPreload(ProphecyRingPath, "prophecy_ring");
+        TryPreload(ProphecyImpactPath, "prophecy_impact");
         TryPreload(AlertPath, "alert");
         TryPreload(KnifeSpawnPath, "knife_spawn");
         TryPreload(KnifeWaveCompletePath, "knife_wave_complete");
@@ -386,6 +396,15 @@ internal static class DanmakuCombatSounds
     }
 
     internal static void PlaySoulBreak() => PlaySound(SoulBreakPath);
+
+    internal static void PlayProphecyShatter()
+    {
+        // Short impact, low glass crackle, then the two slightly detuned ringing tails.
+        PlaySound(ProphecyImpactPath, pitch: 0.95f, volumeMultiplier: 0.56f);
+        PlaySound(ProphecyCracklePath, pitch: 0.4f, volumeMultiplier: 0.52f);
+        PlaySound(ProphecyRingPath, volumeMultiplier: 0.44f);
+        PlaySound(ProphecyRingPath, pitch: 0.94f, volumeMultiplier: 0.44f);
+    }
 
     internal static void PlaySoulApart() => PlaySound(SoulApartPath);
 

@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -90,6 +90,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     }
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
+    if ($Scenario -eq 'Prophecy') { $argsList += '--bbt-prophecy' }
 
     $oldApp = $env:APPDATA
     $oldLocal = $env:LOCALAPPDATA
@@ -210,8 +211,14 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Prophecy') {
+        Wait-ForLine $hostLog '^BBT_SMOKE prophecy map ready$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
+        New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
+    }
     if ($Scenario -eq 'Pause') {
         Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
+        Wait-ForLine $guestLog '^BBT_SMOKE pause guest reached main menu$' $guestPlayer
     }
     elseif ($Scenario -eq 'Bagel') {
         Wait-ForLine $hostLog '^BBT_SMOKE CD Bagel awarded 14 once$' $hostPlayer
@@ -222,6 +229,9 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE complete$' $guestPlayer
         $healthPattern = '^BBT_SMOKE \w+ play \d+ health '
         $checksumPattern = '^BBT_SMOKE checksum '
+        if ($Scenario -eq 'Prophecy') {
+            $healthPattern = '^BBT_SMOKE prophecy (mixed|read) '
+        }
         if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
             throw "The beast scenario did not execute a queued collision. See $hostLog"
         }
@@ -255,6 +265,18 @@ try {
             Write-Output "Matched $($hostRows.Count) records for '$pattern'"
         }
     }
+    $errors = @(
+        'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch'
+        'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
+        'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
+        'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
+        'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
+    )
+    if ($Scenario -eq 'Prophecy') {
+        $errors += 'RunLocationTargetedMessageBuffer.*messages for other locations'
+    }
+    $failure = Select-String -LiteralPath $logs -Pattern $errors | Select-Object -First 1
+    if ($failure) { throw "Regression in $($failure.Path) line $($failure.LineNumber): $($failure.Line)" }
     Select-String -LiteralPath $logs -Pattern '^BBT_SMOKE (?!checksum )' | ForEach-Object { "$($_.Filename) $($_.Line)" }
     Write-Output "PASS $Scenario on $version. Logs and build hashes are in $work"
 }
