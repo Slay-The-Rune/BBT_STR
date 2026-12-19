@@ -31,7 +31,7 @@ namespace MegaCrit.Sts2.Core.Entities.Creatures {
 }
 namespace MegaCrit.Sts2.Core.Entities.Players { public sealed record Player(ulong NetId, Creature Creature); }
 namespace MegaCrit.Sts2.Core.Models { public sealed record MonsterModel(Creature Creature); }
-namespace MegaCrit.Sts2.Core.Models.Powers { public sealed class WeakPower { } }
+namespace MegaCrit.Sts2.Core.Models.Powers { public sealed class WeakPower { } public sealed class TenderPower { } }
 namespace MegaCrit.Sts2.Core.Commands {
     public static class PowerCmd {
         public static readonly List<(Type Power, Creature Target, decimal Amount, Creature? Source)> Applied = [];

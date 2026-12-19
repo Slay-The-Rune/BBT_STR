@@ -161,6 +161,12 @@ internal sealed class DanmakuCelesteRoomHost
     }
 
     internal static DanmakuCelesteRoomHost? Active { get; private set; }
+    internal HunterKillerArena? Hunt { get; private set; }
+
+    internal static void DisposeHunt(DanmakuArena arena)
+    {
+        if (Active is { Hunt: not null } host && host._arena == arena) host.Dispose();
+    }
 
     internal static DanmakuCelesteRoomHost? TryCreate(DanmakuArena arena)
     {
@@ -169,7 +175,8 @@ internal sealed class DanmakuCelesteRoomHost
             && Active._root.GetParent() == arena.Interior)
             return Active;
 
-        var sessionRoom = DanmakuCelesteSession.CurrentProgress?.Room;
+        var hunting = DanmakuPhase.WorkOpenConfig?.Layout == DanmakuArenaLayout.HunterKiller;
+        var sessionRoom = hunting ? HunterKillerMaze.Map.World : DanmakuCelesteSession.CurrentProgress?.Room;
         if (sessionRoom == null || !GodotObject.IsInstanceValid(arena.Interior))
             return null;
 
@@ -187,13 +194,31 @@ internal sealed class DanmakuCelesteRoomHost
         arena.SetInteriorFill(DanmakuArena.FrameInteriorFill);
         arena.SetInteriorClip(true);
         DanmakuBlueSoulGameplay.IgnoreArenaBounds = true;
-        host.Build();
-        host.PlaceSouls(arena);
-        host._terrain.AwakeExitGates(arena.LocalSoul);
-        host.AttachSouls(arena);
-        host.TickCamera(arena, 0f);
         Active = host;
-        return host;
+        try
+        {
+            if (hunting && CombatManager.Instance?.DebugOnlyGetState() is { } combat)
+                host.Hunt = new HunterKillerArena(arena, root, combat, scale);
+            host.Build();
+            host.PlaceSouls(arena);
+            host._terrain.AwakeExitGates(arena.LocalSoul);
+            host.AttachSouls(arena);
+            host.TickCamera(arena, 0f);
+            return host;
+        }
+        catch
+        {
+            host.Dispose();
+            throw;
+        }
+    }
+
+    internal void TickHuntTerrain(DanmakuArena arena, float dt)
+    {
+        TickSprings(arena, dt);
+        TickSeekerBarriers(dt);
+        if (!_cameraDrivenBySoul) TickCamera(arena, dt);
+        _cameraDrivenBySoul = false;
     }
 
     internal void RegisterGraze(DanmakuBulletField field)
@@ -272,9 +297,9 @@ internal sealed class DanmakuCelesteRoomHost
 
     internal void Dispose()
     {
-        if (Active == this)
-            Active = null;
-
+        if (Active != this) return;
+        Active = null;
+        Hunt?.Dispose();
         DanmakuParkourSolids.Clear();
         DanmakuBlueSoulGameplay.IgnoreArenaBounds = false;
         if (_arena != null && GodotObject.IsInstanceValid(_arena.Node))
@@ -291,10 +316,16 @@ internal sealed class DanmakuCelesteRoomHost
     private void Build()
     {
         DanmakuParkourSolids.Clear();
-        _terrain.Build();
+        if (Hunt == null)
+            _terrain.Build();
+        else
+            Hunt.BuildTerrain();
 
         foreach (var entity in _room.Entities)
+        {
+            if (Hunt != null && entity.Name is ("seeker" or "crumbleBlock")) continue;
             BuildEntity(entity);
+        }
 
         CollectCompleteAreas();
     }
@@ -306,7 +337,7 @@ internal sealed class DanmakuCelesteRoomHost
             case "jumpThru":
                 var jt = EntityRect(entity, fallbackH: 8f);
                 DanmakuParkourSolids.AddJumpThru(jt);
-                _terrain.AddJumpThruVisual(jt);
+                if (Hunt == null) _terrain.AddJumpThruVisual(jt);
                 break;
             case "spikesUp":
                 PlaceSpikeRow(DanmakuCelesteSpikeDir.Up, entity);
@@ -398,7 +429,9 @@ internal sealed class DanmakuCelesteRoomHost
             if (!GodotObject.IsInstanceValid(soul.Node) || soul.BoundPlayerNetId is not ulong netId)
                 continue;
 
-            if (DanmakuCelesteSession.TryGetSpawnLocal(netId, out var local))
+            if (Hunt != null)
+                soul.SetMovementCenter(Hunt.StartPosition(netId) * _scale);
+            else if (DanmakuCelesteSession.TryGetSpawnLocal(netId, out var local))
                 soul.SetMovementCenter(local * _scale);
             else if (player != null)
                 soul.SetMovementFeet(new Vector2(player.X, player.Y) * _scale);
@@ -409,7 +442,7 @@ internal sealed class DanmakuCelesteRoomHost
             soul.SetSoulVisible(true);
         }
 
-        DanmakuCelesteSession.ClearSpawns();
+        if (Hunt == null) DanmakuCelesteSession.ClearSpawns();
         DanmakuCelesteMapPattern.InstantSpawn = false;
     }
 
@@ -534,6 +567,11 @@ internal sealed class DanmakuCelesteRoomHost
     /// </summary>
     private void TickCamera(DanmakuArena arena, float dt)
     {
+        if (Hunt != null)
+        {
+            _root.Position = -HunterKillerMaze.Origin(Hunt.CameraRoom) * _scale;
+            return;
+        }
         var view = DanmakuCelesteSession.CameraViewSize(_scale);
         var focus = arena.LocalSoul is { } local && GodotObject.IsInstanceValid(local.Node)
             ? local.GetTrailSampleCenter()
@@ -2157,6 +2195,7 @@ internal sealed class DanmakuCelesteRoomHost
         Action<Rect2, CanvasItem, Color> addRect,
         Action<Vector2, float, CanvasItem, Color> addCircle)
     {
+        Hunt?.CollectDebugHitboxes(addRect, addCircle);
         var hazard = new Color(1f, 0.28f, 0.22f);
         var attack = new Color(1f, 0.55f, 0.15f);
         foreach (var spike in _spikeHits)

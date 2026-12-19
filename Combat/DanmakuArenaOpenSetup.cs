@@ -33,6 +33,7 @@ internal static class DanmakuArenaOpenSetup
                 DanmakuVantomInkBlotPattern.PatternId => DanmakuVantomInkArena.OpeningConfig(),
                 DanmakuVantomDismemberPattern.PatternId when difficulty == 1 =>
                     new() { Layout = DanmakuArenaLayout.VantomSpin },
+                >= 114 and <= 116 => DanmakuArenaOpenConfig.Hunt with { HunterMove = id },
                 _ when DanmakuCelesteMapPattern.IsMapPattern(id) => new()
                     { Layout = DanmakuArenaLayout.Celeste, SoulColor = DanmakuSoulColor.Blue, InstantCeleste = true },
                 _ => requested with

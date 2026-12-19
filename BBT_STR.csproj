@@ -81,6 +81,9 @@
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\zht\*.json">
             <LogicalName>BBT_STR/localization/%(Filename).zht.json</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\maps\HunterKiller.bin">
+            <LogicalName>BBT_STR/maps/HunterKiller.bin</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\maps\A.bin">
             <LogicalName>BBT_STR/maps/A.bin</LogicalName>
         </EmbeddedResource>

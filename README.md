@@ -61,6 +61,7 @@ Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune
 | Arena lifecycle and hit settlement | [DanmakuPhase.cs](Combat/DanmakuPhase.cs) · [DanmakuParallelEnemyTurn.cs](Combat/DanmakuParallelEnemyTurn.cs) |
 | Bullet patterns and difficulty variants | [DanmakuPatternRegistry.cs](Combat/DanmakuPatternRegistry.cs) · [Combat/Patterns/](Combat/Patterns/) |
 | Gameplay models | [Cards/](Cards/) · [Relics/](Relics/) · [Powers/](Powers/) · [Events/](Events/) |
+| Hunter Killer | [Editable Lönn map](BBT_STR/maps/HunterKiller.bin) · [Pursuit](Combat/Patterns/HunterKillerChase.cs) · [Room and multiplayer state](Combat/HunterKillerArena.cs) |
 | Prophecy event | [Choices](Events/Prophecy.cs) · [Forecast](Events/ProphecyReading.cs) · [Portrait animation](Events/ProphecyGlass.cs) |
 | Godot assets and game text | [BBT_STR/](BBT_STR/) · [Localization tables](BBT_STR/localization/) |
 
@@ -75,9 +76,14 @@ Open the in-game developer console with the backtick key on a US keyboard.
 | `dm <id> <difficulty>` | Overrides the next danmaku move. Try `dm 1010 0` for the orange SOUL test pattern. |
 | `sc <color>` | Overrides the next danmaku SOUL color. Try `sc blue`. |
 | `hb` | Toggles hitbox overlays. |
+| `fight HUNTER_KILLER_NORMAL` | Open the six-room blue SOUL chase. End your turn to start the hunt. |
 | `event BBT_STR_EVENT_PROPHECY` | Opens Prophecy in a test run. In multiplayer, issue it from the host on the map. |
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
+
+Hunter Killer pursues the party through six connected rooms. Jump with Z or Space, dash with Shift or C, and hold X or V to climb. A stomp bounces the SOUL and stuns the hunter. Each turn resumes at the previous positions, including the bridge's collapse timer. Defeat the monster in combat to win. The room map shows player numbers, a red corner for the hunter and an underline for its target.
+
+For a direct test, use `dm 114 0` (goop), `dm 115 0` (bite) or `dm 116 0` (puncture). The hunter's map is embedded in the DLL. Rebuild after editing the binary in Lönn. Keep the six 320 × 192 rooms in their A–F grid and run the Hunt tests after changing terrain.
 
 Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 

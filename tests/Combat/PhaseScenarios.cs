@@ -220,6 +220,26 @@ internal static class PhaseScenarios
                 "借用的碾碎招式以阶段持有的俯冲模式和闭合框尺寸入场。");
             return Task.CompletedTask;
         });
+        foreach (var id in new[] { 114, 115, 116 })
+        {
+            DanmakuDebugOverride.Pending = (id, 0);
+            await DanmakuPhase.RunAsync(() =>
+            {
+                check(DanmakuPhase.WorkOpenConfig is { Layout: DanmakuArenaLayout.HunterKiller, InstantCeleste: true } hunt
+                    && hunt.HunterMove == id && DanmakuSoulColorOverride.Active == DanmakuSoulColor.Blue
+                    && DanmakuArenaHost.Scene.OuterSize == new Godot.Vector2(824, 504),
+                    $"dm {id} 0 进入独立的六室蓝魂场地。");
+                return Task.CompletedTask;
+            });
+        }
+        DanmakuDebugOverride.Pending = (998, 0);
+        await DanmakuPhase.RunAsync(() =>
+        {
+            check(DanmakuPhase.WorkOpenConfig is { Layout: DanmakuArenaLayout.Celeste, HunterMove: 0 }
+                && DanmakuArenaHost.Scene.OuterSize == new Godot.Vector2(960, 540),
+                "追猎结束后异鸟调试仍使用自己的房间和视口。");
+            return Task.CompletedTask;
+        });
         DanmakuDebugOverride.Pending = (28, 1);
         DanmakuSoulColorOverride.Active = DanmakuSoulColor.Green;
         await DanmakuPhase.RunAsync(() =>

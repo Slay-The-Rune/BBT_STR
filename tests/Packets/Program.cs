@@ -30,6 +30,18 @@ CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeSt
     ("Phase", nextPhase), ("Confirmed", true)));
 CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
 
+var positions = Array.CreateInstance(mod.GetType("BBT_STR.Combat.Patterns.HunterSeat", true)!, 2);
+object HunterValue(string name, params object[] values) =>
+    Activator.CreateInstance(mod.GetType("BBT_STR.Combat.Patterns." + name, true)!, values)!;
+var hunterSeat = HunterValue("HunterSeat", ulong.MaxValue - 1, 8193u, uint.MaxValue - 4, (byte)5, new Godot.Vector2(300.5f, 173.5f));
+positions.SetValue(hunterSeat, 0);
+positions.SetValue(HunterValue("HunterSeat", 1000UL, 27u, 999u, (byte)1, new Godot.Vector2(24, 67)), 1);
+var hunterFrame = HunterValue("HunterFrame", 205, Enum.Parse(mod.GetType("BBT_STR.Combat.Patterns.HunterStage", true)!, "Locked"),
+    4, 2, ulong.MaxValue - 1, new Godot.Vector2(504, 96), new Godot.Vector2(504, 96),
+    new Godot.Vector2(470, 111), -1, 23, 4);
+CheckPacket("hunter re-entry with a new visit", Construct("HunterSoulMessage", phase, hunterSeat, 187,
+    Enum.Parse(Find("HunterUpdate"), "Enter")));
+CheckPacket("one hunter and split-room positions", Construct("HunterWorldMessage", phase, 116, hunterFrame, positions, false));
 CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
 CheckPacket("Kin withdrawn impact", Construct("DanmakuKinCue", nextPhase, (byte)40, (byte)4));
 CheckPacket("host rock interception with full-width player ID",

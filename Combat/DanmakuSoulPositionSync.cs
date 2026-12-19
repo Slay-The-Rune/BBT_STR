@@ -141,6 +141,7 @@ internal static class DanmakuSoulPositionSync
 
     private static void BroadcastLocalPosition(DanmakuNetworkPhase phase, DanmakuArena arena)
     {
+        if (DanmakuCelesteRoomHost.Active?.Hunt != null) return;
         var now = Time.GetTicksMsec();
         if (phase.LastPositionSentMsec is ulong last && now - last < BroadcastIntervalMsec)
             return;
@@ -175,6 +176,7 @@ internal static class DanmakuSoulPositionSync
             || (_binding is { } binding && binding.Service.NetId == senderId))
             return;
 
+        if (DanmakuCelesteRoomHost.Active?.Hunt != null) return;
         if (phase.ReceivedPositionSequences.TryGetValue(senderId, out var latest) && message.Sequence <= latest)
             return;
 

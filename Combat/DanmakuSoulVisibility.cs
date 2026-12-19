@@ -78,7 +78,8 @@ internal static class DanmakuSoulVisibility
                 continue;
             }
 
-            if (_hideOtherSouls || remoteAlpha <= 0f)
+            if (_hideOtherSouls || remoteAlpha <= 0f
+                || DanmakuCelesteRoomHost.Active?.Hunt?.InCameraRoom(soul) == false)
             {
                 soul.SetSoulVisible(false);
                 continue;

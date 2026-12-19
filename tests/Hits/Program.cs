@@ -367,6 +367,27 @@ Check(debris.Consumed && !directBite.Consumed && DanmakuMyteProjectiles.Grants.C
 run.NetService.Type = NetGameType.Host;
 DanmakuInvulnerability.Invulnerable = false;
 
+var powers = MegaCrit.Sts2.Core.Commands.PowerCmd.Applied;
+var oldPowerCount = powers.Count;
+var oldHits = DanmakuBulletHit.Damage.Count;
+var oldQueue = queue.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 114, 0, 0, async (hunter, _) =>
+{
+    for (var i = 0; i < 3; i++)
+        await DanmakuBulletResolveAction.ResolveTenderAsync(target, hunter);
+    await DanmakuBulletResolveAction.ResolveTenderAsync(otherPlayer.Creature, hunter);
+});
+Check(queue.Count == oldQueue + 1, "only the local heart can report Tender, once across all three globs");
+var glob = queue[^1];
+await glob.ExecuteForTest();
+await glob.ToNetAction().ToGameAction(player).ExecuteForTest();
+Check(powers.Count == oldPowerCount + 1 && powers[^1] ==
+    (typeof(MegaCrit.Sts2.Core.Models.Powers.TenderPower), target, 1m, r1.Creature)
+    && DanmakuBulletHit.Damage.Count == oldHits, "replayed goop grants exactly one Tender and deals no damage");
+await glob.ToNetAction().ToGameAction(otherPlayer).ExecuteForTest();
+Check(powers.Count == oldPowerCount + 2 && powers[^1].Target == otherPlayer.Creature,
+    "the same glob can contact another heart in the room");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

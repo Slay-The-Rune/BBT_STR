@@ -155,6 +155,9 @@ internal static class DanmakuPatternRegistry
         Register(DanmakuTunnelerBitePattern.PatternId, 0, new DanmakuPatternRunner(DanmakuTunnelerBitePattern.RunAsync));
         Register(DanmakuTunnelerFromBelowPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuTunnelerFromBelowPattern.RunAsync));
         Register(DanmakuSpinyToadExplosionPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuSpinyToadExplosionPattern.RunAsync));
+        Register(HunterKillerChase.Goop, 0, DanmakuHunterKillerPattern.GoopAsync);
+        Register(HunterKillerChase.Bite, 0, DanmakuHunterKillerPattern.BiteAsync);
+        Register(HunterKillerChase.Puncture, 0, DanmakuHunterKillerPattern.PunctureAsync);
         Register(DanmakuHopperTheftPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuHopperTheftPattern.RunAsync));
         Register(DanmakuHopperHatPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuHopperHatPattern.RunAsync));
         Register(DanmakuHopperNabPattern.PatternId, 0, new DanmakuPatternRunner(DanmakuHopperNabPattern.RunAsync));

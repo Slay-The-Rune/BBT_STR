@@ -56,6 +56,7 @@ internal static class DanmakuMonsterKinds
             SpinyToad => true,
             LouseProgenitor => true,
             Vantom => true,
+            HunterKiller { CombatState.Encounter: HunterKillerNormal } => Patches.HunterKillerDanmakuPatches.Supported,
             Byrdonis => true,
             Inklet => true,
             CeremonialBeast => true,

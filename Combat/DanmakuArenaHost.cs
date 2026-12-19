@@ -138,7 +138,8 @@ internal static class DanmakuArenaHost
             {
                 if (fillRoom && !IsOverlayBlocking())
                 {
-                    DanmakuCelesteAssets.Preload();
+                    if (DanmakuPhase.WorkOpenConfig?.Layout != DanmakuArenaLayout.HunterKiller)
+                        DanmakuCelesteAssets.Preload();
                     arena.BindSoulsToPlayers();
                     DanmakuCelesteRoomHost.TryCreate(arena);
                     if (IsCurrentArena(arena))
@@ -195,6 +196,7 @@ internal static class DanmakuArenaHost
         if (Arena is not { } arena)
             return;
 
+        DanmakuCelesteRoomHost.DisposeHunt(arena);
         ApplyArenaVisible(false);
         arena.ResetFrameVisualState();
         arena.SetAllSoulsVisible(false);
@@ -293,6 +295,7 @@ internal static class DanmakuArenaHost
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
 
+        DanmakuCelesteRoomHost.DisposeHunt(arena);
         DanmakuTimeStopController.OnArenaDetached(arena);
         DanmakuBowlbugBiteBox.OnArenaDetached(arena);
         arena.SetSoulsInputEnabled(false);

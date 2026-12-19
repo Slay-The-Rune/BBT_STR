@@ -5,10 +5,15 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Hunter')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
+    [ValidateSet(2,4)][int] $HunterPlayers = 2,
+    [switch] $HunterLethal,
+    [ValidateSet('default', 'vulkan', 'opengl3')][string] $HunterDriver = 'default',
+    [ValidateRange(0, 500)][int] $HunterDelayMs = 0,
+    [ValidateRange(0, 200)][int] $HunterJitterMs = 0,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [switch] $Windowed
 )
@@ -53,6 +58,11 @@ $metadata = [ordered]@{
     TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
     Game = $release
     Scenario = $Scenario
+    HunterPlayers = $HunterPlayers
+    HunterLethal = [bool]$HunterLethal
+    HunterDriver = $HunterDriver
+    HunterDelayMs = $HunterDelayMs
+    HunterJitterMs = $HunterJitterMs
     KinDelayMs = $KinDelayMs
     KinJitterMs = $KinJitterMs
     KinReturn = [bool]$KinReturn
@@ -64,11 +74,12 @@ foreach ($file in $artifacts) {
 }
 $metadata | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $work 'build.json')
 
-function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
+function Start-Player([string] $role, [string] $fastMode, [int] $fps, [int] $clientId = 1000) {
     $app = New-Item -Path (Join-Path $work "$role-appdata") -ItemType Directory
     $local = New-Item -Path (Join-Path $work "$role-localappdata") -ItemType Directory
-    $profile = New-Item -Path (Join-Path $app.FullName 'SlayTheSpire2/default/1') -ItemType Directory
-    @{
+    $profileId = if ($Scenario -eq 'Hunter' -and $fastMode -eq 'join') { $clientId } else { 1 }
+    $profile = New-Item -Path (Join-Path $app.FullName "SlayTheSpire2/default/$profileId") -ItemType Directory
+    $settings = @{
         schema_version = 8
         seen_ea_disclaimer = $true
         skip_intro_logo = $true
@@ -77,11 +88,25 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
         fullscreen = $false
         fps_limit = $fps
         limit_fps_in_background = $false
-    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
+    }
+    if ($Scenario -eq 'Hunter') {
+        $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
+    }
+    $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
 
     $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
     if (!$Windowed) { $argsList += '--headless' }
+    if ($Scenario -eq 'Hunter') {
+        $argsList += @('--bbt-hunter', "--bbt-hunter-players=$HunterPlayers", "--bbt-hunter-delay=$HunterDelayMs",
+            "--bbt-hunter-jitter=$HunterJitterMs")
+        if ($fastMode -eq 'join') { $argsList += "--clientId=$clientId" }
+        if ($HunterLethal) { $argsList += '--bbt-hunter-lethal' }
+        if ($Windowed) {
+            $argsList += @('--windowed', '--bbt-hunter-shots')
+            if ($HunterDriver -ne 'default') { $argsList += @('--rendering-driver', $HunterDriver) }
+        }
+    }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
     if ($Scenario -eq 'Kin') {
@@ -103,7 +128,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -eq 'Hunter') { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -191,16 +216,24 @@ function Test-BeastPlow([string] $log) {
 
 function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Process] $player) {
     while ([DateTime]::UtcNow -lt $deadline) {
-        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
+        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch|reason: ModMismatch') {
             throw "Regression failure in $log"
         }
         if (Has-Line $log $pattern) { return }
+        if ($Scenario -eq 'Hunter') {
+            foreach ($peer in ($others + @($guestPlayer))) {
+                if ($null -ne $peer -and $peer.HasExited) {
+                    throw "A hunter client exited with code $($peer.ExitCode) before '$pattern'. See $work"
+                }
+            }
+        }
         if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }
         Start-Sleep -Milliseconds 250
     }
     throw "Timed out waiting for '$pattern' in $log"
 }
 
+$others = @()
 $hostPlayer = $guestPlayer = $null
 $hostLog = Join-Path $work 'host.log'
 $guestLog = Join-Path $work 'guest.log'
@@ -211,6 +244,12 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Hunter' -and $HunterPlayers -eq 4) {
+        foreach ($id in 1001,1002) {
+            $others += Start-Player "guest$id" 'join' (45 + 15 * ($id - 1001)) $id
+            $logs += Join-Path $work "guest$id.log"
+        }
+    }
     if ($Scenario -eq 'Prophecy') {
         Wait-ForLine $hostLog '^BBT_SMOKE prophecy map ready$' $hostPlayer
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
@@ -241,6 +280,20 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Hunter') {
+            for ($i = 0; $i -lt $others.Count; $i++) {
+                Wait-ForLine $logs[$i + 2] '^BBT_SMOKE complete$' $others[$i]
+            }
+            $patterns += @('^BBT_SMOKE Hunter state ', '^BBT_SMOKE Hunter powers ')
+            if (!(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
+                throw "No hunter contacts entered the action queue. See $hostLog"
+            }
+            foreach ($file in $logs) {
+                if (!(Has-Line $file '^BBT_SMOKE Hunter shared maze passed')) {
+                    throw "Incomplete hunter exercise in $file"
+                }
+            }
+        }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')
             $expectedContacts = if ($KinReturn) { 135 } else { 132 }
@@ -262,6 +315,10 @@ try {
             if ($hostRows.Count -eq 0 -or ($hostRows -join $newline) -cne ($guestRows -join $newline)) {
                 throw "Host and guest disagree for '$pattern'. Logs are in $work"
             }
+            foreach ($file in ($logs | Select-Object -Skip 2)) {
+                $rows = @(Select-String -LiteralPath $file -Pattern $pattern | ForEach-Object Line)
+                if (($hostRows -join $newline) -cne ($rows -join $newline)) { throw "Mismatch for '$pattern' in $file" }
+            }
             Write-Output "Matched $($hostRows.Count) records for '$pattern'"
         }
     }
@@ -271,6 +328,7 @@ try {
         'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
         'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
         'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
+        'Invalid polygon data|Error calling.*HunterKiller|Failed to load.*HunterKiller'
     )
     if ($Scenario -eq 'Prophecy') {
         $errors += 'RunLocationTargetedMessageBuffer.*messages for other locations'
@@ -281,7 +339,7 @@ try {
     Write-Output "PASS $Scenario on $version. Logs and build hashes are in $work"
 }
 finally {
-    foreach ($player in @($guestPlayer, $hostPlayer)) {
+    foreach ($player in ($others + @($guestPlayer, $hostPlayer))) {
         if ($null -eq $player) { continue }
         if (!$player.HasExited) {
             $player.Kill()

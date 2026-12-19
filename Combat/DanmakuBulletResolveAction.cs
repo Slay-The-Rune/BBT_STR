@@ -120,6 +120,26 @@ internal static class DanmakuBulletResolveAction
         TryEnqueue(run, combat, player, attacker, hit);
     }
 
+    internal static Task ResolveTenderAsync(Creature target, MonsterModel attacker)
+    {
+        if (target.IsDead || target.Player is not { } player || !LocalContext.IsMe(player))
+            return Task.CompletedTask;
+        if (!UsesActionQueue)
+            return ApplyTenderAsync(target, attacker);
+        if (RunManager.Instance is { NetService.IsConnected: true } run
+            && target.CombatState is { } combat && attacker.Creature.CombatId is uint id
+            && DanmakuBulletNetworkState.PatternEmission is { } emission)
+        {
+            var key = emission.Contact("hunter.goop", 0);
+            TryEnqueue(run, combat, player, attacker, new(key, combat.RoundNumber, id, 0, 0,
+                DanmakuHitEffect.Tender, ApplyDamage: false, Consumes: false));
+        }
+        return Task.CompletedTask;
+    }
+
+    private static Task ApplyTenderAsync(Creature target, MonsterModel attacker) =>
+        PowerCmd.Apply<TenderPower>(new ThrowingPlayerChoiceContext(), target, 1m, attacker.Creature, null);
+
     private static bool TryEnqueue(
         RunManager run, ICombatState combat, Player player, MonsterModel attacker, DanmakuBulletResolveNetAction hit)
     {
@@ -186,6 +206,13 @@ internal static class DanmakuBulletResolveAction
         }
 
         var attacker = network.FindSource(combat, hit.Attacker);
+        if (hit.Effect == DanmakuHitEffect.Tender)
+        {
+            if (attacker != null && hit.Bullet.Cast.Pattern == 114 && hit.Bullet.Ordinal == 0
+                && hit.Bullet.Cast.Caster == hit.Attacker && combat.RoundNumber == hit.Round)
+                await ApplyTenderAsync(target, attacker);
+            return;
+        }
         if (hit.Effect == DanmakuHitEffect.Toxic)
         {
             if (attacker != null)

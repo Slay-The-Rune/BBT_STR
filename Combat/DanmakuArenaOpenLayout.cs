@@ -24,6 +24,9 @@ internal static class DanmakuArenaOpenLayout
             case DanmakuArenaLayout.BlueTest:
                 arena.SetOuterSize(arena.ComputeBlueSoulTestOuterSize());
                 break;
+            case DanmakuArenaLayout.HunterKiller:
+                arena.SetOuterSize(arena.ComputeHunterOuterSize());
+                break;
             case DanmakuArenaLayout.Celeste:
                 arena.SetOuterSize(arena.ComputeCelesteMapOuterSize());
                 break;

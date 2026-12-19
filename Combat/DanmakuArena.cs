@@ -664,6 +664,16 @@ internal sealed partial class DanmakuArena
         return new Vector2(width, height);
     }
 
+    internal Vector2 ComputeHunterOuterSize()
+    {
+        var available = ResolveViewportSize() - new Vector2(48, HandReservedBottomPx + LargeArenaVerticalOffsetPx + 26);
+        var size = Celeste.HunterKillerMaze.RoomSize;
+        var fit = Mathf.Min(available.X / size.X, available.Y / size.Y);
+        var scale = Mathf.Clamp(Mathf.Floor(fit * 2) * 0.5f, 1f, DanmakuBlueSoulGameplay.FeelScale);
+        DanmakuBlueSoulGameplay.SetWorldScale(scale);
+        return size * scale + Vector2.One * FrameBorderWidth * 2;
+    }
+
     /// <summary>按蔚蓝 320×180 机位与视口选择倍率，并写成蓝魂 <see cref="DanmakuBlueSoulGameplay.WorldScale"/>。</summary>
     internal Vector2 ComputeCelesteMapOuterSize()
     {

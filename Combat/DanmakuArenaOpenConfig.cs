@@ -3,7 +3,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 
 namespace BBT_STR.Combat;
 
-internal enum DanmakuArenaLayout { Default, Custom, Orange, BlueTest, Celeste, VantomInk, VantomSpin }
+internal enum DanmakuArenaLayout { Default, Custom, Orange, BlueTest, Celeste, VantomInk, VantomSpin, HunterKiller }
 internal enum DanmakuOrangeMode { Scroll, FreeFlight, Dive }
 
 /// <summary>阶段创建时提交的不可变配置。首个进入者决定布局，后续招式共享，不再保留待消费槽。</summary>
@@ -22,9 +22,14 @@ internal sealed record DanmakuArenaOpenConfig
     internal DanmakuOrangeMode OrangeMode { get; init; }
     internal float OrangeParameter { get; init; }
     internal bool InstantCeleste { get; init; }
+    internal int HunterMove { get; init; }
     internal Creature? AlignCreature { get; init; }
 
     internal static DanmakuArenaOpenConfig Default { get; } = new();
+    internal static DanmakuArenaOpenConfig Hunt { get; } = new()
+    {
+        Layout = DanmakuArenaLayout.HunterKiller, SoulColor = DanmakuSoulColor.Blue, InstantCeleste = true
+    };
     internal static DanmakuArenaOpenConfig Custom(Vector2 size, bool allowThinHeight = false,
         Vector2? layoutOffset = null, bool allowTight = false) => new()
     {

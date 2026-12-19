@@ -30,6 +30,7 @@ public static partial class LiveCombatProbe
     private sealed record Encounter(string Name, string Id, string Monster, int LastRound,
         bool CheckReplicas = false, bool DeathVote = false);
 
+    private static readonly Encounter Hunter = new("Hunter", "HUNTER_KILLER_NORMAL", "HunterKiller", 6);
     private static readonly Encounter Kin = new("Kin", "THE_KIN_BOSS", "KinPriest", 13);
     private static readonly Dictionary<int, ulong> KinShields = [];
     private static readonly Encounter Cubex = new("Cubex", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 4);
@@ -99,10 +100,12 @@ public static partial class LiveCombatProbe
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _suite = _gold ? [Cubex]
+            : CommandLineHelper.HasArg("bbt-hunter") ? [Hunter]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
+        if (_suite[0] == Hunter) PrepareHunter();
         _tree.ProcessFrame += Tick;
     }
 
@@ -131,11 +134,12 @@ public static partial class LiveCombatProbe
             _presentationChecked = true;
         }
 
-        if (!_ready && FindSelect(_tree.Root) is { Lobby: { Players.Count: 2 } lobby })
+        if (!_ready && FindSelect(_tree.Root) is { Lobby: { } lobby } && lobby.Players.Count == _expectedPlayers)
         {
             _ready = true;
             SaveManager.Instance.MarkFtueAsComplete("combat_rules_ftue");
             SaveManager.Instance.MarkFtueAsComplete("shuffle_ftue");
+            if (_suite[0] == Hunter) SaveManager.Instance.MarkFtueAsComplete("map_select_ftue");
             lobby.SetReady(true);
             return;
         }
@@ -190,6 +194,9 @@ public static partial class LiveCombatProbe
         }
 
         var encounter = _suite[_index];
+        if (!_entered && run.CurrentRoom != null && encounter == Hunter
+            && !HunterRoomReady(manager.NetService.Type == NetGameType.Host, local.NetId))
+            return;
         if (!_entered && run.CurrentRoom != null && encounter == Kin
             && !KinRoomReady(manager.NetService.Type == NetGameType.Host))
             return;
@@ -239,6 +246,7 @@ public static partial class LiveCombatProbe
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
         }
         _wasActive = active;
+        if (active && encounter == Hunter) ObserveHunter(state, local.NetId);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
         {
@@ -278,11 +286,13 @@ public static partial class LiveCombatProbe
             Check(rock.NextMove.Id == expected, $"{encounter.Name} expected {expected}, saw {rock.NextMove.Id}");
             GD.Print($"BBT_SMOKE {encounter.Name} rock {rock.NextMove.Id}");
         }
+        if (encounter == Hunter) CheckHunterTurn(state);
         if (_endedRound >= encounter.LastRound && !encounter.DeathVote)
         {
             CompleteEncounter(encounter, state);
             return;
         }
+        if (encounter == Hunter && local.Creature.IsDead) return;
         manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(local, _endedRound));
     }
 
@@ -295,6 +305,7 @@ public static partial class LiveCombatProbe
             Check(GodotObject.InstanceFromId(_rubyGhostId) is not Node ghost || ghost.IsQueuedForDeletion(),
                 "assassin afterimage survived its move");
         }
+        if (encounter == Hunter) CheckHunter();
         if (encounter == Kin)
         {
             CheckKin();
@@ -390,7 +401,9 @@ public static partial class LiveCombatProbe
     {
         foreach (var player in state.Players.OrderBy(player => player.NetId))
         {
-            if (deathVote)
+            if (_hunterLethal && player.NetId == 1)
+                await CreatureCmd.SetCurrentHp(player.Creature, 1);
+            else if (deathVote)
                 await CreatureCmd.SetMaxHp(player.Creature, 10);
             else
                 await CreatureCmd.GainMaxHp(player.Creature, 300);

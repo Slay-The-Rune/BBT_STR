@@ -269,6 +269,7 @@ namespace BBT_STR.Combat {
         internal Godot.Vector2 ComputeOrangeSoulOuterSize() => new(1920, 280);
         internal void ApplyOrangeSoulDownOffset() => Offset = new(0, 100);
         internal Godot.Vector2 ComputeBlueSoulTestOuterSize() => new(1800, 800);
+        internal Godot.Vector2 ComputeHunterOuterSize() => new(824, 504);
         internal Godot.Vector2 ComputeCelesteMapOuterSize() => new(960, 540);
         internal void ResetOuterSize() => SetOuterSize(new(320, 320));
         internal DanmakuBulletField BulletField { get; } = new();
