@@ -18,11 +18,11 @@ SAMPLES = RATE // 60
 _CLIPS = frozenset("""
     alert.wav bell.wav cue_hit.wav graze.wav heavier_impact.wav hurt.wav
     Hit,Metal,Arrow,Chainmail_5.mp3 kin_leftblock.wav kin_rightblock.wav kin_highfive.wav
-    snd_bell_bounce_short.ogg snd_great_shine.ogg snd_swing.wav snd_wing.wav
+    snd_bell_bounce_short.wav snd_bell_bounce_short.ogg snd_great_shine.ogg snd_swing.wav snd_wing.wav
     ball_collide.wav ball_pocket.wav pool_break.wav impact.wav shot_and_soul.wav
     paper_rise.wav scratch.wav fall.wav stardrop.wav boost.wav arise.wav
-    knight_cut.wav knight_rotating_line.wav snd_wideslash_low.ogg
-    snd_knight_boxbreak.ogg snd_icespell.ogg snd_petrify.wav snd_splash.wav
+    knight_cut.wav knight_rotating_line.wav snd_wideslash_low.wav snd_wideslash_low.ogg
+    snd_knight_boxbreak.wav snd_knight_boxbreak.ogg snd_icespell.ogg snd_petrify.wav snd_splash.wav
     slash_firework.wav burst.wav rumble.wav soulbreak.wav soulapart.wav
     snd_noise.wav snd_spearrise.wav snd_closet_impact.ogg snd_impact.wav
     snd_bell.wav snd_bomb.wav snd_heartshot_dr_b.wav snd_chargeshot_fire.wav
