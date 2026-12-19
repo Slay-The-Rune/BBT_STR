@@ -22,11 +22,6 @@ internal static class DanmakuArenaOpenSetup
                 DanmakuCeremonialBeastCryPattern.PatternId or DanmakuCeremonialBeastStompPattern.PatternId => Orange(),
                 >= 65 and <= 69 or >= 81 and <= 92 => DanmakuKinTurn.PreviewOpening(id),
                 DanmakuBlueSoulTestPattern.PatternId => new() { Layout = DanmakuArenaLayout.BlueTest },
-                DanmakuExoskeletonScore.SkitterId or DanmakuExoskeletonScore.MandiblesId => requested with
-                {
-                    SoulColor = DanmakuSoulColor.Purple,
-                    PurpleMode = difficulty == 0 ? DanmakuPurpleSoulMode.Rails : DanmakuPurpleSoulMode.Grid,
-                },
                 DanmakuMawlerClawPattern.PatternId or DanmakuMawlerRipPattern.PatternId
                     or DanmakuVineShamblerSwipePattern.PatternId =>
                     DanmakuArenaOpenConfig.Custom(DanmakuMawlerCorridor.ComputeOuterSize(), allowThinHeight: true),
@@ -60,8 +55,6 @@ internal static class DanmakuArenaOpenSetup
         DanmakuOrangeSoulGameplay.Reset();
         if (config.SoulColor is { } color)
             DanmakuSoulColorOverride.Activate(color);
-        if (config.SoulColor == DanmakuSoulColor.Purple && config.PurpleMode is { } purpleMode)
-            DanmakuPurpleSoulGameplay.SetMode(purpleMode);
         DanmakuCelesteMapPattern.InstantSpawn = config.InstantCeleste;
         if (config.OrangeMode == DanmakuOrangeMode.FreeFlight)
             DanmakuOrangeSoulGameplay.BeginFreeFlight(config.OrangeParameter);

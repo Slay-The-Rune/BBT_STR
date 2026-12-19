@@ -327,7 +327,6 @@ PhaseTestContext.Run(async () =>
     Check(await waiting.WaitAsync(deadline) == null, "CD Bagel discards pending results on run teardown");
 });
 
-ExoskeletonScoreScenarios.Run(Check);
 PurpleSoulScenarios.Run(Check);
 BowlbugBiteScenarios.Run(Check);
 SlumberingBeetleScenarios.Run(Check);

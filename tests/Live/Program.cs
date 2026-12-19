@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -42,6 +43,7 @@ public static partial class LiveCombatProbe
         new("Louse", "LOUSE_PROGENITOR_NORMAL", "LouseProgenitor", 4),
         new("Toad", "SPINY_TOAD_NORMAL", "SpinyToad", 4),
         new("Beetle", "SLUMBERING_BEETLE_NORMAL", "SlumberingBeetle", 5),
+        new("ExoskeletonWeak", "EXOSKELETONS_WEAK", "Exoskeleton", 3),
         new("Exoskeleton", "EXOSKELETONS_NORMAL", "Exoskeleton", 3),
         new("Tunneler", "TUNNELER_WEAK", "Tunneler", 4),
         new("Hopper", "THIEVING_HOPPER_WEAK", "ThievingHopper", 5),
@@ -269,6 +271,12 @@ public static partial class LiveCombatProbe
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
         GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
+        if (encounter.Monster == "Exoskeleton" && _endedRound == 1)
+        {
+            var first = state.Enemies.Single(enemy => enemy.SlotName == "first").Monster!;
+            Check(first.NextMove.Id == "SKITTER_MOVE" && first.NextMove.Intents.Single() is MultiAttackIntent,
+                $"{encounter.Name} lost the original multi-hit Skitter intent");
+        }
         if (_suite == HiveSuite && _endedRound == 2 && encounter.Name is "Bowlbugs" or "Beetle")
         {
             Check(_sawGroupAttack, $"{encounter.Name} headbutt suppressed a companion attack");
@@ -288,7 +296,10 @@ public static partial class LiveCombatProbe
 
     private static void CompleteEncounter(Encounter encounter, ICombatState state)
     {
-        Check(_phases > 0, $"{encounter.Name} did not open a danmaku phase");
+        if (encounter.Monster == "Exoskeleton")
+            Check(_phases == 0, $"{encounter.Name} unexpectedly opened a danmaku phase");
+        else
+            Check(_phases > 0, $"{encounter.Name} did not open a danmaku phase");
         if (encounter.Name == "Ruby")
         {
             Check(_rubyGhostId != 0, "seeded assassin did not produce a bound afterimage");
@@ -308,9 +319,12 @@ public static partial class LiveCombatProbe
         if (encounter.Name == "Slimes")
             Check(_phases == _endedRound - 1, "Slimes did not share one danmaku phase per enemy turn");
         Check(!encounter.CheckReplicas || _sawReplicas, $"{encounter.Name} did not spawn network replicas");
-        var frames = FrameTimes.Order().ToArray();
-        var p95 = frames[(int)Math.Ceiling(frames.Length * 0.95) - 1];
-        GD.Print(FormattableString.Invariant($"BBT_SMOKE {encounter.Name} frames {frames.Length} p95 {p95:F2} ms"));
+        if (_phases > 0)
+        {
+            var frames = FrameTimes.Order().ToArray();
+            var p95 = frames[(int)Math.Ceiling(frames.Length * 0.95) - 1];
+            GD.Print(FormattableString.Invariant($"BBT_SMOKE {encounter.Name} frames {frames.Length} p95 {p95:F2} ms"));
+        }
         GD.Print($"BBT_SMOKE {encounter.Name} complete");
         if (++_index == _suite.Length)
         {
