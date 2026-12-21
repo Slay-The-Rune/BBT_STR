@@ -288,7 +288,7 @@ function Test-RunMigration {
             $old = [System.Text.Json.Nodes.JsonNode]::Parse('{"version":1,"run_saved_data":{"BBT_STR":{}}}')
             foreach ($key in 'moss_room', 'soul_equipment') {
                 $slot = [System.Text.Json.Nodes.JsonNode]::Parse('{"schema":1,"kind":"run"}')
-                $slot['data'] = $doc['_bbt_str'][$key].DeepClone()
+                $slot['data'] = [System.Text.Json.Nodes.JsonNode]::Parse($doc['_bbt_str'][$key].ToJsonString())
                 $old['run_saved_data']['BBT_STR'][$key] = $slot
             }
             $old['run_saved_data']['BBT_STR']['moss_room']['data']['PrivateProbe'] = [System.Text.Json.Nodes.JsonNode]::Parse('42')
@@ -367,6 +367,11 @@ function Test-RunReconnect {
         foreach ($log in $hostLog2,$guestLog2) {
             if (!(Has-Line $log ('^BBT_SMOKE recovered turn ' + [regex]::Escape($original) + '$'))) {
                 throw "Failed to recover the checkpoint in $log"
+            }
+        }
+        foreach ($log in $hostReadLog, $guestReadLog, $hostLog2, $guestLog2) {
+            if (Has-Line $log 'LobbyPlayerSetReadyMessage, but no message handlers') {
+                throw "A peer missed the ready message in $log"
             }
         }
         $a = @(Select-String -LiteralPath $hostLog2 -Pattern '^BBT_SMOKE checksum ' | ForEach-Object Line)

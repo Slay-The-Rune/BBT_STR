@@ -52,9 +52,10 @@ public static partial class LiveCombatProbe
         Check(sequence.All(k => k.Length > 0) && sequence.Distinct().Count() == 3 && ReadKin(items, "SeekUsed") is true,
             "equipment order or seek state missing");
         var collected = (List<string>)ReadKin(items, "CollectedKinds");
-        if (solo)
-            Check(collected.SequenceEqual(["Blue", "Green", "Orange"]) && ReadKin(items, "ArchitectCgUnlocked") is true,
-                "collected items or unlock lost");
+        Check(collected.SequenceEqual(["Blue", "Green", "Orange"]) && ReadKin(items, "ArchitectCgUnlocked") is true,
+            "collected items or unlock lost");
+        if (!solo)
+            CheckMultiplayerInventory(run);
         return $"{run.Rng.StringSeed}/{expected}/{string.Join(",", sequence)}/{string.Join(",", collected)}";
     }
 
@@ -118,9 +119,39 @@ public static partial class LiveCombatProbe
             typeof(NMultiplayerLoadGameScreen).GetField("_runLobby", Instance)!.GetValue(screen)
                 is not LoadRunLobby { PlayerCount: 2 } lobby)
             return;
+        // The host can already see two players while the guest is still switching
+        // screens. Wait for its actual ready message so neither side misses a handler.
+        if (lobby.NetService.Type == NetGameType.Host &&
+            lobby.PlayerIds.Any(id => id != lobby.NetService.NetId && !lobby.IsPlayerReady(id)))
+            return;
         GD.Print("BBT_SMOKE loaded lobby " + Progress(RunState.FromSerializable(lobby.Run), 17, false));
         _ready = true;
         lobby.SetReady(true);
+    }
+
+    // Give both peers the same starting inventory. Only the host writes the save.
+    private static async Task SeedMultiplayerInventory(RunState run)
+    {
+        var host = run.Players.Single(p => p.NetId == 1);
+        var guest = run.Players.Single(p => p.NetId == 1000);
+        await CardPileCmd.Add(run.CreateCard(Model<CardModel>("EggCard"), guest), PileType.Deck);
+        await RelicCmd.Obtain(Model<RelicModel>("BalletShoes").ToMutable(), host);
+        await RelicCmd.Obtain(Model<RelicModel>("BurntPan").ToMutable(), guest);
+        await RelicCmd.Obtain(Model<RelicModel>("ToughGloves").ToMutable(), host);
+        var bagel = await RelicCmd.Obtain(Model<RelicModel>("CdBagel").ToMutable(), guest);
+        bagel.GetType().GetProperty("PayoutIndex")!.SetValue(bagel, 31);
+    }
+
+    private static void CheckMultiplayerInventory(RunState run)
+    {
+        var host = run.Players.Single(p => p.NetId == 1);
+        var guest = run.Players.Single(p => p.NetId == 1000);
+        var bagel = guest.Relics.Single(r => r.GetType().Name == "CdBagel");
+        Check((int)ReadKin(bagel, "PayoutIndex") == 31, "guest payout counter changed");
+        Check(guest.Deck.Cards.Count(c => c.Id.Entry == "BBT_STR_CARD_EGG_CARD") == 1, "guest egg missing or duplicated");
+        Check(host.Relics.Count(r => r.GetType().Name == "BalletShoes") == 1 &&
+            host.Relics.Count(r => r.GetType().Name == "ToughGloves") == 1 &&
+            guest.Relics.Count(r => r.GetType().Name == "BurntPan") == 1, "multiplayer equipment ownership changed");
     }
 
     private static async Task CheckNetworkSave(RunManager manager, RunState run, Player local)
@@ -128,6 +159,7 @@ public static partial class LiveCombatProbe
         var host = manager.NetService.Type == NetGameType.Host;
         if (_saveMode == "seed")
         {
+            await SeedMultiplayerInventory(run);
             if (host)
             {
                 PrepareProgress(run, 17);
