@@ -1,16 +1,9 @@
-using System.Reflection;
-using System.Text.Json;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 缠身额外 TP 的文案。游戏从 pck 的
-/// <c>res://BBT_STR/localization/&lt;语言&gt;/afflictions.json</c> 合并进表 <c>afflictions</c>。
-/// 虚拟 I18N 表只认 <c>BBT_STR/localization.&lt;语言&gt;.json</c>，读不到按表拆开的文件。
-/// </summary>
 internal static class EntangledTpLoc
 {
     internal const string AfflictionTable = "afflictions";
@@ -25,30 +18,6 @@ internal static class EntangledTpLoc
 
     internal const string PreviewKey = "BBT_STR_ENTANGLED_TP.preview";
 
-    private const string EmbeddedStem = "BBT_STR/localization/afflictions";
-
-    private static bool _localeHooked;
-
-    internal static void Register()
-    {
-        if (LocManager.Instance == null)
-            return;
-
-        TryMergeIntoAfflictions();
-        if (_localeHooked)
-            return;
-
-        try
-        {
-            LocString.SubscribeToLocaleChange(TryMergeIntoAfflictions);
-            _localeHooked = true;
-        }
-        catch (Exception ex)
-        {
-            MainFile.Logger.Warn($"BBT_STR entangled loc: locale hook skipped ({ex.Message})");
-        }
-    }
-
     internal static LocString Description(AbstractModel model) =>
         Compose(DescriptionKey, model, tpPercent: 0);
 
@@ -57,40 +26,6 @@ internal static class EntangledTpLoc
 
     internal static string Preview(int percent) =>
         Format(PreviewKey, ("Amount", percent.ToString()));
-
-    private static void TryMergeIntoAfflictions()
-    {
-        try
-        {
-            var table = LocManager.Instance?.GetTable(AfflictionTable);
-            var entries = LoadEmbedded(LocManager.Instance?.Language ?? "eng");
-            if (table == null || entries == null || entries.Count == 0)
-                return;
-
-            table.MergeWith(entries);
-        }
-        catch (Exception ex)
-        {
-            MainFile.Logger.Warn($"BBT_STR entangled loc: merge skipped ({ex.Message})");
-        }
-    }
-
-    private static Dictionary<string, string>? LoadEmbedded(string language)
-    {
-        var name = $"{EmbeddedStem}.{language}.json";
-        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
-        if (stream == null && language != "eng")
-        {
-            name = $"{EmbeddedStem}.eng.json";
-            stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
-        }
-
-        if (stream == null)
-            return null;
-
-        using (stream)
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
-    }
 
     private static LocString Compose(string key, AbstractModel model, int tpPercent, decimal? turns = null)
     {

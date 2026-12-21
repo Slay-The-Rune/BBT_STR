@@ -60,7 +60,6 @@ internal static class StrAchievementGallery
         if (_opened)
             return;
 
-        StrAchievementLoc.EnsureLocaleHooked();
         _host = host;
         _menu = host as NMainMenu;
         _restoreHost = restoreHost;

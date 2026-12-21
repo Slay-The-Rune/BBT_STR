@@ -1,6 +1,5 @@
 using System.IO;
 using Godot;
-using STS2RitsuLib.Audio;
 
 namespace BBT_STR.Combat;
 
@@ -42,13 +41,13 @@ internal static class DanmakuTutorialSounds
 
     internal static void Register()
     {
-        TryPreload(NoisePath, "tutorial_noise");
-        TryPreload(SpearRisePath, "tutorial_spearrise");
-        TryPreload(ClosetImpactPath, "tutorial_closet_impact");
-        TryPreload(SwingPath, "tutorial_swing");
-        TryPreload(ImpactPath, "tutorial_impact");
-        TryPreload(BellPath, "tutorial_bell");
-        TryPreload(BombPath, "tutorial_bomb");
+        StrAudio.Preload(NoisePath);
+        StrAudio.Preload(SpearRisePath);
+        StrAudio.Preload(ClosetImpactPath);
+        StrAudio.Preload(SwingPath);
+        StrAudio.Preload(ImpactPath);
+        StrAudio.Preload(BellPath);
+        StrAudio.Preload(BombPath);
     }
 
     /// <summary>全屏变黑。</summary>
@@ -77,25 +76,6 @@ internal static class DanmakuTutorialSounds
     /// <summary>劈开一节。音量 0.7，音高 1.1–1.3。</summary>
     internal static void PlayBomb() => Play(BombPath, 0.7f, 1.1f + GD.Randf() * 0.2f);
 
-    private static void Play(string path, float volumeMultiplier, float pitch)
-    {
-        if (!File.Exists(path))
-            return;
-
-        var volume = Mathf.Clamp(DanmakuCombatSounds.GetEffectiveSfxVolume() * volumeMultiplier, 0f, 1f);
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(path, volume, pitch))
-            MainFile.Logger.Warn($"DanmakuTutorialSounds: failed to play {path}");
-    }
-
-    private static void TryPreload(string path, string label)
-    {
-        if (!File.Exists(path))
-        {
-            MainFile.Logger.Warn($"DanmakuTutorialSounds: {label} not found at {path}");
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPreloadAsSound(path))
-            MainFile.Logger.Warn($"DanmakuTutorialSounds: failed to preload {path}");
-    }
+    private static void Play(string path, float volumeMultiplier, float pitch) =>
+        StrAudio.Play(path, volumeMultiplier, pitch);
 }

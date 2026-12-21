@@ -1,8 +1,6 @@
-using STS2RitsuLib.RuntimeInput;
-
 namespace BBT_STR.Combat;
 
-/// <summary>弹幕控制与显示设置（持久化到 ModDataStore）。</summary>
+/// <summary>弹幕控制与显示设置。</summary>
 internal sealed class DanmakuSettingsDto
 {
     public TouchControlMode TouchControls { get; set; } = TouchControlMode.Auto;
@@ -18,7 +16,7 @@ internal sealed class DanmakuSettingsDto
     public List<string> MoveRight { get; set; } = ["D", "Right"];
 
     public List<string> Jump { get; set; } =
-        ["Z", "Space", "Enter", "KpEnter", RuntimeHotkeyService.ActionBinding("ui_accept")];
+        ["Z", "Space", "Enter", "KpEnter", "action:ui_accept"];
 
     public List<string> Dash { get; set; } = ["Shift", "C", "Ctrl"];
 
@@ -26,7 +24,7 @@ internal sealed class DanmakuSettingsDto
     public List<string> Grab { get; set; } = ["X", "V"];
 
     public List<string> Shoot { get; set; } =
-        ["Z", "Enter", "KpEnter", RuntimeHotkeyService.ActionBinding("ui_accept")];
+        ["Z", "Enter", "KpEnter", "action:ui_accept"];
 
     /// <summary>青色魂时间停止（默认 Z）。</summary>
     public List<string> TimeStop { get; set; } = ["Z"];

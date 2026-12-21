@@ -1,6 +1,5 @@
 using STS2RitsuLib;
 using STS2RitsuLib.Data;
-using STS2RitsuLib.RuntimeInput;
 using STS2RitsuLib.Settings;
 using STS2RitsuLib.Utils.Persistence;
 
@@ -23,9 +22,26 @@ internal static class DanmakuSettingsRegistration
             autoCreateIfMissing: true);
     }
 
+    // The existing settings page mutates this DTO in place. Rebind on combat setup
+    // after a profile reload, never read the backing store from the frame loop.
+    private static void RefreshInput()
+    {
+        try
+        {
+            DanmakuInput.UseSettings(ModDataStore.For(MainFile.ModId).Get<DanmakuSettingsDto>(DataKey));
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"Could not load controls, using defaults: {ex.Message}");
+            DanmakuInput.UseSettings(new DanmakuSettingsDto());
+        }
+    }
+
     internal static void RegisterUi()
     {
-        static ModSettingsText Text(string key) => ModSettingsText.I18N(MainFile.Localization, "UI.settings." + key, key);
+        RefreshInput();
+        MegaCrit.Sts2.Core.Combat.CombatManager.Instance!.CombatSetUp += _ => RefreshInput();
+        static ModSettingsText Text(string key) => ModSettingsText.Dynamic(() => StrLocalization.Ui("UI.settings." + key, key));
 
         RitsuLibFramework.RegisterModSettings(
             MainFile.ModId,
@@ -36,7 +52,7 @@ internal static class DanmakuSettingsRegistration
                     "danmaku_controls",
                     section => section
                         .WithTitle(Text("controls"))
-                        .AddCustom("touch_layout", Text("pad.edit"), DanmakuTouchEditor.CreateOpener)
+                        .AddCustom("touch_layout", Text("pad.edit"), _ => DanmakuTouchEditor.CreateOpener())
                         .AddEnumChoice(
                             "touch_controls",
                             Text("touch"),
@@ -146,6 +162,26 @@ internal static class DanmakuSettingsRegistration
                             description: Text("soulOpacityDescription"))));
     }
 
+    private static readonly ModSettingsValueBinding<DanmakuSettingsDto, List<TouchScheme>> Layouts =
+        new(MainFile.ModId, DataKey, SaveScope.Global, s => s.TouchLayouts, (s, layouts) => s.TouchLayouts = layouts);
+
+    internal static List<TouchScheme> ReadLayouts() => Layouts.Read();
+
+    internal static void SaveLayouts(List<TouchScheme> draft)
+    {
+        var previous = Layouts.Read();
+        try
+        {
+            Layouts.Write(draft);
+            Layouts.Save();
+        }
+        catch
+        {
+            Layouts.Write(previous);
+            throw;
+        }
+    }
+
     private static ModSettingsValueBinding<DanmakuSettingsDto, List<string>> BindList(
         Func<DanmakuSettingsDto, List<string>> get,
         Action<DanmakuSettingsDto, List<string>> set) =>
@@ -162,7 +198,7 @@ internal static class DanmakuSettingsRegistration
             if (string.IsNullOrWhiteSpace(raw))
                 continue;
 
-            var normalized = RuntimeHotkeyService.NormalizeOrDefault(raw.Trim(), raw.Trim());
+            var normalized = DanmakuBinding.Normalize(raw);
             if (result.Exists(x => string.Equals(x, normalized, StringComparison.OrdinalIgnoreCase)))
                 continue;
 

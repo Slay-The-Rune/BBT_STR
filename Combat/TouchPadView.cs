@@ -1,12 +1,29 @@
 using Godot;
-using STS2RitsuLib.Ui.Shell.Theme;
 
 namespace BBT_STR.Combat;
 
 /// <summary>Battle and the settings preview share the same geometry, labels and input path.</summary>
 internal static class TouchPadView
 {
-    internal static string Text(string key) => MainFile.Localization.Get("UI.settings.pad." + key, key);
+    private static string? _fontLanguage;
+    private static Font? _font;
+
+    internal static Font ButtonFont
+    {
+        get
+        {
+            var language = MegaCrit.Sts2.Core.Localization.LocManager.Instance?.Language;
+            if (_font == null || language != _fontLanguage)
+            {
+                _fontLanguage = language;
+                _font = Achievements.StrAchievementVisuals.UiFont(
+                    MegaCrit.Sts2.Core.Localization.Fonts.FontType.Bold, 32) ?? ThemeDB.FallbackFont;
+            }
+            return _font;
+        }
+    }
+
+    internal static string Text(string key) => StrLocalization.Ui("UI.settings.pad." + key, key);
     internal static string Label(TouchAction action) => action switch
     {
         TouchAction.Up => "↑", TouchAction.Down => "↓", TouchAction.Left => "←", TouchAction.Right => "→",
@@ -123,7 +140,7 @@ internal static class TouchPadView
         if (key.Macro)
             art.DrawArc(center, radius * 0.86f, -2.25f, -0.89f, 18, down ? Ink : accent, radius * 0.065f, true);
 
-        var font = RitsuShellTheme.Current.Font.BodyBold;
+        var font = TouchPadView.ButtonFont;
         var label = key.Macro ? key.Name : Label(key.Action);
         var size = Math.Max(1, (int)(radius * 0.65f));
         var width = font.GetStringSize(label, fontSize: size).X;

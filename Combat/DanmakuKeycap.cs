@@ -16,7 +16,7 @@ internal sealed class DanmakuKeycap
     {
         var touch = DanmakuArenaHost.TouchPad != null;
         if (touch) caption = TouchPadView.Label(action);
-        var font = touch ? STS2RitsuLib.Ui.Shell.Theme.RitsuShellTheme.Current.Font.BodyBold : ThemeDB.FallbackFont;
+        var font = touch ? TouchPadView.ButtonFont : ThemeDB.FallbackFont;
         var size = caption.Length == 1 ? 46 : 40;
         var textWidth = font.GetStringSize(caption, fontSize: size).X;
         Width = Mathf.Clamp(textWidth + 52, 104, 300);

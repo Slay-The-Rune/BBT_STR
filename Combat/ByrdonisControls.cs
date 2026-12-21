@@ -133,7 +133,7 @@ internal sealed class ByrdonisControls
     private void Text(string key, string fallback)
     {
         _width += 6;
-        Label(MainFile.Localization.Get("UI.byrdonis." + key, fallback));
+        Label(StrLocalization.Ui("UI.byrdonis." + key, fallback));
     }
 
     private void Label(string text)

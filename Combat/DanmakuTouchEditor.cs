@@ -1,7 +1,4 @@
 using Godot;
-using STS2RitsuLib.Settings;
-using STS2RitsuLib.Ui.Shell.Theme;
-using STS2RitsuLib.Utils.Persistence;
 using static BBT_STR.Combat.TouchPadView;
 
 namespace BBT_STR.Combat;
@@ -10,9 +7,6 @@ namespace BBT_STR.Combat;
 internal sealed partial class DanmakuTouchEditor
 {
     private static readonly TouchMode[] Modes = Enum.GetValues<TouchMode>();
-    private static readonly ModSettingsValueBinding<DanmakuSettingsDto, List<TouchScheme>> Binding =
-        new(MainFile.ModId, DanmakuSettingsRegistration.DataKey, SaveScope.Global,
-            s => s.TouchLayouts, (s, layouts) => s.TouchLayouts = layouts);
 
     private readonly List<TouchScheme> _draft;
     private int _mode;
@@ -43,7 +37,7 @@ internal sealed partial class DanmakuTouchEditor
     private TouchButton? _drag;
     private Vector2 _start, _offset, _original;
 
-    internal static Control CreateOpener(IModSettingsUiActionHost host)
+    internal static Control CreateOpener()
     {
         var open = MakeButton(Text("edit"), "17655d", 27);
         open.CustomMinimumSize = new Vector2(0, 76);
@@ -59,7 +53,7 @@ internal sealed partial class DanmakuTouchEditor
 
     private DanmakuTouchEditor(Button opener)
     {
-        var saved = Binding.Read();
+        var saved = DanmakuSettingsRegistration.ReadLayouts();
         _draft = Modes.Select(mode => TouchScheme.Load(saved, mode)).ToList();
         _opener = opener;
         _viewport = opener.GetViewport();
@@ -241,15 +235,12 @@ internal sealed partial class DanmakuTouchEditor
     {
         if (_closed) return;
         ClearInput();
-        var previous = Binding.Read();
         try
         {
-            Binding.Write(_draft);
-            Binding.Save();
+            DanmakuSettingsRegistration.SaveLayouts(_draft);
         }
         catch (Exception e)
         {
-            Binding.Write(previous);
             MainFile.Logger.Warn($"Touch layout save failed: {e.Message}");
             Warn("saveFailed");
             return;

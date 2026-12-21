@@ -1,5 +1,4 @@
 using Godot;
-using STS2RitsuLib.Ui.Shell.Theme;
 using static BBT_STR.Combat.TouchPadView;
 
 namespace BBT_STR.Combat;
@@ -24,7 +23,7 @@ internal sealed partial class DanmakuTouchEditor
             Text = text, FocusMode = Control.FocusModeEnum.None, MouseFilter = Control.MouseFilterEnum.Stop,
             ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
-        b.AddThemeFontOverride("font", RitsuShellTheme.Current.Font.BodyBold);
+        b.AddThemeFontOverride("font", TouchPadView.ButtonFont);
         b.AddThemeFontSizeOverride("font_size", size);
         b.AddThemeColorOverride("font_color", Colors.White);
         b.AddThemeColorOverride("font_hover_color", Colors.White);
@@ -57,7 +56,7 @@ internal sealed partial class DanmakuTouchEditor
             Position = new Vector2(x, y), Size = new Vector2(w, h), ClipText = true,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        label.AddThemeFontOverride("font", RitsuShellTheme.Current.Font.BodyBold);
+        label.AddThemeFontOverride("font", TouchPadView.ButtonFont);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", new Color(color));
         parent.AddChild(label);

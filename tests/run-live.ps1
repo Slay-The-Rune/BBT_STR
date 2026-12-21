@@ -79,6 +79,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
         limit_fps_in_background = $false
     }
     if ($Scenario -eq 'Touch') {
+        $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
@@ -246,6 +247,13 @@ try {
         if ($Scenario -eq 'Prophecy') {
             $healthPattern = '^BBT_SMOKE prophecy (mixed|read) '
         }
+        if ($Scenario -eq 'Touch') {
+            foreach ($file in $logs) {
+                if (!(Has-Line $file '^BBT_SMOKE runtime services passed')) {
+                    throw "Missing input, audio and localization probe in $file"
+                }
+            }
+        }
         if ($Scenario -eq 'Beast' -and !(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
             throw "The beast scenario did not execute a queued collision. See $hostLog"
         }
@@ -283,7 +291,7 @@ try {
         'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch'
         'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
         'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
-        'Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
+        'StrAudio: failed to preload|Missing game table |Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
         'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
     )
     if ($Scenario -eq 'Prophecy') {

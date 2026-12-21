@@ -1,11 +1,11 @@
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib.Audio;
+using Godot;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
 /// 原版章节音乐 bank。走廊曲只随机加载 a1/a2 之一；BOSS 事件常在另一份 bank 里。
-/// RitsuLib 用 GUID 播走廊曲时也不会补加载 BOSS 所需的 bank。
+/// 持有插件返回的 bank 引用，避免曲目被提前卸载。
 /// </summary>
 internal static class VanillaActMusicBanks
 {
@@ -20,39 +20,48 @@ internal static class VanillaActMusicBanks
         "res://banks/desktop/act3_a2.bank",
     ];
 
-    private static readonly HashSet<string> Loaded = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, GodotObject> Loaded = new(StringComparer.Ordinal);
+
+    private static GodotObject? Server =>
+        Engine.HasSingleton("FmodServer") ? Engine.GetSingleton("FmodServer") : null;
 
     internal static void EnsureCurrentActBanks()
     {
         var paths = RunManager.Instance?.DebugOnlyGetState()?.Act?.MusicBankPaths;
-        if (paths is { Length: > 0 })
-            Load(paths);
+        if (paths is { Length: > 0 } && Server is { } server)
+            Load(server, paths);
     }
 
     internal static bool EnsureEventReady(string eventPath)
     {
+        // If the plugin API changes, leave the original music controller in charge.
+        if (Server is not { } server || !server.HasMethod("check_event_path"))
+            return true;
+
         EnsureCurrentActBanks();
-        Load(AllActMusicBanks);
-        FmodStudioServer.TryWaitForAllLoads();
-        return EventReady(eventPath);
+        if (server.Call("check_event_path", eventPath).AsBool())
+            return true;
+        Load(server, AllActMusicBanks);
+        if (server.HasMethod("wait_for_all_loads"))
+            server.Call("wait_for_all_loads");
+        return server.Call("check_event_path", eventPath).AsBool();
     }
 
-    internal static bool EventReady(string eventPath) =>
-        !string.IsNullOrWhiteSpace(eventPath)
-        && FmodStudioServer.TryCheckEventPath(eventPath) == true;
-
-    private static void Load(IEnumerable<string> paths)
+    private static void Load(GodotObject server, IEnumerable<string> paths)
     {
+        if (!server.HasMethod("load_bank"))
+            return;
         foreach (var path in paths)
         {
-            if (string.IsNullOrWhiteSpace(path) || !Loaded.Add(path))
+            if (string.IsNullOrWhiteSpace(path) || !Godot.FileAccess.FileExists(path)
+                || (Loaded.TryGetValue(path, out var loaded) && GodotObject.IsInstanceValid(loaded)))
                 continue;
 
-            if (FmodStudioServer.TryLoadBank(path, FmodStudioLoadBankMode.Normal))
-                continue;
-
-            Loaded.Remove(path);
-            MainFile.Logger.Warn($"BBT_STR: failed to load music bank {path}");
+            using var result = server.Call("load_bank", path, 0); // FMOD_STUDIO_LOAD_BANK_NORMAL
+            if (result.VariantType == Variant.Type.Object && result.AsGodotObject() is { } bank)
+                Loaded[path] = bank;
+            else
+                MainFile.Logger.Warn($"BBT_STR: failed to load music bank {path}");
         }
     }
 }

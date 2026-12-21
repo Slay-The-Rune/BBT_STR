@@ -1,6 +1,5 @@
 using System.IO;
 using Godot;
-using STS2RitsuLib.Audio;
 
 namespace BBT_STR.Combat;
 
@@ -52,24 +51,24 @@ internal static class DanmakuBlueSoulSounds
 
     internal static void Register()
     {
-        TryPreload(JumpPath, "blue_jump");
-        TryPreload(JumpWallLeftPath, "blue_jump_wall_left");
-        TryPreload(JumpWallRightPath, "blue_jump_wall_right");
-        TryPreload(DashPinkLeftPath, "blue_dash_pink_left");
-        TryPreload(DashPinkRightPath, "blue_dash_pink_right");
-        TryPreload(DashRedLeftPath, "blue_dash_red_left");
-        TryPreload(DashRedRightPath, "blue_dash_red_right");
-        TryPreload(SpringPath, "spring");
-        TryPreload(CrumblePath, "platform_disintegrate");
-        TryPreload(EggGetPath, "egg_get_1000");
-        TryPreload(EggTouchPath, "egg_touch");
-        TryPreload(EggLaughPath, "egg_laugh");
-        TryPreload(EggFlyawayPath, "egg_flyaway");
-        TryPreload(EggWingflap1Path, "egg_wingflap_01");
-        TryPreload(EggWingflap2Path, "egg_wingflap_02");
-        TryPreload(EggWingflap3Path, "egg_wingflap_03");
-        TryPreload(SecretPath, "secret_revealed");
-        TryPreload(BoopPath, "thing_booped");
+        StrAudio.Preload(JumpPath);
+        StrAudio.Preload(JumpWallLeftPath);
+        StrAudio.Preload(JumpWallRightPath);
+        StrAudio.Preload(DashPinkLeftPath);
+        StrAudio.Preload(DashPinkRightPath);
+        StrAudio.Preload(DashRedLeftPath);
+        StrAudio.Preload(DashRedRightPath);
+        StrAudio.Preload(SpringPath);
+        StrAudio.Preload(CrumblePath);
+        StrAudio.Preload(EggGetPath);
+        StrAudio.Preload(EggTouchPath);
+        StrAudio.Preload(EggLaughPath);
+        StrAudio.Preload(EggFlyawayPath);
+        StrAudio.Preload(EggWingflap1Path);
+        StrAudio.Preload(EggWingflap2Path);
+        StrAudio.Preload(EggWingflap3Path);
+        StrAudio.Preload(SecretPath);
+        StrAudio.Preload(BoopPath);
     }
 
     internal static void PlayJump() => PlayOneShot(JumpPath);
@@ -125,24 +124,5 @@ internal static class DanmakuBlueSoulSounds
 
     internal static void PlayBoop() => PlayOneShot(BoopPath);
 
-    private static void PlayOneShot(string path)
-    {
-        if (!File.Exists(path))
-            return;
-
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(path, DanmakuCombatSounds.GetEffectiveSfxVolume(), 1f))
-            MainFile.Logger.Warn($"DanmakuBlueSoulSounds: failed to play {path}");
-    }
-
-    private static void TryPreload(string path, string label)
-    {
-        if (!File.Exists(path))
-        {
-            MainFile.Logger.Warn($"DanmakuBlueSoulSounds: {label} not found at {path}");
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPreloadAsSound(path))
-            MainFile.Logger.Warn($"DanmakuBlueSoulSounds: failed to preload {path}");
-    }
+    private static void PlayOneShot(string path) => StrAudio.Play(path);
 }

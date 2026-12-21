@@ -1,14 +1,11 @@
 using System.IO;
+using BBT_STR.Combat;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.Saves;
-using STS2RitsuLib;
-using STS2RitsuLib.Audio;
-using STS2RitsuLib.Data;
 
 namespace BBT_STR.Events;
 
@@ -27,9 +24,7 @@ internal static class MossEggTreeMusic
 
     private const int EasterEggChanceDenominator = 6;
 
-    private static IAudioHandle? _activeHandle;
-
-    private static string? _activeTrackPath;
+    private static StrAudio.Voice? _activeHandle;
 
     private static string AudiosDir =>
         Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios");
@@ -40,74 +35,38 @@ internal static class MossEggTreeMusic
 
     internal static void Register()
     {
-        RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(_ => StopForRunExit(), replayCurrentState: false);
-        Preload();
+        StrAudio.Preload(DefaultTrackPath, loop: true);
+        StrAudio.Preload(EasterEggTrackPath, loop: true);
     }
 
     internal static void Start(RunState? runState)
     {
-        var trackPath = ResolveTrackPath(runState);
-        if (!File.Exists(trackPath))
-        {
-            MainFile.Logger.Warn($"MossEggTreeMusic: track not found at {trackPath}");
+        var path = ResolveTrackPath(runState);
+        var voice = StrAudio.Play(path, loop: true, music: true);
+        if (voice == null)
             return;
-        }
 
-        Stop(restoreVanilla: false);
+        _activeHandle?.Stop();
+        _activeHandle = voice;
         PauseVanillaRunMusic();
-        GameFmod.Studio.StopMusic();
-
-        var debugName = Path.GetFileNameWithoutExtension(trackPath);
-        var handle = FmodStudioStreamingFiles.TryCreateStreamingMusicHandle(
-            trackPath,
-            new AudioPlaybackOptions
-            {
-                AutoPlay = false,
-                UseVanillaRouting = true,
-                Scope = AudioLifecycleScope.Room,
-                AllowFadeOutOnStop = true,
-                DebugName = $"MossEggTree/{debugName}",
-            });
-
-        var explicitPlaySucceeded = handle?.TryPlay();
-        if (handle is not { IsValid: true } || explicitPlaySucceeded != true)
-        {
-            MainFile.Logger.Warn($"MossEggTreeMusic: failed to start {trackPath}");
-            RestoreVanillaRunMusic();
-            return;
-        }
-
-        _activeHandle = handle;
-        _activeTrackPath = trackPath;
-        ApplyMixerVolume();
+        NAudioManager.Instance?.StopMusic();
     }
 
-    internal static void Stop() => Stop(restoreVanilla: true);
-
-    private static void Stop(bool restoreVanilla)
+    internal static void Stop()
     {
-        if (_activeHandle is { IsValid: true })
-        {
-            _activeHandle.TryStop(allowFadeOut: true);
-            _activeHandle.TryRelease();
-        }
+        if (_activeHandle == null)
+            return;
 
+        _activeHandle.Stop(fade: true);
         _activeHandle = null;
-
-        if (_activeTrackPath is not null && File.Exists(_activeTrackPath))
-            FmodStudioStreamingFiles.TryUnloadFile(_activeTrackPath);
-
-        _activeTrackPath = null;
-
-        if (restoreVanilla)
-            RestoreVanillaRunMusic();
+        RestoreVanillaRunMusic();
     }
 
-    internal static void StopForRunExit() => Stop();
-
-    internal static void OnBgmVolumeChanged() => ApplyMixerVolume();
-
-    internal static void OnMasterVolumeChanged() => ApplyMixerVolume();
+    internal static void StopForRunExit()
+    {
+        _activeHandle?.Stop();
+        _activeHandle = null;
+    }
 
     /// <summary>
     /// 已锁定钢琴曲 → 固定播放；否则用共享种子 1/6 抽彩蛋（联机一致），抽中则写入跑局锁定。
@@ -120,7 +79,7 @@ internal static class MossEggTreeMusic
         if (!RollEasterEgg(runState))
             return PreferExisting(DefaultTrackPath, EasterEggTrackPath);
 
-        if (runState is not null && File.Exists(EasterEggTrackPath))
+        if (runState is not null && StrAudio.Available(EasterEggTrackPath))
             MossRoomRunState.LockEggTreePianoBgm(runState);
 
         return PreferExisting(EasterEggTrackPath, DefaultTrackPath);
@@ -140,22 +99,7 @@ internal static class MossEggTreeMusic
     }
 
     private static string PreferExisting(string preferred, string fallback) =>
-        File.Exists(preferred) ? preferred : fallback;
-
-    private static void Preload()
-    {
-        TryPreload(DefaultTrackPath);
-        TryPreload(EasterEggTrackPath);
-    }
-
-    private static void TryPreload(string path)
-    {
-        if (!File.Exists(path))
-            return;
-
-        if (!FmodStudioStreamingFiles.TryPreloadAsStreamingMusic(path))
-            MainFile.Logger.Warn($"MossEggTreeMusic: failed to preload {path}");
-    }
+        StrAudio.Available(preferred) ? preferred : fallback;
 
     private static void PauseVanillaRunMusic()
     {
@@ -169,24 +113,4 @@ internal static class MossEggTreeMusic
 
     private static void RestoreVanillaRunMusic() =>
         NRunMusicController.Instance?.StopCustomMusic();
-
-    private static void ApplyMixerVolume()
-    {
-        if (_activeHandle is not { IsValid: true })
-            return;
-
-        _activeHandle.TrySetVolume(GetEffectiveMixerVolume());
-    }
-
-    private static float GetEffectiveMixerVolume()
-    {
-        var settings = SaveManager.Instance.SettingsSave;
-        var musicBus = FmodStudioBusAccess.TryGetVolume(FmodStudioRouting.MusicBus);
-        var masterBus = FmodStudioBusAccess.TryGetVolume(FmodStudioRouting.MasterBus);
-        if (musicBus < 0f)
-            musicBus = Mathf.Pow(settings.VolumeBgm, 2f);
-        if (masterBus < 0f)
-            masterBus = Mathf.Pow(settings.VolumeMaster, 2f);
-        return musicBus * masterBus;
-    }
 }

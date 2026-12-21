@@ -208,8 +208,8 @@ internal static class DanmakuGreenSoulTurn
 
         var sequence = string.Join(" → ", parts);
         var title = _soloNetId == LocalContext.NetId
-            ? MainFile.Localization.Get("UI.solo.yourTurn", "Your turn")
-            : MainFile.Localization.Get("UI.solo.title", "Solo round");
+            ? StrLocalization.Ui("UI.solo.yourTurn", "Your turn")
+            : StrLocalization.Ui("UI.solo.title", "Solo round");
         return $"{title} · {sequence}  {currentIndex + 1}/{alive.Count}";
     }
 

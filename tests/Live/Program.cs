@@ -140,6 +140,8 @@ public static partial class LiveCombatProbe
         {
             if (_touch && !File.Exists("touch-ready")) return;
             _ready = true;
+            if (_touch)
+                CheckRuntimeServices();
             SaveManager.Instance.MarkFtueAsComplete("combat_rules_ftue");
             SaveManager.Instance.MarkFtueAsComplete("shuffle_ftue");
             lobby.SetReady(true);

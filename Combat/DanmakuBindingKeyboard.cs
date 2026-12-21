@@ -1,70 +1,34 @@
-using System.Reflection;
 using Godot;
-using STS2RitsuLib.Settings;
-using STS2RitsuLib.Ui.Shell.Theme;
 
 namespace BBT_STR.Combat;
 
-/// <summary>One touch keyboard for the lifetime of a native RitsuLib capture.</summary>
+/// <summary>A touch keyboard scoped to one binding edit. Send input only to its editor.</summary>
 internal sealed class DanmakuBindingKeyboard
 {
-    // The editor has no public capture-start signal. During both Add and Rebind it rebuilds
-    // its buttons and focuses the recording button. Fail open if its state layout changes.
-    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-    private static readonly FieldInfo? Capturing = typeof(ModSettingsMultiKeyBindingControl).GetField("_capturing", Private);
-    private static readonly FieldInfo? Index = typeof(ModSettingsMultiKeyBindingControl).GetField("_capturingIndex", Private);
-    internal static bool Supported => Capturing?.FieldType == typeof(bool) && Index?.FieldType == typeof(int);
-
-    private readonly ModSettingsMultiKeyBindingControl _editor;
-    private readonly MultiKeyBindingModSettingsEntryDefinition _entry;
+    private readonly Control _editor;
+    private readonly Func<bool> _isCapturing;
+    internal bool Closed => _closed;
     private readonly CanvasLayer _layer = new()
     {
         Name = "DanmakuBindingKeyboard", Layer = 121, ProcessMode = Node.ProcessModeEnum.Always,
     };
     private readonly Panel _panel = new() { MouseFilter = Control.MouseFilterEnum.Stop };
-    private readonly int _index;
     private readonly Viewport _viewport;
     private readonly SceneTree _tree;
     private bool _closed;
 
-    private static bool Recording(ModSettingsMultiKeyBindingControl editor) =>
-        GodotObject.IsInstanceValid(editor) && !editor.IsQueuedForDeletion() && editor.IsVisibleInTree()
-        && Capturing!.GetValue(editor) is true;
-
-    internal static void Attach(ModSettingsMultiKeyBindingControl editor, MultiKeyBindingModSettingsEntryDefinition entry)
-    {
-        DanmakuBindingKeyboard? keyboard = null;
-        editor.TreeEntered += () => editor.GetViewport().GuiFocusChanged += OnFocus;
-        editor.TreeExiting += () =>
-        {
-            editor.GetViewport().GuiFocusChanged -= OnFocus;
-            keyboard?.Close();
-        };
-
-        void OnFocus(Control focus)
-        {
-            if (focus is not Button || !editor.IsAncestorOf(focus) || !Recording(editor)) return;
-            // Let the editor finish rebuilding its child list and consuming the opening tap.
-            Callable.From(() =>
-            {
-                if (!Recording(editor) || keyboard is { _closed: false }) return;
-                keyboard = new DanmakuBindingKeyboard(editor, entry);
-            }).CallDeferred();
-        }
-    }
-
-    private DanmakuBindingKeyboard(ModSettingsMultiKeyBindingControl editor, MultiKeyBindingModSettingsEntryDefinition entry)
+    internal DanmakuBindingKeyboard(Control editor, string label, string? old, bool allowModifierOnly,
+        Func<bool> isCapturing)
     {
         _editor = editor;
-        _entry = entry;
-        _index = (int)Index!.GetValue(editor)!;
+        _isCapturing = isCapturing;
         _viewport = editor.GetViewport();
         _tree = editor.GetTree();
         var shade = new ColorRect { Color = new Color("050a13bb"), MouseFilter = Control.MouseFilterEnum.Stop };
         _layer.AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         shade.AddChild(_panel);
-        Build();
+        Build(label, old, allowModifierOnly);
         editor.AddChild(_layer);
         Layout();
         _viewport.SizeChanged += Layout;
@@ -81,14 +45,14 @@ internal sealed class DanmakuBindingKeyboard
         _panel.Position = bounds.GetCenter() - _panel.Size * (scale * 0.5f);
     }
 
-    private bool IsCurrent() => !_closed && Recording(_editor) && Index!.GetValue(_editor) is int index && index == _index;
+    private bool IsCurrent() => !_closed && _isCapturing();
 
     private void CheckCapture()
     {
         if (!IsCurrent()) Close();
     }
 
-    private void Close()
+    internal void Close()
     {
         if (_closed) return;
         _closed = true;
@@ -102,7 +66,7 @@ internal sealed class DanmakuBindingKeyboard
     {
         if (!IsCurrent()) return;
         // Target the recorder directly. The combat controls and global shortcut router must
-        // never see a simulated key. RitsuLib commits standalone modifiers on release.
+        // never see a simulated key. Standalone modifiers commit on release.
         using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true };
         _editor._UnhandledKeyInput(ev);
         if (IsCurrent() && key is Key.Shift or Key.Ctrl or Key.Alt or Key.Meta)
@@ -114,7 +78,7 @@ internal sealed class DanmakuBindingKeyboard
     }
 
     private static string Text(string key, string fallback) =>
-        MainFile.Localization.Get("UI.settings.keyboard." + key, fallback);
+        StrLocalization.Ui("UI.settings.keyboard." + key, fallback);
 
     private static StyleBoxFlat Box(string fill, string border, int radius)
     {
@@ -125,22 +89,20 @@ internal sealed class DanmakuBindingKeyboard
         return box;
     }
 
-    private void Build()
+    private void Build(string label, string? old, bool allowModifierOnly)
     {
         const int width = 1540, step = 148, gap = 12, height = 108;
-        var font = RitsuShellTheme.Current.Font.BodyBold;
+        var font = TouchPadView.ButtonFont;
         var normal = Box("28384c", "47617d", 14);
         var special = Box("18464b", "3a8182", 14);
         var active = Box("80612b", "f2c468", 14);
         var hover = Box("3b5872", "70a8c1", 14);
         var down = Box("197d75", "93f6dc", 14);
-        var values = _entry.Binding.Read();
-        var old = _index >= 0 && _index < values.Count ? values[_index] : null;
-        _panel.Size = new Vector2(width, 150 + (_entry.AllowModifierOnly ? 6 : 5) * height);
+        _panel.Size = new Vector2(width, 150 + (allowModifierOnly ? 6 : 5) * height);
         _panel.AddThemeStyleboxOverride("panel", Box("122031", "527289", 24));
         var title = new Label
         {
-            Text = _entry.Label.Resolve() + "   ·   " + (old == null
+            Text = label + "   ·   " + (old == null
                 ? Text("add", "Add binding") : Text("replace", "Replace") + "  " + old),
             Position = new Vector2(44, 24), Size = new Vector2(960, 84),
             VerticalAlignment = VerticalAlignment.Center, ClipText = true,
@@ -165,7 +127,7 @@ internal sealed class DanmakuBindingKeyboard
         Keycap(Key.Left, "←", 4, 7);
         Keycap(Key.Down, "↓", 4, 8);
         Keycap(Key.Right, "→", 4, 9);
-        if (_entry.AllowModifierOnly)
+        if (allowModifierOnly)
         {
             Keycap(Key.Shift, "Shift", 5, 0, 2.5f);
             Keycap(Key.Ctrl, "Ctrl", 5, 2.5f, 2.5f);

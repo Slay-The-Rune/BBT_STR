@@ -15,7 +15,6 @@ internal static class StrAchievementMainMenuPatch
     [HarmonyPostfix]
     private static void Postfix(NMainMenu __instance)
     {
-        StrAchievementLoc.EnsureLocaleHooked();
         StrAchievementRuntime.Ensure();
 
         var buttons = __instance.GetNodeOrNull<Control>("MainMenuTextButtons");

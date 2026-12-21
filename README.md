@@ -27,6 +27,16 @@ The commands below use Windows and PowerShell 7.3 or newer.
 - Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
 - RitsuLib 0.6.19 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.19 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
 
+## RR development branch
+
+This branch still requires RitsuLib for content registration, saved data, the settings page and some run hooks. Keep it enabled. The first migration step moves the following work into Slay the Rune.
+
+- [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. The existing settings page edits the same global settings object.
+- [Audio](Combat/StrAudio.cs) plays loose or packed clips through Godot, with separate SFX and music levels. Vanilla music continues through the game's FMOD controller.
+- [Localization](StrLocalization.cs) uses the game's PCK table merge and embedded translations. Gallery and interface text have private tables. Missing keys fall back to English, and intentionally blank descriptions stay blank.
+
+Use the two-client `Touch` scenario to check these systems together. Keep both clients on the same build.
+
 ## Build and run locally
 
 Close the game, clone the repository, and set `$game` to your own installation directory.

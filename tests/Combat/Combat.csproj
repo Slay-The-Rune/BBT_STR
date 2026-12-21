@@ -13,6 +13,8 @@
         <Compile Include="../../Combat/DanmakuArenaOpenSetup.cs" />
         <Compile Include="../../Combat/DanmakuSoulColor.cs" />
         <Compile Include="../../Combat/DanmakuPurpleSoulMotion.cs" />
+        <Compile Include="../../Combat/DanmakuBinding.cs" />
+        <Compile Include="../../Combat/DanmakuSettingsDto.cs" />
         <Compile Include="../../Combat/DanmakuTouchPad.cs" />
         <Compile Include="../../Combat/DanmakuTouchLayout.cs" />
         <Compile Include="../../Combat/DanmakuMawlerCorridor.cs" />

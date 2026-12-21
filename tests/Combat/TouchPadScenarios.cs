@@ -6,6 +6,18 @@ internal static class TouchPadScenarios
 {
     internal static void Run(Action<bool, string> check)
     {
+        var defaults = new DanmakuSettingsDto();
+        check(defaults.Jump.Contains("action:ui_accept") && defaults.Shoot.Contains("action:ui_accept"),
+            "jump and shoot retain the game action binding");
+        check(DanmakuBinding.Parse("ACTION: Test+Action ").Action == "Test+Action", "preserve action case");
+        check(DanmakuBinding.Parse("Control + z").Keys.SequenceEqual([Key.Ctrl, Key.Z]), "chord");
+        check(DanmakuBinding.Parse("1").Keys.SequenceEqual([Key.Key1]), "digit key");
+        check(DanmakuBinding.Parse("Shift").Keys.SequenceEqual([Key.Shift]), "standalone modifier");
+        check(DanmakuBinding.Normalize("KP Enter") == "KpEnter" && DanmakuBinding.Normalize("Return") == "Enter",
+            "saved aliases");
+        check(DanmakuBinding.Parse("Ctrl+bogus").Keys.Length == 0
+            && DanmakuBinding.Parse("action: ").Action == null, "invalid bindings stay inactive");
+
         var pad = new DanmakuTouchPad();
         var blue = TouchScheme.Default(TouchMode.Blue);
         var area = new Rect2(0, 0, 1920, 1080);
