@@ -10,6 +10,19 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuBlueSoulDashFx
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal readonly List<TrailGhost> Trails = [];
+        internal readonly List<DashParticle> Particles = [];
+        internal readonly List<SlashFxVisual> SlashFx = [];
+        internal readonly List<SpeedRingVisual> Ripples = [];
+        internal float StreakWait;
+        internal float RippleAccum;
+        internal bool RippleActive;
+    }
+
     /// <summary>最早的单冲残影：青蓝叠色。</summary>
     private static readonly Color TrailColorSingle = new(0.45f, 0.92f, 1.35f);
 
@@ -27,17 +40,6 @@ internal static class DanmakuBlueSoulDashFx
 
     /// <summary>双冲第一下的粒子（<c>NormalHairColor</c>）。</summary>
     private static readonly Color NormalHairColor = new("ac3232");
-
-    private static readonly List<TrailGhost> Trails = [];
-    private static readonly List<DashParticle> Particles = [];
-    private static readonly List<SlashFxVisual> SlashFx = [];
-    private static readonly List<SpeedRingVisual> Ripples = [];
-
-    private static float _streakWait;
-
-    private static float _rippleAccum;
-
-    private static bool _rippleActive;
 
     internal static void Reset()
     {
@@ -59,7 +61,7 @@ internal static class DanmakuBlueSoulDashFx
 
         SpawnTrail(soul, wasDashB);
         BurstSlash(parent, center, dir);
-        _streakWait = 0f;
+        Data.StreakWait = 0f;
     }
 
     /// <summary>
@@ -89,7 +91,7 @@ internal static class DanmakuBlueSoulDashFx
             ZIndex = 12,
         };
         parent.AddChildSafely(sprite);
-        SlashFx.Add(new SlashFxVisual(sprite, dir, scale));
+        Data.SlashFx.Add(new SlashFxVisual(sprite, dir, scale));
     }
 
     /// <summary>
@@ -100,11 +102,11 @@ internal static class DanmakuBlueSoulDashFx
         if (dashDir.LengthSquared() < 0.01f || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
-        _streakWait -= dt;
-        if (_streakWait > 0f)
+        Data.StreakWait -= dt;
+        if (Data.StreakWait > 0f)
             return;
 
-        _streakWait = 0.02f;
+        Data.StreakWait = 0.02f;
         var parent = ResolveParent(soul);
         if (parent == null)
             return;
@@ -130,7 +132,7 @@ internal static class DanmakuBlueSoulDashFx
             ZIndex = 11,
         };
         parent.AddChildSafely(rect);
-        Particles.Add(new DashParticle(
+        Data.Particles.Add(new DashParticle(
             rect,
             vel,
             1f,
@@ -149,35 +151,35 @@ internal static class DanmakuBlueSoulDashFx
         if (!sustained)
             return;
 
-        _rippleActive = true;
-        _rippleAccum = 0f;
+        Data.RippleActive = true;
+        Data.RippleAccum = 0f;
     }
 
     internal static void TickJumpRipples(DanmakuSoul soul, float dt)
     {
-        for (var i = Ripples.Count - 1; i >= 0; i--)
+        for (var i = Data.Ripples.Count - 1; i >= 0; i--)
         {
-            if (Ripples[i].Tick(dt))
-                Ripples.RemoveAt(i);
+            if (Data.Ripples[i].Tick(dt))
+                Data.Ripples.RemoveAt(i);
         }
 
-        if (!_rippleActive || !GodotObject.IsInstanceValid(soul.Node))
+        if (!Data.RippleActive || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
         var parent = ResolveParent(soul);
         if (parent == null)
             return;
 
-        var before = _rippleAccum;
-        _rippleAccum += dt;
-        if (_rippleAccum >= 0.5f)
+        var before = Data.RippleAccum;
+        Data.RippleAccum += dt;
+        if (Data.RippleAccum >= 0.5f)
         {
-            _rippleActive = false;
-            _rippleAccum = 0f;
+            Data.RippleActive = false;
+            Data.RippleAccum = 0f;
             return;
         }
 
-        if (Mathf.Floor(before / 0.15f) == Mathf.Floor(_rippleAccum / 0.15f))
+        if (Mathf.Floor(before / 0.15f) == Mathf.Floor(Data.RippleAccum / 0.15f))
             return;
 
         var speed = DanmakuBlueSoulGameplay.PhysicsSpeed;
@@ -229,27 +231,27 @@ internal static class DanmakuBlueSoulDashFx
             ghost.GlobalPosition = soul.GetGlobalHitboxCenter() - texSize * 0.5f * TrailScale;
         }
 
-        Trails.Add(new TrailGhost(ghost, TrailStartAlpha, ghost.Scale));
+        Data.Trails.Add(new TrailGhost(ghost, TrailStartAlpha, ghost.Scale));
     }
 
     internal static void Tick(float dt)
     {
-        for (var i = Trails.Count - 1; i >= 0; i--)
+        for (var i = Data.Trails.Count - 1; i >= 0; i--)
         {
-            if (Trails[i].Tick(dt))
-                Trails.RemoveAt(i);
+            if (Data.Trails[i].Tick(dt))
+                Data.Trails.RemoveAt(i);
         }
 
-        for (var i = Particles.Count - 1; i >= 0; i--)
+        for (var i = Data.Particles.Count - 1; i >= 0; i--)
         {
-            if (Particles[i].Tick(dt))
-                Particles.RemoveAt(i);
+            if (Data.Particles[i].Tick(dt))
+                Data.Particles.RemoveAt(i);
         }
 
-        for (var i = SlashFx.Count - 1; i >= 0; i--)
+        for (var i = Data.SlashFx.Count - 1; i >= 0; i--)
         {
-            if (SlashFx[i].Tick(dt))
-                SlashFx.RemoveAt(i);
+            if (Data.SlashFx[i].Tick(dt))
+                Data.SlashFx.RemoveAt(i);
         }
     }
 
@@ -275,7 +277,7 @@ internal static class DanmakuBlueSoulDashFx
         }
 
         var normal = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
-        Ripples.Add(new SpeedRingVisual(root, lines, normal, DanmakuBlueSoulGameplay.WorldScale));
+        Data.Ripples.Add(new SpeedRingVisual(root, lines, normal, DanmakuBlueSoulGameplay.WorldScale));
     }
 
     private static Control? ResolveParent(DanmakuSoul soul)
@@ -283,7 +285,7 @@ internal static class DanmakuBlueSoulDashFx
         if (GodotObject.IsInstanceValid(soul.Node) && soul.Node.GetParent() is Control parent)
             return parent;
 
-        if (DanmakuArenaHost.Arena is { } arena && GodotObject.IsInstanceValid(arena.Interior))
+        if (SoulSimulation.CurrentArena is { } arena && GodotObject.IsInstanceValid(arena.Interior))
             return arena.Interior;
 
         return null;
@@ -291,21 +293,21 @@ internal static class DanmakuBlueSoulDashFx
 
     private static void ClearAll()
     {
-        foreach (var t in Trails)
+        foreach (var t in Data.Trails)
             t.Free();
-        Trails.Clear();
-        foreach (var p in Particles)
+        Data.Trails.Clear();
+        foreach (var p in Data.Particles)
             p.Free();
-        Particles.Clear();
-        foreach (var line in SlashFx)
+        Data.Particles.Clear();
+        foreach (var line in Data.SlashFx)
             line.Free();
-        SlashFx.Clear();
-        foreach (var ripple in Ripples)
+        Data.SlashFx.Clear();
+        foreach (var ripple in Data.Ripples)
             ripple.Free();
-        Ripples.Clear();
-        _streakWait = 0f;
-        _rippleAccum = 0f;
-        _rippleActive = false;
+        Data.Ripples.Clear();
+        Data.StreakWait = 0f;
+        Data.RippleAccum = 0f;
+        Data.RippleActive = false;
     }
 
     private sealed class TrailGhost

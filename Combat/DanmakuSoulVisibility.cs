@@ -98,7 +98,7 @@ internal static class DanmakuSoulVisibility
             return;
         }
 
-        // 每帧同步透明度，便于设置页改值后即时生效。
+        // 当前框使用开框时的透明度，暂停菜单保存的设置从下次开框生效。
         ApplyToArena(_arena);
 
         var down = DanmakuInput.IsToggleSoulsHeld();

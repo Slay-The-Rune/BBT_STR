@@ -111,6 +111,12 @@ internal static class DanmakuSoulColorOverride
 
     internal static bool TryGetActive(out DanmakuSoulColor color)
     {
+        if (SoulSimulation.Practice is { } preview)
+        {
+            color = preview.Color;
+            return true;
+        }
+
         if (_active is { } active)
         {
             color = active;

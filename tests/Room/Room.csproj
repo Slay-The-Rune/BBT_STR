@@ -7,6 +7,7 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="GodotSharp" Version="4.5.1" />
+        <Compile Include="../../Combat/SoulSimulation.cs" />
         <Compile Include="../../Combat/DanmakuBlueSoulGameplay.cs" />
         <Compile Include="../../Combat/DanmakuParkourSolids.cs" />
         <Compile Include="../../Combat/Celeste/CelesteBinaryPacker.cs" />

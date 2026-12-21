@@ -9,30 +9,34 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuCyanSoulGameplay
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal int Charges = 1;
+        internal bool TimeStopKeyWasDown;
+        internal int LastHeartCharges = int.MinValue;
+        internal Control? IntroGhostRoot;
+        internal TextureRect? IntroGhostA;
+        internal TextureRect? IntroGhostB;
+        internal float IntroGhostElapsed;
+    }
+
     internal const float SpeedWithCharge = 0.8f;
     internal const float SpeedSpent = 1.1f;
 
     private const float GhostAlpha = 0.3f;
 
-    private static int _charges = 1;
-    private static bool _timeStopKeyWasDown;
-    private static int _lastHeartCharges = int.MinValue;
-
-    private static Control? _introGhostRoot;
-    private static TextureRect? _introGhostA;
-    private static TextureRect? _introGhostB;
-    private static float _introGhostElapsed;
-
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Cyan;
 
-    internal static int Charges => _charges;
+    internal static int Charges => Data.Charges;
 
     internal static void Reset()
     {
-        _charges = 1;
-        _timeStopKeyWasDown = false;
-        _lastHeartCharges = int.MinValue;
+        Data.Charges = 1;
+        Data.TimeStopKeyWasDown = false;
+        Data.LastHeartCharges = int.MinValue;
         ClearTimeStopIntroGhosts();
         DanmakuTimeStopController.ForceEnd();
     }
@@ -40,10 +44,10 @@ internal static class DanmakuCyanSoulGameplay
     /// <summary>确认时停时同步耗尽本地次数与贴图。</summary>
     internal static void ApplyTimeStopCharge()
     {
-        if (_charges <= 0)
+        if (Data.Charges <= 0)
             return;
 
-        _charges = 0;
+        Data.Charges = 0;
         RefreshAllCyanTextures();
     }
 
@@ -51,14 +55,14 @@ internal static class DanmakuCyanSoulGameplay
     internal static void BeginTimeStopIntroGhosts()
     {
         ClearTimeStopIntroGhosts();
-        _introGhostElapsed = 0f;
+        Data.IntroGhostElapsed = 0f;
 
         var soul = FindLocalCyanSoul();
         if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
         var texture = DanmakuCyanSoulAssets.HeartForCharges(1) // 用有充能外形（frame 0）
-                      ?? DanmakuCyanSoulAssets.HeartForCharges(_charges);
+                      ?? DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
         if (texture == null)
             return;
 
@@ -70,20 +74,20 @@ internal static class DanmakuCyanSoulGameplay
             ProcessMode = Node.ProcessModeEnum.Always,
         };
         soul.Node.AddChildSafely(root);
-        _introGhostRoot = root;
-        _introGhostA = CreateGhost(root, "IntroGhostA");
-        _introGhostB = CreateGhost(root, "IntroGhostB");
+        Data.IntroGhostRoot = root;
+        Data.IntroGhostA = CreateGhost(root, "IntroGhostA");
+        Data.IntroGhostB = CreateGhost(root, "IntroGhostB");
         UpdateIntroGhostsVisual(texture);
     }
 
     internal static void TickTimeStopIntroGhosts(float delta)
     {
-        if (_introGhostRoot == null || !GodotObject.IsInstanceValid(_introGhostRoot))
+        if (Data.IntroGhostRoot == null || !GodotObject.IsInstanceValid(Data.IntroGhostRoot))
             return;
 
-        _introGhostElapsed += delta;
+        Data.IntroGhostElapsed += delta;
         var texture = DanmakuCyanSoulAssets.HeartForCharges(1)
-                      ?? DanmakuCyanSoulAssets.HeartForCharges(_charges);
+                      ?? DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
         if (texture == null)
             return;
 
@@ -92,13 +96,13 @@ internal static class DanmakuCyanSoulGameplay
 
     internal static void ClearTimeStopIntroGhosts()
     {
-        if (_introGhostRoot != null && GodotObject.IsInstanceValid(_introGhostRoot))
-            _introGhostRoot.QueueFree();
+        if (Data.IntroGhostRoot != null && GodotObject.IsInstanceValid(Data.IntroGhostRoot))
+            Data.IntroGhostRoot.QueueFree();
 
-        _introGhostRoot = null;
-        _introGhostA = null;
-        _introGhostB = null;
-        _introGhostElapsed = 0f;
+        Data.IntroGhostRoot = null;
+        Data.IntroGhostA = null;
+        Data.IntroGhostB = null;
+        Data.IntroGhostElapsed = 0f;
     }
 
     internal static void Tick(DanmakuSoul soul, double delta)
@@ -121,15 +125,15 @@ internal static class DanmakuCyanSoulGameplay
         var down = DanmakuInput.IsTimeStopHeld();
         if (!down)
         {
-            _timeStopKeyWasDown = false;
+            Data.TimeStopKeyWasDown = false;
             return;
         }
 
-        if (_timeStopKeyWasDown)
+        if (Data.TimeStopKeyWasDown)
             return;
 
-        _timeStopKeyWasDown = true;
-        if (_charges <= 0)
+        Data.TimeStopKeyWasDown = true;
+        if (Data.Charges <= 0)
             return;
 
         DanmakuTimeStopController.TryBeginFromLocal();
@@ -138,7 +142,7 @@ internal static class DanmakuCyanSoulGameplay
     private static void TickMovement(DanmakuSoul soul, double delta)
     {
         var speed = soul.GetColorScaledMoveSpeedPxPerSec(GetSpeedMultiplier());
-        if (DanmakuInkletSlip.TryMove(soul, speed, (float)delta))
+        if (!SoulSimulation.IsPractice && DanmakuInkletSlip.TryMove(soul, speed, (float)delta))
         {
             ClampSoul(soul);
             return;
@@ -152,7 +156,7 @@ internal static class DanmakuCyanSoulGameplay
         ClampSoul(soul);
     }
 
-    private static float GetSpeedMultiplier() => _charges > 0 ? SpeedWithCharge : SpeedSpent;
+    private static float GetSpeedMultiplier() => Data.Charges > 0 ? SpeedWithCharge : SpeedSpent;
 
     private static void ClampSoul(DanmakuSoul soul)
     {
@@ -171,25 +175,25 @@ internal static class DanmakuCyanSoulGameplay
 
     private static void UpdateHeartTexture(DanmakuSoul soul)
     {
-        if (_lastHeartCharges == _charges)
+        if (Data.LastHeartCharges == Data.Charges)
             return;
 
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(_charges);
+        var texture = DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
         if (texture == null)
             return;
 
         soul.ApplyExternalSoulTexture(texture);
-        _lastHeartCharges = _charges;
+        Data.LastHeartCharges = Data.Charges;
     }
 
     private static void RefreshAllCyanTextures()
     {
-        _lastHeartCharges = int.MinValue;
-        var arena = DanmakuArenaHost.Arena;
+        Data.LastHeartCharges = int.MinValue;
+        var arena = SoulSimulation.CurrentArena;
         if (arena == null)
             return;
 
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(_charges);
+        var texture = DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
         if (texture == null)
             return;
 
@@ -199,12 +203,12 @@ internal static class DanmakuCyanSoulGameplay
                 soul.ApplyExternalSoulTexture(texture);
         }
 
-        _lastHeartCharges = _charges;
+        Data.LastHeartCharges = Data.Charges;
     }
 
     private static DanmakuSoul? FindLocalCyanSoul()
     {
-        var arena = DanmakuArenaHost.Arena;
+        var arena = SoulSimulation.CurrentArena;
         if (arena == null)
             return null;
 
@@ -237,12 +241,12 @@ internal static class DanmakuCyanSoulGameplay
     private static void UpdateIntroGhostsVisual(Texture2D texture)
     {
         // 对齐黄魂满蓄：nolimit/10、/14 的 sin 波；用秒×60 近似 DR 帧。
-        var nolimit = _introGhostElapsed * 60f;
+        var nolimit = Data.IntroGhostElapsed * 60f;
         var pivot = DanmakuSoul.HitboxSize * 0.5f;
         var waveA = Mathf.Abs(Mathf.Sin(nolimit / 10f));
         var waveB = Mathf.Abs(Mathf.Sin(nolimit / 14f));
-        PlaceGhostCentered(_introGhostA, texture, pivot, 1.05f + waveA);
-        PlaceGhostCentered(_introGhostB, texture, pivot, 1.25f + waveB);
+        PlaceGhostCentered(Data.IntroGhostA, texture, pivot, 1.05f + waveA);
+        PlaceGhostCentered(Data.IntroGhostB, texture, pivot, 1.25f + waveB);
     }
 
     private static void PlaceGhostCentered(

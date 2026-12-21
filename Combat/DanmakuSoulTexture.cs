@@ -40,7 +40,7 @@ internal static class DanmakuSoulTexture
             return GetBaseTexture(texturePath);
 
         // 死亡演出：魂本体与碎裂素材统一红色底图
-        if (IsDeathRedPresentation)
+        if (!SoulSimulation.IsPractice && IsDeathRedPresentation)
             return GetBaseTexture(texturePath);
 
         if (DanmakuSoulColorOverride.TryGetActive(out var soulColor)

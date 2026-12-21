@@ -12,7 +12,12 @@ internal static class DanmakuYellowSoulSounds
 
     private const string ChargeFireFileName = "snd_chargeshot_fire.wav";
 
-    private static ChargeSound? _charge;
+    private sealed class ChargeChannel
+    {
+        internal ChargeSound? Voice;
+    }
+
+    private static ref ChargeSound? _charge => ref SoulSimulation.State<ChargeChannel>().Voice;
 
     private static string SoundsDir =>
         Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");

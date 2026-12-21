@@ -11,7 +11,12 @@ namespace BBT_STR.Combat;
 internal static class DanmakuOrangeSoulSounds
 {
     private static StrAudio.Voice? _loop;
-    private static ChargeSound? _charge;
+    private sealed class ChargeChannel
+    {
+        internal ChargeSound? Voice;
+    }
+
+    private static ref ChargeSound? _charge => ref SoulSimulation.State<ChargeChannel>().Voice;
 
     private static string SoundPath(string name)
     {

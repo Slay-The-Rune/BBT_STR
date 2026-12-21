@@ -29,6 +29,7 @@ internal static class DanmakuArenaHost
     {
         _touchControls?.Close();
         _touchControls = null;
+        DanmakuSettingsRegistration.ApplyPendingControls();
     }
 
     private static NCapstoneContainer? _boundCapstone;
@@ -37,6 +38,8 @@ internal static class DanmakuArenaHost
 
     /// <summary>弹幕阶段是否希望战斗框可见（与覆盖层临时压制无关）。</summary>
     private static bool _arenaWantedVisible;
+
+    internal static bool HasOpenFrame => _arenaWantedVisible;
 
     /// <summary>因 Capstone / 地图等覆盖层打开而临时隐藏。</summary>
     private static bool _hiddenForOverlay;

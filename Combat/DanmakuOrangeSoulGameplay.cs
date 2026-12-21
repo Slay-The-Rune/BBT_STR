@@ -12,6 +12,91 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuOrangeSoulGameplay
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal bool Ready;
+        internal float Accum;
+        internal float NodeY;
+        /// <summary>自由飞行时节点的 X。锁定横向（默认）时不读。</summary>
+        internal float NodeX;
+        internal float FromX;
+        internal float ToX;
+        /// <summary>还要停几个逻辑帧，见 <see cref="BeginHitstop"/>。</summary>
+        internal int HitstopFrames;
+        internal float FromY;
+        internal float ToY;
+        internal int ChargeCon;
+        internal float ChargeTimer;
+        internal int DashState;
+        internal bool Dashing;
+        internal float HeartCooldown;
+        internal float DashTimer;
+        internal float StopDashBuffer;
+        internal int ChargeType = 1;
+        internal bool Scrolling = true;
+        internal float DoLines = 0.25f;
+        internal float Base = CameraBaseDr;
+        internal float BaseOriginal = CameraBaseDr;
+        internal float Additional;
+        /// <summary>
+        /// 镜头前进方向。−1：世界向左滚（默认，尖头朝右）。
+        /// +1：咆哮把魂转 180° 之后，世界向右回卷。冲刺的 <c>_additional</c> 跟这个符号走。
+        /// 为 −1 时，蓄力和冲刺公式与原来逐项相同。
+        /// </summary>
+        internal float ForwardSign = -1f;
+        /// <summary>心贴图绕中心的转角。0 尖头朝右，π 尖头朝左。</summary>
+        internal float FacingRadians;
+        internal float FakeCamX;
+        internal float FakeCamSpeed;
+        /// <summary>这一逻辑帧镜头实际走了多少（乘过 <see cref="WorldTimeScale"/>）。</summary>
+        internal float FakeCamStep;
+        internal bool CanCharge = true;
+        internal bool CanMoveVertically = true;
+        internal bool DrawAfterimages = true;
+        internal bool RotateControl;
+        internal int ShakeHeart;
+        internal float GlowTimer;
+        internal float ImageIndex;
+        internal int Time;
+        internal float Height;
+        internal float HeightVal = -Mathf.Pi;
+        internal float HeightFrames = 37f;
+        // 教学 type 637 才会改变背景帧和缩放。
+        internal int BgFrame;
+        internal float ScaleFactor = 1f;
+        internal readonly Vector2[] Prev = new Vector2[TrailCount];
+        internal readonly Vector2[] PrevFrom = new Vector2[TrailCount];
+        internal Control? FxRoot;
+        internal TextureRect? Outline;
+        internal TextureRect? Heart;
+        internal TextureRect? Slot;
+        internal TextureRect? Pulse;
+        internal TextureRect? Shadow;
+        internal TextureRect? Dash;
+        internal TextureRect? DashFog;
+        internal TextureRect? HeartFog;
+        internal readonly TextureRect[] Orbs = new TextureRect[4];
+        internal readonly TextureRect[] Trails = new TextureRect[TrailCount];
+        internal AtlasTexture? SlotAtlas;
+        internal ShaderMaterial? Fog;
+        internal readonly List<Burst> Bursts = new();
+        internal readonly RandomNumberGenerator Rng = new();
+        internal float WorldTimeScale = 1f;
+        internal bool ChargeInputLocked;
+        internal float? CameraSpeedOverrideDr;
+        internal bool Hitstop;
+        internal bool FreeFlight;
+        internal bool Dive;
+        /// <summary>心画出的底边离框底留多少（px）。最轻的一下冲刺约 60px，要够得着。</summary>
+        internal float DiveGapPx;
+        internal float DiveOffset;
+        internal readonly Queue<float> DiveFloorHitCharges = new();
+        internal float DiveDashCharge01;
+        internal float HitShiftX;
+    }
+
     internal const float LogicFps = 30f;
 
     internal const float MoveSpeedDr = 8f;
@@ -41,210 +126,84 @@ internal static class DanmakuOrangeSoulGameplay
     private static readonly Vector2 HeartDrawSize =
         Vector2.One * (DanmakuOrangeSoulAssets.HeartSourceSize * DanmakuOrangeSoulAssets.PixelScale);
 
-    private static bool _ready;
-
-    private static float _accum;
-
-    private static float _nodeY;
-
-    /// <summary>自由飞行时节点的 X。锁定横向（默认）时不读。</summary>
-    private static float _nodeX;
-
-    private static float _fromX;
-
-    private static float _toX;
-
-    /// <summary>还要停几个逻辑帧，见 <see cref="BeginHitstop"/>。</summary>
-    private static int _hitstopFrames;
-
-    private static float _fromY;
-
-    private static float _toY;
-
-    private static int _chargeCon;
-
-    private static float _chargeTimer;
-
-    private static int _dashState;
-
-    private static bool _dashing;
-
-    private static float _heartCooldown;
-
-    private static float _dashTimer;
-
-    private static float _stopDashBuffer;
-
-    private static int _chargeType = 1;
-
-    private static bool _scrolling = true;
-
-    private static float _doLines = 0.25f;
-
-    private static float _base = CameraBaseDr;
-
-    private static float _baseOriginal = CameraBaseDr;
-
-    private static float _additional;
-
-    /// <summary>
-    /// 镜头前进方向。−1：世界向左滚（默认，尖头朝右）。
-    /// +1：咆哮把魂转 180° 之后，世界向右回卷。冲刺的 <c>_additional</c> 跟这个符号走。
-    /// 为 −1 时，蓄力和冲刺公式与原来逐项相同。
-    /// </summary>
-    private static float _forwardSign = -1f;
-
-    /// <summary>心贴图绕中心的转角。0 尖头朝右，π 尖头朝左。</summary>
-    private static float _facingRadians;
-
-    private static float _fakeCamX;
-
-    private static float _fakeCamSpeed;
-
-    /// <summary>这一逻辑帧镜头实际走了多少（乘过 <see cref="WorldTimeScale"/>）。</summary>
-    private static float _fakeCamStep;
-
-    private static bool _canCharge = true;
-
-    private static bool _canMoveVertically = true;
-
-    private static bool _drawAfterimages = true;
-
-    private static bool _rotateControl;
-
-    private static int _shakeHeart;
-
-    private static float _glowTimer;
-
-    private static float _imageIndex;
-
-    private static int _time;
-
-    private static float _height;
-
-    private static float _heightVal = -Mathf.Pi;
-
-    private static float _heightFrames = 37f;
-
-    // 教学 type 637 才会改这两项。默认一直在滚，标记帧用不上；框高已经按橙魂固定，缩放保持 1。
-#pragma warning disable CS0414
-    private static int _bgFrame;
-
-    private static float _scaleFactor = 1f;
-#pragma warning restore CS0414
-
-    private static readonly Vector2[] _prev = new Vector2[TrailCount];
-
-    private static readonly Vector2[] _prevFrom = new Vector2[TrailCount];
-
-    private static Control? _fxRoot;
-
-    private static TextureRect? _outline;
-
-    private static TextureRect? _heart;
-
-    private static TextureRect? _slot;
-
-    private static TextureRect? _pulse;
-
-    private static TextureRect? _shadow;
-
-    private static TextureRect? _dash;
-
-    private static TextureRect? _dashFog;
-
-    private static TextureRect? _heartFog;
-
-    private static readonly TextureRect[] Orbs = new TextureRect[4];
-
-    private static readonly TextureRect[] Trails = new TextureRect[TrailCount];
-
-    private static AtlasTexture? _slotAtlas;
-
-    private static ShaderMaterial? _fog;
-
-    private static readonly List<Burst> Bursts = new();
-
-    private static readonly RandomNumberGenerator Rng = new();
-
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Orange;
 
-    internal static bool IsDashing => _dashing;
+    internal static bool IsDashing => Data.Dashing;
 
     /// <summary>正按住蓄力。只读，给外部按键提示用。</summary>
-    internal static bool IsChargeHeld => _chargeCon == 1;
+    internal static bool IsChargeHeld => Data.ChargeCon == 1;
 
     /// <summary>蓄力进度 0..1，满蓄是 <see cref="ChargeFull"/>。只读，给外部按键提示用。</summary>
-    internal static float Charge01 => _chargeCon == 1 ? Mathf.Clamp(_chargeTimer / ChargeFull, 0f, 1f) : 0f;
+    internal static float Charge01 => Data.ChargeCon == 1 ? Mathf.Clamp(Data.ChargeTimer / ChargeFull, 0f, 1f) : 0f;
 
     /// <summary>
     /// 冲刺中这一逻辑帧镜头额外前推多少 DR 像素（≥0，没在冲刺是 0）。
     /// 心的 X 锁住，冲刺靠镜头推进表现；场上独立的物体按它往心这边挪就和冲刺对得上。只读。
     /// </summary>
-    internal static float DashPushDr => _chargeCon == 3 ? Mathf.Max(0f, _forwardSign * _additional) : 0f;
+    internal static float DashPushDr => Data.ChargeCon == 3 ? Mathf.Max(0f, Data.ForwardSign * Data.Additional) : 0f;
 
     /// <summary>
     /// 框内滚屏（镜头）的时间倍率，默认 1。招式放慢「世界」时设小；心自己的逻辑、蓄力、冲刺照常走。
     /// <see cref="Reset"/> 时回到 1。
     /// </summary>
-    internal static float WorldTimeScale { get; set; } = 1f;
+    internal static float WorldTimeScale { get => Data.WorldTimeScale; set => Data.WorldTimeScale = value; }
 
     /// <summary>
     /// 为真时不进入蓄力，也不会把松手收成冲刺。
     /// 咆哮打断要先清掉惯性再减速；这段时间里松手不能再打出一发旧方向的冲刺。
     /// </summary>
-    internal static bool ChargeInputLocked { get; set; }
+    internal static bool ChargeInputLocked { get => Data.ChargeInputLocked; set => Data.ChargeInputLocked = value; }
 
     /// <summary>
-    /// 非 null 时这一逻辑帧的镜头速度用它，不用 <c>_base + _additional</c>。
+    /// 非 null 时这一逻辑帧的镜头速度用它，不用 <c>Data.Base + Data.Additional</c>。
     /// 单位仍是 DR/逻辑帧，之后照常乘 <see cref="WorldTimeScale"/>。null = 不覆盖。
     /// </summary>
-    internal static float? CameraSpeedOverrideDr { get; set; }
+    internal static float? CameraSpeedOverrideDr { get => Data.CameraSpeedOverrideDr; set => Data.CameraSpeedOverrideDr = value; }
 
     /// <summary>当前镜头速度（DR/逻辑帧），还没乘 <see cref="WorldTimeScale"/>。覆盖优先。</summary>
-    internal static float CameraSpeedDr => CameraSpeedOverrideDr ?? (_base + _additional);
+    internal static float CameraSpeedDr => CameraSpeedOverrideDr ?? (Data.Base + Data.Additional);
 
     /// <summary>−1 世界向左（尖头朝右）。咆哮回卷后为 +1。</summary>
-    internal static float ForwardSign => _forwardSign;
+    internal static float ForwardSign => Data.ForwardSign;
 
     /// <summary>尖头朝右为 −1（世界向左）。咆哮回卷时设成 +1。</summary>
-    internal static void SetForwardSign(float sign) => _forwardSign = sign < 0f ? -1f : 1f;
+    internal static void SetForwardSign(float sign) => Data.ForwardSign = sign < 0f ? -1f : 1f;
 
     /// <summary>心贴图转角。0 朝右，咆哮转到 π 朝左。擦弹环读同一个值。</summary>
-    internal static float FacingRadians => _facingRadians;
+    internal static float FacingRadians => Data.FacingRadians;
 
     /// <summary>心贴图转角。咆哮减速过程中从 0 收到 π。</summary>
-    internal static void SetFacingRadians(float radians) => _facingRadians = radians;
+    internal static void SetFacingRadians(float radians) => Data.FacingRadians = radians;
 
     /// <summary>
-    /// 空闲滚屏基础速度（DR/逻辑帧，负值向左）。只改 <c>_base</c>，不改蓄力的 <c>_additional</c>。
+    /// 空闲滚屏基础速度（DR/逻辑帧，负值向左）。只改 <c>Data.Base</c>，不改蓄力的 <c>Data.Additional</c>。
     /// <see cref="Reset"/> 恢复 <see cref="CameraBaseDr"/>（−16）。
     /// </summary>
     internal static void SetCameraBaseDr(float drPerLogicFrame)
     {
-        _baseOriginal = drPerLogicFrame;
-        _base = drPerLogicFrame;
+        Data.BaseOriginal = drPerLogicFrame;
+        Data.Base = drPerLogicFrame;
     }
 
     /// <summary>
     /// 顿帧（原作 <c>do_hitstop</c> 给 <c>obj_orangeheart.hitstop</c>）：为真时逻辑步不走，画面停在当前这一帧。
     /// <see cref="Reset"/> 时清掉。
     /// </summary>
-    internal static bool Hitstop { get; set; }
+    internal static bool Hitstop { get => Data.Hitstop; set => Data.Hitstop = value; }
 
     /// <summary>
     /// 心正停在顿帧里（<see cref="Hitstop"/> 或 <see cref="BeginHitstop"/> 的倒数）。
     /// 场上跟着心一起停的东西（星、钟）读这个。
     /// </summary>
-    internal static bool IsFrozen => Hitstop || _hitstopFrames > 0;
+    internal static bool IsFrozen => Hitstop || Data.HitstopFrames > 0;
 
     /// <summary>
     /// 自由飞行：框是封闭的，镜头不滚，心自己沿前进方向横着飞。
-    /// 速度仍是 <c>_base + _additional</c>，蓄力拖慢、冲刺前推都照旧，只是落在心的 X 上而不是世界上。
+    /// 速度仍是 <c>Data.Base + Data.Additional</c>，蓄力拖慢、冲刺前推都照旧，只是落在心的 X 上而不是世界上。
     /// 碰到左右框边就掉头。必须在开框前设，出生点和飞入落点都读它。<see cref="Reset"/> 关掉。
     /// </summary>
-    internal static bool FreeFlight { get; private set; }
+    internal static bool FreeFlight { get => Data.FreeFlight; private set => Data.FreeFlight = value; }
 
     /// <summary>开框前打开自由飞行，<paramref name="baseDr"/> 是空闲速度（DR/逻辑帧，负值向右飞）。</summary>
     internal static void BeginFreeFlight(float baseDr)
@@ -260,22 +219,13 @@ internal static class DanmakuOrangeSoulGameplay
 
     /// <summary>
     /// 俯冲锁高（id=64）：框是封闭的，镜头不滚，尖头朝下。心的高度锁在框底往上 <c>gap</c> 处，
-    /// 左右键横着走。只有冲刺把心往下推，推多远照旧按 <c>_additional</c> 算；撞到框底打断冲刺、顿帧，
+    /// 左右键横着走。只有冲刺把心往下推，推多远照旧按 <c>Data.Additional</c> 算；撞到框底打断冲刺、顿帧，
     /// 记录这次冲刺松手时的蓄力。招式通过 <see cref="TryTakeDiveFloorHit"/> 取出，决定撞开距离。
     /// </summary>
-    internal static bool Dive { get; private set; }
+    internal static bool Dive { get => Data.Dive; private set => Data.Dive = value; }
 
     /// <summary>封闭框：自由飞行或俯冲锁高。镜头不滚，灰杆不画，心的 X 由自己管。</summary>
     internal static bool ClosedFrame => FreeFlight || Dive;
-
-    /// <summary>心画出的底边离框底留多少（px）。最轻的一下冲刺约 60px，要够得着。</summary>
-    private static float _diveGapPx;
-
-    private static float _diveOffset;
-
-    private static readonly Queue<float> DiveFloorHitCharges = new();
-
-    private static float _diveDashCharge01;
 
     /// <summary>撞框底的顿帧，逻辑帧。</summary>
     private const int DiveFloorHitstopFrames = 3;
@@ -286,10 +236,10 @@ internal static class DanmakuOrangeSoulGameplay
     internal static void BeginDive(float gapPx)
     {
         Dive = true;
-        _diveGapPx = Mathf.Max(0f, gapPx);
-        _diveOffset = 0f;
-        DiveFloorHitCharges.Clear();
-        _diveDashCharge01 = 0f;
+        Data.DiveGapPx = Mathf.Max(0f, gapPx);
+        Data.DiveOffset = 0f;
+        Data.DiveFloorHitCharges.Clear();
+        Data.DiveDashCharge01 = 0f;
         SetForwardSign(-1f);
         SetFacingRadians(Mathf.Pi * 0.5f);
         SetCameraBaseDr(0f);
@@ -301,16 +251,16 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         Dive = false;
-        _diveOffset = 0f;
-        DiveFloorHitCharges.Clear();
-        _diveDashCharge01 = 0f;
+        Data.DiveOffset = 0f;
+        Data.DiveFloorHitCharges.Clear();
+        Data.DiveDashCharge01 = 0f;
         SetFacingRadians(0f);
         DanmakuGraze.SetTipRadians(0f);
         SetCameraBaseDr(CameraBaseDr);
     }
 
     /// <summary>逐次取出撞底时保存的蓄力（0..1），不读已被打断清零的蓄力状态。</summary>
-    internal static bool TryTakeDiveFloorHit(out float charge01) => DiveFloorHitCharges.TryDequeue(out charge01);
+    internal static bool TryTakeDiveFloorHit(out float charge01) => Data.DiveFloorHitCharges.TryDequeue(out charge01);
 
     /// <summary>
     /// 框顶下移、框底钉住时，框内坐标整体上移 <paramref name="dy"/>（负值）。心和残影一起挪，补间不跳。
@@ -320,13 +270,13 @@ internal static class DanmakuOrangeSoulGameplay
         if (Mathf.IsZeroApprox(dy))
             return;
 
-        _nodeY += dy;
-        _fromY += dy;
-        _toY += dy;
+        Data.NodeY += dy;
+        Data.FromY += dy;
+        Data.ToY += dy;
         for (var i = 0; i < TrailCount; i++)
         {
-            _prev[i].Y += dy;
-            _prevFrom[i].Y += dy;
+            Data.Prev[i].Y += dy;
+            Data.PrevFrom[i].Y += dy;
         }
 
         if (IsActive && GodotObject.IsInstanceValid(soul.Node) && !soul.ScriptedMotion)
@@ -342,7 +292,7 @@ internal static class DanmakuOrangeSoulGameplay
         if (logicFrames <= 0)
             return;
 
-        _hitstopFrames = Math.Max(_hitstopFrames, logicFrames);
+        Data.HitstopFrames = Math.Max(Data.HitstopFrames, logicFrames);
     }
 
     /// <summary>
@@ -355,11 +305,11 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         InterruptCharge();
-        SetForwardSign(-_forwardSign);
-        _baseOriginal = Mathf.Abs(_baseOriginal) * _forwardSign;
-        _base = _baseOriginal;
-        SetFacingRadians(_forwardSign < 0f ? 0f : Mathf.Pi);
-        DanmakuGraze.SetTipRadians(_facingRadians);
+        SetForwardSign(-Data.ForwardSign);
+        Data.BaseOriginal = Mathf.Abs(Data.BaseOriginal) * Data.ForwardSign;
+        Data.Base = Data.BaseOriginal;
+        SetFacingRadians(Data.ForwardSign < 0f ? 0f : Mathf.Pi);
+        DanmakuGraze.SetTipRadians(Data.FacingRadians);
         BeginHitstop(hitstopFrames);
     }
 
@@ -367,13 +317,13 @@ internal static class DanmakuOrangeSoulGameplay
     /// 撞上敌人时叠在锁定横向上的击退（橙魂节点像素，往左为负；和心贴图同一套，不乘像素缩放）。
     /// 横向仍由 <c>chargetype = 1</c> 锁住，这里只加受击位移。<see cref="Reset"/> 清掉。
     /// </summary>
-    internal static float HitShiftX { get; private set; }
+    internal static float HitShiftX { get => Data.HitShiftX; private set => Data.HitShiftX = value; }
 
     /// <summary>
     /// Orange fake-camera X in DR. Decreasing scrolls the world left (soul flies right).
     /// Cry id=62 flips the base after the roar so this increases and the world rewinds.
     /// </summary>
-    internal static float FakeCamXDr => _fakeCamX;
+    internal static float FakeCamXDr => Data.FakeCamX;
 
     /// <summary>
     /// Camera the scroll rods draw this frame. <see cref="FakeCamXDr"/> jumps once per 30 Hz
@@ -384,8 +334,8 @@ internal static class DanmakuOrangeSoulGameplay
     {
         get
         {
-            var fraction = Mathf.Clamp(_accum / StepSeconds, 0f, 1f);
-            return _fakeCamX - _fakeCamStep * (1f - fraction);
+            var fraction = Mathf.Clamp(Data.Accum / StepSeconds, 0f, 1f);
+            return Data.FakeCamX - Data.FakeCamStep * (1f - fraction);
         }
     }
 
@@ -393,65 +343,64 @@ internal static class DanmakuOrangeSoulGameplay
     internal static float HeartLeftEdgeX(DanmakuSoul soul) =>
         HeartLeftIn(soul.PlayableBounds);
 
-
     internal static void Reset()
     {
         DanmakuOrangeSoulSounds.StopChargeLoop();
         ClearFx();
         DanmakuOrangeSoulScroll.Clear();
-        _ready = false;
-        _accum = 0f;
-        _nodeY = 0f;
-        _fromY = 0f;
-        _toY = 0f;
-        _nodeX = 0f;
-        _fromX = 0f;
-        _toX = 0f;
-        _hitstopFrames = 0;
+        Data.Ready = false;
+        Data.Accum = 0f;
+        Data.NodeY = 0f;
+        Data.FromY = 0f;
+        Data.ToY = 0f;
+        Data.NodeX = 0f;
+        Data.FromX = 0f;
+        Data.ToX = 0f;
+        Data.HitstopFrames = 0;
         FreeFlight = false;
         Dive = false;
-        _diveOffset = 0f;
-        DiveFloorHitCharges.Clear();
-        _diveDashCharge01 = 0f;
-        _chargeCon = 0;
-        _chargeTimer = 0f;
-        _dashState = 0;
-        _dashing = false;
-        _heartCooldown = 0f;
-        _dashTimer = 0f;
-        _stopDashBuffer = 0f;
-        _chargeType = 1;
-        _scrolling = true;
-        _doLines = 0.25f;
-        _base = CameraBaseDr;
-        _baseOriginal = CameraBaseDr;
-        _additional = 0f;
-        _forwardSign = -1f;
-        _facingRadians = 0f;
+        Data.DiveOffset = 0f;
+        Data.DiveFloorHitCharges.Clear();
+        Data.DiveDashCharge01 = 0f;
+        Data.ChargeCon = 0;
+        Data.ChargeTimer = 0f;
+        Data.DashState = 0;
+        Data.Dashing = false;
+        Data.HeartCooldown = 0f;
+        Data.DashTimer = 0f;
+        Data.StopDashBuffer = 0f;
+        Data.ChargeType = 1;
+        Data.Scrolling = true;
+        Data.DoLines = 0.25f;
+        Data.Base = CameraBaseDr;
+        Data.BaseOriginal = CameraBaseDr;
+        Data.Additional = 0f;
+        Data.ForwardSign = -1f;
+        Data.FacingRadians = 0f;
         DanmakuGraze.SetTipRadians(0f);
-        _fakeCamX = 0f;
-        _fakeCamSpeed = 0f;
-        _fakeCamStep = 0f;
+        Data.FakeCamX = 0f;
+        Data.FakeCamSpeed = 0f;
+        Data.FakeCamStep = 0f;
         WorldTimeScale = 1f;
         ChargeInputLocked = false;
         CameraSpeedOverrideDr = null;
         Hitstop = false;
         HitShiftX = 0f;
-        _canCharge = true;
-        _canMoveVertically = true;
-        _drawAfterimages = true;
-        _rotateControl = false;
-        _shakeHeart = 0;
-        _glowTimer = 0f;
-        _imageIndex = 0f;
-        _time = 0;
-        _height = 0f;
-        _heightVal = -Mathf.Pi;
-        _heightFrames = 37f;
-        _bgFrame = 0;
-        _scaleFactor = 1f;
-        Array.Clear(_prev);
-        Array.Clear(_prevFrom);
+        Data.CanCharge = true;
+        Data.CanMoveVertically = true;
+        Data.DrawAfterimages = true;
+        Data.RotateControl = false;
+        Data.ShakeHeart = 0;
+        Data.GlowTimer = 0f;
+        Data.ImageIndex = 0f;
+        Data.Time = 0;
+        Data.Height = 0f;
+        Data.HeightVal = -Mathf.Pi;
+        Data.HeightFrames = 37f;
+        Data.BgFrame = 0;
+        Data.ScaleFactor = 1f;
+        Array.Clear(Data.Prev);
+        Array.Clear(Data.PrevFrom);
         DanmakuGraze.SetLyingFlat(false);
     }
 
@@ -474,15 +423,15 @@ internal static class DanmakuOrangeSoulGameplay
 
         if (soul.ScriptedMotion)
         {
-            _nodeY = soul.Node.Position.Y;
-            _fromY = _nodeY;
-            _toY = _nodeY;
-            _nodeX = soul.Node.Position.X;
-            _fromX = _nodeX;
-            _toX = _nodeX;
-            if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
-                _fxRoot.Position = Vector2.Zero;
-            if (_chargeCon == 1)
+            Data.NodeY = soul.Node.Position.Y;
+            Data.FromY = Data.NodeY;
+            Data.ToY = Data.NodeY;
+            Data.NodeX = soul.Node.Position.X;
+            Data.FromX = Data.NodeX;
+            Data.ToX = Data.NodeX;
+            if (Data.FxRoot != null && GodotObject.IsInstanceValid(Data.FxRoot))
+                Data.FxRoot.Position = Vector2.Zero;
+            if (Data.ChargeCon == 1)
                 DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
             Present(soul, 1f);
             return;
@@ -490,24 +439,24 @@ internal static class DanmakuOrangeSoulGameplay
 
         Ensure(soul);
         soul.GrazeAppear.SetLyingFlat(true);
-        soul.GrazeAppear.SetTipRadians(_facingRadians);
+        soul.GrazeAppear.SetTipRadians(Data.FacingRadians);
         DanmakuGraze.SetLyingFlat(true);
-        DanmakuGraze.SetTipRadians(_facingRadians);
+        DanmakuGraze.SetTipRadians(Data.FacingRadians);
 
         if (Hitstop)
         {
-            Present(soul, Mathf.Clamp(_accum / StepSeconds, 0f, 1f));
+            Present(soul, Mathf.Clamp(Data.Accum / StepSeconds, 0f, 1f));
             return;
         }
 
-        _accum += (float)delta;
-        while (_hitstopFrames > 0 && _accum >= StepSeconds)
+        Data.Accum += (float)delta;
+        while (Data.HitstopFrames > 0 && Data.Accum >= StepSeconds)
         {
-            _accum -= StepSeconds;
-            _hitstopFrames--;
+            Data.Accum -= StepSeconds;
+            Data.HitstopFrames--;
         }
 
-        if (_hitstopFrames > 0)
+        if (Data.HitstopFrames > 0)
         {
             Present(soul, 1f);
             WritePosition(soul);
@@ -515,15 +464,15 @@ internal static class DanmakuOrangeSoulGameplay
         }
 
         var steps = 0;
-        while (_accum >= StepSeconds && steps < 4)
+        while (Data.Accum >= StepSeconds && steps < 4)
         {
-            _accum -= StepSeconds;
+            Data.Accum -= StepSeconds;
             StepLogic(soul);
             steps++;
         }
 
-        var fraction = Mathf.Clamp(_accum / StepSeconds, 0f, 1f);
-        if (_chargeCon == 1)
+        var fraction = Mathf.Clamp(Data.Accum / StepSeconds, 0f, 1f);
+        if (Data.ChargeCon == 1)
             DanmakuOrangeSoulSounds.TickChargeLoop((float)delta);
         Present(soul, fraction);
         // Heart sprite is a child of the soul node. Re-apply after Present so HitShiftX
@@ -533,32 +482,32 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void Ensure(DanmakuSoul soul)
     {
-        if (_ready && _fxRoot != null && GodotObject.IsInstanceValid(_fxRoot) && _fxRoot.GetParent() == soul.Node)
+        if (Data.Ready && Data.FxRoot != null && GodotObject.IsInstanceValid(Data.FxRoot) && Data.FxRoot.GetParent() == soul.Node)
             return;
 
         ClearFx();
-        _nodeY = ClampNodeY(soul, soul.Node.Position.Y);
-        _fromY = _nodeY;
-        _toY = _nodeY;
-        _nodeX = ClampNodeX(soul.PlayableBounds, soul.Node.Position.X);
-        _fromX = _nodeX;
-        _toX = _nodeX;
+        Data.NodeY = ClampNodeY(soul, soul.Node.Position.Y);
+        Data.FromY = Data.NodeY;
+        Data.ToY = Data.NodeY;
+        Data.NodeX = ClampNodeX(soul.PlayableBounds, soul.Node.Position.X);
+        Data.FromX = Data.NodeX;
+        Data.ToX = Data.NodeX;
         WritePosition(soul);
         var origin = VisualOrigin(soul);
         for (var i = 0; i < TrailCount; i++)
         {
-            _prev[i] = origin;
-            _prevFrom[i] = origin;
+            Data.Prev[i] = origin;
+            Data.PrevFrom[i] = origin;
         }
 
-        _fxRoot = new Control
+        Data.FxRoot = new Control
         {
             Name = "OrangeHeartFx",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             ClipContents = false,
         };
-        soul.Node.AddChildSafely(_fxRoot);
+        soul.Node.AddChildSafely(Data.FxRoot);
         soul.Node.ClipContents = false;
 
         // 残影公式已经按 DR Draw_0（gml_Object_obj_orangeheart_Draw_0）写好：
@@ -567,157 +516,157 @@ internal static class DanmakuOrangeSoulGameplay
         // 冲刺是第 124–133 行 spr_orangeheart_dash + 黄雾；落地粒子是第 22–55 行 spr_bellsparkle / spr_rouxls_ripple。
         // 灵魂在内底上 ZIndex=2。残影再放 -3，有效层级会落到不透明框底下面，移动时看不见。
         // 阴影、残影、蓄力球用 -1：高于框底，仍低于后加的描边和心。冲刺层 z=2 本来就在框上。
-        _shadow = MakeRect(_fxRoot, "Shadow", -1);
+        Data.Shadow = MakeRect(Data.FxRoot, "Shadow", -1);
         // 原作从最旧的 a=9 画到最新的 a=0，新的盖在旧的上面：同层级按加入顺序画，所以倒着建。
         for (var i = TrailCount - 1; i >= 0; i--)
-            Trails[i] = MakeRect(_fxRoot, $"Trail{i}", -1);
-        for (var i = 0; i < Orbs.Length; i++)
-            Orbs[i] = MakeRect(_fxRoot, $"Charge{i}", -1);
-        _outline = MakeRect(_fxRoot, "Outline", -1);
-        _slot = MakeRect(_fxRoot, "ChargeSlot", -1);
-        _heart = MakeRect(_fxRoot, "Heart", 0);
-        _pulse = MakeRect(_fxRoot, "FullCharge", 1);
-        _dash = MakeRect(_fxRoot, "Dash", 2);
-        _dashFog = MakeRect(_fxRoot, "DashFog", 3);
-        _heartFog = MakeRect(_fxRoot, "HeartFog", 4);
-        _dashFog.Material = FogMaterial();
-        _heartFog.Material = FogMaterial();
-        _ready = true;
+            Data.Trails[i] = MakeRect(Data.FxRoot, $"Trail{i}", -1);
+        for (var i = 0; i < Data.Orbs.Length; i++)
+            Data.Orbs[i] = MakeRect(Data.FxRoot, $"Charge{i}", -1);
+        Data.Outline = MakeRect(Data.FxRoot, "Outline", -1);
+        Data.Slot = MakeRect(Data.FxRoot, "ChargeSlot", -1);
+        Data.Heart = MakeRect(Data.FxRoot, "Heart", 0);
+        Data.Pulse = MakeRect(Data.FxRoot, "FullCharge", 1);
+        Data.Dash = MakeRect(Data.FxRoot, "Dash", 2);
+        Data.DashFog = MakeRect(Data.FxRoot, "DashFog", 3);
+        Data.HeartFog = MakeRect(Data.FxRoot, "HeartFog", 4);
+        Data.DashFog.Material = FogMaterial();
+        Data.HeartFog.Material = FogMaterial();
+        Data.Ready = true;
     }
 
     private static void StepLogic(DanmakuSoul soul)
     {
-        _fromY = _nodeY;
-        _fromX = _nodeX;
-        _time++;
+        Data.FromY = Data.NodeY;
+        Data.FromX = Data.NodeX;
+        Data.Time++;
         if (soul.BoundPlayerNetId is ulong netId)
             DanmakuInvulnerability.CapRemaining(netId, InvulnCapSeconds);
 
         var scale = DanmakuOrangeSoulAssets.PixelScale;
         var move = MoveSpeedDr * scale;
-        if (_chargeCon == 1)
+        if (Data.ChargeCon == 1)
             move *= ChargeMoveScale;
 
-        if (Dive && !_rotateControl)
+        if (Dive && !Data.RotateControl)
         {
             var input = DanmakuInput.ReadMoveDirection();
             if (input.X < 0f)
-                _nodeX -= move;
+                Data.NodeX -= move;
             if (input.X > 0f)
-                _nodeX += move;
-            _nodeX = ClampNodeX(soul.PlayableBounds, _nodeX);
-            _toX = _nodeX;
+                Data.NodeX += move;
+            Data.NodeX = ClampNodeX(soul.PlayableBounds, Data.NodeX);
+            Data.ToX = Data.NodeX;
         }
-        else if (_canMoveVertically && !_rotateControl)
+        else if (Data.CanMoveVertically && !Data.RotateControl)
         {
             var input = DanmakuInput.ReadMoveDirection();
             if (input.Y < 0f)
-                _nodeY -= move;
+                Data.NodeY -= move;
             if (input.Y > 0f)
-                _nodeY += move;
+                Data.NodeY += move;
         }
 
-        if (_chargeCon != 4)
-            _base = _baseOriginal;
+        if (Data.ChargeCon != 4)
+            Data.Base = Data.BaseOriginal;
 
-        if (Mathf.IsEqualApprox(_doLines, 0.25f))
-            _nodeY = ClampNodeY(soul, _nodeY);
+        if (Mathf.IsEqualApprox(Data.DoLines, 0.25f))
+            Data.NodeY = ClampNodeY(soul, Data.NodeY);
 
-        _toY = _nodeY;
+        Data.ToY = Data.NodeY;
         WritePosition(soul);
-        _heartCooldown = Approach(_heartCooldown, 0f, 1f);
+        Data.HeartCooldown = Approach(Data.HeartCooldown, 0f, 1f);
 
         // 锁定时整段蓄力状态机都不走。若只把 shoot 当成没按下，chargeCon==1 的 else 会把松手当成出手。
         if (ChargeInputLocked)
         {
-            if (_chargeCon != 0 || _dashState != 0 || _dashing || _additional != 0f)
+            if (Data.ChargeCon != 0 || Data.DashState != 0 || Data.Dashing || Data.Additional != 0f)
                 InterruptCharge();
         }
         else
         {
             var shoot = DanmakuInput.IsOrangeChargeHeld();
-            if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && shoot)
+            if (Data.ChargeCon == 0 && Data.ShakeHeart <= 0 && Data.HeartCooldown <= 0f && Data.CanCharge && shoot)
             {
-                _chargeCon = 1;
+                Data.ChargeCon = 1;
                 DanmakuOrangeSoulSounds.BeginChargeLoop();
-                _chargeTimer = 0f;
-                _glowTimer = 0f;
+                Data.ChargeTimer = 0f;
+                Data.GlowTimer = 0f;
             }
 
-            if (_chargeCon == 1)
+            if (Data.ChargeCon == 1)
             {
                 if (shoot)
                 {
-                    _dashState = 1;
-                    _chargeTimer = Approach(_chargeTimer, ChargeFull, 1f);
-                    DanmakuOrangeSoulSounds.SetChargeLoopPitch(_chargeTimer);
+                    Data.DashState = 1;
+                    Data.ChargeTimer = Approach(Data.ChargeTimer, ChargeFull, 1f);
+                    DanmakuOrangeSoulSounds.SetChargeLoopPitch(Data.ChargeTimer);
                     // 按住时 additional 顶着前进方向，把滚屏稍稍拖慢。forward=-1 时仍是正数。
-                    if (_scrolling)
-                        _additional = -_forwardSign * Mathf.Min(_chargeTimer, 8f) * 0.5f;
+                    if (Data.Scrolling)
+                        Data.Additional = -Data.ForwardSign * Mathf.Min(Data.ChargeTimer, 8f) * 0.5f;
                 }
                 else
                 {
                     // 在原作的轻蓄力补偿和撞墙清零之前保存真实按住时长。
-                    _diveDashCharge01 = Mathf.Clamp(_chargeTimer / ChargeFull, 0f, 1f);
-                    if (_chargeTimer < ChargeFull)
-                        _chargeTimer = 8f + _chargeTimer * 0.5f;
+                    Data.DiveDashCharge01 = Mathf.Clamp(Data.ChargeTimer / ChargeFull, 0f, 1f);
+                    if (Data.ChargeTimer < ChargeFull)
+                        Data.ChargeTimer = 8f + Data.ChargeTimer * 0.5f;
 
                     DanmakuOrangeSoulSounds.StopChargeLoop();
                     DanmakuOrangeSoulSounds.PlayExplosionMmx3(0.5f, 2f);
-                    _chargeCon = 2;
-                    _dashTimer = 0f;
+                    Data.ChargeCon = 2;
+                    Data.DashTimer = 0f;
                 }
             }
 
-            if (_chargeType == 1 && _chargeCon == 2)
+            if (Data.ChargeType == 1 && Data.ChargeCon == 2)
             {
-                _dashState = 2;
-                _dashing = true;
-                if (!_scrolling)
+                Data.DashState = 2;
+                Data.Dashing = true;
+                if (!Data.Scrolling)
                 {
                     DanmakuOrangeSoulSounds.PlayExplosionMmx3(1f, 1f);
-                    _scrolling = true;
-                    _baseOriginal = -11f;
-                    _base = -11f;
-                    _canMoveVertically = true;
-                    _drawAfterimages = true;
-                    _bgFrame = 1;
+                    Data.Scrolling = true;
+                    Data.BaseOriginal = -11f;
+                    Data.Base = -11f;
+                    Data.CanMoveVertically = true;
+                    Data.DrawAfterimages = true;
+                    Data.BgFrame = 1;
                 }
 
                 // 松手冲刺沿着当前前进方向推镜头。forward=-1 时仍是 -(2+蓄力)。
-                _additional = _forwardSign * (2f + _chargeTimer);
-                _chargeCon = 3;
+                Data.Additional = Data.ForwardSign * (2f + Data.ChargeTimer);
+                Data.ChargeCon = 3;
             }
 
-            if (_chargeType == 1 && _chargeCon == 3)
+            if (Data.ChargeType == 1 && Data.ChargeCon == 3)
             {
-                var dashTarget = 4f + _chargeTimer;
-                _dashTimer += 1f;
-                var t = dashTarget <= 0.0001f ? 1f : _dashTimer / dashTarget;
+                var dashTarget = 4f + Data.ChargeTimer;
+                Data.DashTimer += 1f;
+                var t = dashTarget <= 0.0001f ? 1f : Data.DashTimer / dashTarget;
                 // scr_ease_out(..., 0) 是线性。每帧对当前值再 lerp 一次，不是从起点匀速拉到 0。
-                _additional = Mathf.Lerp(_additional, 0f, t);
-                var settled = _forwardSign < 0f ? _additional >= -1f : _additional <= 1f;
+                Data.Additional = Mathf.Lerp(Data.Additional, 0f, t);
+                var settled = Data.ForwardSign < 0f ? Data.Additional >= -1f : Data.Additional <= 1f;
                 if (settled)
                 {
-                    _heartCooldown = 2f;
-                    _chargeTimer = 0f;
-                    _dashState = 0;
-                    _additional = 0f;
-                    _chargeCon = 0;
-                    _dashTimer = 0f;
-                    _stopDashBuffer = 4f;
+                    Data.HeartCooldown = 2f;
+                    Data.ChargeTimer = 0f;
+                    Data.DashState = 0;
+                    Data.Additional = 0f;
+                    Data.ChargeCon = 0;
+                    Data.DashTimer = 0f;
+                    Data.StopDashBuffer = 4f;
                 }
             }
         }
 
-        if (_dashState == 0 || _chargeCon == 0 || _chargeCon == 1)
+        if (Data.DashState == 0 || Data.ChargeCon == 0 || Data.ChargeCon == 1)
         {
-            _stopDashBuffer -= 1f;
-            if (_stopDashBuffer <= 0f)
-                _dashing = false;
+            Data.StopDashBuffer -= 1f;
+            if (Data.StopDashBuffer <= 0f)
+                Data.Dashing = false;
         }
 
-        if (_chargeCon != 1)
+        if (Data.ChargeCon != 1)
             DanmakuOrangeSoulSounds.StopChargeLoop();
 
         StepHurtFrame(soul);
@@ -735,21 +684,21 @@ internal static class DanmakuOrangeSoulGameplay
                   && DanmakuInvulnerability.IsInvulnerable(netId, Time.GetTicksMsec());
         if (!inv)
         {
-            _imageIndex = 0f;
+            Data.ImageIndex = 0f;
             return;
         }
 
-        _imageIndex += 0.25f;
-        if (_imageIndex >= 2f)
-            _imageIndex -= 2f;
+        Data.ImageIndex += 0.25f;
+        if (Data.ImageIndex >= 2f)
+            Data.ImageIndex -= 2f;
     }
 
     private static void StepCamera()
     {
-        _fakeCamSpeed = CameraSpeedOverrideDr ?? (_base + _additional);
-        _fakeCamStep = _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f);
+        Data.FakeCamSpeed = CameraSpeedOverrideDr ?? (Data.Base + Data.Additional);
+        Data.FakeCamStep = Data.FakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f);
         if (!ClosedFrame)
-            _fakeCamX += _fakeCamStep;
+            Data.FakeCamX += Data.FakeCamStep;
     }
 
     /// <summary>冲刺把心往下推（尖头朝下），不冲刺就退回锁定高度。撞到框底打断冲刺并记一次。</summary>
@@ -761,28 +710,28 @@ internal static class DanmakuOrangeSoulGameplay
         var bounds = soul.PlayableBounds;
         var floor = ClampNodeY(bounds, float.MaxValue);
         var ceiling = ClampNodeY(bounds, float.MinValue);
-        var lockY = Mathf.Max(ceiling, floor - _diveGapPx);
+        var lockY = Mathf.Max(ceiling, floor - Data.DiveGapPx);
         var push = DashPushDr * DanmakuOrangeSoulAssets.PixelScale;
         if (push > 0f)
-            _diveOffset += push;
+            Data.DiveOffset += push;
         else
-            _diveOffset = Approach(_diveOffset, 0f, DiveReturnPxPerFrame);
+            Data.DiveOffset = Approach(Data.DiveOffset, 0f, DiveReturnPxPerFrame);
 
-        var y = lockY + _diveOffset;
+        var y = lockY + Data.DiveOffset;
         if (y >= floor)
         {
             y = floor;
-            _diveOffset = floor - lockY;
+            Data.DiveOffset = floor - lockY;
             if (push > 0f)
             {
-                DiveFloorHitCharges.Enqueue(_diveDashCharge01);
+                Data.DiveFloorHitCharges.Enqueue(Data.DiveDashCharge01);
                 InterruptCharge();
                 BeginHitstop(DiveFloorHitstopFrames);
             }
         }
 
-        _nodeY = y;
-        _toY = y;
+        Data.NodeY = y;
+        Data.ToY = y;
         WritePosition(soul);
     }
 
@@ -796,16 +745,16 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         var bounds = soul.PlayableBounds;
-        var x = _nodeX - _fakeCamStep * DanmakuOrangeSoulAssets.PixelScale;
+        var x = Data.NodeX - Data.FakeCamStep * DanmakuOrangeSoulAssets.PixelScale;
         var clamped = ClampNodeX(bounds, x);
-        _nodeX = clamped;
-        _toX = _nodeX;
+        Data.NodeX = clamped;
+        Data.ToX = Data.NodeX;
         WritePosition(soul);
         if (Mathf.IsEqualApprox(clamped, x))
             return;
 
-        var hitRight = clamped < x && _forwardSign < 0f;
-        var hitLeft = clamped > x && _forwardSign > 0f;
+        var hitRight = clamped < x && Data.ForwardSign < 0f;
+        var hitLeft = clamped > x && Data.ForwardSign > 0f;
         if (hitRight || hitLeft)
             ReverseFlight(0);
     }
@@ -818,51 +767,51 @@ internal static class DanmakuOrangeSoulGameplay
         if (ClosedFrame)
             return 0f;
 
-        var camDr = CameraSpeedOverrideDr ?? (_base * 0.25f + _additional * 2f);
-        return _forwardSign < 0f ? Mathf.Min(camDr, 0f) : Mathf.Max(camDr, 0f);
+        var camDr = CameraSpeedOverrideDr ?? (Data.Base * 0.25f + Data.Additional * 2f);
+        return Data.ForwardSign < 0f ? Mathf.Min(camDr, 0f) : Mathf.Max(camDr, 0f);
     }
 
     private static void StepTrail(DanmakuSoul soul)
     {
-        if (!_drawAfterimages)
+        if (!Data.DrawAfterimages)
             return;
 
-        Array.Copy(_prev, _prevFrom, TrailCount);
-        // The camera step already includes WorldTimeScale. Trails used the unscaled
+        Array.Copy(Data.Prev, Data.PrevFrom, TrailCount);
+        // The camera step already includes WorldTimeScale. Data.Trails used the unscaled
         // formula, so cry's 0.22 spotlight threw the ghosts ahead of the heart once
         // per logic tick. Scale 1 is the original DR step.
         var camPx = CameraTrailDr() * DanmakuOrangeSoulAssets.PixelScale
             * Mathf.Clamp(WorldTimeScale, 0f, 1f);
         for (var a = TrailCount - 1; a > 0; a--)
-            _prev[a] = _prev[a - 1] + new Vector2(camPx, 0f);
+            Data.Prev[a] = Data.Prev[a - 1] + new Vector2(camPx, 0f);
 
-        _prev[0] = VisualOrigin(soul) + new Vector2(camPx, 0f);
+        Data.Prev[0] = VisualOrigin(soul) + new Vector2(camPx, 0f);
     }
 
     private static void StepHeight(DanmakuSoul soul)
     {
-        if (!Mathf.IsEqualApprox(_heightVal, -Mathf.Pi))
+        if (!Mathf.IsEqualApprox(Data.HeightVal, -Mathf.Pi))
         {
-            var step = Mathf.Pi / Mathf.Max(1f, _heightFrames);
-            _heightVal = Approach(_heightVal, Mathf.Pi, step);
-            if (_heightVal >= Mathf.Pi - 0.0001f)
+            var step = Mathf.Pi / Mathf.Max(1f, Data.HeightFrames);
+            Data.HeightVal = Approach(Data.HeightVal, Mathf.Pi, step);
+            if (Data.HeightVal >= Mathf.Pi - 0.0001f)
                 Land(soul);
         }
 
-        _height = Mathf.Sin(_heightVal) * 105f;
-        if (_shakeHeart > 0)
-            _shakeHeart--;
+        Data.Height = Mathf.Sin(Data.HeightVal) * 105f;
+        if (Data.ShakeHeart > 0)
+            Data.ShakeHeart--;
 
-        if (_dashState == 1 && _chargeTimer >= ChargeFull)
-            _glowTimer += 0.5f;
+        if (Data.DashState == 1 && Data.ChargeTimer >= ChargeFull)
+            Data.GlowTimer += 0.5f;
     }
 
     private static void Land(DanmakuSoul soul)
     {
-        _heightVal = -Mathf.Pi;
-        _heightFrames += Mathf.Floor((37f - _heightFrames) * 0.5f);
-        _additional = 0f;
-        _chargeCon = 3;
+        Data.HeightVal = -Mathf.Pi;
+        Data.HeightFrames += Mathf.Floor((37f - Data.HeightFrames) * 0.5f);
+        Data.Additional = 0f;
+        Data.ChargeCon = 3;
         DanmakuOrangeSoulSounds.PlaySplash();
         SpawnLanding(soul);
     }
@@ -871,13 +820,13 @@ internal static class DanmakuOrangeSoulGameplay
     {
         var cam = ClosedFrame
             ? 0f
-            : _fakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f) * DanmakuOrangeSoulAssets.PixelScale;
-        for (var i = Bursts.Count - 1; i >= 0; i--)
+            : Data.FakeCamSpeed * Mathf.Clamp(WorldTimeScale, 0f, 1f) * DanmakuOrangeSoulAssets.PixelScale;
+        for (var i = Data.Bursts.Count - 1; i >= 0; i--)
         {
-            if (!Bursts[i].Tick(cam))
+            if (!Data.Bursts[i].Tick(cam))
             {
-                Bursts[i].Free();
-                Bursts.RemoveAt(i);
+                Data.Bursts[i].Free();
+                Data.Bursts.RemoveAt(i);
             }
         }
     }
@@ -890,36 +839,36 @@ internal static class DanmakuOrangeSoulGameplay
         if (parent != null && !ClosedFrame)
         {
             // 刚走完一步时 fraction≈0，先画上一步的镜头，再滑向这一步。和心的 Y 同一套滞后。
-            var visualCamDr = _fakeCamX - _fakeCamStep * (1f - fraction);
+            var visualCamDr = Data.FakeCamX - Data.FakeCamStep * (1f - fraction);
             DanmakuOrangeSoulScroll.Tick(parent, visualCamDr);
         }
 
         var drawnOffset = Vector2.Zero;
-        if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
+        if (Data.FxRoot != null && GodotObject.IsInstanceValid(Data.FxRoot))
         {
-            var visualY = Mathf.Lerp(_fromY, _toY, fraction);
+            var visualY = Mathf.Lerp(Data.FromY, Data.ToY, fraction);
             // Node Y is the logic sample (it steps at 30 Hz). The heart lives on this
             // offset so it glides. Cry holds the graze frame for the whole turn; that
             // frame is a sibling of the heart, so it has to take the same offset or it
             // leaps a full logic step ahead of the heart every tick.
-            var offsetX = ClosedFrame ? Mathf.Lerp(_fromX, _toX, fraction) - soul.Node.Position.X : 0f;
+            var offsetX = ClosedFrame ? Mathf.Lerp(Data.FromX, Data.ToX, fraction) - soul.Node.Position.X : 0f;
             drawnOffset = new Vector2(offsetX, visualY - soul.Node.Position.Y);
-            _fxRoot.Position = drawnOffset;
+            Data.FxRoot.Position = drawnOffset;
         }
 
         soul.GrazeAppear.SetHeartOffset(drawnOffset);
 
-        if (_heart == null || !GodotObject.IsInstanceValid(_heart))
+        if (Data.Heart == null || !GodotObject.IsInstanceValid(Data.Heart))
             return;
 
-        var lift = new Vector2(0f, -_height * DanmakuOrangeSoulAssets.PixelScale);
+        var lift = new Vector2(0f, -Data.Height * DanmakuOrangeSoulAssets.PixelScale);
         var ground = HeartTopLeft;
         var top = ground + lift;
-        var frame = (int)_imageIndex;
+        var frame = (int)Data.ImageIndex;
         var heartTex = DanmakuOrangeSoulAssets.HeartWhite(frame) ?? DanmakuOrangeSoulAssets.HeartWhite(0);
-        Show(_heart, heartTex, top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, heartTex != null);
-        if (_outline != null)
-            Show(_outline, DanmakuOrangeSoulAssets.Outline(0), top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, true);
+        Show(Data.Heart, heartTex, top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, heartTex != null);
+        if (Data.Outline != null)
+            Show(Data.Outline, DanmakuOrangeSoulAssets.Outline(0), top, HeartDrawSize, DanmakuOrangeSoulAssets.GmOrange, true);
         PresentSlot(top);
         PresentPulse(top);
         PresentOrbs(top);
@@ -930,71 +879,71 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void PresentSlot(Vector2 top)
     {
-        if (_slot == null)
+        if (Data.Slot == null)
             return;
 
         float widthDr = 0f;
-        if (_chargeCon != 5)
+        if (Data.ChargeCon != 5)
         {
             // 冲刺分量与前进方向同号，蓄力分量顶着前进方向。
             // forward=-1 时与原来的 additional<0（冲刺）/ additional>0（蓄力）相同。
-            var along = _forwardSign * _additional;
+            var along = Data.ForwardSign * Data.Additional;
             if (along > 0f)
-                widthDr = Mathf.Min(20f, Mathf.Abs(_additional * 1.11f));
+                widthDr = Mathf.Min(20f, Mathf.Abs(Data.Additional * 1.11f));
             else if (along < 0f)
-                widthDr = Mathf.Min(20f, Mathf.Abs(_chargeTimer * 1.25f));
+                widthDr = Mathf.Min(20f, Mathf.Abs(Data.ChargeTimer * 1.25f));
         }
 
         var texture = DanmakuOrangeSoulAssets.Outline(1);
         if (texture == null || widthDr < 0.5f)
         {
-            _slot.Visible = false;
+            Data.Slot.Visible = false;
             return;
         }
 
-        _slotAtlas ??= new AtlasTexture();
-        _slotAtlas.Atlas = texture;
-        _slotAtlas.Region = new Rect2(0f, 0f, widthDr, DanmakuOrangeSoulAssets.HeartSourceSize);
-        _slot.Texture = _slotAtlas;
-        _slot.Position = top;
-        _slot.Size = new Vector2(HeartDrawSize.X * (widthDr / 20f), HeartDrawSize.Y);
-        _slot.Scale = Vector2.One;
+        Data.SlotAtlas ??= new AtlasTexture();
+        Data.SlotAtlas.Atlas = texture;
+        Data.SlotAtlas.Region = new Rect2(0f, 0f, widthDr, DanmakuOrangeSoulAssets.HeartSourceSize);
+        Data.Slot.Texture = Data.SlotAtlas;
+        Data.Slot.Position = top;
+        Data.Slot.Size = new Vector2(HeartDrawSize.X * (widthDr / 20f), HeartDrawSize.Y);
+        Data.Slot.Scale = Vector2.One;
         // 缩放是 1，转角为 0 时支点不改位置。掉头后蓄力条跟着尖头翻到另一侧。
-        _slot.PivotOffset = HeartDrawSize * 0.5f;
-        _slot.Rotation = _facingRadians;
-        _slot.Modulate = DanmakuOrangeSoulAssets.ChargeSlot;
-        _slot.Visible = true;
+        Data.Slot.PivotOffset = HeartDrawSize * 0.5f;
+        Data.Slot.Rotation = Data.FacingRadians;
+        Data.Slot.Modulate = DanmakuOrangeSoulAssets.ChargeSlot;
+        Data.Slot.Visible = true;
     }
 
     private static void PresentPulse(Vector2 top)
     {
-        if (_pulse == null)
+        if (Data.Pulse == null)
             return;
 
-        if (_dashState != 1 || _chargeTimer < ChargeFull)
+        if (Data.DashState != 1 || Data.ChargeTimer < ChargeFull)
         {
-            _pulse.Visible = false;
+            Data.Pulse.Visible = false;
             return;
         }
 
-        var alpha = 0.5f + Mathf.Sin(_glowTimer) * 0.5f;
-        Show(_pulse, DanmakuOrangeSoulAssets.Outline(1), top, HeartDrawSize, new Color(1f, 1f, 1f, alpha), true);
+        var alpha = 0.5f + Mathf.Sin(Data.GlowTimer) * 0.5f;
+        Show(Data.Pulse, DanmakuOrangeSoulAssets.Outline(1), top, HeartDrawSize, new Color(1f, 1f, 1f, alpha), true);
     }
 
     private static void PresentOrbs(Vector2 top)
     {
-        var show = _dashState == 1 && _chargeTimer < ChargeFull;
+        var show = Data.DashState == 1 && Data.ChargeTimer < ChargeFull;
         var texture = DanmakuOrangeSoulAssets.ChargeOrb;
-        var zCharge = (_chargeTimer * 2f) % 35f;
-        var alf = _chargeTimer / 10f - 0.2f;
+        var zCharge = (Data.ChargeTimer * 2f) % 35f;
+        var alf = Data.ChargeTimer / 10f - 0.2f;
         var alpha = 0.25f + alf * 0.75f;
         var gm = 4f - zCharge * 2f / 35f;
         var display = gm * DanmakuOrangeSoulAssets.PixelScale;
         var origin = new Vector2(3f, 3f);
         var radius = 35f - zCharge;
-        for (var i = 0; i < Orbs.Length; i++)
+        for (var i = 0; i < Data.Orbs.Length; i++)
         {
-            var orb = Orbs[i];
+            var orb = Data.Orbs[i];
             if (orb == null || !GodotObject.IsInstanceValid(orb))
                 continue;
 
@@ -1020,43 +969,43 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static void PresentDash(Vector2 top)
     {
-        if (_dash == null || _dashFog == null || _heartFog == null)
+        if (Data.Dash == null || Data.DashFog == null || Data.HeartFog == null)
             return;
 
-        if (_dashState != 2)
+        if (Data.DashState != 2)
         {
-            _dash.Visible = false;
-            _dashFog.Visible = false;
-            _heartFog.Visible = false;
+            Data.Dash.Visible = false;
+            Data.DashFog.Visible = false;
+            Data.HeartFog.Visible = false;
             return;
         }
 
-        var wave = Mathf.Sin(_time * 1.5f);
-        var texture = DanmakuOrangeSoulAssets.Dash(_time);
+        var wave = Mathf.Sin(Data.Time * 1.5f);
+        var texture = DanmakuOrangeSoulAssets.Dash(Data.Time);
         var anchor = top + new Vector2(-2f, 0f) * DanmakuOrangeSoulAssets.PixelScale;
         var origin = new Vector2(39f, 3f);
-        if (_chargeCon != 5 && texture != null)
+        if (Data.ChargeCon != 5 && texture != null)
         {
             var scaleX = 1.25f - (0.45f + wave * 0.2f);
             var alpha = 0.45f + wave * 0.2f;
-            PlaceOrigin(_dash, texture, anchor, origin, new Vector2(scaleX, 1f), DanmakuOrangeSoulAssets.GmOrange with { A = alpha });
+            PlaceOrigin(Data.Dash, texture, anchor, origin, new Vector2(scaleX, 1f), DanmakuOrangeSoulAssets.GmOrange with { A = alpha });
 
             var fogScale = 1.25f - (0.225f + wave * 0.1f);
             var fogAlpha = 0.225f + wave * 0.1f;
-            PlaceOrigin(_dashFog, texture, anchor, origin, new Vector2(fogScale, 1f), new Color(1f, 1f, 1f, fogAlpha));
+            PlaceOrigin(Data.DashFog, texture, anchor, origin, new Vector2(fogScale, 1f), new Color(1f, 1f, 1f, fogAlpha));
         }
         else
         {
-            _dash.Visible = false;
-            _dashFog.Visible = false;
+            Data.Dash.Visible = false;
+            Data.DashFog.Visible = false;
         }
 
         var heart = DanmakuOrangeSoulAssets.HeartWhite(0);
         var heartAlpha = 0.45f + wave * 0.2f;
-        Show(_heartFog, heart, top, HeartDrawSize, new Color(1f, 1f, 1f, heartAlpha), heart != null);
+        Show(Data.HeartFog, heart, top, HeartDrawSize, new Color(1f, 1f, 1f, heartAlpha), heart != null);
         var heartCenter = top + HeartDrawSize * 0.5f;
-        FaceAround(_dash, heartCenter);
-        FaceAround(_dashFog, heartCenter);
+        FaceAround(Data.Dash, heartCenter);
+        FaceAround(Data.DashFog, heartCenter);
     }
 
     /// <summary>
@@ -1078,40 +1027,40 @@ internal static class DanmakuOrangeSoulGameplay
             (pivotInParent.Y - placed.Y) / sy);
         rect.Position = pivotInParent - pivot;
         rect.PivotOffset = pivot;
-        rect.Rotation = _facingRadians;
+        rect.Rotation = Data.FacingRadians;
     }
 
     private static void PresentShadow(Vector2 ground)
     {
-        if (_shadow == null)
+        if (Data.Shadow == null)
             return;
 
         var texture = DanmakuOrangeSoulAssets.Shadow;
         // Sin(-Pi) is a tiny positive float, so height>0 was true on the ground and drew a
         // permanent brown ellipse under the heart. Only show while clearly airborne.
-        if (_height <= 1f || Mathf.IsEqualApprox(_heightVal, -Mathf.Pi) || texture == null)
+        if (Data.Height <= 1f || Mathf.IsEqualApprox(Data.HeightVal, -Mathf.Pi) || texture == null)
         {
-            _shadow.Visible = false;
+            Data.Shadow.Visible = false;
             return;
         }
 
-        var sine = Mathf.Sin(_heightVal);
+        var sine = Mathf.Sin(Data.HeightVal);
         var gm = new Vector2(3f - sine, 1.5f - sine * 0.5f);
         var anchor = ground + new Vector2(10f, 10f) * DanmakuOrangeSoulAssets.PixelScale;
-        PlaceOrigin(_shadow, texture, anchor, texture.GetSize() * 0.5f, gm, DanmakuOrangeSoulAssets.ShadowTint);
+        PlaceOrigin(Data.Shadow, texture, anchor, texture.GetSize() * 0.5f, gm, DanmakuOrangeSoulAssets.ShadowTint);
     }
 
     private static void PresentTrails(DanmakuSoul soul, float fraction)
     {
         var view = (soul.Node.GetParent() as Control)?.Size ?? Vector2.Zero;
-        var fx = _fxRoot != null && GodotObject.IsInstanceValid(_fxRoot) ? _fxRoot.Position : Vector2.Zero;
+        var fx = Data.FxRoot != null && GodotObject.IsInstanceValid(Data.FxRoot) ? Data.FxRoot.Position : Vector2.Zero;
         for (var a = 0; a < TrailCount; a++)
         {
-            var trail = Trails[a];
+            var trail = Data.Trails[a];
             if (trail == null || !GodotObject.IsInstanceValid(trail))
                 continue;
 
-            if (!_drawAfterimages)
+            if (!Data.DrawAfterimages)
             {
                 trail.Visible = false;
                 continue;
@@ -1121,8 +1070,8 @@ internal static class DanmakuOrangeSoulGameplay
             {
                 // 俯冲是竖着走的，按两帧之间的距离算，不然往下冲没有残影。
                 var dxDr = (Dive
-                        ? _prev[a].DistanceTo(_prev[a - 1])
-                        : Mathf.Abs(_prev[a].X - _prev[a - 1].X))
+                        ? Data.Prev[a].DistanceTo(Data.Prev[a - 1])
+                        : Mathf.Abs(Data.Prev[a].X - Data.Prev[a - 1].X))
                     / DanmakuOrangeSoulAssets.PixelScale;
                 if (dxDr < 1f)
                 {
@@ -1132,9 +1081,9 @@ internal static class DanmakuOrangeSoulGameplay
             }
 
             var drawn = new Vector2(
-                Mathf.Lerp(_prevFrom[a].X, _prev[a].X, fraction),
-                Mathf.Lerp(_prevFrom[a].Y, _prev[a].Y, fraction));
-            var texture = DanmakuOrangeSoulAssets.HeartWhite((int)_imageIndex) ?? DanmakuOrangeSoulAssets.HeartWhite(0);
+                Mathf.Lerp(Data.PrevFrom[a].X, Data.Prev[a].X, fraction),
+                Mathf.Lerp(Data.PrevFrom[a].Y, Data.Prev[a].Y, fraction));
+            var texture = DanmakuOrangeSoulAssets.HeartWhite((int)Data.ImageIndex) ?? DanmakuOrangeSoulAssets.HeartWhite(0);
             var local = drawn - soul.Node.Position - fx;
             if (view != Vector2.Zero && (drawn.X < -48f || drawn.X > view.X + 48f))
             {
@@ -1155,22 +1104,22 @@ internal static class DanmakuOrangeSoulGameplay
 
         var scale = DanmakuOrangeSoulAssets.PixelScale;
         var corner = soul.Node.Position + HeartTopLeft + new Vector2(20f, 20f) * scale;
-        var count = Rng.RandiRange(5, 10);
+        var count = Data.Rng.RandiRange(5, 10);
         for (var i = 0; i < count; i++)
         {
-            var dir = 45f + Rng.RandfRange(-20f, 20f);
-            var speed = (16f + Rng.Randf() * 12f) * scale;
+            var dir = 45f + Data.Rng.RandfRange(-20f, 20f);
+            var speed = (16f + Data.Rng.Randf() * 12f) * scale;
             var rad = Mathf.DegToRad(dir);
             var velocity = new Vector2(Mathf.Cos(rad), -Mathf.Sin(rad)) * speed;
-            var gravity = (0.5f + Rng.Randf() * 0.5f) * scale;
-            var accel = 0.9f - Rng.Randf() * 0.1f;
-            var shrink = 0.05f + Rng.Randf() * 0.05f;
-            var at = corner + new Vector2(Rng.RandfRange(-48f, 0f), Rng.RandfRange(-12f, 12f)) * scale;
-            Bursts.Add(Burst.Sparkle(parent, at, velocity, gravity, accel, shrink));
+            var gravity = (0.5f + Data.Rng.Randf() * 0.5f) * scale;
+            var accel = 0.9f - Data.Rng.Randf() * 0.1f;
+            var shrink = 0.05f + Data.Rng.Randf() * 0.05f;
+            var at = corner + new Vector2(Data.Rng.RandfRange(-48f, 0f), Data.Rng.RandfRange(-12f, 12f)) * scale;
+            Data.Bursts.Add(Burst.Sparkle(parent, at, velocity, gravity, accel, shrink));
         }
 
         for (var a = 0; a < 2; a++)
-            Bursts.Add(Burst.Ripple(parent, corner, 2f + a * 2f));
+            Data.Bursts.Add(Burst.Ripple(parent, corner, 2f + a * 2f));
     }
 
     /// <summary>飞入动画的落点：判定中心，和 <see cref="PlaceLogicPosition"/> 同一颗心。</summary>
@@ -1188,12 +1137,12 @@ internal static class DanmakuOrangeSoulGameplay
             bounds = new Rect2(Vector2.Zero, parent.Size);
 
         var node = LogicNodePosition(bounds);
-        _nodeY = node.Y;
-        _fromY = _nodeY;
-        _toY = _nodeY;
-        _nodeX = node.X;
-        _fromX = _nodeX;
-        _toX = _nodeX;
+        Data.NodeY = node.Y;
+        Data.FromY = Data.NodeY;
+        Data.ToY = Data.NodeY;
+        Data.NodeX = node.X;
+        Data.FromX = Data.NodeX;
+        Data.ToX = Data.NodeX;
         soul.Node.Position = node;
     }
 
@@ -1207,16 +1156,16 @@ internal static class DanmakuOrangeSoulGameplay
             return;
 
         DanmakuOrangeSoulSounds.StopChargeLoop();
-        _chargeCon = 0;
-        _chargeTimer = 0f;
-        _dashState = 0;
-        _dashing = false;
-        _dashTimer = 0f;
-        _additional = 0f;
-        _diveDashCharge01 = 0f;
-        _heartCooldown = 0f;
-        _stopDashBuffer = 0f;
-        _glowTimer = 0f;
+        Data.ChargeCon = 0;
+        Data.ChargeTimer = 0f;
+        Data.DashState = 0;
+        Data.Dashing = false;
+        Data.DashTimer = 0f;
+        Data.Additional = 0f;
+        Data.DiveDashCharge01 = 0f;
+        Data.HeartCooldown = 0f;
+        Data.StopDashBuffer = 0f;
+        Data.GlowTimer = 0f;
     }
 
     /// <summary>写下 <see cref="HitShiftX"/> 并立刻改心的位置，同一帧的碰撞能读到击退。</summary>
@@ -1232,9 +1181,9 @@ internal static class DanmakuOrangeSoulGameplay
     private static void WritePosition(DanmakuSoul soul)
     {
         if (ClosedFrame)
-            soul.Node.Position = new Vector2(_nodeX + HitShiftX, _nodeY);
-        else if (_chargeType == 1)
-            soul.Node.Position = new Vector2(LockedX(soul) + HitShiftX, _nodeY);
+            soul.Node.Position = new Vector2(Data.NodeX + HitShiftX, Data.NodeY);
+        else if (Data.ChargeType == 1)
+            soul.Node.Position = new Vector2(LockedX(soul) + HitShiftX, Data.NodeY);
     }
 
     private static float LockedX(DanmakuSoul soul) =>
@@ -1253,7 +1202,7 @@ internal static class DanmakuOrangeSoulGameplay
         {
             var center = bounds.GetCenter() - DanmakuSoul.HitboxSize * 0.5f;
             var floor = ClampNodeY(bounds, float.MaxValue);
-            var lockY = Mathf.Max(ClampNodeY(bounds, float.MinValue), floor - _diveGapPx);
+            var lockY = Mathf.Max(ClampNodeY(bounds, float.MinValue), floor - Data.DiveGapPx);
             return new Vector2(ClampNodeX(bounds, center.X), lockY);
         }
 
@@ -1291,7 +1240,7 @@ internal static class DanmakuOrangeSoulGameplay
     }
 
     private static Vector2 VisualOrigin(DanmakuSoul soul) =>
-        soul.Node.Position + HeartTopLeft + new Vector2(0f, -_height * DanmakuOrangeSoulAssets.PixelScale);
+        soul.Node.Position + HeartTopLeft + new Vector2(0f, -Data.Height * DanmakuOrangeSoulAssets.PixelScale);
 
     private static float Approach(float value, float target, float amount)
     {
@@ -1333,7 +1282,7 @@ internal static class DanmakuOrangeSoulGameplay
         rect.Size = size;
         rect.Scale = Vector2.One;
         rect.PivotOffset = size * 0.5f;
-        rect.Rotation = _facingRadians;
+        rect.Rotation = Data.FacingRadians;
         rect.Modulate = modulate;
         rect.Visible = true;
     }
@@ -1359,8 +1308,8 @@ internal static class DanmakuOrangeSoulGameplay
 
     private static ShaderMaterial? FogMaterial()
     {
-        if (_fog != null && GodotObject.IsInstanceValid(_fog))
-            return _fog;
+        if (Data.Fog != null && GodotObject.IsInstanceValid(Data.Fog))
+            return Data.Fog;
 
         var shader = new Shader
         {
@@ -1372,20 +1321,20 @@ internal static class DanmakuOrangeSoulGameplay
                 }
                 """,
         };
-        _fog = new ShaderMaterial { Shader = shader };
-        return _fog;
+        Data.Fog = new ShaderMaterial { Shader = shader };
+        return Data.Fog;
     }
 
     private static void ClearFx()
     {
-        foreach (var burst in Bursts)
+        foreach (var burst in Data.Bursts)
             burst.Free();
-        Bursts.Clear();
+        Data.Bursts.Clear();
 
-        if (_fxRoot != null && GodotObject.IsInstanceValid(_fxRoot))
+        if (Data.FxRoot != null && GodotObject.IsInstanceValid(Data.FxRoot))
         {
-            var soulNode = _fxRoot.GetParent();
-            _fxRoot.QueueFree();
+            var soulNode = Data.FxRoot.GetParent();
+            Data.FxRoot.QueueFree();
             if (soulNode != null)
             {
                 foreach (var child in soulNode.GetChildren())
@@ -1396,18 +1345,18 @@ internal static class DanmakuOrangeSoulGameplay
             }
         }
 
-        _fxRoot = null;
-        _outline = null;
-        _heart = null;
-        _slot = null;
-        _pulse = null;
-        _shadow = null;
-        _dash = null;
-        _dashFog = null;
-        _heartFog = null;
-        Array.Clear(Orbs);
-        Array.Clear(Trails);
-        _ready = false;
+        Data.FxRoot = null;
+        Data.Outline = null;
+        Data.Heart = null;
+        Data.Slot = null;
+        Data.Pulse = null;
+        Data.Shadow = null;
+        Data.Dash = null;
+        Data.DashFog = null;
+        Data.HeartFog = null;
+        Array.Clear(Data.Orbs);
+        Array.Clear(Data.Trails);
+        Data.Ready = false;
     }
 
     private sealed class Burst

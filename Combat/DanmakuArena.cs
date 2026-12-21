@@ -253,6 +253,18 @@ internal sealed partial class DanmakuArena
         _bulletField.ConfigureBounds(BulletCoordinateBounds);
     }
 
+    // No Player, combat listener, simulation lease or network identity in the settings UI.
+    internal void AttachPracticeSoul(DanmakuSoul soul)
+    {
+        EnsureBulletField();
+        _souls.Add(0, soul);
+        soul.Node.ZIndex = 2;
+        _interior.AddChild(soul.Node);
+        soul.ConfigurePlayableBounds(PlayableBounds);
+        soul.ResetToCenter();
+        soul.StampActiveSoulColor();
+    }
+
     private void EnsureSouls()
     {
         var playableBounds = new Rect2(Vector2.Zero, _interior.Size);

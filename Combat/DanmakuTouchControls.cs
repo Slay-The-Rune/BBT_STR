@@ -96,7 +96,7 @@ internal sealed class DanmakuTouchControls
         _art.QueueRedraw();
     }
 
-    private bool CanUse() => DanmakuPhase.IsActive && DanmakuArenaHost.IsArenaOpen(_arena)
+    private bool CanUse() => !StrControlsPanel.IsOpen && DanmakuPhase.IsActive && DanmakuArenaHost.IsArenaOpen(_arena)
         && _arena.Node.IsVisibleInTree() && !DanmakuArenaHost.IsOverlayBlocking()
         && !DanmakuDeathPresentationGate.IsBlocking && !DanmakuDeathHandler.IsAwaitingAllDeathDecision
         && RunManager.Instance?.IsPaused != true && (!_tree.Paused || DanmakuTimeStopController.IsActive)

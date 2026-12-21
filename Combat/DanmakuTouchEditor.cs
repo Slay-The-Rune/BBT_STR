@@ -92,7 +92,7 @@ internal sealed partial class DanmakuTouchEditor
         _opener.VisibilityChanged += CheckOwner;
         _layer.TreeExiting += Disconnect;
         _viewport.SizeChanged += Resize;
-        _window.FocusExited += ClearInput;
+        _window.FocusExited += OnFocusLost;
         _tree.ProcessFrame += Tick;
         Resize();
     }
@@ -117,7 +117,7 @@ internal sealed partial class DanmakuTouchEditor
     {
         ClearInput();
         _pad.Configure(new TouchLayout(_area, Scheme));
-        _practice.Reset(_pad.Layout);
+        _practice.Reset(_pad);
         StrControlsTheme.Highlight(_testButton, _testing);
         _modeButton.Text = Text(Scheme.Mode.ToString());
         _testButton.Text = Text(_testing ? "doneTest" : "test");
@@ -155,7 +155,7 @@ internal sealed partial class DanmakuTouchEditor
         var now = Time.GetTicksMsec();
         var elapsed = (int)(now - _lastTick);
         if (_pad.BeginFrame(elapsed)) _art.QueueRedraw();
-        _practice.Tick(_pad, Math.Clamp(elapsed, 0, 50) / 1000f);
+        _practice.Tick(Math.Clamp(elapsed, 0, 100) / 1000f);
         _lastTick = now;
         var pressed = _pad.Output & ~_lastOutput;
         _lastOutput = _pad.Output;
@@ -232,6 +232,12 @@ internal sealed partial class DanmakuTouchEditor
         else Hint("guide");
     }
 
+    private void OnFocusLost()
+    {
+        ClearInput();
+        if (_testing && !_closed) _practice.Reset(_pad);
+    }
+
     private void ClearInput()
     {
         if (_drag != null) (_drag.X, _drag.Y) = (_original.X, _original.Y);
@@ -278,11 +284,12 @@ internal sealed partial class DanmakuTouchEditor
     {
         if (_closed) return;
         _closed = true;
+        _practice.Dispose();
         _pad.Reset();
         _opener.VisibilityChanged -= CheckOwner;
         _layer.TreeExiting -= Disconnect;
         _viewport.SizeChanged -= Resize;
-        _window.FocusExited -= ClearInput;
+        _window.FocusExited -= OnFocusLost;
         _tree.ProcessFrame -= Tick;
     }
 }

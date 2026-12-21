@@ -46,6 +46,25 @@ internal enum DanmakuGreenSoulGuideShape
 /// </summary>
 internal static class DanmakuGreenSoulGameplay
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal float DirDegrees = DefaultDirDegrees;
+        internal float IdealDirDegrees = DefaultDirDegrees;
+        internal float ShieldAlpha;
+        internal float JustFlash;
+        internal float PerfectFrames;
+        internal Vector2 PreviousInput;
+        internal float Bump;
+        internal Control? ShieldRoot;
+        internal TextureRect? Shield;
+        internal Control? GuideRoot;
+        internal DanmakuGreenSoulGuideShape GuideShape = DanmakuGreenSoulGuideShape.Octagon;
+        internal DanmakuGreenSoulGuideShape BuiltGuideShape = DanmakuGreenSoulGuideShape.Octagon;
+        internal ulong? ShieldSoulNetId;
+    }
+
     private const float DrFramesPerSecond = 30f;
 
     private const float TurnCatchupPerFrame = 0.666f;
@@ -66,16 +85,16 @@ internal static class DanmakuGreenSoulGameplay
     private static readonly Vector2 ShieldBarSize = new(17f, 64f);
 
     // 原作 64px 盾图以 (32,32) 为轴，八向形态轴点向左偏 5px，盾面切向缩到 60%。
-    private static float OrbitOffset => _guideShape == DanmakuGreenSoulGuideShape.Octagon ? 5f : 0f;
-    private static float TangentialScale => _guideShape == DanmakuGreenSoulGuideShape.Octagon ? 0.6f : 1f;
+    private static float OrbitOffset => Data.GuideShape == DanmakuGreenSoulGuideShape.Octagon ? 5f : 0f;
+    private static float TangentialScale => Data.GuideShape == DanmakuGreenSoulGuideShape.Octagon ? 0.6f : 1f;
 
     // 原作心形 20px，本项目绿魂为 40px：盾、轨道与碰撞统一用 2 倍。
     // 乒乓球没有环魂轨道，其紧框平台尺寸由该招单独设计。
-    internal static float ShieldPixelScale => _guideShape == DanmakuGreenSoulGuideShape.Pong ? 1f : 2f;
+    internal static float ShieldPixelScale => Data.GuideShape == DanmakuGreenSoulGuideShape.Pong ? 1f : 2f;
     internal static Vector2 ShieldSpriteScale => new(ShieldPixelScale, TangentialScale * ShieldPixelScale);
     internal static float ShieldApproachRadius => (ShieldBarLocalOffset.X + OrbitOffset) * ShieldPixelScale;
     internal static float ShieldOuterRadius => ShieldApproachRadius
-        + (ShieldBarSize.X * 0.5f + _bump) * ShieldPixelScale;
+        + (ShieldBarSize.X * 0.5f + Data.Bump) * ShieldPixelScale;
 
     private const float GuideLinePx = 2f;
 
@@ -87,50 +106,27 @@ internal static class DanmakuGreenSoulGameplay
 
     private static ulong _lastTickMsec;
 
-    private static float _dirDegrees = DefaultDirDegrees;
-
-    private static float _idealDirDegrees = DefaultDirDegrees;
-
-    private static float _shieldAlpha;
-
-    private static float _justFlash;
-    private static float _perfectFrames;
-    private static Vector2 _previousInput;
-    internal static bool PerfectWindowOpen => _perfectFrames > 0f;
-
-    private static float _bump;
+    internal static bool PerfectWindowOpen => Data.PerfectFrames > 0f;
 
     private static bool _frameConnected;
-
-    private static Control? _shieldRoot;
-
-    private static TextureRect? _shield;
-
-    private static Control? _guideRoot;
-
-    private static DanmakuGreenSoulGuideShape _guideShape = DanmakuGreenSoulGuideShape.Octagon;
-
-    private static DanmakuGreenSoulGuideShape _builtGuideShape = DanmakuGreenSoulGuideShape.Octagon;
-
-    private static ulong? _shieldSoulNetId;
 
     private static ushort _lastBroadcastIdeal = ushort.MaxValue;
 
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Green;
 
-    internal static DanmakuGreenSoulGuideShape GuideShape => _guideShape;
-    internal static Vector2 ShieldFacing => DirToScreen(_dirDegrees);
-    internal static Vector2 IntendedFacing => DirToScreen(_idealDirDegrees);
+    internal static DanmakuGreenSoulGuideShape GuideShape => Data.GuideShape;
+    internal static Vector2 ShieldFacing => DirToScreen(Data.DirDegrees);
+    internal static Vector2 IntendedFacing => DirToScreen(Data.IdealDirDegrees);
 
     /// <summary>供后续弹幕选用正方形参考线；测试 <c>dm 1001 0</c> 在开阶段已设好。正方形仅四向。</summary>
     internal static void SetGuideShape(DanmakuGreenSoulGuideShape shape)
     {
-        _guideShape = shape;
-        _perfectFrames = 0f;
-        _previousInput = Vector2.Zero;
+        Data.GuideShape = shape;
+        Data.PerfectFrames = 0f;
+        Data.PreviousInput = Vector2.Zero;
         if (shape == DanmakuGreenSoulGuideShape.Pong)
-            _dirDegrees = _idealDirDegrees = 180f; // 左侧真身发球。
+            Data.DirDegrees = Data.IdealDirDegrees = 180f; // 左侧真身发球。
         else
             SnapCurrentDirsToAllowed();
     }
@@ -146,44 +142,49 @@ internal static class DanmakuGreenSoulGameplay
         service?.UnregisterMessageHandler<DanmakuGreenShieldMessage>(OnShieldMessage);
     }
 
+    private static void ResetFacing()
+    {
+        Data.DirDegrees = DefaultDirDegrees;
+        Data.IdealDirDegrees = DefaultDirDegrees;
+        Data.ShieldAlpha = 0f;
+        Data.JustFlash = 0f;
+        Data.PerfectFrames = 0f;
+        Data.PreviousInput = Vector2.Zero;
+        Data.Bump = 0f;
+    }
+
     internal static void Reset()
     {
         SetFrameSignalConnected(false);
         ClearShieldVisual();
-        _dirDegrees = DefaultDirDegrees;
-        _idealDirDegrees = DefaultDirDegrees;
-        _shieldAlpha = 0f;
-        _justFlash = 0f;
-        _perfectFrames = 0f;
-        _previousInput = Vector2.Zero;
-        _bump = 0f;
+        ResetFacing();
         _lastBroadcastIdeal = ushort.MaxValue;
         _lastTickMsec = 0;
-        _guideShape = DanmakuGreenSoulGuideShape.Octagon;
-        _builtGuideShape = DanmakuGreenSoulGuideShape.Octagon;
+        Data.GuideShape = DanmakuGreenSoulGuideShape.Octagon;
+        Data.BuiltGuideShape = DanmakuGreenSoulGuideShape.Octagon;
     }
 
     internal static void OnPhaseEntered()
     {
+        if (SoulSimulation.Practice is { } preview)
+        {
+            ResetFacing();
+            PresentIntroShield(preview.Soul, DefaultDirDegrees, 1f);
+            return;
+        }
         if (!IsActive)
         {
             Reset();
             return;
         }
 
-        _guideShape = ResolveGuideShapeFromDebug();
+        Data.GuideShape = ResolveGuideShapeFromDebug();
         SnapCurrentDirsToAllowed();
 
         if (_frameConnected)
             return;
 
-        _dirDegrees = DefaultDirDegrees;
-        _idealDirDegrees = DefaultDirDegrees;
-        _shieldAlpha = 0f;
-        _justFlash = 0f;
-        _perfectFrames = 0f;
-        _previousInput = Vector2.Zero;
-        _bump = 0f;
+        ResetFacing();
         _lastBroadcastIdeal = ushort.MaxValue;
         SetFrameSignalConnected(true);
         EnsureNetHandlerRegistered();
@@ -191,8 +192,8 @@ internal static class DanmakuGreenSoulGameplay
 
     internal static void PresentIntroShield(DanmakuSoul soul, float degrees, float opacity)
     {
-        _dirDegrees = _idealDirDegrees = degrees;
-        _shieldAlpha = opacity;
+        Data.DirDegrees = Data.IdealDirDegrees = degrees;
+        Data.ShieldAlpha = opacity;
         EnsureShield(soul);
         UpdateShieldTransform(soul);
     }
@@ -240,9 +241,9 @@ internal static class DanmakuGreenSoulGameplay
     // Echo the two followers' high five. No second parry, sound, or TP award.
     internal static void EchoOverheadClap()
     {
-        if (!IsActive || _guideShape != DanmakuGreenSoulGuideShape.Square || ShieldFacing.Y > -0.71f) return;
-        _bump = BumpPx * 3;
-        _justFlash = JustFlashStart;
+        if (!IsActive || Data.GuideShape != DanmakuGreenSoulGuideShape.Square || ShieldFacing.Y > -0.71f) return;
+        Data.Bump = BumpPx * 3;
+        Data.JustFlash = JustFlashStart;
     }
 
     private static void PlayBlockFeedback(bool perfect)
@@ -253,12 +254,12 @@ internal static class DanmakuGreenSoulGameplay
             return;
         }
 
-        _justFlash = JustFlashStart;
+        Data.JustFlash = JustFlashStart;
         DanmakuCombatSounds.PlayPerfectBlock();
         var soul = DanmakuGreenSoulTurn.FindActiveSoul();
         if (soul?.Node.GetParent() is CanvasItem parent)
             DanmakuGreenParryStars.Spawn(parent, soul.GetHitbox().GetCenter(),
-                DirToScreen(_dirDegrees), DirToScreen(_idealDirDegrees));
+                DirToScreen(Data.DirDegrees), DirToScreen(Data.IdealDirDegrees));
     }
 
     internal static void CollectDebugHitboxes(Action<Rect2> add)
@@ -335,7 +336,7 @@ internal static class DanmakuGreenSoulGameplay
         var now = Time.GetTicksMsec();
         var delta = _lastTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastTickMsec) / 1000.0);
         _lastTickMsec = now;
-        Tick(delta);
+        if (!StrControlsPanel.IsOpen) Tick(delta);
     }
 
     private static void Tick(double delta)
@@ -348,7 +349,13 @@ internal static class DanmakuGreenSoulGameplay
             return;
 
         if (DanmakuTimeStopController.IsActive || DanmakuDeathPresentationGate.IsBlocking) return;
-        _perfectFrames = Mathf.Max(0f, _perfectFrames - (float)delta * DrFramesPerSecond);
+        TickShield(soul, delta);
+        TryBroadcastIdeal();
+    }
+
+    internal static void TickShield(DanmakuSoul soul, double delta)
+    {
+        Data.PerfectFrames = Mathf.Max(0f, Data.PerfectFrames - (float)delta * DrFramesPerSecond);
         soul.SnapToPlayableCenter();
         ApplyHeartTexture(soul);
 
@@ -359,41 +366,40 @@ internal static class DanmakuGreenSoulGameplay
         TickVisuals(delta);
         EnsureShield(soul);
         UpdateShieldTransform(soul);
-        TryBroadcastIdeal();
     }
 
     private static void ApplyInput(Vector2 move)
     {
-        if (_guideShape == DanmakuGreenSoulGuideShape.Pong)
+        if (Data.GuideShape == DanmakuGreenSoulGuideShape.Pong)
             move.Y = 0f;
-        var pressedX = move.X != 0f && move.X != _previousInput.X;
-        var pressedY = move.Y != 0f && move.Y != _previousInput.Y;
-        _previousInput = move;
+        var pressedX = move.X != 0f && move.X != Data.PreviousInput.X;
+        var pressedY = move.Y != 0f && move.Y != Data.PreviousInput.Y;
+        Data.PreviousInput = move;
         if (move == Vector2.Zero) return;
 
         var direction = SnapAllowedDir(Mathf.RadToDeg(Mathf.Atan2(-move.Y, move.X)));
-        var changed = !Mathf.IsEqualApprox(direction, _idealDirDegrees);
+        var changed = !Mathf.IsEqualApprox(direction, Data.IdealDirDegrees);
         if (pressedX || pressedY || changed)
-            _perfectFrames = pressedX && pressedY && !changed ? 6f : 4f;
+            Data.PerfectFrames = pressedX && pressedY && !changed ? 6f : 4f;
         Face(direction);
     }
 
     private static void Face(float direction)
     {
-        if (!Mathf.IsEqualApprox(direction, _idealDirDegrees))
+        if (!Mathf.IsEqualApprox(direction, Data.IdealDirDegrees))
         {
-            _bump = BumpPx;
+            Data.Bump = BumpPx;
             DanmakuCombatSounds.PlayShieldTurn();
         }
-        _idealDirDegrees = direction;
-        if (_guideShape == DanmakuGreenSoulGuideShape.Pong)
-            _dirDegrees = direction;
+        Data.IdealDirDegrees = direction;
+        if (Data.GuideShape == DanmakuGreenSoulGuideShape.Pong)
+            Data.DirDegrees = direction;
     }
 
     internal static bool PongShieldFaces(bool left)
     {
         ApplyInput(DanmakuInput.ReadMoveDirection());
-        return _dirDegrees == (left ? 180f : 0f);
+        return Data.DirDegrees == (left ? 180f : 0f);
     }
 
     internal static float PongShieldHalfHeight => ShieldBarSize.Y * 0.5f;
@@ -402,28 +408,28 @@ internal static class DanmakuGreenSoulGameplay
     private static void TickRotation(double delta)
     {
         var frame = (float)(delta * DrFramesPerSecond);
-        var remaining = ShortestDelta(_dirDegrees, _idealDirDegrees);
+        var remaining = ShortestDelta(Data.DirDegrees, Data.IdealDirDegrees);
         if (Mathf.Abs(remaining) <= 1.5f * frame)
         {
-            _dirDegrees = _idealDirDegrees;
+            Data.DirDegrees = Data.IdealDirDegrees;
             return;
         }
 
         var catchup = 1f - MathF.Pow(1f - TurnCatchupPerFrame, frame);
-        _dirDegrees = Mathf.PosMod(_dirDegrees + remaining * catchup, 360f);
+        Data.DirDegrees = Mathf.PosMod(Data.DirDegrees + remaining * catchup, 360f);
     }
 
     private static void TickVisuals(double delta)
     {
         var frame = (float)(delta * DrFramesPerSecond);
-        if (_shieldAlpha < 1f)
-            _shieldAlpha = Mathf.Min(1f, _shieldAlpha + ShieldFadePerFrame * frame);
+        if (Data.ShieldAlpha < 1f)
+            Data.ShieldAlpha = Mathf.Min(1f, Data.ShieldAlpha + ShieldFadePerFrame * frame);
 
-        if (_justFlash > 0f)
-            _justFlash = Mathf.Max(0f, _justFlash - JustFlashStep * frame);
+        if (Data.JustFlash > 0f)
+            Data.JustFlash = Mathf.Max(0f, Data.JustFlash - JustFlashStep * frame);
 
-        if (_bump > 0f)
-            _bump = Mathf.Max(0f, _bump - frame);
+        if (Data.Bump > 0f)
+            Data.Bump = Mathf.Max(0f, Data.Bump - frame);
     }
 
     private static void ApplyHeartTexture(DanmakuSoul soul)
@@ -439,15 +445,15 @@ internal static class DanmakuGreenSoulGameplay
         if (texture == null)
             return;
 
-        if (_shieldRoot != null
-            && GodotObject.IsInstanceValid(_shieldRoot)
-            && _shieldSoulNetId == soul.BoundPlayerNetId
-            && _shieldRoot.GetParent() == soul.Node
-            && _shield != null
-            && GodotObject.IsInstanceValid(_shield)
-            && _guideRoot != null
-            && GodotObject.IsInstanceValid(_guideRoot)
-            && _builtGuideShape == _guideShape)
+        if (Data.ShieldRoot != null
+            && GodotObject.IsInstanceValid(Data.ShieldRoot)
+            && Data.ShieldSoulNetId == soul.BoundPlayerNetId
+            && Data.ShieldRoot.GetParent() == soul.Node
+            && Data.Shield != null
+            && GodotObject.IsInstanceValid(Data.Shield)
+            && Data.GuideRoot != null
+            && GodotObject.IsInstanceValid(Data.GuideRoot)
+            && Data.BuiltGuideShape == Data.GuideShape)
             return;
 
         ClearShieldVisual();
@@ -459,7 +465,7 @@ internal static class DanmakuGreenSoulGameplay
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ZIndex = 1,
         };
-        var guide = CreateGuide(_guideShape);
+        var guide = CreateGuide(Data.GuideShape);
         root.AddChildSafely(guide);
         var sprite = new TextureRect
         {
@@ -479,11 +485,11 @@ internal static class DanmakuGreenSoulGameplay
         };
         root.AddChildSafely(sprite);
         soul.Node.AddChildSafely(root);
-        _shieldRoot = root;
-        _shield = sprite;
-        _guideRoot = guide;
-        _builtGuideShape = _guideShape;
-        _shieldSoulNetId = soul.BoundPlayerNetId;
+        Data.ShieldRoot = root;
+        Data.Shield = sprite;
+        Data.GuideRoot = guide;
+        Data.BuiltGuideShape = Data.GuideShape;
+        Data.ShieldSoulNetId = soul.BoundPlayerNetId;
     }
 
     private static Control CreateGuide(DanmakuGreenSoulGuideShape shape)
@@ -525,26 +531,26 @@ internal static class DanmakuGreenSoulGameplay
 
     private static void UpdateShieldTransform(DanmakuSoul soul)
     {
-        if (_shield == null || !GodotObject.IsInstanceValid(_shield) || _shieldRoot == null)
+        if (Data.Shield == null || !GodotObject.IsInstanceValid(Data.Shield) || Data.ShieldRoot == null)
             return;
 
         var hitbox = soul.GetHitbox();
         var centerInNode = hitbox.GetCenter() - soul.Node.Position;
-        var texSize = _shield.Size;
-        var facing = DirToScreen(_dirDegrees);
-        var orbit = facing * ((OrbitOffset + _bump) * ShieldPixelScale);
+        var texSize = Data.Shield.Size;
+        var facing = DirToScreen(Data.DirDegrees);
+        var orbit = facing * ((OrbitOffset + Data.Bump) * ShieldPixelScale);
 
-        _shieldRoot.Position = Vector2.Zero;
-        _shieldRoot.Modulate = new Color(1f, 1f, 1f, _shieldAlpha);
-        if (_guideRoot != null && GodotObject.IsInstanceValid(_guideRoot))
-            _guideRoot.Position = centerInNode;
+        Data.ShieldRoot.Position = Vector2.Zero;
+        Data.ShieldRoot.Modulate = new Color(1f, 1f, 1f, Data.ShieldAlpha);
+        if (Data.GuideRoot != null && GodotObject.IsInstanceValid(Data.GuideRoot))
+            Data.GuideRoot.Position = centerInNode;
 
-        _shield.Position = centerInNode - texSize * 0.5f + orbit;
-        _shield.Scale = ShieldSpriteScale;
-        _shield.RotationDegrees = -_dirDegrees;
-        _shield.Modulate = Colors.White;
-        if (_shield.Material is ShaderMaterial flash)
-            flash.SetShaderParameter("flash", Mathf.Min(1f, _justFlash));
+        Data.Shield.Position = centerInNode - texSize * 0.5f + orbit;
+        Data.Shield.Scale = ShieldSpriteScale;
+        Data.Shield.RotationDegrees = -Data.DirDegrees;
+        Data.Shield.Modulate = Colors.White;
+        if (Data.Shield.Material is ShaderMaterial flash)
+            flash.SetShaderParameter("flash", Mathf.Min(1f, Data.JustFlash));
     }
 
     private static bool TryGetShieldObb(out Vector2 center, out Vector2 size, out float rotation)
@@ -557,11 +563,11 @@ internal static class DanmakuGreenSoulGameplay
         if (soul == null || !GodotObject.IsInstanceValid(soul.Node) || !soul.Node.Visible)
             return false;
 
-        rotation = Mathf.DegToRad(-_dirDegrees);
+        rotation = Mathf.DegToRad(-Data.DirDegrees);
         var soulCenter = soul.GetHitbox().GetCenter();
-        var facing = DirToScreen(_dirDegrees);
+        var facing = DirToScreen(Data.DirDegrees);
         var local = (new Vector2(ShieldBarLocalOffset.X, ShieldBarLocalOffset.Y * TangentialScale) * ShieldPixelScale).Rotated(rotation);
-        center = soulCenter + local + facing * ((OrbitOffset + _bump) * ShieldPixelScale);
+        center = soulCenter + local + facing * ((OrbitOffset + Data.Bump) * ShieldPixelScale);
         return true;
     }
 
@@ -579,14 +585,14 @@ internal static class DanmakuGreenSoulGameplay
 
     private static void SnapCurrentDirsToAllowed()
     {
-        _idealDirDegrees = SnapAllowedDir(_idealDirDegrees);
-        _dirDegrees = SnapAllowedDir(_dirDegrees);
+        Data.IdealDirDegrees = SnapAllowedDir(Data.IdealDirDegrees);
+        Data.DirDegrees = SnapAllowedDir(Data.DirDegrees);
     }
 
     /// <summary>八边形 8 向（含对角）；正方形只吸附到上下左右。</summary>
     private static float SnapAllowedDir(float degrees)
     {
-        var step = _guideShape == DanmakuGreenSoulGuideShape.Square ? 90f : 45f;
+        var step = Data.GuideShape == DanmakuGreenSoulGuideShape.Square ? 90f : 45f;
         return Mathf.PosMod(Mathf.Round(degrees / step) * step, 360f);
     }
 
@@ -604,13 +610,13 @@ internal static class DanmakuGreenSoulGameplay
 
     private static void ClearShieldVisual()
     {
-        if (_shieldRoot != null && GodotObject.IsInstanceValid(_shieldRoot))
-            _shieldRoot.QueueFree();
+        if (Data.ShieldRoot != null && GodotObject.IsInstanceValid(Data.ShieldRoot))
+            Data.ShieldRoot.QueueFree();
 
-        _shieldRoot = null;
-        _shield = null;
-        _guideRoot = null;
-        _shieldSoulNetId = null;
+        Data.ShieldRoot = null;
+        Data.Shield = null;
+        Data.GuideRoot = null;
+        Data.ShieldSoulNetId = null;
     }
 
     private static void TryBroadcastIdeal()
@@ -622,7 +628,7 @@ internal static class DanmakuGreenSoulGameplay
         if (!IsMultiplayer())
             return;
 
-        var quantized = (ushort)Mathf.RoundToInt(Mathf.PosMod(_idealDirDegrees, 360f));
+        var quantized = (ushort)Mathf.RoundToInt(Mathf.PosMod(Data.IdealDirDegrees, 360f));
         if (quantized == _lastBroadcastIdeal)
             return;
 
@@ -643,11 +649,11 @@ internal static class DanmakuGreenSoulGameplay
         if (DanmakuGreenSoulTurn.SoloNetId is ulong solo && senderId != solo)
             return;
 
-        if (_guideShape == DanmakuGreenSoulGuideShape.Pong && message.IdealDirDegrees is not (0 or 180))
+        if (Data.GuideShape == DanmakuGreenSoulGuideShape.Pong && message.IdealDirDegrees is not (0 or 180))
             return;
         var direction = SnapAllowedDir(message.IdealDirDegrees % 360);
-        if (!Mathf.IsEqualApprox(direction, _idealDirDegrees))
-            _perfectFrames = 4f;
+        if (!Mathf.IsEqualApprox(direction, Data.IdealDirDegrees))
+            Data.PerfectFrames = 4f;
         Face(direction);
     }
 

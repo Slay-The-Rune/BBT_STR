@@ -24,9 +24,21 @@ internal static class DanmakuSettingsRegistration
         Save(draft);
     }
 
+    // A paused frame still owns its original bindings and pad. Publish both
+    // together when that frame is closed, including on room teardown.
+    private static bool _pendingControls;
+
+    internal static void ApplyPendingControls()
+    {
+        if (!_pendingControls) return;
+        Register();
+        _pendingControls = false;
+    }
+
     private static void Save(DanmakuSettingsDto draft)
     {
         StrData.Controls.Save(draft);
-        Register();
+        _pendingControls = DanmakuArenaHost.HasOpenFrame;
+        if (!_pendingControls) Register();
     }
 }

@@ -24,12 +24,13 @@ internal static class DanmakuInput
 
     internal static DanmakuSettingsDto GetSettings() => _settings;
 
-    private static bool Touch(TouchAction action) => DanmakuArenaHost.TouchPad?.IsDown(action) == true;
+    private static DanmakuTouchPad? Pad => SoulSimulation.Practice?.Pad ?? (StrControlsPanel.IsOpen ? null : DanmakuArenaHost.TouchPad);
+    private static bool Touch(TouchAction action) => Pad?.IsDown(action) == true;
 
     internal static (bool Left, bool Right, bool Up, bool Down) ReadMoveKeys()
     {
         var settings = GetSettings();
-        var stick = DanmakuArenaHost.TouchPad?.Direction ?? Vector2.Zero;
+        var stick = Pad?.Direction ?? Vector2.Zero;
         return (stick.X < 0 || Touch(TouchAction.Left) || IsAnyHeld(settings.MoveLeft),
             stick.X > 0 || Touch(TouchAction.Right) || IsAnyHeld(settings.MoveRight),
             stick.Y < 0 || Touch(TouchAction.Up) || IsAnyHeld(settings.MoveUp),
@@ -70,7 +71,7 @@ internal static class DanmakuInput
 
     internal static bool IsAnyHeld(IReadOnlyList<string>? bindings)
     {
-        if (bindings == null || bindings.Count == 0)
+        if (SoulSimulation.IsPractice || StrControlsPanel.IsOpen || bindings == null || bindings.Count == 0)
             return false;
 
         for (var i = 0; i < bindings.Count; i++)
