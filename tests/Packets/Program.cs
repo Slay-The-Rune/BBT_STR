@@ -10,15 +10,21 @@ var mod = typeof(MainFile).Assembly;
 using (var image = new PEReader(File.OpenRead(mod.Location)))
 {
     var metadata = image.GetMetadataReader();
+    foreach (var handle in metadata.AssemblyReferences)
+    {
+        var name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+        if (name.Contains("RitsuLib", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Unexpected framework assembly: {name}");
+    }
     foreach (var handle in metadata.TypeReferences)
     {
         var type = metadata.GetTypeReference(handle);
         var ns = metadata.GetString(type.Namespace);
-        if (ns.StartsWith("STS2RitsuLib", StringComparison.Ordinal) && ns != "STS2RitsuLib.RunData")
+        if (ns.Contains("RitsuLib", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Unexpected RitsuLib reference: {ns}.{metadata.GetString(type.Name)}");
     }
 }
-Console.WriteLine("PASS no framework types outside RunData");
+Console.WriteLine("PASS standalone DLL has no RitsuLib assembly or type references");
 RunWireScenarios.Run(mod);
 CheckInstalledApi("EnemyTurnApi", "Current");
 if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: true)!

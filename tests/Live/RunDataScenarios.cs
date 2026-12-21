@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -183,6 +184,9 @@ public static partial class LiveCombatProbe
 
     private static void CheckRunPacket(SerializableRun save, string expected, bool solo)
     {
+        var anonymous = JsonNode.Parse(JsonSerializationUtility.ToJson(save.Anonymized()))!["_bbt_str"];
+        Check(anonymous?["moss_room"]?["EggTreeBgmRollIndex"]?.GetValue<int>() == 17
+            && anonymous["moss_room"]!["PrivateProbe"] == null, "anonymized run lost progress or retained private data");
         var writer = new PacketWriter();
         writer.WriteByte(5, 3);
         writer.Write(save);
@@ -194,6 +198,10 @@ public static partial class LiveCombatProbe
         Check(reader.ReadUInt() == 0x52657374 && reader.BitPosition == writer.BitPosition,
             "run extension consumed the following field");
         Check(Progress(RunState.FromSerializable(received), 17, solo) == expected, "run wire mismatch");
+
+        var packet = JsonNode.Parse(JsonSerializationUtility.ToJson(received))!;
+        Check(packet["_bbt_str"]!["moss_room"]!["PrivateProbe"] == null
+            && packet["_ritsulib"]?["run_saved_data"]?["OtherMod"] == null, "private slot reached the network");
 
         var replay = new CombatReplay { version = "test", gitCommit = "test", serializableRun = save };
         writer.Reset();

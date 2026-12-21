@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string] $Sts2Path,
     [Parameter(Mandatory)][string] $ModPck,
-    [Parameter(Mandatory)][string] $RitsuLibPath,
+    [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
     [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
@@ -19,7 +19,11 @@ $PSNativeCommandUseErrorActionPreference = $true
 $repo = Split-Path -Parent $PSScriptRoot
 $install = (Resolve-Path -LiteralPath $Sts2Path).Path
 $pck = (Resolve-Path -LiteralPath $ModPck).Path
-$ritsu = (Resolve-Path -LiteralPath $RitsuLibPath).Path
+$ritsu = if ($RitsuLibPath) { (Resolve-Path -LiteralPath $RitsuLibPath).Path }
+if ($ritsu) {
+    $library = Get-Content -Raw -LiteralPath (Join-Path $ritsu 'mod_manifest.json') | ConvertFrom-Json
+    if ($library.id -cne 'STS2-RitsuLib') { throw 'Expected a RitsuLib mod directory for the coexistence test.' }
+}
 $release = Get-Content -LiteralPath (Join-Path $install 'release_info.json') -Raw | ConvertFrom-Json
 $version = $release.version.TrimStart('v')
 
@@ -31,7 +35,9 @@ Get-ChildItem -LiteralPath $install -Force |
     Copy-Item -Destination $game -Recurse -Force
 $mod = (New-Item -Path (Join-Path $game 'mods/BBT_STR') -ItemType Directory).FullName
 $probe = (New-Item -Path (Join-Path $game 'mods/BBT_LiveCombatProbe') -ItemType Directory).FullName
-Copy-Item -LiteralPath $ritsu -Destination (Join-Path $game 'mods/STS2-RitsuLib') -Recurse
+if ($ritsu) {
+    Copy-Item -LiteralPath $ritsu -Destination (Join-Path $game 'mods/STS2-RitsuLib') -Recurse
+}
 Copy-Item -LiteralPath $pck -Destination (Join-Path $mod 'BBT_STR.pck')
 Copy-Item -LiteralPath (Join-Path $repo 'mod_manifest.json') -Destination $mod
 Copy-Item -LiteralPath (Join-Path $repo 'BBT_STR/audios') -Destination $mod -Recurse
@@ -46,14 +52,17 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Live/mod_manifest.json') -Desti
 
 $artifacts = @('mods/BBT_STR/BBT_STR.dll', 'mods/BBT_STR/BBT_STR.pck', 'mods/BBT_STR/mod_manifest.json',
     'mods/BBT_LiveCombatProbe/BBT_LiveCombatProbe.dll', 'data_sts2_windows_x86_64/sts2.dll')
-$artifacts += Get-ChildItem -LiteralPath (Join-Path $game 'mods/STS2-RitsuLib') -File -Recurse |
-    Where-Object { $_.Name -eq 'mod_manifest.json' -or $_.Extension -in @('.dll', '.pck') } |
-    ForEach-Object { [IO.Path]::GetRelativePath($game, $_.FullName).Replace('\', '/') }
+if ($ritsu) {
+    $artifacts += Get-ChildItem -LiteralPath (Join-Path $game 'mods/STS2-RitsuLib') -File -Recurse |
+        Where-Object { $_.Name -eq 'mod_manifest.json' -or $_.Extension -in @('.dll', '.pck') } |
+        ForEach-Object { [IO.Path]::GetRelativePath($game, $_.FullName).Replace('\', '/') }
+}
 $metadata = [ordered]@{
     Source = git -C $repo rev-parse HEAD
     TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
     Game = $release
     Scenario = $Scenario
+    RitsuLib = if ($ritsu) { $library.version } else { $null }
     KinDelayMs = $KinDelayMs
     KinJitterMs = $KinJitterMs
     KinReturn = [bool]$KinReturn
@@ -223,10 +232,17 @@ function Test-BeastPlow([string] $log) {
 
 function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Process] $player) {
     while ([DateTime]::UtcNow -lt $deadline) {
-        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch') {
+        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch|Failed to save run|Could not attach the Slay the Rune save extension|Exception starting multiplayer run') {
             throw "Regression failure in $log"
         }
-        if (Has-Line $log $pattern) { return }
+        if (Has-Line $log $pattern) {
+            $loaded = @(Select-String -LiteralPath $log -Pattern 'BBT_STR: Slay the Rune danmaku combat loaded\.')
+            $coexist = Test-Path -LiteralPath (Join-Path $game 'mods/STS2-RitsuLib/mod_manifest.json')
+            if ($loaded.Count -ne 1 -or (Has-Line $log 'RitsuLib Version:') -ne $coexist) {
+                throw "Unexpected mod load in $log"
+            }
+            return
+        }
         if ($player.HasExited) { throw "Player exited before '$pattern' in $log" }
         Start-Sleep -Milliseconds 250
     }
@@ -275,9 +291,19 @@ function Test-RunMigration {
                 $slot['data'] = $doc['_bbt_str'][$key].DeepClone()
                 $old['run_saved_data']['BBT_STR'][$key] = $slot
             }
+            $old['run_saved_data']['BBT_STR']['moss_room']['data']['PrivateProbe'] = [System.Text.Json.Nodes.JsonNode]::Parse('42')
+            $old['run_saved_data']['OtherMod'] = [System.Text.Json.Nodes.JsonNode]::Parse('{"slot":{"schema":1,"kind":"run","data":{"Extra":123}}}')
             $doc['_ritsulib'] = $old
             $null = $doc.AsObject().Remove('_bbt_str')
             [IO.File]::WriteAllText($path, $doc.ToJsonString())
+        }
+        else {
+            $slots = $doc['_ritsulib']['run_saved_data']
+            if ($slots['OtherMod']['slot']['data']['Extra'].ToString() -cne '123' -or
+                $doc['_bbt_str']['moss_room']['PrivateProbe'].ToString() -cne '42') {
+                throw "Lost private or unrelated metadata in $path"
+            }
+            if (!$ritsu -and $null -ne $slots['BBT_STR']) { throw "Did not migrate both old slots in $path" }
         }
         "Verified $role $actual"
     }

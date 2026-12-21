@@ -25,11 +25,12 @@ The commands below use Windows and PowerShell 7.3 or newer.
 - A local Slay the Spire 2 installation. The current minimum is 0.114.0. Use the game assemblies and `release_info.json` from the same installation. [Mod manifest](mod_manifest.json)
 - .NET SDK 9.0.200 or newer. The examples were tested with the .NET 10 SDK. The project targets `net9.0`, and the regression programs need the .NET 9 runtime. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [.NET 9 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 - Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
-- RitsuLib 0.6.19 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.19 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
 
 ## RR development branch
 
-This test build is `1.0.20-rr.5`. Use the same build on both sides of multiplayer. This migration build still declares RitsuLib as a prerequisite. The two run extensions now travel inside the native run snapshot. Slay the Rune now handles run setup, save notifications, retries and final settlement directly. The independent settings page, achievements and tutorial progress use local, account-scoped game storage. The first read imports the existing RitsuLib files without modifying them. Tutorial flags remain separate for each profile. Changes on this branch stay local and are not written back to the legacy files.
+This RR test build (`1.0.20-rr.6`) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Earlier builds use a different network format.
+
+Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 
 - [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. Edit key bindings, touch mode and multiplayer opacity in **Settings → General → Slay the Rune** from the main or pause menu. Save to apply the changes. The layout editor saves layouts separately.
 - [Audio](Combat/StrAudio.cs) plays loose or packed clips through Godot, with separate SFX and music levels. Vanilla music continues through the game's FMOD controller.
@@ -37,14 +38,14 @@ This test build is `1.0.20-rr.5`. Use the same build on both sides of multiplaye
 - [Run progress](Persistence/RunProgress.cs) reads the old Moss Room and SOUL equipment slots and writes a versioned `_bbt_str` record. A [bounded packet extension](Persistence/RunWire.cs) carries only gameplay fields into loaded lobbies, rejoin responses and combat replays. After a disconnect, use the saved multiplayer lobby to resume from the last checkpoint.
 - [Content registration](StrContent.cs) preserves the existing model entries, adds the card and relic pools through the game API, and installs a combat listener for Evanescent. [The event and model patches](Patches/StrModelPatches.cs) preserve act placement and saved IDs.
 
-Use the `Solo` scenario for local settings, content, saving and retry, and the two-client `Touch` and `Combat` scenarios for co-op.
+Use `Solo` for settings, content and retry, `Migration` for cross-process saves, `Reconnect` for saved lobbies, and `Touch` and `Combat` for co-op. See [test instructions](tests/README.md).
 
 ## Build and run locally
 
 Close the game, clone the repository, and set `$game` to your own installation directory.
 
 ```powershell
-git clone https://github.com/Slay-The-Rune/BBT_STR.git
+git clone --branch RR https://github.com/Slay-The-Rune/BBT_STR.git
 Set-Location BBT_STR
 
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'
@@ -76,7 +77,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PCK export failed.' }
 Copy-Item -LiteralPath $pack -Destination (Join-Path $game 'mods\BBT_STR') -Force
 ```
 
-Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune both load, then enter a supported fight. For C# changes, rebuild and restart the game using the existing pack. To stage a build for distribution, run [Prepare-Workshop.ps1](tools/Prepare-Workshop.ps1) to check pack resources and verify the copied files.
+Launch Slay the Spire 2 with mods enabled. Check that Slay the Rune loads, then enter a supported fight. For C# changes, rebuild and restart the game using the existing pack. To stage a build for distribution, run [Prepare-Workshop.ps1](tools/Prepare-Workshop.ps1) to check pack resources and verify the copied files.
 
 ## Where to make changes
 
@@ -118,13 +119,12 @@ Run the regression suite from the repository root. Passing `-Sts2Path` also runs
 .\tests\run.ps1 -Sts2Path $game
 ```
 
-Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. Point `RitsuLibPath` to the folder containing your installed RitsuLib and use a new work directory.
+Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. By default, it stages only Slay the Rune and the probe. Supply `-RitsuLibPath` with a library directory to test coexistence.
 
 ```powershell
 $probe = @{
     Sts2Path      = $game
     ModPck        = $pack
-    RitsuLibPath  = 'C:\Path\To\RitsuLib'
     WorkDirectory = (Join-Path $env:TEMP ('bbt-live-' + [guid]::NewGuid().ToString('N')))
     Scenario      = 'Bagel'
 }

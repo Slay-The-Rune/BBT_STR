@@ -11,10 +11,10 @@ description: 在 Windows 上完成或返工杀戮尖塔 2 的 Slay the Rune（BB
 
 - 从目标项目的 `tests/Live/Program.cs`、遭遇定义和弹幕注册表确定 `fight` ID、意图顺序和需要的回合数。优先录实际战斗循环。指定某一招时才用 `--dm`，区分预览和自然出招。
 - 检查游戏 `mods/BBT_STR` 中的 DLL、PCK 和素材确实对应本次要审的版本。刚改过代码或素材，先按项目流程编译部署，核对部署结果。单独要求录像时直接用已安装版本。录制器只在独立游戏副本的 mods 目录编译，别把它安装到玩家使用的游戏。
-- 将 `$skill` 设为本文件的所在目录。示例使用用户级安装。用可写的**新目录**接收成片，保留以前的版本。
+- 将 `$skill` 设为本文件的所在目录。示例从项目根目录使用仓库内的脚本。可将环境变量 `STS2_GAME` 设为已部署模组的游戏目录。用可写的**新目录**接收成片，保留以前的版本。
 
 ```powershell
-$skill = Join-Path $HOME '.codex/skills/sts2-danmaku-capture'
+$skill = Join-Path $PWD '.agents/skills/sts2-danmaku-capture'
 $record = Join-Path $skill 'scripts/capture.py'
 python $record --check
 ```

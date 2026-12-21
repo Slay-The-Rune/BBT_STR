@@ -55,6 +55,19 @@ internal static class RunProgressScenarios
         var future = JsonNode.Parse("""{"schema":99,"unrecognized":{"x":123}}""")!.AsObject();
         check(JsonNode.DeepEquals(RunProgress.Read(future, old, warnings.Add).ToJson(), future),
             "leave newer schemas intact");
+        var damaged = native.DeepClone().AsObject();
+        damaged["soul_equipment"] = "not an object";
+        old["run_saved_data"]!["BBT_STR"]!["soul_equipment"]!["data"]!["FutureField"] = 42;
+        var recovered = RunProgress.Read(damaged, old, warnings.Add);
+        check(recovered.Moss.EggTreeBgmRollIndex == 7 && recovered.Equipment.SeekUsed &&
+            recovered.Equipment.CollectedKinds.SequenceEqual(["Blue", "Orange", "Green"]),
+            "a damaged slot falls back to legacy without rolling back the healthy one");
+        check(recovered.ToJson()["soul_equipment"]!["FutureField"]!.GetValue<int>() == 42 &&
+            recovered.Copy(includePrivate: false).ToJson()["soul_equipment"]!["FutureField"] == null,
+            "newer legacy DTO fields survive locally and stay out of public snapshots");
+        damaged.Remove("soul_equipment");
+        check(RunProgress.Read(damaged, old, warnings.Add).Equipment.ArchitectCgUnlocked &&
+            damaged["soul_equipment"] == null, "recover partial progress without editing the source");
         native["soul_equipment"]!["CollectedKinds"] = JsonNode.Parse("""["green",null,"Blue","Green","Bad","1"]""");
         native["soul_equipment"]!["EliteKind"] = "Blue";
         native["moss_room"]!["EggTreeBgmRollIndex"] = -1;

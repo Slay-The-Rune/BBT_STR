@@ -94,10 +94,10 @@ internal sealed class RunProgress
             return result;
         }
 
-        result._template = current;
+        result._template = current?.DeepClone().AsObject();
 
         // Older builds wrote the two DTOs inside separate run slots. A native
-        // document always wins, regardless of JSON property order.
+        // slot takes priority when readable, regardless of JSON property order.
         JsonObject? ReadSlot(string key)
         {
             if (slots?[key] is not JsonObject slot || !VersionOne(old?["version"])
@@ -110,20 +110,32 @@ internal sealed class RunProgress
         T? Decode<T>(string key) where T : class
         {
             var legacySlot = ReadSlot(key);
-            var source = current == null ? legacySlot : current[key];
-            if (source == null)
-                return null;
-            try
+            var data = TryRead(current?[key]);
+            if (data == null && legacySlot != null)
             {
-                var data = source.Deserialize<T>();
-                if (data != null && legacySlot != null)
-                    slots!.Remove(key);
-                return data;
+                data = TryRead(legacySlot);
+                if (data != null)
+                {
+                    // Keep additive legacy DTO fields locally, even when only
+                    // one of the two slots needs migration or recovery.
+                    result._template ??= new JsonObject();
+                    result._template[key] = legacySlot.DeepClone();
+                }
             }
-            catch (JsonException)
+            if (data != null && legacySlot != null)
+                slots!.Remove(key);
+            return data;
+
+            T? TryRead(JsonNode? source)
             {
-                warn($"Invalid {key} in run data. Other slots are unaffected.");
-                return null;
+                if (source == null)
+                    return null;
+                try { return source.Deserialize<T>(); }
+                catch (JsonException)
+                {
+                    warn($"Invalid {key} in run data. Other slots are unaffected.");
+                    return null;
+                }
             }
         }
 
