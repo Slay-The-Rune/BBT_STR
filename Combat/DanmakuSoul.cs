@@ -1079,11 +1079,11 @@ internal sealed class DanmakuSoul
         }
     }
 
-    internal void LatchSplitSwitchKey() => _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+    internal void LatchSplitSwitchKey() => _splitSwitchWasDown = DanmakuInput.IsSplitSwitchHeld();
 
     internal bool PollSplitSwitch(bool enabled = true)
     {
-        var down = Input.IsKeyPressed(Key.Z);
+        var down = DanmakuInput.IsSplitSwitchHeld();
         var tapped = down && !_splitSwitchWasDown;
         _splitSwitchWasDown = down;
         if (!enabled || !tapped || RightHalf == null)
@@ -1817,7 +1817,7 @@ internal sealed class DanmakuSoul
         var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier
             * Patterns.DanmakuBowlbugHoneyGround.MovementFactor(this)
             * Patterns.DanmakuLouseWebGround.MovementFactor(this);
-        if (Input.IsKeyPressed(SlowMoveKey))
+        if (DanmakuInput.IsSlowMoveHeld())
             speed *= SlowMoveSpeedMultiplier;
         return speed;
     }

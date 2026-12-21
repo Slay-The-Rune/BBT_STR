@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -68,7 +68,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     $app = New-Item -Path (Join-Path $work "$role-appdata") -ItemType Directory
     $local = New-Item -Path (Join-Path $work "$role-localappdata") -ItemType Directory
     $profile = New-Item -Path (Join-Path $app.FullName 'SlayTheSpire2/default/1') -ItemType Directory
-    @{
+    $settings = @{
         schema_version = 8
         seen_ea_disclaimer = $true
         skip_intro_logo = $true
@@ -77,11 +77,19 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
         fullscreen = $false
         fps_limit = $fps
         limit_fps_in_background = $false
-    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
+    }
+    if ($Scenario -eq 'Touch') {
+        $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
+    }
+    $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
 
     $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
     if (!$Windowed) { $argsList += '--headless' }
+    if ($Scenario -eq 'Touch') {
+        $argsList += '--bbt-touch'
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-touch-shots') }
+    }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
     if ($Scenario -eq 'Kin') {
@@ -103,7 +111,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -eq 'Touch') { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -211,6 +219,12 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Touch') {
+        # Wait for both asset queues before starting the first fight.
+        Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
+        Wait-ForLine $guestLog "Preloading 'Common' Complete" $guestPlayer
+        New-Item -Path (Join-Path $game 'touch-ready') -ItemType File | Out-Null
+    }
     if ($Scenario -eq 'Prophecy') {
         Wait-ForLine $hostLog '^BBT_SMOKE prophecy map ready$' $hostPlayer
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer

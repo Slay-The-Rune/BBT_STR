@@ -12,9 +12,11 @@ internal sealed class DanmakuKeycap
     internal Node2D Root { get; } = new() { Name = "Keycap" };
     internal float Width { get; }
 
-    internal DanmakuKeycap(string caption)
+    internal DanmakuKeycap(string caption, TouchAction action)
     {
-        var font = ThemeDB.FallbackFont;
+        var touch = DanmakuArenaHost.TouchPad != null;
+        if (touch) caption = TouchPadView.Label(action);
+        var font = touch ? STS2RitsuLib.Ui.Shell.Theme.RitsuShellTheme.Current.Font.BodyBold : ThemeDB.FallbackFont;
         var size = caption.Length == 1 ? 46 : 40;
         var textWidth = font.GetStringSize(caption, fontSize: size).X;
         Width = Mathf.Clamp(textWidth + 52, 104, 300);

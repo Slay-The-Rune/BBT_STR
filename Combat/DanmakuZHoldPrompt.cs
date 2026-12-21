@@ -126,7 +126,7 @@ internal sealed class DanmakuZHoldPrompt
         var root = new Node2D { Name = tap ? "ZTapPrompt" : "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
         parent.AddChildSafely(root);
 
-        var key = new DanmakuKeycap(caption);
+        var key = new DanmakuKeycap(caption, tap ? TouchAction.Switch : TouchAction.Charge);
         root.AddChild(key.Root);
 
         var arrow = new Node2D { Name = "ZArrow", Position = new Vector2(0f, -40f) };

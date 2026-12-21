@@ -101,7 +101,9 @@ public static partial class LiveCombatProbe
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
+        _touch = CommandLineHelper.HasArg("bbt-touch");
         _suite = _gold ? [Cubex]
+            : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
@@ -136,6 +138,7 @@ public static partial class LiveCombatProbe
 
         if (!_ready && FindSelect(_tree.Root) is { Lobby: { Players.Count: 2 } lobby })
         {
+            if (_touch && !File.Exists("touch-ready")) return;
             _ready = true;
             SaveManager.Instance.MarkFtueAsComplete("combat_rules_ftue");
             SaveManager.Instance.MarkFtueAsComplete("shuffle_ftue");
@@ -193,8 +196,8 @@ public static partial class LiveCombatProbe
         }
 
         var encounter = _suite[_index];
-        if (!_entered && run.CurrentRoom != null && encounter == Kin
-            && !KinRoomReady(manager.NetService.Type == NetGameType.Host))
+        if (!_entered && run.CurrentRoom != null && (encounter == Kin || _touch)
+            && !GuestRoomReady(manager.NetService.Type == NetGameType.Host))
             return;
         if (!_entered && run.CurrentRoom != null && manager.NetService.Type == NetGameType.Host)
         {
@@ -243,6 +246,7 @@ public static partial class LiveCombatProbe
             if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: true);
         }
         _wasActive = active;
+        if (_touch && active) ObserveTouch(manager.NetService.Type == NetGameType.Host);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
         {
@@ -270,6 +274,7 @@ public static partial class LiveCombatProbe
             return;
 
         _endedRound = local.PlayerCombatState.TurnNumber;
+        if (_touch) CheckTouchTurn(manager.NetService.Type == NetGameType.Host);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));

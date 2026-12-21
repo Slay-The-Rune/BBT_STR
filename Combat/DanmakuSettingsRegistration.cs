@@ -36,6 +36,15 @@ internal static class DanmakuSettingsRegistration
                     "danmaku_controls",
                     section => section
                         .WithTitle(Text("controls"))
+                        .AddCustom("touch_layout", Text("pad.edit"), DanmakuTouchEditor.CreateOpener)
+                        .AddEnumChoice(
+                            "touch_controls",
+                            Text("touch"),
+                            new ModSettingsValueBinding<DanmakuSettingsDto, TouchControlMode>(
+                                MainFile.ModId, DataKey, SaveScope.Global,
+                                s => s.TouchControls, (s, v) => s.TouchControls = v),
+                            mode => Text("touch" + mode),
+                            description: Text("touchDescription"))
                         .AddKeyBinding(
                             "move_up",
                             Text("moveUp"),

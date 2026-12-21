@@ -12,7 +12,7 @@ internal sealed class ByrdonisControls
     private readonly ByrdonisLesson _lesson = new(DanmakuTutorialState.ClearedByrdonisEntry);
     private readonly Node2D _root = new() { Name = "ByrdonisControls", ZIndex = 40, Visible = false };
     private readonly DanmakuSettingsDto _settings = DanmakuInput.GetSettings();
-    private readonly List<(DanmakuKeycap Key, List<string> Bindings)> _keys = [];
+    private readonly List<(DanmakuKeycap Key, TouchAction Action, List<string> Bindings)> _keys = [];
     private readonly List<(string Text, float X)> _labels = [];
     private ByrdonisCue _cue;
     private float _width;
@@ -40,9 +40,12 @@ internal sealed class ByrdonisControls
         _root.Scale = Vector2.One * zoom;
         _root.Position = new Vector2((frame.Size.X - _width * zoom) / 2, y + 2 * Mathf.Sin(_age * 3.6f)).Round();
         _root.Modulate = Colors.White with { A = Mathf.Min(1, _age * 8) };
-        foreach (var (key, bindings) in _keys)
+        var pad = DanmakuArenaHost.TouchPad;
+        foreach (var (key, action, bindings) in _keys)
         {
-            var held = DanmakuInput.IsAnyHeld(bindings);
+            var held = DanmakuInput.IsAnyHeld(bindings) || pad != null &&
+                (pad.IsDown(action) || (action == TouchAction.Right && pad.Direction.X > 0)
+                    || (action == TouchAction.Up && pad.Direction.Y < 0));
             key.SetPress(held ? 1 : 0, glow: held ? 1 : 0);
         }
     }
@@ -57,7 +60,7 @@ internal sealed class ByrdonisControls
 
     private void Show(ByrdonisCue cue)
     {
-        foreach (var (key, _) in _keys)
+        foreach (var (key, _, _) in _keys)
         {
             key.Root.Visible = false;
             key.Root.QueueFree();
@@ -71,35 +74,38 @@ internal sealed class ByrdonisControls
         if (!_root.Visible)
             return;
 
-        var right = _settings.MoveRight;
-        var up = _settings.MoveUp;
+        var right = (TouchAction.Right, _settings.MoveRight);
+        var up = (TouchAction.Up, _settings.MoveUp);
+        var jump = (TouchAction.Jump, _settings.Jump);
+        var dash = (TouchAction.Dash, _settings.Dash);
+        var grab = (TouchAction.Grab, _settings.Grab);
         switch (cue)
         {
             case ByrdonisCue.Jump:
-                Chord(right, _settings.Jump);
+                Chord(right, jump);
                 Text("jump", "Hold to jump");
                 break;
             case ByrdonisCue.Dash:
-                Chord(right, up, _settings.Dash);
+                Chord(right, up, dash);
                 Text("dash", "Dash up-right");
                 break;
             case ByrdonisCue.Grab:
-                Chord(right, _settings.Grab);
+                Chord(right, grab);
                 Text("grab", "Hold to grab");
                 break;
             case ByrdonisCue.Climb:
-                Chord(right, _settings.Grab, up);
+                Chord(right, grab, up);
                 Text("climb", "Hold to climb");
                 break;
             case ByrdonisCue.Cross:
-                Chord(right, _settings.Jump);
+                Chord(right, jump);
                 Text("edge", "Jump at the edge");
                 Label("→");
-                Chord(right, up, _settings.Dash);
+                Chord(right, up, dash);
                 Text("dash", "Dash up-right");
                 break;
             case ByrdonisCue.Spring:
-                Chord(right, up, _settings.Dash);
+                Chord(right, up, dash);
                 Text("spring", "Dash after bouncing");
                 break;
         }
@@ -107,15 +113,16 @@ internal sealed class ByrdonisControls
         _root.QueueRedraw();
     }
 
-    private void Chord(params List<string>[] bindings)
+    private void Chord(params (TouchAction Action, List<string> Bindings)[] inputs)
     {
-        for (var i = 0; i < bindings.Length; i++)
+        for (var i = 0; i < inputs.Length; i++)
         {
             if (i != 0)
                 Label("+");
-            var key = new DanmakuKeycap(DanmakuKeycap.Caption(bindings[i]));
+            var (action, bindings) = inputs[i];
+            var key = new DanmakuKeycap(DanmakuKeycap.Caption(bindings), action);
             _root.AddChild(key.Root);
-            _keys.Add((key, bindings[i]));
+            _keys.Add((key, action, bindings));
             key.Root.Scale = Vector2.One * KeyScale;
             var width = key.Width * KeyScale;
             key.Root.Position = new Vector2(_width + width / 2, 0);

@@ -28,9 +28,9 @@ public static partial class LiveCombatProbe
 
     // Both test processes run from the same fresh game directory. The host
     // can otherwise enqueue "fight" before the guest has entered its first room.
-    private static bool KinRoomReady(bool host)
+    private static bool GuestRoomReady(bool host)
     {
-        const string ready = "kin-guest.ready";
+        const string ready = "guest-room.ready";
         if (host) return File.Exists(ready);
         File.WriteAllText(ready, "ready");
         _entered = true;
