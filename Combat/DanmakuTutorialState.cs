@@ -14,28 +14,37 @@ using STS2RitsuLib.Utils.Persistence;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 弹幕战开战挂接：常驻 TP 条与 ACT；另管存档内仅一次的 X 键减速提示。
+/// 弹幕战开战挂接：常驻 TP 条与 ACT；按存档记录异鸟教学和联机可见性提示。
 /// </summary>
 internal static class DanmakuTutorialState
 {
     internal const string ModDataKey = "danmaku_tutorial";
 
-    private static bool _profileSlowMoveHintSeen;
+    internal static bool CanShowVisibilityHint { get; private set; } = true;
 
-    private static bool _slowMoveHintEligible = true;
+    internal static bool ClearedByrdonisEntry { get; private set; }
 
-    internal static bool IsDanmakuCombat(ICombatState? combatState) =>
-        DanmakuCombatGate.IsDanmakuCombat(combatState);
+    internal static void MarkByrdonisEntryCleared()
+    {
+        if (ClearedByrdonisEntry)
+            return;
 
-    /// <summary>本存档首次抵达弹幕战玩家第 2 回合时展示 X 键提示（仅一次）。</summary>
-    internal static bool ShouldShowSlowMoveHint(ICombatState combatState, int playerTurnNumber) =>
-        _slowMoveHintEligible
-        && !_profileSlowMoveHintSeen
-        && IsDanmakuCombat(combatState)
-        && playerTurnNumber == 2;
+        try
+        {
+            var store = ModDataStore.For(MainFile.ModId);
+            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.ClearedByrdonisEntry = true);
+            store.Save(ModDataKey);
+            ClearedByrdonisEntry = true;
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"Could not save Byrdonis tutorial progress: {ex.Message}");
+        }
+    }
 
     internal static void Register()
     {
+        CombatManager.Instance!.TurnStarted += DanmakuCombatPerformance.OnTurnStarted;
         RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
         RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
         RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
@@ -45,48 +54,28 @@ internal static class DanmakuTutorialState
 
     internal static void OnDanmakuCombatStarted() => DanmakuTpBarHost.Show();
 
-    internal static void MarkSlowMoveHintSeen()
+    internal static void MarkVisibilityHintSeen()
     {
-        if (_profileSlowMoveHintSeen)
-            return;
-
-        _profileSlowMoveHintSeen = true;
-
+        CanShowVisibilityHint = false;
         try
         {
             var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.HasSeenSlowMoveHint = true);
+            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto =>
+            {
+                dto.HasSeenSlowMoveHint = true;
+                dto.SlowMoveHintEligible = false;
+            });
             store.Save(ModDataKey);
         }
         catch (Exception ex)
         {
-            MainFile.Logger.Warn($"BBT_STR DanmakuTutorial: persist slow-move hint failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>弹幕战进入玩家第 2 回合后调用，消费存档内仅一次的 X 键提示资格。</summary>
-    internal static void ConsumeSlowMoveHintEligibility()
-    {
-        if (!_slowMoveHintEligible)
-            return;
-
-        _slowMoveHintEligible = false;
-
-        try
-        {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.SlowMoveHintEligible = false);
-            store.Save(ModDataKey);
-        }
-        catch (Exception ex)
-        {
-            MainFile.Logger.Warn($"BBT_STR DanmakuTutorial: persist slow-move eligibility failed: {ex.Message}");
+            MainFile.Logger.Warn($"Could not save soul visibility hint: {ex.Message}");
         }
     }
 
     internal static async Task EnsureActPowerAsync(ICombatState? combatState)
     {
-        if (combatState == null || !IsDanmakuCombat(combatState))
+        if (combatState == null || !DanmakuCombatGate.IsDanmakuCombat(combatState))
             return;
 
         var applier = combatState.Enemies.FirstOrDefault(enemy =>
@@ -113,14 +102,14 @@ internal static class DanmakuTutorialState
 
     internal static void HydrateFromActiveRun()
     {
-        _profileSlowMoveHintSeen = false;
-        _slowMoveHintEligible = true;
+        CanShowVisibilityHint = true;
+        ClearedByrdonisEntry = false;
 
         try
         {
             var dto = ModDataStore.For(MainFile.ModId).Get<DanmakuTutorialPersistenceDto>(ModDataKey);
-            _profileSlowMoveHintSeen = dto.HasSeenSlowMoveHint;
-            _slowMoveHintEligible = dto.HasSeenSlowMoveHint ? false : dto.SlowMoveHintEligible;
+            ClearedByrdonisEntry = dto.ClearedByrdonisEntry;
+            CanShowVisibilityHint = dto.SlowMoveHintEligible && !dto.HasSeenSlowMoveHint;
         }
         catch (Exception ex)
         {

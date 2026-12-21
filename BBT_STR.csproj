@@ -87,6 +87,9 @@
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\images\ui\KeyZ.png">
             <LogicalName>BBT_STR/images/ui/KeyZ.png</LogicalName>
         </EmbeddedResource>
+        <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\images\ui\KeyBlank.png">
+            <LogicalName>BBT_STR/images/ui/KeyBlank.png</LogicalName>
+        </EmbeddedResource>
         <EmbeddedResource Include="BBT_STR\images\danmaku\vfx\hopper_top_hat.png">
             <LogicalName>BBT_STR/images/danmaku/vfx/hopper_top_hat.png</LogicalName>
         </EmbeddedResource>

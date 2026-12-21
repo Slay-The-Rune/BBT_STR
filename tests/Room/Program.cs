@@ -20,6 +20,47 @@ var firstRoom = progress.Room;
 var other = map.Rooms.First(room => room.Name != firstRoom.Name);
 Check(firstRoom == (map.FindRoom("A") ?? map.FirstRoom()), "bundled map uses the original entry room");
 
+var lesson = new ByrdonisLesson(false);
+var spawn = firstRoom.FirstPlayer()!;
+var ledge = firstRoom.Entities.Single(e => e.Name == "jumpThru");
+var spring = firstRoom.Entities.Single(e => e.Name == "spring" && e.Id == 591);
+Check(lesson.Update(spawn.X, spawn.Y, false, 0) == ByrdonisCue.Jump
+    && lesson.Update(88, 280, false, 0) == ByrdonisCue.Dash
+    && lesson.Update(ledge.X + 8, ledge.Y, false, 0) == ByrdonisCue.None,
+    "Byrdonis changes from the first step to the diagonal dash and clears on landing");
+Check(lesson.Update(196, 264, false, 0) == ByrdonisCue.Grab
+    && lesson.Update(196, 264, true, 0) == ByrdonisCue.Climb
+    && lesson.Update(205, 248, false, 0.1f, holdingGrab: true) == ByrdonisCue.Climb
+    && lesson.Update(212, 248, true, 0) == ByrdonisCue.Climb
+    && lesson.Update(228, 192, false, 0) == ByrdonisCue.None,
+    "a real wall grip changes the hint until both ledges are clear");
+Check(lesson.Update(258, 192, false, 0) == ByrdonisCue.None
+    && lesson.Update(320, 256, false, 0) == ByrdonisCue.Cross
+    && lesson.Update(spring.X, spring.Y - 6, false, 0) == ByrdonisCue.Spring
+    && lesson.Update(404, 232, false, 0) == ByrdonisCue.None
+    && lesson.Update(432, 80, false, 0) == ByrdonisCue.None
+    && lesson.Update(spawn.X, spawn.Y, false, 0) == ByrdonisCue.Jump,
+    "spring recovery, successful crossing, secret area and a fresh attempt use local position");
+var returning = new ByrdonisLesson(true);
+Check(returning.Update(68, 304, false, 2) == ByrdonisCue.None
+    && returning.Update(196, 264, false, 1) == ByrdonisCue.None
+    && returning.Update(196, 264, false, 1.6f) == ByrdonisCue.Grab
+    && returning.Update(196, 264, true, 0) == ByrdonisCue.Climb
+    && returning.Update(320, 256, false, 0.1f) == ByrdonisCue.None,
+    "returning players only see a reminder at a stalled obstacle");
+Check(progress.TryResolveExit(firstRoom, firstRoom.Origin + new Vector2(firstRoom.Width + 10, 186),
+        out var roomB, out var entryB) && roomB.Name == "B" && entryB == new Vector2(14, 90),
+    "the widened entry room still leads to B at its original height");
+var peerProgress = new CelesteRoomProgress(map);
+var peerExits = new CelesteRoomExitTracker(firstRoom, 1);
+Check(!peerExits.ConfirmExit(100, new Vector2(float.NaN, 186), peerProgress)
+    && !peerExits.ConfirmExit(100, new Vector2(558, 186), peerProgress)
+    && peerExits.ConfirmExit(100, new Vector2(564, 186), peerProgress)
+    && !peerExits.ConfirmExit(100, new Vector2(566, 180), peerProgress)
+    && peerProgress.TryGetSpawnLocal(100, out var peerSpawn) && peerSpawn == new Vector2(14, 90)
+    && !peerExits.HasExited(200) && !peerProgress.TryGetSpawnLocal(200, out _),
+    "a peer exit applies once across scales without completing the local player's tutorial");
+
 progress.Keys += 2;
 progress.MarkCollected(17);
 progress.MarkLockOpen(24);

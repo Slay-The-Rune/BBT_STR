@@ -28,15 +28,23 @@ internal sealed class CelesteRoomExitTracker(CelesteRoom room, float scale)
         if (_enterGrace > 0f || HasExited(player) || !IsOutside(center, ExitSlopPx))
             return CelesteRoomExitResult.None;
 
-        var world = room.Origin + center / scale;
-        if (progress != null && progress.TryResolveExit(room, world, out var next, out var local))
-        {
-            progress.RememberExit(player, next.Name, local);
-            _exited.Add(player);
+        if (ConfirmExit(player, center / scale, progress))
             return CelesteRoomExitResult.NextRoom;
-        }
 
         return IsOutside(center, VoidSlopPx) ? CelesteRoomExitResult.Void : CelesteRoomExitResult.None;
+    }
+
+    // A peer has already applied its own entry grace and scale. Validate the neighbor on our map.
+    internal bool ConfirmExit(ulong player, Vector2 roomPoint, CelesteRoomProgress? progress)
+    {
+        if (progress == null || HasExited(player) || !roomPoint.IsFinite()
+            || !IsOutside(roomPoint * scale, 0)
+            || !progress.TryResolveExit(room, room.Origin + roomPoint, out var next, out var local))
+            return false;
+
+        progress.RememberExit(player, next.Name, local);
+        _exited.Add(player);
+        return true;
     }
 
     private bool IsOutside(Vector2 center, float margin) =>

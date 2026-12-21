@@ -12,6 +12,7 @@
         <Compile Include="../../Combat/Celeste/CelesteRoomExitTracker.cs" />
         <Compile Include="../../Combat/Celeste/CelesteRoomProgress.cs" />
         <Compile Include="../../Combat/Celeste/CelesteSpawnPlacement.cs" />
+        <Compile Include="../../Combat/Celeste/ByrdonisLesson.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastGeometry.cs" />
         <Compile Include="../../Combat/DanmakuCeremonialBeastHeartPath.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastHitShape.cs" />

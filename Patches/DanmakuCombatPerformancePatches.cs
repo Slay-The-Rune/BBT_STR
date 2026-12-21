@@ -43,31 +43,3 @@ internal static class DanmakuCombatPerformanceBeforeSideTurnStartPatch
         }
     }
 }
-
-[HarmonyPatch(typeof(Hook), nameof(Hook.AfterSideTurnStart))]
-internal static class DanmakuCombatPerformanceAfterSideTurnStartPatch
-{
-    [HarmonyPostfix]
-    private static void Postfix(
-        ref Task __result,
-        ICombatState combatState,
-        CombatSide side,
-        IReadOnlyList<Creature> participants)
-    {
-        if (!DanmakuCombatPerformance.IsActive(combatState))
-            return;
-
-        var prior = __result;
-        __result = RunAsync(prior, combatState, side);
-    }
-
-    private static async Task RunAsync(Task prior, ICombatState combatState, CombatSide side)
-    {
-        await prior;
-
-        if (!combatState.IsLiveCombat() || side != CombatSide.Player)
-            return;
-
-        await DanmakuCombatPerformance.OnPlayerTurnStartedAsync(combatState);
-    }
-}

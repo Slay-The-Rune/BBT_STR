@@ -1,4 +1,10 @@
 {
+  "UI.byrdonis.jump": "長押しでジャンプ",
+  "UI.byrdonis.dash": "右上にダッシュ",
+  "UI.byrdonis.grab": "壁で長押ししてつかむ",
+  "UI.byrdonis.climb": "押したまま登る",
+  "UI.byrdonis.edge": "端でジャンプ",
+  "UI.byrdonis.spring": "跳ねたら右上にダッシュ",
   "UI.death.retry": "リトライ",
   "UI.death.giveUp": "あきらめる",
   "UI.death.multiplayerRetryDisabled": "マルチプレイのリトライは、もうちょっと待ってね。",

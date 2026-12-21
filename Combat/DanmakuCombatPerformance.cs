@@ -3,10 +3,9 @@ using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
-using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
 using MegaCrit.Sts2.Core.Runs;
@@ -14,14 +13,14 @@ using MegaCrit.Sts2.Core.Runs;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 弹幕战通用演出：首次弹幕 Move 展开战斗框、玩家第 2 回合 X 键提示等。
+/// 弹幕战通用演出：首次弹幕 Move 展开战斗框、本地角色的教学提示。
 /// 测试怪物专属台词见 <see cref="DanmakuTestPerformance"/>。
 /// </summary>
 internal static class DanmakuCombatPerformance
 {
-    private const string PlayerTurn2HintKey = "BBT_STR_DANMAKU_TUTORIAL.player.turn2Hint";
-
     private const string PlayerTurn2HintMultiKey = "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti";
+
+    private const string ByrdonisKeysHint = "BBT_STR_DANMAKU_TUTORIAL.player.byrdonisKeys";
 
     private static bool _introArenaReady;
 
@@ -60,30 +59,38 @@ internal static class DanmakuCombatPerformance
         await PlayFirstDanmakuIntroAsync(combatState);
     }
 
-    internal static async Task OnPlayerTurnStartedAsync(ICombatState combatState)
+    internal static void OnTurnStarted(CombatState combatState)
     {
+        if (combatState.CurrentSide != CombatSide.Player)
+            return;
+
         var player = LocalContext.GetMe(combatState);
-        if (player?.PlayerCombatState == null)
+        if (player?.PlayerCombatState == null || !player.Creature.IsAlive)
             return;
 
-        var turnNumber = player.PlayerCombatState.TurnNumber;
-        var showSlowMoveHint = DanmakuTutorialState.ShouldShowSlowMoveHint(combatState, turnNumber);
+        // An ally can reach B first. Only our own pending spawn confirms we crossed A.
+        if (combatState.Enemies.Any(enemy => enemy.Monster is Byrdonis))
+        {
+            if (!DanmakuTutorialState.ClearedByrdonisEntry
+                && DanmakuCelesteSession.CurrentProgress is { PreviousRoom: "A", Room.Name: "B" } progress
+                && progress.TryGetSpawnLocal(player.NetId, out _))
+            {
+                // TalkCmd adds a local VFX. Never enqueue a network action or delay the shared turn.
+                TalkCmd.Play(MonsterModel.L10NMonsterLookup(ByrdonisKeysHint), player.Creature,
+                    player.Character.SpeechBubbleColor, VfxDuration.VeryLong);
+                DanmakuTutorialState.MarkByrdonisEntryCleared();
+            }
+            return;
+        }
 
-        if (turnNumber == 2)
-            DanmakuTutorialState.ConsumeSlowMoveHintEligibility();
-
-        if (!showSlowMoveHint)
+        if (player.PlayerCombatState.TurnNumber != 2 || !DanmakuTutorialState.CanShowVisibilityHint
+            || !IsMultiplayerDanmaku(combatState) || !IsActive(combatState))
             return;
 
-        DanmakuTutorialState.MarkSlowMoveHintSeen();
-        await PlayPlayerLineAndWaitAsync(
-            player.Creature,
-            MonsterModel.L10NMonsterLookup(GetPlayerTurn2HintKey(combatState)),
-            player.Character.SpeechBubbleColor);
+        TalkCmd.Play(MonsterModel.L10NMonsterLookup(PlayerTurn2HintMultiKey),
+            player.Creature, player.Character.SpeechBubbleColor);
+        DanmakuTutorialState.MarkVisibilityHintSeen();
     }
-
-    private static string GetPlayerTurn2HintKey(ICombatState combatState) =>
-        IsMultiplayerDanmaku(combatState) ? PlayerTurn2HintMultiKey : PlayerTurn2HintKey;
 
     private static bool IsMultiplayerDanmaku(ICombatState combatState)
     {
@@ -104,14 +111,5 @@ internal static class DanmakuCombatPerformance
         DanmakuPhase.ThrowIfWorkCancelled();
         if (DanmakuPhase.IsCurrentCombat(combatState))
             _introArenaReady = true;
-    }
-
-    private static async Task PlayPlayerLineAndWaitAsync(Creature speaker, LocString line, VfxColor color)
-    {
-        var bubble = TalkCmd.Play(line, speaker, color);
-        if (bubble == null)
-            return;
-
-        await DanmakuFrameWait.WaitSecondsAsync((float)System.Math.Max(0.5, bubble.SecondsToDisplay));
     }
 }

@@ -24,6 +24,7 @@ CheckPacket("distinct position axes beyond the old coordinate ceiling", WithFiel
     ("Phase", nextPhase), ("Sequence", 0u), ("PositionX", 409.75f),
     ("PositionY", 880.5f), ("ShrinkHundredths", 0u), ("ControlsRightHalf", true)));
 CheckPacket("parked split-soul selection", Construct("DanmakuParkedSoulSwitchMessage", nextRoom, true));
+CheckPacket("reliable room exit in map pixels", Construct("DanmakuRoomExitMessage", phase, 564.5f, 186.5f));
 CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
     ("Phase", phase), ("Confirmed", false)));
 CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",

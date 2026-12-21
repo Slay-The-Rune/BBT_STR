@@ -59,6 +59,7 @@ Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune
 | Mod registration | [MainFile.cs](MainFile.cs) |
 | Enemy move hooks and game version compatibility | [Patches/](Patches/) · [Compatibility/](Compatibility/) |
 | Arena lifecycle and hit settlement | [DanmakuPhase.cs](Combat/DanmakuPhase.cs) · [DanmakuParallelEnemyTurn.cs](Combat/DanmakuParallelEnemyTurn.cs) |
+| Blue SOUL tutorial | [Lönn map](BBT_STR/maps/A.bin) · [Room A triggers](Combat/Celeste/ByrdonisLesson.cs) · [Local prompts](Combat/ByrdonisControls.cs) · [Resizable keycaps](Combat/DanmakuKeycap.cs) |
 | Bullet patterns and difficulty variants | [DanmakuPatternRegistry.cs](Combat/DanmakuPatternRegistry.cs) · [Combat/Patterns/](Combat/Patterns/) |
 | Gameplay models | [Cards/](Cards/) · [Relics/](Relics/) · [Powers/](Powers/) · [Events/](Events/) |
 | Prophecy event | [Choices](Events/Prophecy.cs) · [Forecast](Events/ProphecyReading.cs) · [Portrait animation](Events/ProphecyGlass.cs) |
@@ -78,6 +79,8 @@ Open the in-game developer console with the backtick key on a US keyboard.
 | `event BBT_STR_EVENT_PROPHECY` | Opens Prophecy in a test run. In multiplayer, issue it from the host on the map. |
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
+
+Use `fight BYRDONIS_ELITE` to test the blue SOUL tutorial. The first room teaches jumping, diagonal dashes and climbing. Prompts use the local player's bindings. After the first clear on a profile, they return only if the player stays at an obstacle for 2.5 seconds. The settings reminder appears over your own character after the tutorial round.
 
 Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 

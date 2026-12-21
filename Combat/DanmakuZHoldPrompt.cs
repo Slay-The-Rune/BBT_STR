@@ -5,16 +5,12 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// Z 键教学提示：键帽、下压箭头，以及长按时的蓄力圆环。
-/// 外观和手感照搬建筑师黄魂 CG（<c>Events/ArchitectYellowCg</c>）的提示：同一张 <c>KeyZ.png</c>、同一个按压着色器和圆环着色器、同一组弹簧参数。
+/// 外观和手感照搬建筑师黄魂 CG（<c>Events/ArchitectYellowCg</c>）的提示：可换字的键帽、同一个按压着色器和圆环着色器、同一组弹簧参数。
 /// 这里只留通用部分，不带 CG 的出手爆发和粒子。
 /// 时间都吃调用方给的真实 delta，弹幕放慢时提示照常动。
 /// </summary>
 internal sealed class DanmakuZHoldPrompt
 {
-    private const string KeyZPath = "res://BBT_STR/images/ui/KeyZ.png";
-
-    private const string KeyZResource = "BBT_STR/images/ui/KeyZ.png";
-
     private const float KeyScale = 0.5f;
 
     private const float KeyTexHeight = 95f;
@@ -72,9 +68,7 @@ internal sealed class DanmakuZHoldPrompt
 
     private readonly Node2D _root;
 
-    private readonly Sprite2D _key;
-
-    private readonly ShaderMaterial _keyMaterial;
+    private readonly DanmakuKeycap _key;
 
     private readonly Node2D _arrow;
 
@@ -108,12 +102,11 @@ internal sealed class DanmakuZHoldPrompt
     private bool _retiring;
 
     private DanmakuZHoldPrompt(
-        Node2D root, Sprite2D key, ShaderMaterial keyMaterial, Node2D arrow, ColorRect ring,
+        Node2D root, DanmakuKeycap key, Node2D arrow, ColorRect ring,
         ShaderMaterial ringMaterial, bool tap)
     {
         _root = root;
         _key = key;
-        _keyMaterial = keyMaterial;
         _arrow = arrow;
         _ring = ring;
         _ringMaterial = ringMaterial;
@@ -123,31 +116,18 @@ internal sealed class DanmakuZHoldPrompt
     /// <summary>淡出完了，可以释放。</summary>
     internal bool IsGone => _retiring && _alpha <= 0.001f;
 
+    /// <summary>橙魂的蓄力键跟随射击设置。分魂切换等固定键由调用处指定。</summary>
+    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex) =>
+        Create(parent, zIndex, tap: false, caption: DanmakuKeycap.Caption(DanmakuInput.GetSettings().Shoot));
+
     /// <summary>挂到 <paramref name="parent"/> 下。<paramref name="zIndex"/> 是绝对层级，要压在什么上面由调用方定。</summary>
-    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap = false)
+    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap, string caption = "Z")
     {
         var root = new Node2D { Name = tap ? "ZTapPrompt" : "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
         parent.AddChildSafely(root);
 
-        var keyTex = LoadKeyZ();
-        if (keyTex == null)
-            MainFile.Logger.Error("DanmakuZHoldPrompt could not load KeyZ.png");
-
-        var keyMaterial = new ShaderMaterial { Shader = KeyPressShader };
-        keyMaterial.SetShaderParameter("press", 0f);
-        keyMaterial.SetShaderParameter("cap_end", 32f / KeyTexHeight);
-        keyMaterial.SetShaderParameter("travel", 14f / KeyTexHeight);
-        keyMaterial.SetShaderParameter("flash", 0f);
-        keyMaterial.SetShaderParameter("glow", 0f);
-        var key = new Sprite2D
-        {
-            Texture = keyTex,
-            Centered = true,
-            Scale = Vector2.One * KeyScale,
-            Material = keyMaterial,
-            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-        };
-        root.AddChild(key);
+        var key = new DanmakuKeycap(caption);
+        root.AddChild(key.Root);
 
         var arrow = new Node2D { Name = "ZArrow", Position = new Vector2(0f, -40f) };
         arrow.AddChild(new Polygon2D
@@ -178,7 +158,7 @@ internal sealed class DanmakuZHoldPrompt
         ringMaterial.SetShaderParameter("glow", 0f);
         ringMaterial.SetShaderParameter("ring_color", RingColor);
         ringMaterial.SetShaderParameter("track_color", RingTrackColor);
-        var ringSize = KeyTexHeight * KeyScale + RingPadding;
+        var ringSize = key.Width * KeyScale + RingPadding;
         var ring = new ColorRect
         {
             Size = new Vector2(ringSize, ringSize),
@@ -191,7 +171,7 @@ internal sealed class DanmakuZHoldPrompt
         };
         root.AddChild(ring);
 
-        return new DanmakuZHoldPrompt(root, key, keyMaterial, arrow, ring, ringMaterial, tap);
+        return new DanmakuZHoldPrompt(root, key, arrow, ring, ringMaterial, tap);
     }
 
     /// <summary>键帽中心的全局坐标。</summary>
@@ -316,12 +296,10 @@ internal sealed class DanmakuZHoldPrompt
 
         sx = Mathf.Clamp(sx, 0.84f, 1.22f);
         sy = Mathf.Clamp(sy, 0.74f, 1.28f);
-        _key.Scale = new Vector2(sx, sy) * KeyScale;
-        _key.Position = new Vector2(0f, KeyDipPx * clampedPress);
+        _key.Root.Scale = new Vector2(sx, sy) * KeyScale;
+        _key.Root.Position = new Vector2(0f, KeyDipPx * clampedPress);
 
-        _keyMaterial.SetShaderParameter("press", clampedPress);
-        _keyMaterial.SetShaderParameter("flash", Mathf.Clamp(_flash, 0f, 1f));
-        _keyMaterial.SetShaderParameter("glow", Mathf.Clamp(_glow, 0f, 1.6f));
+        _key.SetPress(clampedPress, _flash, _glow);
 
         _ring.Visible = showRing;
         var pulse = progress >= 0.999f ? 1f + RingFullPulse * Mathf.Sin(_clock * ChargeFullPulseHz) : 1f;
@@ -336,81 +314,6 @@ internal sealed class DanmakuZHoldPrompt
         _root.Modulate = Colors.White with { A = _alpha };
         _root.GlobalPosition = _anchor + rumble;
     }
-
-    private static Texture2D? LoadKeyZ()
-    {
-        if (ResourceLoader.Exists(KeyZPath))
-        {
-            var imported = GD.Load<Texture2D>(KeyZPath);
-            if (imported != null && imported.GetWidth() > 0)
-                return imported;
-        }
-
-        using var stream = typeof(DanmakuZHoldPrompt).Assembly.GetManifestResourceStream(KeyZResource);
-        if (stream == null)
-            return null;
-
-        var bytes = new byte[stream.Length];
-        var read = 0;
-        while (read < bytes.Length)
-        {
-            var n = stream.Read(bytes, read, bytes.Length - read);
-            if (n <= 0)
-                break;
-            read += n;
-        }
-
-        var image = new Image();
-        if (image.LoadPngFromBuffer(bytes) != Error.Ok)
-            return null;
-
-        return ImageTexture.CreateFromImage(image);
-    }
-
-    private static Shader KeyPressShader { get; } = new()
-    {
-        Code =
-            """
-            shader_type canvas_item;
-            uniform float press = 0.0;
-            uniform float cap_end = 0.337;
-            uniform float travel = 0.147;
-            uniform float flash = 0.0;
-            uniform float glow = 0.0;
-            void fragment() {
-                float t = clamp(press, 0.0, 1.0) * travel;
-                float y = UV.y;
-                // Godot 4 不许在 fragment() 里 return，压下去露出的顶部在最后清空。
-                bool gone = y < t;
-                vec2 uv = UV;
-                float cap_bottom = t + cap_end;
-                if (y < cap_bottom) {
-                    uv.y = y - t;
-                } else {
-                    float span = max(1.0 - cap_bottom, 0.001);
-                    uv.y = mix(cap_end, 1.0, (y - cap_bottom) / span);
-                }
-                vec4 tex = texture(TEXTURE, uv);
-                float pressed = clamp(press, 0.0, 1.0);
-                if (y < cap_bottom)
-                    tex.rgb *= mix(1.0, 0.72, pressed);
-                vec2 px = TEXTURE_PIXEL_SIZE * 1.8;
-                vec2 lo = vec2(0.0);
-                vec2 hi = vec2(1.0);
-                float a1 = texture(TEXTURE, clamp(uv + vec2(px.x, 0.0), lo, hi)).a;
-                float a2 = texture(TEXTURE, clamp(uv - vec2(px.x, 0.0), lo, hi)).a;
-                float a3 = texture(TEXTURE, clamp(uv + vec2(0.0, px.y), lo, hi)).a;
-                float a4 = texture(TEXTURE, clamp(uv - vec2(0.0, px.y), lo, hi)).a;
-                float edge = clamp(tex.a - min(min(a1, a2), min(a3, a4)), 0.0, 1.0);
-                float g = clamp(glow, 0.0, 1.6);
-                vec3 rim = vec3(1.0, 0.9, 0.32);
-                tex.rgb += rim * edge * (0.45 + g * 0.85);
-                tex.rgb += rim * tex.a * g * 0.16;
-                tex.rgb = mix(tex.rgb, vec3(1.0), clamp(flash, 0.0, 1.0) * tex.a);
-                COLOR = gone ? vec4(0.0) : tex * COLOR;
-            }
-            """,
-    };
 
     private static Shader RingShader { get; } = new()
     {

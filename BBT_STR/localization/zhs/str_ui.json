@@ -1,4 +1,10 @@
 {
+  "UI.byrdonis.jump": "按住跳上台阶",
+  "UI.byrdonis.dash": "右上冲刺",
+  "UI.byrdonis.grab": "贴墙按住抓稳",
+  "UI.byrdonis.climb": "保持按住上爬",
+  "UI.byrdonis.edge": "边缘起跳",
+  "UI.byrdonis.spring": "弹起后右上冲",
   "UI.death.retry": "再战",
   "UI.death.giveUp": "放弃",
   "UI.death.multiplayerRetryDisabled": "精力不足 以后再鸽",

@@ -43,6 +43,7 @@ internal static class DanmakuSoulPositionSync
         var binding = new Binding(service);
         _binding = binding;
         service.RegisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        service.RegisterMessageHandler<DanmakuRoomExitMessage>(binding.OnRoomExit);
         service.RegisterMessageHandler<DanmakuParkedSoulSwitchMessage>(binding.OnParkedSwitch);
         service.Disconnected += binding.OnDisconnected;
     }
@@ -60,6 +61,7 @@ internal static class DanmakuSoulPositionSync
 
         _binding = null;
         binding.Service.UnregisterMessageHandler<DanmakuSoulPositionMessage>(binding.OnMessage);
+        binding.Service.UnregisterMessageHandler<DanmakuRoomExitMessage>(binding.OnRoomExit);
         binding.Service.UnregisterMessageHandler<DanmakuParkedSoulSwitchMessage>(binding.OnParkedSwitch);
         binding.Service.Disconnected -= binding.OnDisconnected;
     }
@@ -83,6 +85,14 @@ internal static class DanmakuSoulPositionSync
     {
         _phase = null;
         SetFrameSignalConnected(false);
+    }
+
+    // The last player can close the arena before the next 50 ms position update.
+    internal static void SendRoomExit(DanmakuArena arena, Vector2 roomPoint)
+    {
+        if (_phase is { } phase && ReferenceEquals(GetActiveArena(phase), arena)
+            && _binding?.Service is { IsConnected: true } service)
+            service.SendMessage(new DanmakuRoomExitMessage(phase.Id, roomPoint.X, roomPoint.Y));
     }
 
     internal static void BroadcastParkedSwitch(bool controlsRightHalf)
@@ -201,6 +211,16 @@ internal static class DanmakuSoulPositionSync
         {
             if (IsCurrent())
                 OnMessageReceived(message, sender);
+        }
+
+        internal void OnRoomExit(DanmakuRoomExitMessage message, ulong sender)
+        {
+            if (!IsCurrent() || sender == Service.NetId || _phase is not { } phase || phase.Id != message.Phase
+                || GetActiveArena(phase) is not { } arena
+                || arena.TryGetSoulForNetId(sender) is not { ParticipatesInDanmaku: true })
+                return;
+
+            DanmakuCelesteRoomHost.Active?.ConfirmPeerExit(sender, new Vector2(message.X, message.Y));
         }
 
         internal void OnParkedSwitch(DanmakuParkedSoulSwitchMessage message, ulong sender)

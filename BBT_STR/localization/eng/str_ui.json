@@ -1,4 +1,10 @@
 {
+  "UI.byrdonis.jump": "Hold to jump",
+  "UI.byrdonis.dash": "Dash up-right",
+  "UI.byrdonis.grab": "Hold to grab",
+  "UI.byrdonis.climb": "Hold to climb",
+  "UI.byrdonis.edge": "Jump at the edge",
+  "UI.byrdonis.spring": "Dash up-right after bouncing",
   "UI.death.retry": "Retry",
   "UI.death.giveUp": "Give Up",
   "UI.death.multiplayerRetryDisabled": "Multiplayer retries are still in the works.",

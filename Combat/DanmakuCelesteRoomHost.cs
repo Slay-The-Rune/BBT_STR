@@ -20,6 +20,8 @@ internal sealed class DanmakuCelesteRoomHost
 
     private bool _cameraDrivenBySoul;
 
+    private ByrdonisControls? _controls;
+
     /// <summary>未取整的摄像机，单位是房间像素。取整只用于显示，避免把蔚蓝的缓跟量化成一格一跳。</summary>
     private Vector2 _camera;
 
@@ -192,6 +194,8 @@ internal sealed class DanmakuCelesteRoomHost
         host._terrain.AwakeExitGates(arena.LocalSoul);
         host.AttachSouls(arena);
         host.TickCamera(arena, 0f);
+        if (sessionRoom.Name == "A" && arena.LocalSoul != null)
+            host._controls = new ByrdonisControls(arena.Node);
         Active = host;
         return host;
     }
@@ -257,11 +261,31 @@ internal sealed class DanmakuCelesteRoomHost
         TickFakeWalls(arena, dt);
         RecordExits(arena, enemy, damagePerBullet, dt);
         TickHits(arena, enemy, damagePerBullet);
+        TickControls(arena, dt);
         if (!_cameraDrivenBySoul)
             TickCamera(arena, dt);
 
         _cameraDrivenBySoul = false;
         return Task.CompletedTask;
+    }
+
+    private void TickControls(DanmakuArena arena, float dt)
+    {
+        if (_controls == null)
+            return;
+
+        var soul = arena.LocalSoul;
+        if (soul is { ParticipatesInDanmaku: true, BoundPlayerNetId: ulong id }
+            && GodotObject.IsInstanceValid(soul.Node) && !_exits.HasExited(id))
+        {
+            var body = soul.GetMovementWorldRect();
+            var feet = new Vector2(body.GetCenter().X, body.End.Y);
+            _controls.Tick(arena.Node, feet / _scale, dt);
+            return;
+        }
+
+        _controls.Dispose();
+        _controls = null;
     }
 
     /// <summary>
@@ -272,6 +296,8 @@ internal sealed class DanmakuCelesteRoomHost
 
     internal void Dispose()
     {
+        _controls?.Dispose();
+        _controls = null;
         if (Active == this)
             Active = null;
 
@@ -566,29 +592,29 @@ internal sealed class DanmakuCelesteRoomHost
         _root.Position = -shown;
     }
 
+    internal void ConfirmPeerExit(ulong sender, Vector2 roomPoint) =>
+        _exits.ConfirmExit(sender, roomPoint, DanmakuCelesteSession.CurrentProgress);
+
     private void RecordExits(DanmakuArena arena, MonsterModel enemy, int damage, float dt)
     {
         _exits.Advance(dt);
-        foreach (var soul in arena.Souls)
-        {
-            if (!soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong netId)
-                continue;
+        if (arena.LocalSoul is not { ParticipatesInDanmaku: true, BoundPlayerNetId: ulong netId } soul
+            || !GodotObject.IsInstanceValid(soul.Node))
+            return;
 
-            if (!GodotObject.IsInstanceValid(soul.Node))
-                continue;
+        var center = soul.GetTrailSampleCenter();
+        var result = _exits.Check(netId, center, DanmakuCelesteSession.CurrentProgress);
+        if (result == CelesteRoomExitResult.NextRoom)
+            DanmakuSoulPositionSync.SendRoomExit(arena, center / _scale);
+        if (result != CelesteRoomExitResult.Void)
+            return;
 
-            var center = soul.GetTrailSampleCenter();
-            if (_exits.Check(netId, center, DanmakuCelesteSession.CurrentProgress) != CelesteRoomExitResult.Void)
-                continue;
-
-            ReleaseCarriedEggs();
-            var creature = TryGetCreature(netId);
-            if (creature is { IsDead: false })
-                ApplyHazardHit(creature, enemy, damage);
-
-            if (GodotObject.IsInstanceValid(soul.Node))
-                RespawnInRoom(soul);
-        }
+        ReleaseCarriedEggs();
+        var creature = TryGetCreature(netId);
+        if (creature is { IsDead: false })
+            ApplyHazardHit(creature, enemy, damage);
+        if (GodotObject.IsInstanceValid(soul.Node))
+            RespawnInRoom(soul);
     }
 
     private void TickHits(DanmakuArena arena, MonsterModel enemy, int damage)
