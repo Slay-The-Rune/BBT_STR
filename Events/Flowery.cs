@@ -4,23 +4,21 @@ using Godot;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ancients;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Nodes.Events;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Events;
 
 /// <summary>第三幕的先古之民，从四件专属遗物中随机提供三件。</summary>
-[RegisterActAncient(typeof(Glory))]
-public sealed class Flowery : ModAncientEventTemplate
+public sealed class Flowery : AncientEventModel
 {
-    private const string PlaceholderIcon = "res://BBT_STR/images/relics/golden_scarf.png";
-    private const string PortraitPath = "res://BBT_STR/images/ancient/flowery_old.png";
-    private const string BackgroundPath = "res://BBT_STR/scenes/flowery_stage.tscn";
+    internal const string PlaceholderIcon = "res://BBT_STR/images/relics/golden_scarf.png";
+    internal const string PortraitPath = "res://BBT_STR/images/ancient/flowery_old.png";
+    internal const string BackgroundPath = "res://BBT_STR/scenes/flowery_stage.tscn";
     private const string VoiceDirectory = "res://BBT_STR/audios/sounds/Flowery/";
     private const double StandardGoodbyeChance = 1d / 8;
     private const double HighDifficultyGoodbyeBonus = 0.15d;
@@ -30,11 +28,16 @@ public sealed class Flowery : ModAncientEventTemplate
 
     private AudioStreamPlayer? _voicePlayer;
 
-    public override EventAssetProfile AssetProfile => new(
-        InitialPortraitPath: PortraitPath, BackgroundScenePath: BackgroundPath);
+    protected override AncientDialogueSet DefineDialogues() => new()
+    {
+        FirstVisitEverDialogue = new AncientDialogue(""),
+        CharacterDialogues = [],
+        AgnosticDialogues = [new AncientDialogue("") { IsRepeating = true }],
+    };
 
-    public override AncientEventPresentationAssetProfile AncientPresentationAssetProfile =>
-        new(PlaceholderIcon, PlaceholderIcon, PlaceholderIcon, PlaceholderIcon);
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Where(path => !path.Contains(Id.Entry, StringComparison.OrdinalIgnoreCase))
+            .Append(BackgroundPath).Append(PortraitPath).Append(PlaceholderIcon).Distinct();
 
     public override void ConfigureBackgroundScene(Control backgroundScene)
     {
@@ -95,7 +98,14 @@ public sealed class Flowery : ModAncientEventTemplate
 
     private EventOption VoicedRelicOption<T>() where T : RelicModel
     {
-        var option = CreateModRelicOption<T>();
+        var relic = ModelDb.Relic<T>().ToMutable();
+        if (Owner != null)
+            relic.Owner = Owner;
+        var option = EventOption.FromRelic(relic, this, async () =>
+        {
+            await RelicCmd.Obtain(relic, Owner!);
+            Done();
+        }, $"{Id.Entry}.pages.INITIAL.options.{relic.Id.Entry}");
         option.BeforeChosen += PlayRelicChoiceVoice;
         return option;
     }

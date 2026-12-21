@@ -1,10 +1,24 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using BBT_STR;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 
 var mod = typeof(MainFile).Assembly;
+using (var image = new PEReader(File.OpenRead(mod.Location)))
+{
+    var metadata = image.GetMetadataReader();
+    foreach (var handle in metadata.TypeReferences)
+    {
+        var type = metadata.GetTypeReference(handle);
+        var ns = metadata.GetString(type.Namespace);
+        if (ns.StartsWith("STS2RitsuLib", StringComparison.Ordinal) && ns != "STS2RitsuLib.RunData")
+            throw new InvalidOperationException($"Unexpected RitsuLib reference: {ns}.{metadata.GetString(type.Name)}");
+    }
+}
+Console.WriteLine("PASS no framework types outside RunData");
 CheckInstalledApi("EnemyTurnApi", "Current");
 if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: true)!
         .GetProperty("Supported", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null) is not true)

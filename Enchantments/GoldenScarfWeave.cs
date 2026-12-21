@@ -2,21 +2,16 @@ using BBT_STR.Relics;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Saves.Runs;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Enchantments;
 
 /// <summary>
 /// 保存未升级的新基础值。读档时先写回基础值，再重放升级，因此升级仍叠在改写后的数值上。
 /// </summary>
-[RegisterEnchantment]
-public sealed class GoldenScarfWeave : ModEnchantmentTemplate
+public sealed class GoldenScarfWeave : EnchantmentModel
 {
-    private const string IconTexture = "res://BBT_STR/images/relics/golden_scarf.png";
+    internal const string IconTexture = "res://BBT_STR/images/relics/golden_scarf.png";
     private string _payload = "";
-
-    public override EnchantmentAssetProfile AssetProfile => new(IconTexture);
 
     [SavedProperty]
     public string Payload

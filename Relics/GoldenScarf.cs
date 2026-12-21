@@ -6,14 +6,10 @@ using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
-using MegaCrit.Sts2.Core.Models.RelicPools;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Relics;
 
-[RegisterRelic(typeof(EventRelicPool))]
-public sealed class GoldenScarf : ModRelicTemplate
+public sealed class GoldenScarf : StrRelic
 {
     internal const int CardCount = 5;
     private const string IconTexture = "res://BBT_STR/images/relics/golden_scarf.png";
@@ -21,8 +17,7 @@ public sealed class GoldenScarf : ModRelicTemplate
     public override RelicRarity Rarity => RelicRarity.Ancient;
     public override bool IsAllowedInShops => false;
 
-    public override RelicAssetProfile AssetProfile =>
-        new(IconPath: IconTexture, IconOutlinePath: IconTexture, BigIconPath: IconTexture);
+    protected override string Art => IconTexture;
 
     public override async Task AfterObtained()
     {

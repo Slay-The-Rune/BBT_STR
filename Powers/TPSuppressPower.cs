@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using BBT_STR.Afflictions;
@@ -9,24 +9,17 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Powers;
 
-/// <summary>
-/// [鍘嬭揩] 鈥?鎸傚湪鐜╁韬笂鐨勫彲鍫嗗彔 debuff锛氭墦鍑烘妧鑳界墝娑堣€楃瓑鍚屼簬灞傛暟鐧惧垎姣旂殑 TP锛? 灞?= 4% TP锛夛紝灞傛暟涓嶄細鍦ㄥ洖鍚堢粨鏉熸椂娓呴櫎銆?
-/// </summary>
-[RegisterPower]
-public sealed class TPSuppressPower : ModPowerTemplate
+/// <summary>压迫使技能牌额外消耗等同于层数的 TP 百分比。</summary>
+public sealed class TPSuppressPower : PowerModel, IStrPowerArt
 {
     public override PowerType Type => PowerType.Debuff;
 
     public override PowerStackType StackType => PowerStackType.Counter;
 
-    public override PowerAssetProfile AssetProfile => new(
-        IconPath: "res://BBT_STR/images/powers/TPSuppressPower.png",
-        BigIconPath: "res://BBT_STR/images/powers/TPSuppressPower.png");
+    string IStrPowerArt.Art => "res://BBT_STR/images/powers/TPSuppressPower.png";
 
     internal static float GetTpCostPercent(decimal stacks) => (float)stacks;
 

@@ -9,21 +9,16 @@ using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
-using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Events;
 
-[RegisterActEvent(typeof(Overgrowth))]
-[RegisterActEvent(typeof(Underdocks))]
-public sealed class Prophecy : ModEventTemplate
+public sealed class Prophecy : StrEvent
 {
     private const string Portrait = "res://BBT_STR/images/events/prophecy.png";
     private const int Cost = ProphecyRules.Cost;
@@ -36,14 +31,8 @@ public sealed class Prophecy : ModEventTemplate
     internal float FreezeSeconds { get; private set; }
 
     public override bool IsShared => false;
-    public override string? CustomInitialPortraitPath => Portrait;
-    public override EventAssetProfile AssetProfile => new(InitialPortraitPath: Portrait);
-    protected override bool SuppliesCustomEventVfx => true;
-    protected override Node2D? TryCreateEventVfx() => ProphecyGlass.Create(this);
-
-    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
-        TestMode.IsOn ? [] : base.GetAssetPaths(runState)
-            .Where(path => !path.Contains(Id.Entry, StringComparison.OrdinalIgnoreCase)).Append(Portrait).Distinct();
+    internal override string Art => Portrait;
+    internal override Node2D? CreateIllustration() => ProphecyGlass.Create(this);
 
     public override bool IsAllowed(IRunState runState) =>
         runState.CurrentActIndex == 0
@@ -64,11 +53,11 @@ public sealed class Prophecy : ModEventTemplate
             return [LeaveOption()];
 
         return [
-            new EventOption(this, Listen, InitialOptionKey("LISTEN")).ThatDecreasesMaxHp(Cost),
+            new EventOption(this, Listen, StrOption("INITIAL", "LISTEN")).ThatDecreasesMaxHp(Cost),
             CanShatter(player)
-                ? new EventOption(this, Shatter, InitialOptionKey("SHATTER"), HoverTipFactory.Static(StaticHoverTip.Transform))
+                ? new EventOption(this, Shatter, StrOption("INITIAL", "SHATTER"), HoverTipFactory.Static(StaticHoverTip.Transform))
                     .ThatDoesDamage(Cost)
-                : new EventOption(this, null, InitialOptionKey(player.Creature.CurrentHp <= Cost ? "NO_HP" : "NO_CARD"))
+                : new EventOption(this, null, StrOption("INITIAL", player.Creature.CurrentHp <= Cost ? "NO_HP" : "NO_CARD"))
         ];
     }
 
@@ -160,11 +149,11 @@ public sealed class Prophecy : ModEventTemplate
     }
 
     private EventOption Turn(string name, ProphecyPage next) =>
-        new EventOption(this, () => { Show(next); return Task.CompletedTask; }, ModOptionKey("READ", name))
+        new EventOption(this, () => { Show(next); return Task.CompletedTask; }, StrOption("READ", name))
             .ThatWontSaveToChoiceHistory();
 
     private EventOption LeaveOption() =>
-        new EventOption(this, () => { Finish(); return Task.CompletedTask; }, ModOptionKey("READ", "LEAVE"))
+        new EventOption(this, () => { Finish(); return Task.CompletedTask; }, StrOption("READ", "LEAVE"))
             .ThatWontSaveToChoiceHistory();
 
     private void Finish()

@@ -5,20 +5,18 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.CardPools;
-using STS2RitsuLib.Cards.DynamicVars;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Cards;
 
 /// <summary>蛋：抽到时抽 3 张牌，然后消耗。</summary>
-[RegisterCard(typeof(TokenCardPool))]
-public sealed class EggCard : ModCardTemplate
+public sealed class EggCard : CardModel
 {
     private const string EggPortraitPath = "res://BBT_STR/images/cards/EggCard.png";
 
     protected override IEnumerable<DynamicVar> CanonicalVars => [new CardsVar(3)];
+
+    protected override string PortraitPngPath => PortraitPath;
+    public override string BetaPortraitPath => PortraitPath;
 
     public override IEnumerable<CardKeyword> CanonicalKeywords =>
     [
@@ -28,7 +26,7 @@ public sealed class EggCard : ModCardTemplate
         CardKeyword.Exhaust,
     ];
 
-    public override CardAssetProfile AssetProfile => new(PortraitPath: EggPortraitPath);
+    public override string PortraitPath => EggPortraitPath;
 
     public EggCard()
         : base(-1, CardType.Skill, CardRarity.Event, TargetType.None)

@@ -6,17 +6,13 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.TestSupport;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Events;
 
 /// <summary>
 /// 趣味事件：布满苔藓的房间。第一层第 4 个问号房间触发；多人时为团队投票事件。
 /// </summary>
-[RegisterSharedEvent]
-public sealed class MossRoom : ModEventTemplate
+public sealed class MossRoom : StrEvent
 {
     private const string PortraitPath = "res://BBT_STR/images/events/mosstest.png";
     private const decimal LowHpHealAmount = 16m;
@@ -25,9 +21,7 @@ public sealed class MossRoom : ModEventTemplate
 
     public override bool IsShared => true;
 
-    public override EventAssetProfile AssetProfile => new(InitialPortraitPath: PortraitPath);
-
-    public override string? CustomInitialPortraitPath => PortraitPath;
+    internal override string Art => PortraitPath;
 
     public override bool IsAllowed(IRunState runState) => false;
 
@@ -53,23 +47,10 @@ public sealed class MossRoom : ModEventTemplate
         base.DynamicVars.Heal.BaseValue = ResolveHealAmount(Owner.Creature.CurrentHp, Owner.Creature.MaxHp);
     }
 
-    public override IEnumerable<string> GetAssetPaths(IRunState runState)
-    {
-        if (TestMode.IsOn)
-            return [];
-
-        // 避免预加载不存在的原版路径 images/events/bbt_str_event_moss_room.png
-        var paths = base.GetAssetPaths(runState).ToList();
-        paths.RemoveAll(path => path.Contains("bbt_str_event_moss_room", System.StringComparison.OrdinalIgnoreCase));
-        if (!paths.Contains(PortraitPath))
-            paths.Add(PortraitPath);
-        return paths;
-    }
-
     protected override IReadOnlyList<EventOption> GenerateInitialOptions() =>
     [
-        new EventOption(this, ConsumeMoss, InitialOptionKey("CONSUME_MOSS")),
-        new EventOption(this, RestrainMoss, InitialOptionKey("RESTRAIN_MOSS")),
+        new EventOption(this, ConsumeMoss, StrOption("INITIAL", "CONSUME_MOSS")),
+        new EventOption(this, RestrainMoss, StrOption("INITIAL", "RESTRAIN_MOSS")),
     ];
 
     private async Task ConsumeMoss()
@@ -92,7 +73,7 @@ public sealed class MossRoom : ModEventTemplate
     }
 
     private EventOption LeaveOption(string page) =>
-        new EventOption(this, Leave, ModOptionKey(page, "LEAVE"));
+        new EventOption(this, Leave, StrOption(page, "LEAVE"));
 
     private Task Leave()
     {

@@ -237,9 +237,12 @@ try {
         Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
         New-Item -Path (Join-Path $game 'solo-ready') -ItemType File | Out-Null
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
-        if (!(Has-Line $hostLog '^BBT_SMOKE solo retry and give up passed$') -or
+        if (!(Has-Line $hostLog '^BBT_SMOKE native card return, tooltip and end-of-turn exhaustion passed$') -or
+            !(Has-Line $hostLog '^BBT_SMOKE native shared events, egg and Flowery passed$') -or
+            !(Has-Line $hostLog '^BBT_SMOKE native test enemy visuals passed$') -or
+            !(Has-Line $hostLog '^BBT_SMOKE solo retry and give up passed$') -or
             !(Has-Line $hostLog '^BBT_SMOKE paused settings passed$') -or
-            (Has-Line $hostLog 'StrAudio: failed to preload|BBT_SMOKE failed|OnEnded called twice|Failed to save run|ERROR: System\.')) {
+            (Has-Line $hostLog 'StrAudio: failed to preload|BBT_SMOKE failed|OnEnded called twice|Failed to save run|ERROR: System\.|Encountered exception loading the creature visuals|Falling back to error scene')) {
             throw "Solo regression in $hostLog"
         }
         $legacy = Join-Path $work 'host-appdata/SlayTheSpire2/default/1/mod_data/BBT_STR'

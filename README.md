@@ -29,13 +29,14 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## RR development branch
 
-Keep RitsuLib enabled for content registration and run extensions. Slay the Rune now handles run setup, save notifications, retries and final settlement directly. The independent settings page, achievements and tutorial progress use local, account-scoped game storage. The first read imports the existing RitsuLib files without modifying them. Tutorial flags remain separate for each profile. Changes on this branch stay local and are not written back to the legacy files.
+This test build is `1.0.20-rr.4`. Use the same build on both sides of multiplayer. Keep RitsuLib enabled for the Moss Room and SOUL equipment run extensions. Slay the Rune now handles run setup, save notifications, retries and final settlement directly. The independent settings page, achievements and tutorial progress use local, account-scoped game storage. The first read imports the existing RitsuLib files without modifying them. Tutorial flags remain separate for each profile. Changes on this branch stay local and are not written back to the legacy files.
 
 - [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. Edit key bindings, touch mode and multiplayer opacity in **Settings → General → Slay the Rune** from the main or pause menu. Save to apply the changes. The layout editor saves layouts separately.
 - [Audio](Combat/StrAudio.cs) plays loose or packed clips through Godot, with separate SFX and music levels. Vanilla music continues through the game's FMOD controller.
 - [Localization](StrLocalization.cs) uses the game's PCK table merge and embedded translations. Gallery and interface text have private tables. Missing keys fall back to English, and intentionally blank descriptions stay blank.
+- [Content registration](StrContent.cs) preserves the existing model entries, adds the card and relic pools through the game API, and installs a combat listener for Evanescent. [The event and model patches](Patches/StrModelPatches.cs) preserve act placement and saved IDs.
 
-Use the two-client `Touch` scenario to check these systems together. Keep both clients on the same build.
+Use the `Solo` scenario for local settings, content, saving and retry, and the two-client `Touch` and `Combat` scenarios for co-op.
 
 ## Build and run locally
 

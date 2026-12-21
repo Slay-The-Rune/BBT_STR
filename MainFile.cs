@@ -5,16 +5,13 @@ using BBT_STR.Compatibility;
 using BBT_STR.Patches;
 using BBT_STR.Equipments;
 using BBT_STR.Events;
-using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
-using STS2RitsuLib;
-using STS2RitsuLib.Interop;
 
 namespace BBT_STR;
 
 [ModInitializer(nameof(Initialize))]
-public partial class MainFile : Node
+public static class MainFile
 {
     public const string ModId = "BBT_STR";
 
@@ -24,11 +21,10 @@ public partial class MainFile : Node
     public static void Initialize()
     {
         var assembly = Assembly.GetExecutingAssembly();
-        RitsuLibFramework.EnsureGodotScriptsRegistered(assembly, Logger);
 
         DanmakuSettingsRegistration.Register();
 
-        ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
+        StrContent.Register();
 
         if (!DanmakuParallelEnemyTurnPatch.Supported)
             Logger.Warn("原版敌人回合接口不受支持，已保留原版回合流程。");
@@ -72,9 +68,6 @@ public partial class MainFile : Node
         MossRoomRunState.Register();
         MossEggTreeMusic.Register();
         SoulEquipmentRunState.Register();
-        RitsuLibFramework.RegisterRelicVisibilityRule(
-            ModId,
-            relic => relic is not SoulEquipmentRelic);
 
         Logger.Info("BBT_STR: Slay the Rune danmaku combat loaded.");
     }

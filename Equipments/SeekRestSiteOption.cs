@@ -2,14 +2,14 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib.Scaffolding.Content;
+using MegaCrit.Sts2.Core.Entities.RestSite;
 
 namespace BBT_STR.Equipments;
 
 /// <summary>火堆「探寻」：获得本局种子绑定的第二件六魂装备，消耗后续火堆的探寻资格。</summary>
-public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
+public sealed class SeekRestSiteOption : RestSiteOption
 {
-    private const string IconPath = "res://BBT_STR/images/restoption/search_S.png";
+    internal const string Art = "res://BBT_STR/images/restoption/search_S.png";
 
     private static readonly HashSet<Player> PendingSelections = new();
     private readonly RunState? _offeredRun;
@@ -17,13 +17,9 @@ public sealed class SeekRestSiteOption : ModRestSiteOptionTemplate
 
     public override string OptionId => "SEEK";
 
-    public override LocString CustomTitle => new("events", "BBT_STR_REST_SEEK.title");
-
     public override LocString Description => new("events", "BBT_STR_REST_SEEK.description");
 
-    public override string? CustomIconPath => IconPath;
-
-    public override RestSiteOptionAssetProfile AssetProfile => new(IconPath);
+    public override IEnumerable<string> AssetPaths => [Art];
 
     public SeekRestSiteOption(Player owner)
         : base(owner)

@@ -4,16 +4,12 @@ using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Relics;
 
-[RegisterRelic(typeof(EventRelicPool))]
-public sealed class BlackShard : ModRelicTemplate
+public sealed class BlackShard : StrRelic
 {
     internal const decimal DamageBonus = 0.5m;
     private const string IconTexture = "res://BBT_STR/images/relics/black_shard.png";
@@ -23,8 +19,7 @@ public sealed class BlackShard : ModRelicTemplate
     public override RelicRarity Rarity => RelicRarity.Ancient;
     public override bool IsAllowedInShops => false;
 
-    public override RelicAssetProfile AssetProfile =>
-        new(IconPath: IconTexture, IconOutlinePath: IconTexture, BigIconPath: IconTexture);
+    protected override string Art => IconTexture;
 
     protected override IEnumerable<DynamicVar> CanonicalVars => [new DynamicVar("Bonus", DamageBonus * 100m)];
 

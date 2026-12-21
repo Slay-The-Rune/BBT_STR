@@ -6,26 +6,20 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Powers;
 
-/// <summary>
-/// [琛屽姩] / ACT 鈥?姣忓綋浣犵殑鍥炲悎寮€濮嬫椂锛屽皢 1 寮犺鍔ㄥ姞鍏ヤ綘鐨勬墜鐗屻€備笉鍙爢鍙犮€?
-/// </summary>
-[RegisterPower]
-public sealed class ActPower : ModPowerTemplate
+/// <summary>每个玩家回合抽牌前将一张「行动」加入持有者的手牌。</summary>
+public sealed class ActPower : PowerModel, IStrPowerArt
 {
     public override PowerType Type => PowerType.Buff;
 
     public override PowerStackType StackType => PowerStackType.Single;
 
-    public override PowerAssetProfile AssetProfile => new(
-        IconPath: "res://BBT_STR/images/powers/ACTPower.png",
-        BigIconPath: "res://BBT_STR/images/powers/ACTPower.png");
+    string IStrPowerArt.Art => "res://BBT_STR/images/powers/ACTPower.png";
 
-    protected override IEnumerable<IHoverTip> AdditionalHoverTips =>
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromCard<ActCard>()];
 
     public override async Task BeforeHandDraw(

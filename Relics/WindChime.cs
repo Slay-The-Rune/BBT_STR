@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -5,26 +6,21 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Random;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Relics;
 
-[RegisterRelic(typeof(EventRelicPool))]
-public sealed class WindChime : ModRelicTemplate
+public sealed class WindChime : StrRelic
 {
     private const string IconTexture = "res://BBT_STR/images/relics/wind_chime.png";
     private const int DowngradeCount = 3;
 
     public override RelicRarity Rarity => RelicRarity.Ancient;
     public override bool IsAllowedInShops => false;
-    protected override bool IncludeEnergyHoverTip => true;
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.ForEnergy(this)];
 
-    public override RelicAssetProfile AssetProfile =>
-        new(IconPath: IconTexture, IconOutlinePath: IconTexture, BigIconPath: IconTexture);
+    protected override string Art => IconTexture;
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [

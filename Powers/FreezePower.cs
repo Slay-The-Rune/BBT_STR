@@ -7,20 +7,17 @@ using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Powers;
 
-[RegisterPower]
-public sealed class FreezePower : ModPowerTemplate
+public sealed class FreezePower : PowerModel, IStrPowerArt
 {
     private const string IconTexture = "res://BBT_STR/images/powers/freezing.png";
     private static readonly ConditionalWeakTable<Creature, Execution> Executions = new();
 
     public override PowerType Type => PowerType.Debuff;
     public override PowerStackType StackType => PowerStackType.Counter;
-    public override PowerAssetProfile AssetProfile => new(IconPath: IconTexture, BigIconPath: IconTexture);
+    string IStrPowerArt.Art => IconTexture;
 
     internal static bool CanFreeze(Creature creature) =>
         creature.IsEnemy && creature.IsMonster && creature.IsAlive
