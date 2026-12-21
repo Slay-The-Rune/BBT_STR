@@ -22,7 +22,7 @@ internal sealed class DanmakuTouchControls
     private bool _closed;
     internal DanmakuTouchPad Pad { get; } = new();
 
-    private static bool Mobile => OS.HasFeature("mobile") || OS.HasFeature("android") || OS.HasFeature("ios");
+    internal static bool Mobile => OS.HasFeature("mobile") || OS.HasFeature("android") || OS.HasFeature("ios");
 
     internal static DanmakuTouchControls? Open(DanmakuArena arena)
     {

@@ -10,6 +10,8 @@ Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile dev
 
 Use the left stick for eight-way movement. Hold **X** to slow down or grab a wall. **Z** jumps, shoots, stops time or switches halves depending on the SOUL. **C** dashes with the blue SOUL. You can slide between buttons while moving. Rebinding physical keys leaves these touch actions unchanged. Simultaneous movement and button presses require the port to forward multi-touch events.
 
+On mobile, open **RitsuLib → BBT_STR → Danmaku Controls**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash also accepts Shift, Ctrl, Alt and Meta on their own.
+
 ## Prerequisites
 
 The commands below use Windows and PowerShell 7.3 or newer.
