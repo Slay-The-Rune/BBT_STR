@@ -9,9 +9,7 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 using STS2RitsuLib;
-using STS2RitsuLib.Data;
 using STS2RitsuLib.Interop;
-using STS2RitsuLib.Utils.Persistence;
 
 namespace BBT_STR;
 
@@ -28,25 +26,7 @@ public partial class MainFile : Node
         var assembly = Assembly.GetExecutingAssembly();
         RitsuLibFramework.EnsureGodotScriptsRegistered(assembly, Logger);
 
-        using (RitsuLibFramework.BeginModDataRegistration(ModId))
-        {
-            ModDataStore.For(ModId).Register<DanmakuTutorialPersistenceDto>(
-                DanmakuTutorialState.ModDataKey,
-                DanmakuTutorialState.ModDataKey,
-                SaveScope.Profile,
-                () => new DanmakuTutorialPersistenceDto(),
-                autoCreateIfMissing: true);
-            DanmakuSettingsRegistration.RegisterData();
-            ModDataStore.For(ModId).Register<StrAchievementStateDto>(
-                StrAchievementService.DataKey,
-                StrAchievementService.FileName,
-                SaveScope.Global,
-                () => new StrAchievementStateDto(),
-                autoCreateIfMissing: true);
-            SoulEquipmentDebug.RegisterData();
-        }
-
-        DanmakuSettingsRegistration.RegisterUi();
+        DanmakuSettingsRegistration.Register();
 
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
 

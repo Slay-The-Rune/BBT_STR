@@ -1,16 +1,12 @@
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib.Data;
+using BBT_STR.Persistence;
 
 namespace BBT_STR.Achievements;
 
-/// <summary>成就解锁 / 进度 / 持久化。绑定 Steam 账号（Global + 云同步），不跟单局存档走。</summary>
+/// <summary>成就解锁 / 进度 / 持久化。账号级本地记录，不跟单局存档走。</summary>
 internal static class StrAchievementService
 {
-    internal const string DataKey = "str_achievements";
-
-    internal const string FileName = "str_achievements.json";
-
     internal static event Action? Changed;
 
     internal static void Register()
@@ -21,23 +17,7 @@ internal static class StrAchievementService
         MigratePersistedKeys();
     }
 
-    internal static StrAchievementStateDto State
-    {
-        get
-        {
-            try
-            {
-                var dto = ModDataStore.For(MainFile.ModId).Get<StrAchievementStateDto>(DataKey);
-                dto.UnlockedUnix ??= new Dictionary<string, long>();
-                return dto;
-            }
-            catch (Exception ex)
-            {
-                MainFile.Logger.Warn($"BBT_STR achievements: read failed: {ex.Message}");
-                return new StrAchievementStateDto();
-            }
-        }
-    }
+    internal static StrAchievementStateDto State => StrData.Achievements.Value;
 
     internal static bool IsUnlocked(StrAchievementId id) =>
         State.UnlockedUnix.ContainsKey(Key(id));
@@ -91,7 +71,8 @@ internal static class StrAchievementService
             return false;
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        Modify(dto => dto.UnlockedUnix[Key(id)] = now);
+        if (!Modify(dto => dto.UnlockedUnix[Key(id)] = now))
+            return false;
         Changed?.Invoke();
 
         if (showToast)
@@ -104,7 +85,7 @@ internal static class StrAchievementService
     internal static bool Revoke(StrAchievementId id)
     {
         var changed = false;
-        Modify(dto =>
+        var saved = Modify(dto =>
         {
             changed = dto.UnlockedUnix.Remove(Key(id));
             switch (id)
@@ -121,22 +102,22 @@ internal static class StrAchievementService
             }
         });
 
-        if (changed)
+        if (saved && changed)
             Changed?.Invoke();
 
-        return changed;
+        return saved && changed;
     }
 
     internal static void RevokeAll()
     {
-        Modify(dto =>
+        if (Modify(dto =>
         {
             dto.UnlockedUnix.Clear();
             dto.UsedSoulColorsMask = 0;
             dto.MaxTpPercent = 0;
             dto.MaxIFrameMs = 0;
-        });
-        Changed?.Invoke();
+        }))
+            Changed?.Invoke();
     }
 
     internal static void UnlockAll(bool showToast = true)
@@ -160,11 +141,12 @@ internal static class StrAchievementService
         }
 
         var shouldUnlock = false;
-        Modify(s =>
+        if (!Modify(s =>
         {
             s.UsedSoulColorsMask |= bit;
             shouldUnlock = BitCount(s.UsedSoulColorsMask) >= StrAchievementCatalog.SoulColorCount;
-        });
+        }))
+            return;
         Changed?.Invoke();
         if (shouldUnlock)
             Unlock(StrAchievementId.WithYourPowersCombined);
@@ -177,14 +159,15 @@ internal static class StrAchievementService
             return;
 
         var shouldUnlock = false;
-        Modify(dto =>
+        if (!Modify(dto =>
         {
             if (percent <= dto.MaxTpPercent)
                 return;
 
             dto.MaxTpPercent = percent;
             shouldUnlock = dto.MaxTpPercent >= 100;
-        });
+        }))
+            return;
         Changed?.Invoke();
         if (shouldUnlock)
             Unlock(StrAchievementId.TensionMax);
@@ -196,14 +179,15 @@ internal static class StrAchievementService
             return;
 
         var shouldUnlock = false;
-        Modify(dto =>
+        if (!Modify(dto =>
         {
             if (milliseconds <= dto.MaxIFrameMs)
                 return;
 
             dto.MaxIFrameMs = milliseconds;
             shouldUnlock = dto.MaxIFrameMs >= StrAchievementCatalog.TacticianTargetMs;
-        });
+        }))
+            return;
         Changed?.Invoke();
         if (shouldUnlock)
             Unlock(StrAchievementId.ATrueTactician);
@@ -214,17 +198,17 @@ internal static class StrAchievementService
 
     internal static void SaveRunTracking(Action<StrAchievementStateDto> mutate) => Modify(mutate);
 
-    internal static void Modify(Action<StrAchievementStateDto> mutate)
+    internal static bool Modify(Action<StrAchievementStateDto> mutate)
     {
         try
         {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<StrAchievementStateDto>(DataKey, mutate);
-            store.Save(DataKey);
+            StrData.Achievements.Change(mutate);
+            return true;
         }
         catch (Exception ex)
         {
             MainFile.Logger.Warn($"BBT_STR achievements: save failed: {ex.Message}");
+            return false;
         }
     }
 
@@ -251,6 +235,8 @@ internal static class StrAchievementService
 
     private static void MigratePersistedKeys()
     {
+        if (!UnlockedKeyRenames.Any(pair => State.UnlockedUnix.ContainsKey(pair.Old)))
+            return;
         Modify(dto =>
         {
             foreach (var (oldKey, newKey) in UnlockedKeyRenames)

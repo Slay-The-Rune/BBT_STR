@@ -31,4 +31,56 @@ internal sealed class DanmakuSettingsDto
 
     /// <summary>多人联机下其他玩家灵魂不透明度，0=全透明，10=不透明。</summary>
     public int MultiplayerSoulOpacity { get; set; } = 10;
+
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
+
+    internal void Validate()
+    {
+        if (!Enum.IsDefined(TouchControls))
+            TouchControls = TouchControlMode.Auto;
+        TouchLayouts ??= [];
+        MultiplayerSoulOpacity = Math.Clamp(MultiplayerSoulOpacity, 0, 10);
+        foreach (var row in ControlBinding.All)
+        {
+            var list = row.Keys(this);
+            if (list == null)
+                throw new InvalidDataException("Missing binding list " + row.Id);
+            list.RemoveAll(string.IsNullOrWhiteSpace);
+        }
+    }
+}
+
+internal sealed record ControlBinding(string Id, Func<DanmakuSettingsDto, List<string>> Keys, bool Modifier = false)
+{
+    internal static readonly ControlBinding[] All =
+    [
+        new("moveUp", s => s.MoveUp),
+        new("moveDown", s => s.MoveDown),
+        new("moveLeft", s => s.MoveLeft),
+        new("moveRight", s => s.MoveRight),
+        new("jump", s => s.Jump),
+        new("dash", s => s.Dash, true),
+        new("grab", s => s.Grab),
+        new("shoot", s => s.Shoot),
+        new("timeStop", s => s.TimeStop),
+    ];
+
+    internal void Edit(DanmakuSettingsDto draft, int index, string? binding)
+    {
+        var keys = Keys(draft);
+        if (binding == null)
+        {
+            if (index >= 0 && index < keys.Count)
+                keys.RemoveAt(index);
+            return;
+        }
+        var normalized = DanmakuBinding.Normalize(binding);
+        if (keys.Any(k => string.Equals(DanmakuBinding.Normalize(k), normalized, StringComparison.OrdinalIgnoreCase)))
+            return;
+        if (index < 0)
+            keys.Add(normalized);
+        else if (index < keys.Count)
+            keys[index] = normalized;
+    }
 }

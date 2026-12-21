@@ -80,7 +80,7 @@ internal sealed partial class DanmakuTouchEditor
         _testButton = Toolbar(Text("test"), 904, 216, ToggleTest, "20616b");
         _editing.Add(Toolbar(Text("reset"), 1142, 190, ResetPage));
         Toolbar(Text("cancel"), 1354, 184, Close);
-        Toolbar(Text("save"), 1550, 210, Save, "166954");
+        Toolbar(Text("save"), 1550, 210, Save, "166954").Name = "SaveLayouts";
         _hint = Caption(_bar, "", 0, 128, 1760, 68, 32, "b9d4e8");
 
         _opener.VisibilityChanged += CheckOwner;

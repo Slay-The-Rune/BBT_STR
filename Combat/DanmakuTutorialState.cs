@@ -7,8 +7,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib.Data;
-using STS2RitsuLib.Utils.Persistence;
+using BBT_STR.Persistence;
 
 namespace BBT_STR.Combat;
 
@@ -17,8 +16,6 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuTutorialState
 {
-    internal const string ModDataKey = "danmaku_tutorial";
-
     internal static bool CanShowVisibilityHint { get; private set; } = true;
 
     internal static bool ClearedByrdonisEntry { get; private set; }
@@ -30,9 +27,7 @@ internal static class DanmakuTutorialState
 
         try
         {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.ClearedByrdonisEntry = true);
-            store.Save(ModDataKey);
+            StrData.Tutorial.Change(dto => dto.ClearedByrdonisEntry = true);
             ClearedByrdonisEntry = true;
         }
         catch (Exception ex)
@@ -50,16 +45,14 @@ internal static class DanmakuTutorialState
 
     internal static void MarkVisibilityHintSeen()
     {
-        CanShowVisibilityHint = false;
         try
         {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto =>
+            StrData.Tutorial.Change(dto =>
             {
                 dto.HasSeenSlowMoveHint = true;
                 dto.SlowMoveHintEligible = false;
             });
-            store.Save(ModDataKey);
+            CanShowVisibilityHint = false;
         }
         catch (Exception ex)
         {
@@ -101,7 +94,7 @@ internal static class DanmakuTutorialState
 
         try
         {
-            var dto = ModDataStore.For(MainFile.ModId).Get<DanmakuTutorialPersistenceDto>(ModDataKey);
+            var dto = StrData.Tutorial.Value;
             ClearedByrdonisEntry = dto.ClearedByrdonisEntry;
             CanShowVisibilityHint = dto.SlowMoveHintEligible && !dto.HasSeenSlowMoveHint;
         }

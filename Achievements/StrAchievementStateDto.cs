@@ -1,6 +1,6 @@
 namespace BBT_STR.Achievements;
 
-/// <summary>Steam 账号级成就进度（SaveScope.Global，走 RitsuLib 云同步）。</summary>
+/// <summary>账号级本地成就进度。</summary>
 public sealed class StrAchievementStateDto
 {
     public int Version { get; set; } = 1;
@@ -27,4 +27,7 @@ public sealed class StrAchievementStateDto
     public bool ActHadDanmaku { get; set; }
 
     public bool DiedThisLife { get; set; }
+
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
 }

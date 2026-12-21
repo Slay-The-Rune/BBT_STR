@@ -5,25 +5,20 @@ namespace BBT_STR.Combat;
 /// <summary>A touch keyboard scoped to one binding edit. Send input only to its editor.</summary>
 internal sealed class DanmakuBindingKeyboard
 {
-    private readonly Control _editor;
-    private readonly Func<bool> _isCapturing;
-    internal bool Closed => _closed;
+    private readonly Action<Key> _choose;
     private readonly CanvasLayer _layer = new()
     {
         Name = "DanmakuBindingKeyboard", Layer = 121, ProcessMode = Node.ProcessModeEnum.Always,
     };
     private readonly Panel _panel = new() { MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly Viewport _viewport;
-    private readonly SceneTree _tree;
     private bool _closed;
 
     internal DanmakuBindingKeyboard(Control editor, string label, string? old, bool allowModifierOnly,
-        Func<bool> isCapturing)
+        Action<Key> choose)
     {
-        _editor = editor;
-        _isCapturing = isCapturing;
+        _choose = choose;
         _viewport = editor.GetViewport();
-        _tree = editor.GetTree();
         var shade = new ColorRect { Color = new Color("050a13bb"), MouseFilter = Control.MouseFilterEnum.Stop };
         _layer.AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -32,7 +27,6 @@ internal sealed class DanmakuBindingKeyboard
         editor.AddChild(_layer);
         Layout();
         _viewport.SizeChanged += Layout;
-        _tree.ProcessFrame += CheckCapture;
     }
 
     private void Layout()
@@ -45,36 +39,22 @@ internal sealed class DanmakuBindingKeyboard
         _panel.Position = bounds.GetCenter() - _panel.Size * (scale * 0.5f);
     }
 
-    private bool IsCurrent() => !_closed && _isCapturing();
-
-    private void CheckCapture()
-    {
-        if (!IsCurrent()) Close();
-    }
-
     internal void Close()
     {
         if (_closed) return;
         _closed = true;
-        _tree.ProcessFrame -= CheckCapture;
         _viewport.SizeChanged -= Layout;
-        _layer.Hide();
-        _layer.QueueFree();
+        if (GodotObject.IsInstanceValid(_layer) && _layer.IsInsideTree())
+        {
+            _layer.Hide();
+            _layer.QueueFree();
+        }
     }
 
     private void Choose(Key key)
     {
-        if (!IsCurrent()) return;
-        // Target the recorder directly. The combat controls and global shortcut router must
-        // never see a simulated key. Standalone modifiers commit on release.
-        using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true };
-        _editor._UnhandledKeyInput(ev);
-        if (IsCurrent() && key is Key.Shift or Key.Ctrl or Key.Alt or Key.Meta)
-        {
-            ev.Pressed = false;
-            _editor._UnhandledKeyInput(ev);
-        }
-        CheckCapture();
+        if (!_closed)
+            _choose(key);
     }
 
     private static string Text(string key, string fallback) =>

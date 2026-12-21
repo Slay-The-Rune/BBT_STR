@@ -31,6 +31,7 @@ public static partial class LiveCombatProbe
         var manager = RunManager.Instance;
         var saves = SaveManager.Instance;
         Check(!saves.HasRunSave && !manager.IsInProgress && !LifecycleAttached(), "expected a fresh solo profile");
+        await CheckSettings();
         saves.MarkFtueAsComplete("combat_rules_ftue");
         saves.MarkFtueAsComplete("shuffle_ftue");
         var player = Player.CreateForNewRun<Ironclad>(UnlockState.all, NetSingleplayerGameService.defaultNetId);
@@ -38,6 +39,9 @@ public static partial class LiveCombatProbe
         game.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
         var run = await game.StartNewSingleplayerRun(player, true, acts, [], "BBTRRSOLO", GameMode.Standard, false);
         Check(LifecycleAttached() && !manager.HasRunEnded, "new solo run not attached");
+        Check(ModType("DanmakuTutorialState").GetProperty("ClearedByrdonisEntry", Static)!.GetValue(null) is true,
+            "profile tutorial not imported");
+        await CheckPausedControls();
         var moss = _mod.GetType("BBT_STR.Events.MossRoomRunState", true)!;
         moss.GetMethod("LockEggTreePianoBgm", Static)!.Invoke(null, [run]);
         await saves.SaveRun(null);
@@ -76,7 +80,7 @@ public static partial class LiveCombatProbe
         var achievements = _mod.GetType("BBT_STR.Achievements.StrAchievementService", true)!;
         var progress = achievements.GetProperty("State", Static)!.GetValue(null)!;
         var unlocked = (Dictionary<string, long>)progress.GetType().GetProperty("UnlockedUnix")!.GetValue(progress)!;
-        Check(new[] { "FaintCourage", "ButItRefused", "DarknessFalls" }.All(unlocked.ContainsKey)
+        Check(unlocked.GetValueOrDefault("Undying") == 42 && new[] { "FaintCourage", "ButItRefused", "DarknessFalls" }.All(unlocked.ContainsKey)
             && progress.GetType().GetProperty("RunFingerprint")!.GetValue(progress) == null,
             "death, retry and give up should be recorded before the run is detached");
         GD.Print("BBT_SMOKE solo retry and give up passed");

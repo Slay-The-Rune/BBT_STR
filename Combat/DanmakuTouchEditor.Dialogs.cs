@@ -16,7 +16,7 @@ internal sealed partial class DanmakuTouchEditor
         return box;
     }
 
-    private static Button MakeButton(string text, string color, int size)
+    internal static Button MakeButton(string text, string color, int size)
     {
         var b = new Button
         {

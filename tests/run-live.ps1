@@ -10,6 +10,7 @@ param(
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
+    [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
     [switch] $Windowed
 )
 
@@ -82,11 +83,24 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
+    if ($Scenario -eq 'Solo') {
+        $settings.language = $SoloLanguage
+        $settings.window_size = @{ X = 1280; Y = 720 }
+        $legacy = Join-Path $profile.FullName 'mod_data/BBT_STR'
+        $null = New-Item -ItemType Directory -Path "$legacy/modded/profile1" -Force
+        '{"MoveUp":["R","Up"],"MultiplayerSoulOpacity":7}' | Set-Content "$legacy/danmaku_settings.json"
+        '{"Version":1,"UnlockedUnix":{"Undyning":42}}' | Set-Content "$legacy/str_achievements.json"
+        '{"Version":3,"ClearedByrdonisEntry":true}' | Set-Content "$legacy/modded/profile1/danmaku_tutorial"
+        '{"Enabled":true}' | Set-Content "$legacy/soul_equipment_debug.json"
+    }
     $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
 
     $argsList = @('--force-steam=off', '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
-    if ($Scenario -eq 'Solo') { $argsList += '--bbt-solo' }
+    if ($Scenario -eq 'Solo') {
+        $argsList += '--bbt-solo'
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-settings-shots') }
+    }
     else { $argsList += "--fastmp=$fastMode" }
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Touch') {
@@ -114,7 +128,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -eq 'Touch') { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Touch', 'Solo')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -224,8 +238,23 @@ try {
         New-Item -Path (Join-Path $game 'solo-ready') -ItemType File | Out-Null
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
         if (!(Has-Line $hostLog '^BBT_SMOKE solo retry and give up passed$') -or
-            (Has-Line $hostLog 'StrAudio: failed to preload|BBT_SMOKE failed|OnEnded called twice|Failed to save run')) {
+            !(Has-Line $hostLog '^BBT_SMOKE paused settings passed$') -or
+            (Has-Line $hostLog 'StrAudio: failed to preload|BBT_SMOKE failed|OnEnded called twice|Failed to save run|ERROR: System\.')) {
             throw "Solo regression in $hostLog"
+        }
+        $legacy = Join-Path $work 'host-appdata/SlayTheSpire2/default/1/mod_data/BBT_STR'
+        if ((Get-Content -Raw -LiteralPath "$legacy/danmaku_settings.json").Trim() -cne '{"MoveUp":["R","Up"],"MultiplayerSoulOpacity":7}' -or
+            (Get-Content -Raw -LiteralPath "$legacy/str_achievements.json").Trim() -cne '{"Version":1,"UnlockedUnix":{"Undyning":42}}') {
+            throw 'Legacy controls or achievements were modified'
+        }
+        $native = Get-ChildItem -LiteralPath (Split-Path $legacy) -Directory -Filter 'bbt_str-*' |
+            Select-Object -First 1 -ExpandProperty FullName
+        if (!$native) { $native = $legacy + '/standalone' } else { $native += '/data' }
+        $keys = Get-Content -LiteralPath "$native/danmaku_settings.json" -Raw | ConvertFrom-Json
+        $badges = Get-Content -LiteralPath "$native/str_achievements.json" -Raw | ConvertFrom-Json
+        if (($keys.MoveUp -join ',') -cne 'Q,Up,K' -or $keys.TouchLayouts.Count -ne 8 -or
+            $badges.UnlockedUnix.Undying -ne 42 -or !$badges.UnlockedUnix.ButItRefused -or $badges.RunFingerprint) {
+            throw "Saved controls or achievements differ in $native"
         }
         Select-String -LiteralPath $hostLog -Pattern '^BBT_SMOKE ' | ForEach-Object Line
         Write-Output "PASS Solo on $version. Logs and build hashes are in $work"

@@ -8,7 +8,7 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
 
-Open **RitsuLib → BBT_STR → Danmaku Controls → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** shows your inputs without starting a fight. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
+Open **Settings → General → Slay the Rune → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** shows your inputs without starting a fight. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
 
 The blue SOUL has **Jump**, **Grab** and **Dash**. Other forms show their own actions, including **Fire** for yellow and **Freeze** for cyan. Touch buttons use the displayed action independently of physical keyboard bindings. You can slide between ordinary buttons. Moving and pressing buttons at the same time requires the port to forward multi-touch events.
 
@@ -16,7 +16,7 @@ Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Da
 
 Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
-On mobile, open **RitsuLib → BBT_STR → Danmaku Controls**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash also accepts Shift, Ctrl, Alt and Meta on their own.
+On mobile, open **Settings → General → Slay the Rune**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash also accepts Shift, Ctrl, Alt and Meta on their own.
 
 ## Prerequisites
 
@@ -29,9 +29,9 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## RR development branch
 
-This branch still requires RitsuLib for content registration, saved data, the settings page and some run hooks. Keep it enabled. The first migration step moves the following work into Slay the Rune.
+Keep RitsuLib enabled for content registration and run extensions. Slay the Rune now handles run setup, save notifications, retries and final settlement directly. The independent settings page, achievements and tutorial progress use local, account-scoped game storage. The first read imports the existing RitsuLib files without modifying them. Tutorial flags remain separate for each profile. Changes on this branch stay local and are not written back to the legacy files.
 
-- [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. The existing settings page edits the same global settings object.
+- [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. Edit key bindings, touch mode and multiplayer opacity in **Settings → General → Slay the Rune** from the main or pause menu. Save to apply the changes. The layout editor saves layouts separately.
 - [Audio](Combat/StrAudio.cs) plays loose or packed clips through Godot, with separate SFX and music levels. Vanilla music continues through the game's FMOD controller.
 - [Localization](StrLocalization.cs) uses the game's PCK table merge and embedded translations. Gallery and interface text have private tables. Missing keys fall back to English, and intentionally blank descriptions stay blank.
 
