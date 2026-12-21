@@ -7,7 +7,6 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib;
 using STS2RitsuLib.Data;
 using STS2RitsuLib.Utils.Persistence;
 
@@ -45,11 +44,6 @@ internal static class DanmakuTutorialState
     internal static void Register()
     {
         CombatManager.Instance!.TurnStarted += DanmakuCombatPerformance.OnTurnStarted;
-        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
-            _ => OnRunEndedClear(),
-            replayCurrentState: false);
     }
 
     internal static void OnDanmakuCombatStarted() => DanmakuTpBarHost.Show();

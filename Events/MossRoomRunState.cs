@@ -4,7 +4,6 @@ using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
-using STS2RitsuLib;
 using STS2RitsuLib.RunData;
 
 namespace BBT_STR.Events;
@@ -21,8 +20,6 @@ internal static class MossRoomRunState
     {
         _data = RunSavedDataStore.For(MainFile.ModId)
             .Register<MossRoomRunDataDto>(DataKey, () => new MossRoomRunDataDto());
-
-        RitsuLibFramework.SubscribeLifecycle<RunSavingEvent>(OnRunSaving, replayCurrentState: false);
     }
 
     internal static bool ShouldShowEggTree(IRunState runState) =>
@@ -99,11 +96,12 @@ internal static class MossRoomRunState
     private static ModelId EggTreeEventId =>
         _eggTreeEventId ??= ModelDb.GetId<MossEggTree>();
 
-    private static void OnRunSaving(RunSavingEvent _)
+    internal static void OnRunSaving()
     {
         var runManager = RunManager.Instance;
         var state = runManager.DebugOnlyGetState();
-        if (state is null)
+        if (state is null || !runManager.ShouldSave ||
+            runManager.NetService.Type is not (NetGameType.Singleplayer or NetGameType.Host))
             return;
 
         if (IsAwaitingMossRoomChoice(runManager, state))

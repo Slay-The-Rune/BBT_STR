@@ -2,7 +2,6 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib;
 using STS2RitsuLib.RunData;
 
 namespace BBT_STR.Equipments;
@@ -19,9 +18,6 @@ internal static class SoulEquipmentRunState
     {
         _data = RunSavedDataStore.For(MainFile.ModId)
             .Register<SoulEquipmentRunDataDto>(DataKey, () => new SoulEquipmentRunDataDto());
-
-        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => EnsureSequence(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => EnsureSequence(), replayCurrentState: true);
     }
 
     internal static bool TryGetActiveState(out RunState state)

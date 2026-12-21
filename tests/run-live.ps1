@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -84,8 +84,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
     }
     $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
 
-    $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
+    $argsList = @('--force-steam=off', '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
+    if ($Scenario -eq 'Solo') { $argsList += '--bbt-solo' }
+    else { $argsList += "--fastmp=$fastMode" }
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Touch') {
         $argsList += '--bbt-touch'
@@ -217,6 +219,18 @@ $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
 try {
     $hostPlayer = Start-Player 'host' 'host_standard' 60
     Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostPlayer
+    if ($Scenario -eq 'Solo') {
+        Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
+        New-Item -Path (Join-Path $game 'solo-ready') -ItemType File | Out-Null
+        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+        if (!(Has-Line $hostLog '^BBT_SMOKE solo retry and give up passed$') -or
+            (Has-Line $hostLog 'StrAudio: failed to preload|BBT_SMOKE failed|OnEnded called twice|Failed to save run')) {
+            throw "Solo regression in $hostLog"
+        }
+        Select-String -LiteralPath $hostLog -Pattern '^BBT_SMOKE ' | ForEach-Object Line
+        Write-Output "PASS Solo on $version. Logs and build hashes are in $work"
+        return
+    }
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
@@ -290,7 +304,7 @@ try {
     $errors = @(
         'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch'
         'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
-        'ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
+        'Local player not found in combat|OnEnded called twice|ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'
         'StrAudio: failed to preload|Missing game table |Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
         'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
     )

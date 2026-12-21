@@ -12,6 +12,14 @@ if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: t
 Console.WriteLine("PASS installed game enemy-turn state machine");
 CheckInstalledApi("PauseMenuApi", "SaveAndQuit");
 CheckInstalledApi("PauseMenuApi", "CloseToMenu");
+var initFlags = BindingFlags.NonPublic | BindingFlags.Instance;
+if (typeof(RunManager).GetMethod("InitializeNewRun", initFlags, Type.EmptyTypes)?.ReturnType != typeof(void)
+    || typeof(RunManager).GetMethod("InitializeSavedRun", initFlags,
+        [typeof(MegaCrit.Sts2.Core.Saves.SerializableRun)])?.ReturnType != typeof(void)
+    || typeof(MegaCrit.Sts2.Core.Saves.Managers.RunSaveManager).GetMethod("SaveRun",
+        [typeof(MegaCrit.Sts2.Core.Rooms.AbstractRoom)])?.ReturnType != typeof(Task))
+    throw new InvalidOperationException("Review the installed run initialization and save hooks.");
+Console.WriteLine("PASS native run setup, reload and save targets");
 var firstRoom = new RunLocation(1, new MapCoord(3, 7), 2);
 var nextRoom = new RunLocation(1, new MapCoord(3, 7), 3);
 var phase = Construct("DanmakuNetworkPhaseId", firstRoom, 3, 70_000u);

@@ -61,10 +61,12 @@ internal static class DanmakuCombatPerformance
 
     internal static void OnTurnStarted(CombatState combatState)
     {
-        if (combatState.CurrentSide != CombatSide.Player)
+        // A previous turn can finish after the next room has already taken ownership.
+        if (combatState.CurrentSide != CombatSide.Player || LocalContext.NetId is not ulong localId
+            || !ReferenceEquals(CombatManager.Instance?.DebugOnlyGetState(), combatState))
             return;
 
-        var player = LocalContext.GetMe(combatState);
+        var player = combatState.Players.FirstOrDefault(p => p.NetId == localId);
         if (player?.PlayerCombatState == null || !player.Creature.IsAlive)
             return;
 

@@ -102,6 +102,7 @@ public static partial class LiveCombatProbe
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _touch = CommandLineHelper.HasArg("bbt-touch");
+        _solo = CommandLineHelper.HasArg("bbt-solo");
         _suite = _gold ? [Cubex]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
@@ -136,6 +137,19 @@ public static partial class LiveCombatProbe
             _presentationChecked = true;
         }
 
+        if (_solo)
+        {
+            if (!File.Exists("solo-ready"))
+                return;
+            _soloCheck ??= CheckSolo();
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
+
         if (!_ready && FindSelect(_tree.Root) is { Lobby: { Players.Count: 2 } lobby })
         {
             if (_touch && !File.Exists("touch-ready")) return;
@@ -152,6 +166,7 @@ public static partial class LiveCombatProbe
             _pauseClientStarted = true;
         if ((_quitRequested || _pauseClientStarted) && !RunManager.Instance.IsInProgress && NGame.Instance?.MainMenu != null)
         {
+            Check(!LifecycleAttached(), "network handlers still bound after save and quit");
             GD.Print(_quitRequested
                 ? "BBT_SMOKE pause save and quit reached main menu"
                 : "BBT_SMOKE pause guest reached main menu");
@@ -180,6 +195,7 @@ public static partial class LiveCombatProbe
 
         if (!_recordingChecksums)
         {
+            Check(LifecycleAttached(), "active run has no lifecycle bindings");
             _recordingChecksums = true;
             manager.ChecksumTracker.ChecksumGenerated += RecordChecksum;
         }
@@ -198,7 +214,7 @@ public static partial class LiveCombatProbe
         }
 
         var encounter = _suite[_index];
-        if (!_entered && run.CurrentRoom != null && (encounter == Kin || _touch)
+        if (!_entered && _index == 0 && run.CurrentRoom != null
             && !GuestRoomReady(manager.NetService.Type == NetGameType.Host))
             return;
         if (!_entered && run.CurrentRoom != null && manager.NetService.Type == NetGameType.Host)
@@ -429,17 +445,25 @@ public static partial class LiveCombatProbe
             is System.Collections.IDictionary { Count: > 0 };
     }
 
+    private static bool LifecycleAttached() => (bool)_mod.GetType("BBT_STR.Patches.StrRunLifecycle", true)!
+        .GetProperty("Attached", Static)!.GetValue(null)!;
+
     private static bool HandleDeathVote()
     {
         var awaiting = (bool)_awaitingVote.GetValue(null)!;
         if (_voted && !awaiting)
         {
+            if (!RunManager.Instance.HasRunEnded)
+                return true;
+            Check(!LifecycleAttached(), "end of run retained multiplayer handlers");
             GD.Print("BBT_SMOKE all-death vote resolved");
             Finish();
             return true;
         }
         if (!_voted && awaiting && _popup.GetValue(null) is { } popup)
         {
+            Check(LifecycleAttached() && !RunManager.Instance.HasRunEnded,
+                "death presentation finalized the run before a decision");
             _voted = true;
             GD.Print("BBT_SMOKE all-death popup opened");
             Invoke(popup, "OnGiveUpPressed");

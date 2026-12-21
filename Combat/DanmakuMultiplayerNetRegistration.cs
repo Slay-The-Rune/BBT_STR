@@ -1,7 +1,4 @@
 using BBT_STR.Relics;
-using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib;
-using STS2RitsuLib.Data;
 
 namespace BBT_STR.Combat;
 
@@ -11,21 +8,6 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuMultiplayerNetRegistration
 {
-    internal static void RegisterLifecycle()
-    {
-        RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => EnsureHandlersRegistered(), replayCurrentState: false);
-        RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
-            _ =>
-            {
-                if (DanmakuDeathSource.IsPrematureRunEndedEvent())
-                    return;
-
-                ClearHandlerBindings();
-            },
-            replayCurrentState: false);
-    }
-
     internal static void EnsureHandlersRegistered()
     {
         if (DanmakuBulletResolveAction.UsesActionQueue)

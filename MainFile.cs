@@ -86,7 +86,6 @@ public partial class MainFile : Node
         DanmakuGreenSoulGameplay.Register();
         DanmakuDeathSource.Register();
         DanmakuDeathHandler.Register();
-        DanmakuMultiplayerNetRegistration.RegisterLifecycle();
         DanmakuTpBarHost.Register();
         DanmakuTutorialState.Register();
         StrAchievementService.Register();

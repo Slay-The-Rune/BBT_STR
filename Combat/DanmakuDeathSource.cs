@@ -52,11 +52,5 @@ internal static class DanmakuDeathSource
             || DanmakuDeathHandler.IsAwaitingAllDeathDecision
             || (DanmakuVanillaAudioGate.IsDanmakuCombat() && IsApplyingDanmakuDamage));
 
-    /// <summary>
-    /// 全员死亡时原版仍会调用 <c>RunManager.OnEnded</c>。本模组 Prefix 会跳过原方法，
-    /// 但 RitsuLib 的 Postfix 仍会发布 <c>RunEndedEvent</c>。此时局并未真正结束。
-    /// </summary>
-    internal static bool IsPrematureRunEndedEvent() => ShouldSuppressVanillaGameOver();
-
     private static void OnCombatEnded(CombatRoom _) => Clear();
 }

@@ -25,17 +25,11 @@ internal static class DanmakuDeathDeferRunEndPatch
         if (!DanmakuDeathSource.ShouldSuppressVanillaGameOver() || isVictory)
             return true;
 
-        // 新版 OnEnded 返回进度结算结果。此时只是暂缓死亡，不写入跑局进度。
-        __result = PostRunProgressUpdateResult.Unsuccessful(RunManager.Instance.ToSave(null));
+        // No run has ended. A non-null run snapshot would notify post-run observers
+        // even though the original method and the game-over screen were skipped.
+        __result = default;
         return false;
     }
-}
-
-[HarmonyPatch(typeof(NGame), nameof(NGame.ReturnToMainMenu))]
-internal static class DanmakuDeathReturnToMainMenuPatch
-{
-    [HarmonyPrefix]
-    private static void Prefix() => DanmakuDeathGraceController.PrepareForMainMenuReturn();
 }
 
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
@@ -45,7 +39,7 @@ internal static class DanmakuDeathCleanUpPatch
     private static void Prefix()
     {
         DanmakuDeathHandler.CancelPendingDecision();
-        DanmakuMultiplayerNetRegistration.ClearHandlerBindings();
+        StrRunLifecycle.Detach();
         DanmakuDeathGraceController.ClearState();
     }
 }

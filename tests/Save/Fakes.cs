@@ -208,24 +208,12 @@ namespace MegaCrit.Sts2.Core.Saves
         public void ConfirmPreviousWrite() => _saved?.Invoke();
         private async Task WriteRun()
         {
-            STS2RitsuLib.RitsuLibFramework.NotifySave();
+            BBT_STR.Events.MossRoomRunState.OnRunSaving();
             LastSerializedEggTree = BBT_STR.Events.MossRoomRunState.ShouldShowEggTree(RunManager.Instance.CurrentState!);
             WriteCalls++;
             await Write();
             _saved?.Invoke();
         }
-    }
-}
-
-namespace STS2RitsuLib
-{
-    public class RunSavingEvent { }
-    public static class RitsuLibFramework
-    {
-        private static Action? _notify;
-        public static void SubscribeLifecycle<T>(Action<T> listener, bool replayCurrentState) where T : new() =>
-            _notify = () => listener(new T());
-        public static void NotifySave() => _notify?.Invoke();
     }
 }
 
