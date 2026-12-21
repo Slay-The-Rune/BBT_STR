@@ -1,4 +1,5 @@
 using BBT_STR.Combat.Patterns;
+using BBT_STR.Patches;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
@@ -72,6 +73,7 @@ internal static class DanmakuArenaHost
         if (!TryEnsureAttached())
             return;
 
+        DanmakuCreatureHoverTipPatch.HideExisting();
         EnsureOverlayHooks();
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
