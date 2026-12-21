@@ -4,6 +4,12 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3773807190) · [Report an issue](https://github.com/Slay-The-Rune/BBT_STR/issues/new)
 
+## Touch controls
+
+Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
+
+Use the left stick for eight-way movement. Hold **X** to slow down or grab a wall. **Z** jumps, shoots, stops time or switches halves depending on the SOUL. **C** dashes with the blue SOUL. You can slide between buttons while moving. Rebinding physical keys leaves these touch actions unchanged. Simultaneous movement and button presses require the port to forward multi-touch events.
+
 ## Prerequisites
 
 The commands below use Windows and PowerShell 7.3 or newer.

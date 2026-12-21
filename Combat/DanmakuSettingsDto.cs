@@ -5,6 +5,8 @@ namespace BBT_STR.Combat;
 /// <summary>弹幕控制与显示设置（持久化到 ModDataStore）。</summary>
 internal sealed class DanmakuSettingsDto
 {
+    public TouchControlMode TouchControls { get; set; } = TouchControlMode.Auto;
+
     public List<string> MoveUp { get; set; } = ["W", "Up"];
 
     public List<string> MoveDown { get; set; } = ["S", "Down"];

@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Hunter')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Hunter', 'Touch')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -89,7 +89,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [int] $cli
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -eq 'Hunter') {
+    if ($Scenario -in 'Hunter', 'Touch') {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     $settings | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile.FullName 'settings.save')
@@ -97,6 +97,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [int] $cli
     $argsList = @('--force-steam=off', "--fastmp=$fastMode", '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
     if (!$Windowed) { $argsList += '--headless' }
+    if ($Scenario -eq 'Touch') {
+        $argsList += '--bbt-touch'
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-touch-shots') }
+    }
     if ($Scenario -eq 'Hunter') {
         $argsList += @('--bbt-hunter', "--bbt-hunter-players=$HunterPlayers", "--bbt-hunter-delay=$HunterDelayMs",
             "--bbt-hunter-jitter=$HunterJitterMs")
@@ -128,7 +132,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [int] $cli
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -eq 'Hunter') { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in 'Hunter', 'Touch') { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -244,6 +248,12 @@ try {
     $guestPlayer = Start-Player 'guest' 'join' 100
 
     $logs = @($hostLog, $guestLog)
+    if ($Scenario -eq 'Touch') {
+        # Wait for both asset queues before starting the first fight.
+        Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
+        Wait-ForLine $guestLog "Preloading 'Common' Complete" $guestPlayer
+        New-Item -Path (Join-Path $game 'touch-ready') -ItemType File | Out-Null
+    }
     if ($Scenario -eq 'Hunter' -and $HunterPlayers -eq 4) {
         foreach ($id in 1001,1002) {
             $others += Start-Player "guest$id" 'join' (45 + 15 * ($id - 1001)) $id

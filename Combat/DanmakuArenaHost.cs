@@ -21,6 +21,16 @@ internal static class DanmakuArenaHost
 
     private static DanmakuArena? _openingArena;
 
+    private static DanmakuTouchControls? _touchControls;
+
+    internal static DanmakuTouchPad? TouchPad => _touchControls?.Pad;
+
+    private static void CloseTouchControls()
+    {
+        _touchControls?.Close();
+        _touchControls = null;
+    }
+
     private static NCapstoneContainer? _boundCapstone;
 
     private static bool _screenHooked;
@@ -123,6 +133,8 @@ internal static class DanmakuArenaHost
         if (Arena is not { } arena)
             return;
 
+        CloseTouchControls();
+        _touchControls = DanmakuTouchControls.Open(arena);
         _openingArena = arena;
         try
         {
@@ -191,6 +203,7 @@ internal static class DanmakuArenaHost
         if (!DanmakuPhase.CanAccessArena)
             return;
 
+        CloseTouchControls();
         _openingArena = null;
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
@@ -219,6 +232,7 @@ internal static class DanmakuArenaHost
             return Task.CompletedTask;
         }
 
+        CloseTouchControls();
         arena.SetSoulsInputEnabled(false);
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
@@ -289,6 +303,7 @@ internal static class DanmakuArenaHost
 
     private static void DetachArena()
     {
+        CloseTouchControls();
         if (_arena is not { } arena)
             return;
 
@@ -466,6 +481,7 @@ internal static class DanmakuArenaHost
             return;
 
         _arena.Node.Visible = visible;
+        _touchControls?.RefreshVisibility();
         if (visible)
         {
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);

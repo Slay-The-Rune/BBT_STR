@@ -174,13 +174,13 @@ internal static class DanmakuPurpleSoulGameplay
 
     private static DanmakuPurpleSoulInput ReadInput()
     {
-        var settings = DanmakuInput.GetSettings();
+        var keys = DanmakuInput.ReadMoveKeys();
         return new DanmakuPurpleSoulInput
         {
-            Left = DanmakuInput.IsAnyHeld(settings.MoveLeft),
-            Right = DanmakuInput.IsAnyHeld(settings.MoveRight),
-            Up = DanmakuInput.IsAnyHeld(settings.MoveUp),
-            Down = DanmakuInput.IsAnyHeld(settings.MoveDown),
+            Left = keys.Left,
+            Right = keys.Right,
+            Up = keys.Up,
+            Down = keys.Down,
         };
     }
 

@@ -329,6 +329,7 @@ PhaseTestContext.Run(async () =>
 
 ExoskeletonScoreScenarios.Run(Check);
 PurpleSoulScenarios.Run(Check);
+TouchPadScenarios.Run(Check);
 BowlbugBiteScenarios.Run(Check);
 SlumberingBeetleScenarios.Run(Check);
 MyteScenarios.Run(Check);

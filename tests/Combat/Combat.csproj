@@ -14,6 +14,7 @@
         <Compile Include="../../Combat/Patterns/DanmakuExoskeletonScore.cs" />
         <Compile Include="../../Combat/DanmakuSoulColor.cs" />
         <Compile Include="../../Combat/DanmakuPurpleSoulMotion.cs" />
+        <Compile Include="../../Combat/DanmakuTouchPad.cs" />
         <Compile Include="../../Combat/DanmakuMawlerCorridor.cs" />
         <Compile Include="../../Combat/DanmakuVineShamblerChompConstants.cs" />
         <Compile Include="../../Combat/DanmakuVineShamblerChompGeometry.cs" />
