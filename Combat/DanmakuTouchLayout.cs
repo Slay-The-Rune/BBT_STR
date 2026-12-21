@@ -25,11 +25,20 @@ internal sealed class TouchButton
     public float X { get; set; }
     public float Y { get; set; }
     public int Size { get; set; } = 100;
+    // Older layouts use a nonempty Name to mark even a one-step macro. Keep a
+    // normal key's label separate so renaming it never changes hold/slide input.
     public string Name { get; set; } = "";
+    public string CustomLabel { get; set; } = "";
     public List<TouchStep> Steps { get; set; } = [];
 
     internal bool Macro => Name.Length > 0;
     internal TouchAction Action => Steps[0].Action;
+
+    internal void KeepFirstAction()
+    {
+        Name = "";
+        Steps = [new TouchStep { Action = this.Action }];
+    }
 
     internal static TouchButton Single(TouchAction action) => new() { Steps = [new() { Action = action }] };
     internal static TouchButton SuperDash() => new()
@@ -104,6 +113,7 @@ internal sealed class TouchScheme
         };
         if (stick) return button;
         button.Name = CleanName(item.Name);
+        button.CustomLabel = CleanName(item.CustomLabel);
         var available = Actions(mode);
         foreach (var step in (item.Steps ?? []).Take(button.Macro ? MaxSteps : 1))
         {

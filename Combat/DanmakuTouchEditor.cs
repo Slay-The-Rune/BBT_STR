@@ -106,7 +106,7 @@ internal sealed partial class DanmakuTouchEditor
         var scale = Math.Min(_area.Size.X / 1890f, _area.Size.Y / 1080f);
         _bar.Scale = Vector2.One * scale;
         _bar.Position = (_area.Position + new Vector2((_area.Size.X - 1760 * scale) * 0.5f, 42 * scale)).Round();
-        var margin = Mathf.Max(12, Mathf.Round(22 * scale));
+        var margin = Mathf.Max(23, Mathf.Round(22 * scale));
         _frame.Position = _area.Position + Vector2.One * margin;
         _frame.Size = _area.Size - Vector2.One * (2 * margin);
         CenterDialog();

@@ -88,7 +88,8 @@ internal static class StrControlsTheme
 
     internal static void Corners(Control frame, int side, int inset = 8)
     {
-        for (var i = 0; i < 4; i++)
+        var souls = new CornerMotion[4];
+        for (var i = 0; i < souls.Length; i++)
         {
             var right = (i & 1) != 0;
             var bottom = i >= 2;
@@ -111,6 +112,64 @@ internal static class StrControlsTheme
             heart.OffsetTop = y - side / 2f;
             heart.OffsetBottom = y + side / 2f;
             heart.SetInstanceShaderParameter("phase", (right ? 0.5f : 0f) + (bottom ? 0.25f : 0f));
+            souls[i] = new CornerMotion(heart);
+        }
+
+        // One clock per frame, including in the pause menu. The opener can reenter the tree.
+        SceneTree? tree = null;
+        void Tick()
+        {
+            if (!frame.IsVisibleInTree()) return;
+            var dt = Math.Clamp((float)frame.GetProcessDeltaTime(), 0f, 0.08f);
+            foreach (var soul in souls) soul.Advance(dt);
+        }
+        void Connect()
+        {
+            tree = frame.GetTree();
+            tree.ProcessFrame += Tick;
+        }
+        frame.TreeEntered += Connect;
+        frame.TreeExiting += () =>
+        {
+            if (tree != null) tree.ProcessFrame -= Tick;
+            tree = null;
+        };
+        if (frame.IsInsideTree()) Connect();
+    }
+
+    private sealed class CornerMotion(ColorRect heart)
+    {
+        // Cosmetic only. Each SOUL has independent timing and never uses run or pattern RNG.
+        private readonly System.Random _random = new();
+        private float _speed, _target, _inertia, _remaining;
+        private float _breath, _breathRate;
+
+        internal void Advance(float dt)
+        {
+            if (_remaining <= 0)
+            {
+                if (_breathRate == 0)
+                {
+                    _breath = _random.NextSingle() * Mathf.Tau;
+                    _breathRate = Mathf.Tau / (2.1f + _random.NextSingle() * 1.7f);
+                }
+                var direction = _target == 0 ? (_random.Next(2) == 0 ? -1 : 1)
+                    : Math.Sign(_target) * (_random.NextSingle() < 0.78f ? -1 : 1);
+                _target = direction * (1.7f + _random.NextSingle() * 2.7f);
+                _inertia = 0.24f + _random.NextSingle() * 0.36f;
+                // Mix short swings with longer turns. Allow time for braking before a full lap.
+                var turns = _random.NextSingle() < 0.55f ? 1.1f : 0.32f;
+                _remaining += _inertia + (turns + _random.NextSingle() * 0.35f) * Mathf.Tau / Math.Abs(_target);
+            }
+            _remaining -= dt;
+
+            // Integrate exponential drag. Changing the target preserves angular velocity,
+            // so the SOUL coasts, slows to zero, then accelerates in the opposite direction.
+            var change = (_target - _speed) * (1f - Mathf.Exp(-dt / _inertia));
+            heart.Rotation += _target * dt - _inertia * change;
+            _speed += change;
+            _breath = (_breath + dt * _breathRate) % Mathf.Tau;
+            heart.Scale = Vector2.One * (1f + 0.055f * Mathf.Sin(_breath));
         }
     }
 

@@ -9,6 +9,33 @@ using MegaCrit.Sts2.Core.Saves;
 
 public static partial class LiveCombatProbe
 {
+    private static async Task CheckCorners(Control frame)
+    {
+        var corners = new List<(ColorRect Soul, float Angle, float Scale)>();
+        foreach (var bottom in new[] { false, true })
+        foreach (var right in new[] { false, true })
+        {
+            var soul = frame.GetNode<ColorRect>((bottom ? "Bottom" : "Top") + (right ? "RightSoul" : "LeftSoul"));
+            var corner = new Vector2(right ? frame.Size.X : 0, bottom ? frame.Size.Y : 0);
+            Check(soul.IsVisibleInTree() && (soul.Position + soul.PivotOffset).DistanceTo(corner) < 16,
+                $"SOUL misplaced on {frame.Name}: {soul.Position} vs {corner}");
+            corners.Add((soul, soul.Rotation, soul.Scale.X));
+        }
+        var turned = new HashSet<ColorRect>();
+        var breathed = new HashSet<ColorRect>();
+        for (int i = 0; i < 16; ++i)
+        {
+            await _tree.ToSignal(_tree, SceneTree.SignalName.ProcessFrame);
+            foreach (var (soul, angle, scale) in corners)
+            {
+                if (Math.Abs(soul.Rotation - angle) > 0.001f) turned.Add(soul);
+                if (Math.Abs(soul.Scale.X - scale) > 0.0001f) breathed.Add(soul);
+                Check(soul.Scale.X is >= 0.94f and <= 1.06f && soul.Scale.X == soul.Scale.Y, "corner scale");
+            }
+        }
+        Check(turned.Count == 4 && breathed.Count == 4, $"stationary SOUL on {frame.Name}");
+    }
+
     private static async Task CheckSettings()
     {
         var menu = NGame.Instance!.MainMenu!;
@@ -57,18 +84,7 @@ public static partial class LiveCombatProbe
         Check(opener is { Visible: true } && opener.IsVisibleInTree(), "missing settings entry");
         await Shot("entry");
 
-        void CheckCorners(Control frame)
-        {
-            foreach (var bottom in new[] { false, true })
-            foreach (var right in new[] { false, true })
-            {
-                var soul = frame.GetNode<ColorRect>((bottom ? "Bottom" : "Top") + (right ? "RightSoul" : "LeftSoul"));
-                var corner = new Vector2(right ? frame.Size.X : 0, bottom ? frame.Size.Y : 0);
-                Check(soul.IsVisibleInTree() && (soul.Position + soul.PivotOffset).DistanceTo(corner) < 16,
-                    $"SOUL misplaced on {frame.Name}: {soul.Position} vs {corner}");
-            }
-        }
-        CheckCorners(opener!);
+        await CheckCorners(opener!);
         await CheckYellowShots(Key.Z, fire: true, charge: true);
 
         void Press(string name)
@@ -84,7 +100,7 @@ public static partial class LiveCombatProbe
         }
         Press("BBT_STR_Controls");
         await Frames(3);
-        CheckCorners(opener!.FindChild("Opacity", true, false).GetParent<Control>());
+        await CheckCorners(opener!.FindChild("Opacity", true, false).GetParent<Control>());
         await Shot("controls");
         Press("BindingPage");
         await Frames(3);
@@ -109,7 +125,7 @@ public static partial class LiveCombatProbe
         }
         Press("Add_moveUp");
         await Frames(3);
-        CheckCorners(opener!.FindChild("BindK", true, false).GetParent<Control>());
+        await CheckCorners(opener!.FindChild("BindK", true, false).GetParent<Control>());
         await Shot("keyboard");
         Press("BindK");
         await Frames(2);
@@ -168,6 +184,55 @@ public static partial class LiveCombatProbe
             await Frames(2);
             Check(heart.IsVisibleInTree(), "switching layouts lost the SOUL");
         }
+        async Task EditAt(Vector2 point)
+        {
+            TouchAt(3, point, true);
+            TouchAt(3, point, false);
+            await Frames(3);
+        }
+        void NameKey(string text)
+        {
+            var input = (LineEdit)editor.FindChild("TouchName", true, false)!;
+            input.Text = text;
+            input.EmitSignal(LineEdit.SignalName.TextChanged, text);
+        }
+        await EditAt(jump);
+        NameKey("Hop");
+        await Shot("button-name");
+        Press("ApplyButton");
+        await Frames(3);
+        await EditAt(jump);
+        Press("ToMacro");
+        await Frames(3);
+        Press("AddStep");
+        await Frames(3);
+        Press("Choose_Dash");
+        await Frames(3);
+        NameKey("HopDash");
+        await Shot("converted");
+        Press("ApplyMacro");
+        await Frames(3);
+        await Shot("custom");
+        await EditAt(jump);
+        Press("ToSingle");
+        await Frames(3);
+        await Shot("restore-button");
+        Press("CancelButton");
+        await Frames(3);
+        await EditAt(jump);
+        Check(((LineEdit)editor.FindChild("TouchName", true, false)!).Text == "HopDash",
+            "cancelling conversion changed the macro");
+        Press("ToSingle");
+        await Frames(3);
+        Press("ApplyButton");
+        await Frames(3);
+        var dash = bounds.Position + bounds.Size * new Vector2(1 - 128f / 1920, 1 - 204f / 1080);
+        await EditAt(dash);
+        Press("ToMacro");
+        await Frames(3);
+        NameKey("Burst");
+        Press("ApplyMacro");
+        await Frames(3);
         Press("SaveLayouts");
         await Frames(3);
         Press("Save");
@@ -176,6 +241,13 @@ public static partial class LiveCombatProbe
         Check(Keys(settings, "MoveUp").SequenceEqual(["Q", "Up", "K"]) && Keys(settings, "Dash").Contains("Alt"),
             "new virtual and physical bindings");
         Check(Keys(settings, "DebugHit").SequenceEqual(["U"]), "debug page lost key");
+        var storedLayout = ((System.Collections.IList)ReadKin(Stored("Controls"), "TouchLayouts"))[0]!;
+        var buttons = (System.Collections.IList)ReadKin(storedLayout, "Buttons");
+        Check(buttons.Count == 3 && (string)ReadKin(buttons[0]!, "CustomLabel") == "Hop"
+            && (string)ReadKin(buttons[0]!, "Name") == ""
+            && ((System.Collections.IList)ReadKin(buttons[0]!, "Steps")).Count == 1
+            && (string)ReadKin(buttons[2]!, "Name") == "Burst", "rename or in-place conversion lost on save");
+        GD.Print("BBT_SMOKE renamed touch key, macro conversion, revert and cancellation passed");
         var actions = customKeys.Append(("shoot", Key.Z, "IsShootHeld")).ToArray();
         foreach (var (_, code, expected) in actions)
         {
@@ -274,6 +346,7 @@ public static partial class LiveCombatProbe
         await Until(opener.IsVisibleInTree, "paused controls opener invisible");
         opener.EmitSignal(BaseButton.SignalName.Pressed);
         await Until(() => opener.FindChild("Key_moveUp_0", true, false) is Button { Text: "Q" }, "lost key in pause");
+        await CheckCorners(opener.FindChild("Opacity", true, false).GetParent<Control>());
         ((Button)opener.FindChild("Cancel", true, false)!).EmitSignal(BaseButton.SignalName.Pressed);
         stack.Stack.Pop();
         await Until(() => stack.Stack.Peek() == menu, "return to pause");

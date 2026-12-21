@@ -11,15 +11,17 @@ internal sealed partial class DanmakuTouchEditor
         EditMacro(null);
     }
 
-    private void EditMacro(TouchButton? original)
+    private void EditMacro(TouchButton? original, TouchButton? working = null)
     {
         var actions = TouchScheme.Actions(Scheme.Mode);
-        var draft = original != null ? TouchScheme.CopyButton(original, Scheme.Mode) :
+        var draft = working ?? (original != null ? TouchScheme.CopyButton(original, Scheme.Mode) :
             Scheme.Mode == TouchMode.Blue ? TouchButton.SuperDash() : new TouchButton
             {
                 Name = Text("macro") + " " + (Scheme.Buttons.Count + 1),
                 Steps = [new() { Action = actions[0] }, new() { Action = actions[1], DelayMs = 100 }],
-            };
+            });
+        if (working != null && !draft.Macro)
+            draft.Name = draft.CustomLabel.Length > 0 ? draft.CustomLabel : Label(draft.Action) + " " + Text("macro");
         if (original == null && !_pad.Layout.PlaceNew(draft)) { Warn("full"); return; }
         var steps = draft.Steps;
         const int perPage = 4;
@@ -28,20 +30,8 @@ internal sealed partial class DanmakuTouchEditor
         void Render()
         {
             var panel = Dialog(1660, 976, Text(Scheme.Mode.ToString()) + "   ·   " + Text("macro"));
-            var name = new LineEdit
-            {
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-                Text = draft.Name, MaxLength = TouchScheme.MaxName, PlaceholderText = Text("name"),
-                Position = new Vector2(42, 108), Size = new Vector2(586, 84),
-                Alignment = HorizontalAlignment.Center, ClearButtonEnabled = true,
-            };
-            name.AddThemeFontOverride("font", StrControlsTheme.Font);
-            name.AddThemeFontSizeOverride("font_size", 36);
-            name.AddThemeColorOverride("font_color", Colors.White);
-            name.AddThemeStyleboxOverride("normal", StrControlsTheme.Box(3));
-            name.TextChanged += text => draft.Name = text;
-            panel.AddChild(name);
-            ButtonAt(panel, "ABC", 642, 108, 142, 84, () => EditName(draft, Render), Emphasis.Accent);
+            var name = NameField(panel, 42, 108, 742, Text("name"), Text("name"), draft.Name,
+                value => draft.Name = value, Render);
             SizeControl(panel, draft, 992, 108, 620);
             Caption(panel, Text("action"), 104, 205, 284, 67, 29);
             Caption(panel, Text("delay"), 411, 205, 406, 67, 29);
@@ -69,13 +59,15 @@ internal sealed partial class DanmakuTouchEditor
                 }, Emphasis.Danger).Disabled = steps.Count == 1;
             }
 
-            ButtonAt(panel, "+ " + Text("step"), 42, 715, 300, 85, () =>
+            var addStep = ButtonAt(panel, "+ " + Text("step"), 42, 715, 300, 85, () =>
                 PickAction(TouchAction.None, a =>
                 {
                     steps.Add(new TouchStep { Action = a, DelayMs = 100 });
                     page = (steps.Count - 1) / perPage;
                     Render();
-                }, Render)).Disabled = steps.Count == TouchScheme.MaxSteps;
+                }, Render));
+            addStep.Name = "AddStep";
+            addStep.Disabled = steps.Count == TouchScheme.MaxSteps;
             Caption(panel, Text("timing"), 352, 716, 935, 82, 26, "ffffff");
             var last = (steps.Count - 1) / perPage;
             ButtonAt(panel, "‹", 1306, 715, 86, 85, () => { page--; Render(); }).Disabled = page == 0;
@@ -83,14 +75,18 @@ internal sealed partial class DanmakuTouchEditor
             ButtonAt(panel, "›", 1530, 715, 86, 85, () => { page++; Render(); }).Disabled = page == last;
             var error = Caption(panel, "", 38, 802, 1584, 45, 26, "ffb391");
             if (original != null)
+            {
                 ButtonAt(panel, Text("remove"), 42, 852, 270, 86, () => Remove(original), Emphasis.Danger);
+                ButtonAt(panel, Text("toButton"), 334, 852, 456, 86,
+                    () => EditButton(original, draft), Emphasis.Accent).Name = "ToSingle";
+            }
             ButtonAt(panel, Text("cancel"), 1042, 852, 270, 86, Dismiss).Name = "CancelMacro";
             ButtonAt(panel, Text("apply"), 1344, 852, 270, 86, () =>
             {
                 draft.Name = TouchScheme.CleanName(name.Text);
                 if (draft.Name.Length == 0) { error.Text = Text("name"); return; }
                 Commit(original, draft, error);
-            }, Emphasis.Confirm);
+            }, Emphasis.Confirm).Name = "ApplyMacro";
         }
 
         void Swap(int from, int to)
@@ -148,11 +144,32 @@ internal sealed partial class DanmakuTouchEditor
             () => { set(Math.Max(min, int.Parse(display.Text))); render(); }, Emphasis.Confirm);
     }
 
-    // Some Android ports don't expose an IME. Keep a compact name pad alongside normal text entry.
-    private void EditName(TouchButton draft, Action render)
+    private LineEdit NameField(Panel panel, int x, int y, int width, string title, string placeholder,
+        string initial, Action<string> change, Action render)
     {
-        var panel = Dialog(1540, 838, Text("name"));
-        var display = Caption(panel, draft.Name, 44, 100, 1452, 93, 44, "ffffff");
+        var name = new LineEdit
+        {
+            Name = "TouchName", TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            Text = initial, MaxLength = TouchScheme.MaxName, PlaceholderText = placeholder,
+            Position = new Vector2(x, y), Size = new Vector2(width - 156, 84),
+            Alignment = HorizontalAlignment.Center, ClearButtonEnabled = true,
+        };
+        name.AddThemeFontOverride("font", StrControlsTheme.Font);
+        name.AddThemeFontSizeOverride("font_size", 34);
+        name.AddThemeColorOverride("font_color", Colors.White);
+        name.AddThemeStyleboxOverride("normal", StrControlsTheme.Box(3));
+        name.TextChanged += value => change(value);
+        panel.AddChild(name);
+        ButtonAt(panel, "ABC", x + width - 142, y, 142, 84,
+            () => EditName(title, name.Text, change, render), Emphasis.Accent).Name = "EditName";
+        return name;
+    }
+
+    // Some Android ports don't expose an IME. Keep a compact name pad alongside normal text entry.
+    private void EditName(string title, string value, Action<string> change, Action render)
+    {
+        var panel = Dialog(1540, 838, title);
+        var display = Caption(panel, value, 44, 100, 1452, 93, 44, "ffffff");
         var letters = new List<Button>();
         var caps = false;
         string[] rows = ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM_ ."];
@@ -182,7 +199,7 @@ internal sealed partial class DanmakuTouchEditor
         ButtonAt(panel, Text("cancel"), 944, 693, 268, 100, render);
         ButtonAt(panel, Text("apply"), 1224, 693, 280, 100, () =>
         {
-            draft.Name = TouchScheme.CleanName(display.Text);
+            change(TouchScheme.CleanName(display.Text));
             render();
         }, Emphasis.Confirm);
     }

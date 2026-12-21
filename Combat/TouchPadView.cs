@@ -93,30 +93,14 @@ internal static class TouchPadView
         if (down) center.Y += travel;
         Stamp(art, KeyFace, center, radius, down ? new Color("777777") : new Color("adadadeb"));
 
-        // Letters denote touch actions and never dispatch a physical key.
-        var glyph = key.Macro ? "" : key.Action switch
-        {
-            TouchAction.Jump or TouchAction.Shoot or TouchAction.Charge or TouchAction.Switch or TouchAction.Stop => "Z",
-            TouchAction.Grab or TouchAction.Slow => "X",
-            TouchAction.Dash => "C",
-            _ => "",
-        };
         var font = ButtonFont;
         var color = down ? Lit : Ink;
-        if (glyph != "")
-        {
-            var big = Mathf.RoundToInt(radius * 1.34f);
-            var origin = center + new Vector2(-radius, radius * 0.15f);
-            art.DrawString(font, origin.Round(), glyph, HorizontalAlignment.Center, radius * 2, big, color);
-            art.DrawString(font, (origin + Vector2.Right * radius * 0.035f).Round(), glyph,
-                HorizontalAlignment.Center, radius * 2, big, color);
-        }
-
-        var label = key.Macro ? key.Name : Label(key.Action);
-        var size = Math.Max(1, (int)(radius * (glyph != "" ? 0.41f : 0.75f)));
+        var label = key.Macro ? key.Name : key.CustomLabel;
+        if (label.Length == 0) label = Label(key.Action);
+        var size = Math.Max(1, (int)(radius * 0.75f));
         var width = font.GetStringSize(label, fontSize: size).X;
         string? second = null;
-        if (key.Macro && width > radius * 3.4f)
+        if (width > radius * 3f)
         {
             var starts = System.Globalization.StringInfo.ParseCombiningCharacters(label);
             if (starts.Length > 1)
@@ -127,15 +111,14 @@ internal static class TouchPadView
                 width = Math.Max(font.GetStringSize(label, fontSize: size).X, font.GetStringSize(second, fontSize: size).X);
             }
         }
-        var limit = radius * (glyph != "" ? 1.32f : second == null ? 1.72f : 1.52f);
+        var limit = radius * (second == null ? 1.52f : 1.32f);
         if (width > limit) size = Math.Max(1, (int)(size * limit / width));
         var baseline = (font.GetAscent(size) - font.GetDescent(size)) * 0.5f;
         var gap = second == null ? 0 : size * 0.56f;
-        if (glyph != "") center.Y += radius * 0.47f;
         art.DrawString(font, (center + new Vector2(-radius, baseline - gap)).Round(), label,
             HorizontalAlignment.Center, 2 * radius, size, color);
         if (second != null)
-            art.DrawString(font, center + new Vector2(-radius, baseline + gap), second,
+            art.DrawString(font, (center + new Vector2(-radius, baseline + gap)).Round(), second,
                 HorizontalAlignment.Center, 2 * radius, size, color);
     }
 }

@@ -143,6 +143,37 @@ internal static class TouchPadScenarios
             "custom name, position, size and timing survive serialization and rescaling");
         check(TouchScheme.Load(saved, TouchMode.Yellow).Buttons.First().Action == TouchAction.Shoot
             && TouchScheme.Load(null, TouchMode.Green).Buttons.Count == 0, "new and missing modes use their own defaults");
+        foreach (var mode in Enum.GetValues<TouchMode>())
+        {
+            var preset = TouchScheme.Default(mode);
+            foreach (var original in preset.Buttons)
+            {
+                original.CustomLabel = "  My key  ";
+                var copy = JsonSerializer.Deserialize<TouchScheme>(JsonSerializer.Serialize(preset))!;
+                var named = TouchScheme.Load([copy], mode);
+                var button = named.Buttons[preset.Buttons.IndexOf(original)];
+                check(!button.Macro && button.CustomLabel == "My key" && button.Action == original.Action,
+                    $"renamed {mode} {original.Action} keeps its action");
+                var namedLayout = new TouchLayout(area, named);
+                pad.Configure(namedLayout);
+                pad.Press(1, namedLayout.Center(button));
+                for (int i = 0; i < 10; i++) pad.BeginFrame(50);
+                check(pad.Output == original.Action, $"renamed {mode} {original.Action} remains held");
+                pad.Release(1, false);
+                pad.BeginFrame(16);
+                check(pad.Output == TouchAction.None, $"renamed {mode} releases normally");
+                button.Name = "Combo";
+                button.Steps.Add(new TouchStep { Action = TouchAction.Up, DelayMs = 100 });
+                var macroCopy = TouchScheme.CopyButton(button, mode);
+                check(macroCopy.Macro && macroCopy.Steps.Count == 2 && macroCopy.Action == original.Action,
+                    $"converted {mode} stores all steps");
+                macroCopy.KeepFirstAction();
+                check(!macroCopy.Macro && macroCopy.Steps.Count == 1 && macroCopy.Action == original.Action
+                    && macroCopy.CustomLabel == "My key" && macroCopy.X == original.X && macroCopy.Y == original.Y
+                    && macroCopy.Size == original.Size && button.Macro && button.Steps.Count == 2,
+                    $"restoring {mode} leaves the existing combo untouched until commit");
+            }
+        }
         draft.Buttons.Clear();
         check(TouchScheme.Load([draft], TouchMode.Blue).Buttons.Count == 0, "deliberately removed buttons stay removed");
     }

@@ -35,7 +35,9 @@ public static partial class LiveCombatProbe
                 var macro = ModType("TouchButton").GetMethod("SuperDash", Static)!.Invoke(null, null)!;
                 macro.GetType().GetProperty("X")!.SetValue(macro, 0.81f);
                 macro.GetType().GetProperty("Y")!.SetValue(macro, 0.65f);
-                ((System.Collections.IList)ReadKin(blue, "Buttons")).Add(macro);
+                var buttons = (System.Collections.IList)ReadKin(blue, "Buttons");
+                ModType("TouchButton").GetProperty("CustomLabel")!.SetValue(buttons[1], "攀爬");
+                buttons.Add(macro);
                 ((System.Collections.IList)ReadKin(settings, "TouchLayouts")).Add(blue);
             }
         }
@@ -121,6 +123,7 @@ public static partial class LiveCombatProbe
                 Press(1, center);
                 Send(new InputEventScreenDrag { Index = 1, Position = center + Vector2.Right * 90 });
                 Check(buttons.Count == 4 && ReadKin(scheme, "Mode").ToString() == "Blue", "expected custom blue pad");
+                Check((string)ReadKin(buttons[1]!, "CustomLabel") == "攀爬", "lost touch label in battle");
                 Press(2, KeyAt(1));
                 Check((bool)Poll("IsGrabHeld") && !(bool)Poll("IsJumpHeld"), "grab must not jump");
                 Press(3, KeyAt(0));

@@ -104,7 +104,7 @@ internal sealed partial class DanmakuTouchEditor
         {
             var action = options[i];
             ButtonAt(panel, Label(action), 38 + i % 4 * 290, 104 + i / 4 * 116, 274, 100,
-                () => choose(action), action == current ? Emphasis.Confirm : Emphasis.Normal, 36);
+                () => choose(action), action == current ? Emphasis.Confirm : Emphasis.Normal, 36).Name = "Choose_" + action;
         }
         ButtonAt(panel, Text("cancel"), 435, 359, 350, 92, cancel);
     }
@@ -135,21 +135,40 @@ internal sealed partial class DanmakuTouchEditor
         ButtonAt(parent, "+", x + w - 84, y, 84, 84, () => Adjust(5));
     }
 
-    private void EditButton(TouchButton original)
+    private void EditButton(TouchButton original, TouchButton? working = null)
     {
         var stick = original == Scheme.Stick;
-        var draft = TouchScheme.CopyButton(original, Scheme.Mode, stick);
+        var draft = working ?? TouchScheme.CopyButton(original, Scheme.Mode, stick);
         void Render()
         {
-            var panel = Dialog(1060, 474, stick ? Text("stick") : Text("key"));
+            int footer = stick ? 352 : 566;
+            var panel = Dialog(1120, footer + 122, stick ? Text("stick") : Text("key"));
             if (!stick)
-                ButtonAt(panel, Text("action") + "   ·   " + Label(draft.Action) + "   ›", 40, 107, 980, 88,
-                    () => PickAction(draft.Action, a => { draft.Steps[0].Action = a; Render(); }, Render), Emphasis.Accent);
-            SizeControl(panel, draft, 226, stick ? 156 : 219, 608);
-            var error = Caption(panel, "", 30, 303, 1000, 45, 25, "ffae96");
-            if (!stick) ButtonAt(panel, Text("remove"), 40, 352, 264, 88, () => Remove(original), Emphasis.Danger);
-            ButtonAt(panel, Text("cancel"), 440, 352, 272, 88, Dismiss);
-            ButtonAt(panel, Text("apply"), 732, 352, 288, 88, () => Commit(original, draft, error), Emphasis.Confirm);
+            {
+                Caption(panel, Text("buttonName"), 44, 108, 250, 84);
+                NameField(panel, 308, 108, 768, Text("buttonName"), Label(draft.Action), draft.CustomLabel,
+                    value => draft.CustomLabel = value, Render);
+                ButtonAt(panel, Text("action") + "  ·  " + Label(draft.Action) + "  >", 44, 218, 530, 88,
+                    () => PickAction(draft.Action, a => { draft.Steps[0].Action = a; Render(); }, Render),
+                    Emphasis.Accent);
+                ButtonAt(panel, Text("toMacro"), 596, 218, 480, 88, () =>
+                {
+                    draft.CustomLabel = TouchScheme.CleanName(draft.CustomLabel);
+                    EditMacro(original, draft);
+                }, Emphasis.Accent).Name = "ToMacro";
+                var guide = Caption(panel, Text(working == null ? "buttonHint" : "toButtonHint"),
+                    44, 414, 1032, 88, 26);
+                guide.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                ButtonAt(panel, Text("remove"), 44, footer, 264, 88, () => Remove(original), Emphasis.Danger);
+            }
+            SizeControl(panel, draft, 256, stick ? 156 : 328, 608);
+            var error = Caption(panel, "", 30, footer - 56, 1060, 45, 25, "ffae96");
+            ButtonAt(panel, Text("cancel"), 496, footer, 272, 88, Dismiss).Name = "CancelButton";
+            ButtonAt(panel, Text("apply"), 788, footer, 288, 88, () =>
+            {
+                draft.CustomLabel = TouchScheme.CleanName(draft.CustomLabel);
+                Commit(original, draft, error, single: !stick);
+            }, Emphasis.Confirm).Name = "ApplyButton";
         }
         Render();
     }
@@ -161,7 +180,7 @@ internal sealed partial class DanmakuTouchEditor
         Refresh();
     }
 
-    private void Commit(TouchButton? original, TouchButton draft, Label error)
+    private void Commit(TouchButton? original, TouchButton draft, Label error, bool single = false)
     {
         if (original == Scheme.Stick)
         {
@@ -181,6 +200,8 @@ internal sealed partial class DanmakuTouchEditor
                 error.Text = Text("overlap");
                 return;
             }
+            // Keep the entire sequence in the draft until the new button actually fits.
+            if (single) draft.KeepFirstAction();
             if (original == null) Scheme.Buttons.Add(draft);
             else Scheme.Buttons[Scheme.Buttons.IndexOf(original)] = draft;
         }
