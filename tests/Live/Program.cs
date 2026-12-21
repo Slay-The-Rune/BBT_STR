@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
@@ -239,6 +240,7 @@ public static partial class LiveCombatProbe
         {
             ++_phases;
             GD.Print($"BBT_SMOKE {encounter.Name} phase {_phases} enemy round {state.RoundNumber}");
+            if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: true);
         }
         _wasActive = active;
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
@@ -268,6 +270,7 @@ public static partial class LiveCombatProbe
             return;
 
         _endedRound = local.PlayerCombatState.TurnNumber;
+        if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
         GD.Print($"BBT_SMOKE {encounter.Name} play {_endedRound} health {hp}");
@@ -335,6 +338,43 @@ public static partial class LiveCombatProbe
         _entered = _sawReplicas = _sawGroupAttack = _wasActive = false;
         _endedRound = _phases = 0;
         FrameTimes.Clear();
+    }
+
+    private static void CheckCreatureHoverTips(bool duringPhase)
+    {
+        var room = NCombatRoom.Instance!;
+        var tips = (IDictionary<Control, NHoverTipSet>)typeof(NHoverTipSet)
+            .GetField("_activeHoverTips", Static)!.GetValue(null)!;
+        var enemy = room.CreatureNodes.First(node => node.Entity.IsEnemy);
+        foreach (var node in room.CreatureNodes)
+        {
+            var hitbox = node.Hitbox;
+            if (duringPhase)
+                Check(!tips.ContainsKey(hitbox), "A pre-existing creature tip survived arena entry");
+            if (node.IsFocused) hitbox.EmitSignal(Control.SignalName.MouseExited);
+            hitbox.EmitSignal(Control.SignalName.MouseEntered);
+            try
+            {
+                Check(node.IsFocused && tips.ContainsKey(hitbox) == !duringPhase, "Unexpected creature mouse hover");
+                node.ShowHoverTips(node.Entity.HoverTips);
+                Check(tips.ContainsKey(hitbox) == !duringPhase, "Unexpected creature tip refresh");
+            }
+            finally
+            {
+                hitbox.EmitSignal(Control.SignalName.MouseExited);
+            }
+        }
+
+        // Leave the pointer over Cubex as it starts its first barrage.
+        if (!duringPhase && _endedRound == 2)
+            enemy.Hitbox.EmitSignal(Control.SignalName.MouseEntered);
+        if (duringPhase)
+        {
+            var other = NHoverTipSet.CreateAndShow(room.Ui, enemy.Entity.HoverTips);
+            NHoverTipSet.Remove(room.Ui);
+            Check(other != null, "Non-creature hover tips were globally blocked");
+        }
+        GD.Print($"BBT_SMOKE Cubex creature hover round {_endedRound} suppressed={duringPhase}");
     }
 
     private static void ObserveAssassinGhost(ICombatState state)
