@@ -5,41 +5,20 @@ namespace BBT_STR.Combat;
 
 internal sealed partial class DanmakuTouchEditor
 {
-    private const string Normal = "263d56", Confirm = "166954", Danger = "703542", Accent = "205c71";
-
-    private static StyleBoxFlat Box(string fill, string border)
-    {
-        var box = new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(border) };
-        box.SetCornerRadiusAll(14);
-        box.SetBorderWidthAll(2);
-        box.BorderWidthBottom = 4;
-        return box;
-    }
-
-    internal static Button MakeButton(string text, string color, int size)
-    {
-        var b = new Button
-        {
-            Text = text, FocusMode = Control.FocusModeEnum.None, MouseFilter = Control.MouseFilterEnum.Stop,
-            ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-        };
-        b.AddThemeFontOverride("font", TouchPadView.ButtonFont);
-        b.AddThemeFontSizeOverride("font_size", size);
-        b.AddThemeColorOverride("font_color", Colors.White);
-        b.AddThemeColorOverride("font_hover_color", Colors.White);
-        b.AddThemeColorOverride("font_pressed_color", Colors.White);
-        b.AddThemeColorOverride("font_disabled_color", new Color("758599"));
-        b.AddThemeStyleboxOverride("normal", Box(color, "59748a"));
-        b.AddThemeStyleboxOverride("pressed", Box("158173", "85fce2"));
-        b.AddThemeStyleboxOverride("hover", Box("365c76", "78b4d3"));
-        b.AddThemeStyleboxOverride("disabled", Box("172536", "2b4054"));
-        return b;
-    }
+    private enum Emphasis { Normal, Confirm, Danger, Accent }
 
     private static Button ButtonAt(Control parent, string text, int x, int y, int w, int h,
-        Action action, string color = Normal, int size = 32)
+        Action action, Emphasis emphasis = Emphasis.Normal, int size = 32)
     {
-        var b = MakeButton(text, color, size);
+        var b = StrControlsTheme.Button(text, size, emphasis == Emphasis.Accent ? 4 : 3);
+        b.FocusMode = Control.FocusModeEnum.None;
+        b.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        if (emphasis == Emphasis.Confirm) StrControlsTheme.Highlight(b, true);
+        if (emphasis == Emphasis.Danger) b.AddThemeColorOverride("font_color", new Color("ff9494"));
+        var disabled = StrControlsTheme.Box(3);
+        disabled.BorderColor = Colors.DimGray;
+        b.AddThemeStyleboxOverride("disabled", disabled);
+        b.AddThemeColorOverride("font_disabled_color", Colors.Gray);
         b.Position = new Vector2(x, y);
         b.Size = new Vector2(w, h);
         b.Pressed += action;
@@ -48,15 +27,16 @@ internal sealed partial class DanmakuTouchEditor
     }
 
     private static Label Caption(Control parent, string text, int x, int y, int w, int h,
-        int size = 32, string color = "e6f1fa")
+        int size = 32, string color = "ffffff")
     {
         var label = new Label
         {
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             Text = text, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Position = new Vector2(x, y), Size = new Vector2(w, h), ClipText = true,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        label.AddThemeFontOverride("font", TouchPadView.ButtonFont);
+        label.AddThemeFontOverride("font", StrControlsTheme.Font);
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", new Color(color));
         parent.AddChild(label);
@@ -67,11 +47,12 @@ internal sealed partial class DanmakuTouchEditor
     {
         Dismiss();
         ClearInput();
-        _shade = new ColorRect { Color = new Color("030811cb"), MouseFilter = Control.MouseFilterEnum.Stop };
+        _shade = new ColorRect { Color = new Color("000000e0"), MouseFilter = Control.MouseFilterEnum.Stop };
         _layer.AddChild(_shade);
         _shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _dialog = new Panel { Size = new Vector2(width, height), MouseFilter = Control.MouseFilterEnum.Stop };
-        _dialog.AddThemeStyleboxOverride("panel", Box("132133", "517389"));
+        _dialog.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
+        StrControlsTheme.Corners(_dialog, 58);
         _shade.AddChild(_dialog);
         CenterDialog();
         Caption(_dialog, title, 32, 22, width - 64, 72, 40);
@@ -102,7 +83,7 @@ internal sealed partial class DanmakuTouchEditor
         {
             var index = i;
             ButtonAt(panel, Text(Modes[i].ToString()), 36 + i % 4 * 300, 116 + i / 4 * 126, 286, 110,
-                () => { Dismiss(); _mode = index; Refresh(); }, i == _mode ? Confirm : Normal);
+                () => { Dismiss(); _mode = index; Refresh(); }, i == _mode ? Emphasis.Confirm : Emphasis.Normal);
         }
         ButtonAt(panel, Text("cancel"), 456, 388, 348, 88, Dismiss);
     }
@@ -112,7 +93,7 @@ internal sealed partial class DanmakuTouchEditor
         var panel = Dialog(980, 310, Text(Scheme.Mode.ToString()) + " · " + Text("resetConfirm"));
         ButtonAt(panel, Text("cancel"), 46, 155, 430, 100, Dismiss);
         ButtonAt(panel, Text("reset"), 504, 155, 430, 100,
-            () => { Dismiss(); _draft[_mode] = TouchScheme.Default(Scheme.Mode); Refresh(); }, Danger);
+            () => { Dismiss(); _draft[_mode] = TouchScheme.Default(Scheme.Mode); Refresh(); }, Emphasis.Danger);
     }
 
     private void PickAction(TouchAction current, Action<TouchAction> choose, Action cancel)
@@ -123,7 +104,7 @@ internal sealed partial class DanmakuTouchEditor
         {
             var action = options[i];
             ButtonAt(panel, Label(action), 38 + i % 4 * 290, 104 + i / 4 * 116, 274, 100,
-                () => choose(action), action == current ? Confirm : Normal, 36);
+                () => choose(action), action == current ? Emphasis.Confirm : Emphasis.Normal, 36);
         }
         ButtonAt(panel, Text("cancel"), 435, 359, 350, 92, cancel);
     }
@@ -163,12 +144,12 @@ internal sealed partial class DanmakuTouchEditor
             var panel = Dialog(1060, 474, stick ? Text("stick") : Text("key"));
             if (!stick)
                 ButtonAt(panel, Text("action") + "   ·   " + Label(draft.Action) + "   ›", 40, 107, 980, 88,
-                    () => PickAction(draft.Action, a => { draft.Steps[0].Action = a; Render(); }, Render), Accent);
+                    () => PickAction(draft.Action, a => { draft.Steps[0].Action = a; Render(); }, Render), Emphasis.Accent);
             SizeControl(panel, draft, 226, stick ? 156 : 219, 608);
             var error = Caption(panel, "", 30, 303, 1000, 45, 25, "ffae96");
-            if (!stick) ButtonAt(panel, Text("remove"), 40, 352, 264, 88, () => Remove(original), Danger);
+            if (!stick) ButtonAt(panel, Text("remove"), 40, 352, 264, 88, () => Remove(original), Emphasis.Danger);
             ButtonAt(panel, Text("cancel"), 440, 352, 272, 88, Dismiss);
-            ButtonAt(panel, Text("apply"), 732, 352, 288, 88, () => Commit(original, draft, error), Confirm);
+            ButtonAt(panel, Text("apply"), 732, 352, 288, 88, () => Commit(original, draft, error), Emphasis.Confirm);
         }
         Render();
     }

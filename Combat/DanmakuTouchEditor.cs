@@ -20,8 +20,10 @@ internal sealed partial class DanmakuTouchEditor
     {
         Name = "TouchLayoutEditor", Layer = 161, ProcessMode = Node.ProcessModeEnum.Always,
     };
-    private readonly ColorRect _canvas = new() { Color = new Color("0c1625"), MouseFilter = Control.MouseFilterEnum.Stop };
-    private readonly Node2D _art = new();
+    private readonly ColorRect _canvas = new() { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Stop };
+    private readonly Node2D _art = new() { TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+    private readonly TouchPracticeArena _practice = new();
+    private readonly Panel _frame = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Control _bar = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Label _hint;
     private readonly Button _modeButton, _testButton;
@@ -39,7 +41,7 @@ internal sealed partial class DanmakuTouchEditor
 
     internal static Control CreateOpener()
     {
-        var open = MakeButton(Text("edit"), "17655d", 27);
+        var open = StrControlsTheme.Button(Text("edit"), 30, 4);
         open.CustomMinimumSize = new Vector2(0, 76);
         open.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         open.FocusMode = Control.FocusModeEnum.All;
@@ -63,25 +65,29 @@ internal sealed partial class DanmakuTouchEditor
         _layer.AddChild(_canvas);
         _canvas.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         _canvas.GuiInput += OnInput;
-        _art.Draw += () =>
-        {
-            DrawReference(_art, _pad);
-            Draw(_art, _pad, _drag);
-        };
+        _canvas.AddChild(_frame);
+        _frame.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(6));
+        StrControlsTheme.Corners(_frame, 48, 6);
+        _canvas.AddChild(_practice.Node);
+        _art.Draw += () => Draw(_art, _pad, _drag);
         _canvas.AddChild(_art);
         _canvas.AddChild(_bar);
         _bar.Size = new Vector2(1760, 240);
 
-        Toolbar("‹", 0, 88, () => Cycle(-1));
-        _modeButton = Toolbar("", 96, 230, PickMode, "304568");
-        Toolbar("›", 334, 88, () => Cycle(1));
+        Toolbar("<", 0, 88, () => Cycle(-1));
+        _modeButton = Toolbar("", 96, 230, PickMode, Emphasis.Accent);
+        Toolbar(">", 334, 88, () => Cycle(1)).Name = "NextSoul";
         _editing.Add(Toolbar("+ " + Text("key"), 450, 210, AddAction));
-        _editing.Add(Toolbar("+ " + Text("macro"), 672, 210, AddMacro));
-        _testButton = Toolbar(Text("test"), 904, 216, ToggleTest, "20616b");
+        var macro = Toolbar("+ " + Text("macro"), 672, 210, AddMacro);
+        macro.Name = "AddMacro";
+        _editing.Add(macro);
+        _testButton = Toolbar(Text("test"), 904, 216, ToggleTest);
         _editing.Add(Toolbar(Text("reset"), 1142, 190, ResetPage));
         Toolbar(Text("cancel"), 1354, 184, Close);
-        Toolbar(Text("save"), 1550, 210, Save, "166954").Name = "SaveLayouts";
-        _hint = Caption(_bar, "", 0, 128, 1760, 68, 32, "b9d4e8");
+        Toolbar(Text("save"), 1550, 210, Save, Emphasis.Confirm).Name = "SaveLayouts";
+        _testButton.Name = "TestLayout";
+        _modeButton.Name = "ChooseSoul";
+        _hint = Caption(_bar, "", 0, 123, 1760, 64, 30);
 
         _opener.VisibilityChanged += CheckOwner;
         _layer.TreeExiting += Disconnect;
@@ -91,15 +97,18 @@ internal sealed partial class DanmakuTouchEditor
         Resize();
     }
 
-    private Button Toolbar(string label, int x, int width, Action action, string color = "253c55") =>
-        ButtonAt(_bar, label, x, 14, width, 94, action, color, 34);
+    private Button Toolbar(string label, int x, int width, Action action, Emphasis emphasis = Emphasis.Normal) =>
+        ButtonAt(_bar, label, x, 0, width, 82, action, emphasis, 32);
 
     private void Resize()
     {
         _area = SafeArea(_viewport);
-        var scale = Math.Min(_area.Size.X / 1800f, _area.Size.Y / 1080f);
+        var scale = Math.Min(_area.Size.X / 1890f, _area.Size.Y / 1080f);
         _bar.Scale = Vector2.One * scale;
-        _bar.Position = _area.Position + new Vector2((_area.Size.X - 1760 * scale) * 0.5f, 0);
+        _bar.Position = (_area.Position + new Vector2((_area.Size.X - 1760 * scale) * 0.5f, 42 * scale)).Round();
+        var margin = Mathf.Max(12, Mathf.Round(22 * scale));
+        _frame.Position = _area.Position + Vector2.One * margin;
+        _frame.Size = _area.Size - Vector2.One * (2 * margin);
         CenterDialog();
         Refresh();
     }
@@ -108,6 +117,8 @@ internal sealed partial class DanmakuTouchEditor
     {
         ClearInput();
         _pad.Configure(new TouchLayout(_area, Scheme));
+        _practice.Reset(_pad.Layout);
+        StrControlsTheme.Highlight(_testButton, _testing);
         _modeButton.Text = Text(Scheme.Mode.ToString());
         _testButton.Text = Text(_testing ? "doneTest" : "test");
         foreach (var button in _editing) button.Disabled = _testing;
@@ -117,7 +128,7 @@ internal sealed partial class DanmakuTouchEditor
     private void Hint(string key)
     {
         _hint.Text = Text(key);
-        _hint.AddThemeColorOverride("font_color", new Color("b9d4e8"));
+        _hint.AddThemeColorOverride("font_color", Colors.White);
     }
 
     private void Warn(string key)
@@ -142,7 +153,9 @@ internal sealed partial class DanmakuTouchEditor
     {
         if (!_testing || _closed || _dialog != null) return;
         var now = Time.GetTicksMsec();
-        if (_pad.BeginFrame((int)(now - _lastTick))) _art.QueueRedraw();
+        var elapsed = (int)(now - _lastTick);
+        if (_pad.BeginFrame(elapsed)) _art.QueueRedraw();
+        _practice.Tick(_pad, Math.Clamp(elapsed, 0, 50) / 1000f);
         _lastTick = now;
         var pressed = _pad.Output & ~_lastOutput;
         _lastOutput = _pad.Output;
@@ -150,7 +163,7 @@ internal sealed partial class DanmakuTouchEditor
         foreach (var action in TouchScheme.Actions(Scheme.Mode))
             if ((pressed & action) != 0) _history.Add(Label(action));
         if (_history.Count > 8) _history.RemoveRange(0, _history.Count - 8);
-        _hint.Text = string.Join("   ›   ", _history);
+        _hint.Text = string.Join("  >  ", _history);
     }
 
     private void OnInput(InputEvent ev)

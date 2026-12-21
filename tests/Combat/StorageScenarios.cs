@@ -25,7 +25,18 @@ internal static class StorageScenarios
         var slot = Open();
         check(slot.Value.MoveUp.SequenceEqual(["Q"]) && slot.Value.Shoot.Count == 0
             && slot.Value.MultiplayerSoulOpacity == 10, "import keys, preserve unbound actions, clamp opacity");
+        check(slot.Value.YellowCharge.Count == 0 && slot.Value.OrangeCharge.Count == 0,
+            "legacy unbound Shoot stays unbound for both charges");
+        var legacy = new DanmakuSettingsDto { Shoot = ["B", "action:ui_accept"] };
+        legacy.Validate();
+        legacy.Shoot.Clear();
+        legacy.YellowCharge.RemoveAt(0);
+        check(legacy.OrangeCharge.SequenceEqual(["B", "action:ui_accept"])
+            && legacy.YellowCharge.SequenceEqual(["action:ui_accept"]), "copy legacy fire bindings independently");
         var draft = slot.Copy();
+        draft.YellowCharge.Add("Y");
+        draft.OrangeCharge.Add("O");
+        draft.ToggleSouls.Clear();
         var up = ControlBinding.All.Single(c => c.Id == "moveUp");
         up.Edit(draft, -1, "q");
         up.Edit(draft, -1, "Return");
@@ -43,6 +54,9 @@ internal static class StorageScenarios
         slot.Save(draft);
         check(Open().Value.MoveUp.SequenceEqual(["F"]) && files.Old[name] == original
             && files.Current[name].Contains("ExtraKey"), "restart preserves edits and unknown fields, leaves old file intact");
+        var saved = Open().Value;
+        check(saved.YellowCharge.SequenceEqual(["Y"]) && saved.OrangeCharge.SequenceEqual(["O"])
+            && saved.Shoot.Count == 0 && saved.ToggleSouls.Count == 0, "persist separate charges and removal");
         files.Current[name] = "{";
         check(Open().Value.MoveUp.SequenceEqual(["Q"]) && files.Current[name] == original, "backup recovery");
         files.Current[name] = files.Current[name + ".backup"] = "{";

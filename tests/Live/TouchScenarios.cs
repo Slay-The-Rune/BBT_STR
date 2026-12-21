@@ -41,8 +41,14 @@ public static partial class LiveCombatProbe
         }
         else
         {
-            Check(_touchFrame >= 18, "touch scenario ended before all checks");
+            Check(_touchFrame >= 33, "touch scenario ended before all checks");
             if (host) Check(_macroDash && _macroJump, "macro did not issue a dash followed by jump");
+            if (host && _endedRound == 2)
+            {
+                var settings = Poll("GetSettings");
+                settings.GetType().GetProperty("ToggleSouls")!.SetValue(settings, new List<string> { "J" });
+                ModType("DanmakuInput").GetMethod("UseSettings", Static)!.Invoke(null, [settings]);
+            }
             _touchFrame = 0;
             _macroDash = _macroJump = false;
         }
@@ -85,6 +91,20 @@ public static partial class LiveCombatProbe
             if (!CommandLineHelper.HasArg("bbt-touch-shots")) return;
             using var image = view.GetTexture().GetImage();
             Check(image.SavePng($"user://Touch-{_endedRound}-{name}.png") == Error.Ok, "touch screenshot");
+        }
+
+        void Toggle(bool down)
+        {
+            var code = _endedRound == 1 ? Key.H : Key.J;
+            using var ev = new InputEventKey { Keycode = code, PhysicalKeycode = code, Pressed = down };
+            Input.ParseInputEvent(ev);
+        }
+        void CheckAlly(bool visible)
+        {
+            var other = ((System.Collections.IEnumerable)ReadKin(arena, "Souls")).Cast<object>()
+                .Single(s => !ReferenceEquals(s, soul));
+            Check(((Control)ReadKin(other, "Node")).Visible == visible && node.Visible,
+                "ally visibility must toggle once per press and leave the local SOUL alone");
         }
 
         if (_touchFrame >= 18)
@@ -148,6 +168,23 @@ public static partial class LiveCombatProbe
                 Press(4, KeyAt(3));
                 Send(new InputEventScreenTouch { Index = 4, Position = KeyAt(3), Pressed = false });
                 GD.Print("BBT_SMOKE Touch movement, actions, mouse fallback, focus and pause passed");
+                break;
+            case 22:
+                CheckAlly(true);
+                Toggle(true);
+                break;
+            case 26:
+                CheckAlly(false);
+                Toggle(false);
+                break;
+            case 29:
+                CheckAlly(false);
+                Toggle(true);
+                break;
+            case 33:
+                Toggle(false);
+                CheckAlly(true);
+                GD.Print($"BBT_SMOKE ally visibility round {_endedRound} passed");
                 break;
             case 90:
                 Shot("combat");

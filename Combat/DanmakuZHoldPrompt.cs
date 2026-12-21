@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// Z 键教学提示：键帽、下压箭头，以及长按时的蓄力圆环。
+/// 按键教学提示：键帽、下压箭头，以及长按时的蓄力圆环。
 /// 外观和手感照搬建筑师黄魂 CG（<c>Events/ArchitectYellowCg</c>）的提示：可换字的键帽、同一个按压着色器和圆环着色器、同一组弹簧参数。
 /// 这里只留通用部分，不带 CG 的出手爆发和粒子。
 /// 时间都吃调用方给的真实 delta，弹幕放慢时提示照常动。
@@ -116,13 +116,10 @@ internal sealed class DanmakuZHoldPrompt
     /// <summary>淡出完了，可以释放。</summary>
     internal bool IsGone => _retiring && _alpha <= 0.001f;
 
-    /// <summary>橙魂的蓄力键跟随射击设置。分魂切换等固定键由调用处指定。</summary>
-    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex) =>
-        Create(parent, zIndex, tap: false, caption: DanmakuKeycap.Caption(DanmakuInput.GetSettings().Shoot));
-
-    /// <summary>挂到 <paramref name="parent"/> 下。<paramref name="zIndex"/> 是绝对层级，要压在什么上面由调用方定。</summary>
-    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap, string caption = "Z")
+    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap = false)
     {
+        var settings = DanmakuInput.GetSettings();
+        var caption = DanmakuKeycap.Caption(tap ? settings.SplitSwitch : settings.OrangeCharge);
         var root = new Node2D { Name = tap ? "ZTapPrompt" : "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
         parent.AddChildSafely(root);
 

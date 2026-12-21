@@ -1042,19 +1042,20 @@ internal sealed class DanmakuTpBar
 
     private void TryDebugAdjustTp()
     {
-        if (!Node.Visible)
+        if (!Node.Visible || StrControlsPanel.IsOpen)
             return;
 
-        var shift = Input.IsKeyPressed(Key.Shift);
+        var settings = DanmakuInput.GetSettings();
+        var shift = DanmakuInput.IsAnyHeld(settings.TpBoost);
         var step = shift ? 16f : 4f;
 
-        var rightDown = Input.IsKeyPressed(Key.Bracketright);
+        var rightDown = DanmakuInput.IsAnyHeld(settings.TpUp);
         if (rightDown && !_bracketRightWasDown)
             DanmakuTensionPoints.AddPercent(step);
 
         _bracketRightWasDown = rightDown;
 
-        var leftDown = Input.IsKeyPressed(Key.Bracketleft);
+        var leftDown = DanmakuInput.IsAnyHeld(settings.TpDown);
         if (leftDown && !_bracketLeftWasDown)
             DanmakuTensionPoints.RemovePercent(step);
 

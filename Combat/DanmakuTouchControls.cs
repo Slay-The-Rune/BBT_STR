@@ -12,7 +12,7 @@ internal sealed class DanmakuTouchControls
         Layer = 1,
         ProcessMode = Node.ProcessModeEnum.Always,
     };
-    private readonly Node2D _art = new();
+    private readonly Node2D _art = new() { TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
     private readonly DanmakuArena _arena;
     private readonly SceneTree _tree;
     private readonly Viewport _viewport;

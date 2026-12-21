@@ -19,13 +19,11 @@ namespace BBT_STR.Events;
 /// <summary>
 /// 建筑师闪电停在命中前。红魂按 Spamton NEO 开场转两次后闪耀成朝上的黄魂，
 /// 点射击退闪电，大人物沿弹道斩开。建筑师说完后仍走原版通关击杀。
-/// 表现强度集中在 <c>Juice</c>（Z 键挤压、击退顿帧、斩击慢动作），不改点射次数和击退距离。
+/// 表现强度集中在 <c>Juice</c>（键帽挤压、击退顿帧、斩击慢动作），不改点射次数和击退距离。
 /// </summary>
 internal static partial class ArchitectYellowCg
 {
     private const string LightningEvokeSfx = "event:/sfx/characters/defect/defect_lightning_evoke";
-
-    private const string KeyZPath = "res://BBT_STR/images/ui/KeyZ.png";
 
     private const float SoulScale = 1f;
 
@@ -121,13 +119,11 @@ internal static partial class ArchitectYellowCg
 
         private Node2D? _prompt;
 
-        private Sprite2D? _key;
+        private DanmakuKeycap? _shotKey, _chargeKey, _key;
 
         private Node2D? _arrow;
 
         private ColorRect? _ring;
-
-        private ShaderMaterial? _keyMaterial;
 
         private ShaderMaterial? _ringMaterial;
 
@@ -462,7 +458,7 @@ internal static partial class ArchitectYellowCg
                 _clock += dt;
                 var motionDt = ConsumeMotionScale(dt);
 
-                var down = IsZDown();
+                var down = DanmakuInput.IsShootHeld() || DanmakuInput.IsYellowChargeHeld();
                 var pressedEdge = down && !_zWasDown;
                 _zWasDown = down;
                 if (_promptEcho > 0f)
@@ -705,8 +701,12 @@ internal static partial class ArchitectYellowCg
 
         private void TickPrompt(bool idle, bool charge, bool fading, float dt, bool pressedEdge, bool echoing)
         {
-            if (_prompt == null || _key == null || _arrow == null)
+            if (_prompt == null || _shotKey == null || _chargeKey == null || _arrow == null)
                 return;
+
+            _key = charge ? _chargeKey : _shotKey;
+            _shotKey.Root.Visible = !charge;
+            _chargeKey.Root.Visible = charge;
 
             _keyFlash = Mathf.MoveToward(_keyFlash, 0f, dt * Juice.KeyFlashDecay);
             _impactCooldown = Mathf.Max(0f, _impactCooldown - dt);
@@ -814,7 +814,7 @@ internal static partial class ArchitectYellowCg
         private void TickChargePrompt(float dt)
         {
             var fired = _releaseBurstId >= 0;
-            var held = !fired && DanmakuYellowSoulGameplay.ShootHeld;
+            var held = !fired && DanmakuInput.IsYellowChargeHeld();
             var charge = DanmakuYellowSoulGameplay.Charge01;
             if (fired)
             {
@@ -896,13 +896,11 @@ internal static partial class ArchitectYellowCg
             sy = Mathf.Clamp(sy, 0.74f, 1.28f);
             if (_key != null)
             {
-                _key.Scale = new Vector2(sx, sy) * KeyScale;
-                _key.Position = new Vector2(0f, Juice.KeyDipPx * clampedPress);
+                _key.Root.Scale = new Vector2(sx, sy) * KeyScale;
+                _key.Root.Position = new Vector2(0f, Juice.KeyDipPx * clampedPress);
             }
 
-            _keyMaterial?.SetShaderParameter("press", clampedPress);
-            _keyMaterial?.SetShaderParameter("flash", Mathf.Clamp(_keyFlash, 0f, 1f));
-            _keyMaterial?.SetShaderParameter("glow", Mathf.Clamp(_keyGlow, 0f, 1.6f));
+            _key?.SetPress(clampedPress, _keyFlash, _keyGlow);
             if (_prompt != null)
                 _prompt.Scale = Vector2.One * (1f + Juice.PromptPop * _keyFlash);
 
@@ -981,25 +979,11 @@ internal static partial class ArchitectYellowCg
             _prompt = new Node2D { Name = "YellowZPrompt", ZIndex = 30, Visible = false };
             _layer?.AddChildSafely(_prompt);
 
-            var keyTex = LoadKeyZ();
-            if (keyTex == null)
-                MainFile.Logger.Error("Architect yellow CG could not load KeyZ.png");
-
-            _keyMaterial = new ShaderMaterial { Shader = KeyPressShader };
-            _keyMaterial.SetShaderParameter("press", 0f);
-            _keyMaterial.SetShaderParameter("cap_end", 32f / 95f);
-            _keyMaterial.SetShaderParameter("travel", 14f / 95f);
-            _keyMaterial.SetShaderParameter("flash", 0f);
-            _keyMaterial.SetShaderParameter("glow", 0f);
-            _key = new Sprite2D
-            {
-                Texture = keyTex,
-                Centered = true,
-                Scale = Vector2.One * KeyScale,
-                Material = _keyMaterial,
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-            };
-            _prompt.AddChild(_key);
+            var keys = DanmakuInput.GetSettings();
+            _shotKey = new DanmakuKeycap(DanmakuKeycap.Caption(keys.Shoot), TouchAction.Shoot);
+            _chargeKey = new DanmakuKeycap(DanmakuKeycap.Caption(keys.YellowCharge), TouchAction.Charge);
+            _prompt.AddChild(_shotKey.Root);
+            _prompt.AddChild(_chargeKey.Root);
 
             _arrow = new Node2D { Name = "ZArrow", Position = new Vector2(0f, -40f) };
             _arrow.AddChild(new Polygon2D
@@ -1030,7 +1014,7 @@ internal static partial class ArchitectYellowCg
             _ringMaterial.SetShaderParameter("glow", 0f);
             _ringMaterial.SetShaderParameter("ring_color", Juice.RingColor);
             _ringMaterial.SetShaderParameter("track_color", Juice.RingTrackColor);
-            var ringSize = 95f * KeyScale + Juice.RingPadding;
+            var ringSize = _chargeKey.Width * KeyScale + Juice.RingPadding;
             _ring = new ColorRect
             {
                 Size = new Vector2(ringSize, ringSize),
@@ -1056,9 +1040,6 @@ internal static partial class ArchitectYellowCg
                 : Vector2.Zero;
             _prompt.GlobalPosition = _host.ToGlobal(new Vector2(right, mid)) + rumble;
         }
-
-        private static bool IsZDown() =>
-            Input.IsPhysicalKeyPressed(Key.Z) || DanmakuInput.IsShootHeld();
 
         private void LayoutBattleBox(float outer)
         {
@@ -1135,33 +1116,6 @@ internal static partial class ArchitectYellowCg
                 _soulRingFast.Visible = false;
             if (_soulRingSlow != null)
                 _soulRingSlow.Visible = false;
-        }
-
-        private static Texture2D? LoadKeyZ()
-        {
-            var imported = LoadTexture(KeyZPath);
-            if (imported != null && imported.GetWidth() > 0)
-                return imported;
-
-            using var stream = typeof(ArchitectYellowCg).Assembly.GetManifestResourceStream("BBT_STR/images/ui/KeyZ.png");
-            if (stream == null)
-                return null;
-
-            var bytes = new byte[stream.Length];
-            var read = 0;
-            while (read < bytes.Length)
-            {
-                var n = stream.Read(bytes, read, bytes.Length - read);
-                if (n <= 0)
-                    break;
-                read += n;
-            }
-
-            var image = new Image();
-            if (image.LoadPngFromBuffer(bytes) != Error.Ok)
-                return null;
-
-            return ImageTexture.CreateFromImage(image);
         }
 
         private static Texture2D? RotateCounterClockwise(Texture2D texture)
@@ -1325,53 +1279,6 @@ internal static partial class ArchitectYellowCg
                         mask = texture(soul_tex, suv).a;
                     float hole = smoothstep(0.08, 0.45, mask);
                     COLOR = vec4(0.0, 0.0, 0.0, dim * (1.0 - hole));
-                }
-                """,
-        };
-
-        private static Shader KeyPressShader { get; } = new()
-        {
-            Code =
-                """
-                shader_type canvas_item;
-                uniform float press = 0.0;
-                uniform float cap_end = 0.337;
-                uniform float travel = 0.147;
-                uniform float flash = 0.0;
-                uniform float glow = 0.0;
-                void fragment() {
-                    float t = clamp(press, 0.0, 1.0) * travel;
-                    float y = UV.y;
-                    if (y < t) {
-                        COLOR = vec4(0.0);
-                        return;
-                    }
-                    vec2 uv = UV;
-                    float cap_bottom = t + cap_end;
-                    if (y < cap_bottom) {
-                        uv.y = y - t;
-                    } else {
-                        float span = max(1.0 - cap_bottom, 0.001);
-                        uv.y = mix(cap_end, 1.0, (y - cap_bottom) / span);
-                    }
-                    vec4 tex = texture(TEXTURE, uv);
-                    float pressed = clamp(press, 0.0, 1.0);
-                    if (y < cap_bottom)
-                        tex.rgb *= mix(1.0, 0.72, pressed);
-                    vec2 px = TEXTURE_PIXEL_SIZE * 1.8;
-                    vec2 lo = vec2(0.0);
-                    vec2 hi = vec2(1.0);
-                    float a1 = texture(TEXTURE, clamp(uv + vec2(px.x, 0.0), lo, hi)).a;
-                    float a2 = texture(TEXTURE, clamp(uv - vec2(px.x, 0.0), lo, hi)).a;
-                    float a3 = texture(TEXTURE, clamp(uv + vec2(0.0, px.y), lo, hi)).a;
-                    float a4 = texture(TEXTURE, clamp(uv - vec2(0.0, px.y), lo, hi)).a;
-                    float edge = clamp(tex.a - min(min(a1, a2), min(a3, a4)), 0.0, 1.0);
-                    float g = clamp(glow, 0.0, 1.6);
-                    vec3 rim = vec3(1.0, 0.9, 0.32);
-                    tex.rgb += rim * edge * (0.45 + g * 0.85);
-                    tex.rgb += rim * tex.a * g * 0.16;
-                    tex.rgb = mix(tex.rgb, vec3(1.0), clamp(flash, 0.0, 1.0) * tex.a);
-                    COLOR = tex * COLOR;
                 }
                 """,
         };

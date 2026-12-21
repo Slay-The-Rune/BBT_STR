@@ -26,8 +26,6 @@ internal sealed class DanmakuSoul
 
     internal const float SlowMoveSpeedMultiplier = 0.5f;
 
-    internal const Key SlowMoveKey = Key.X;
-
     /// <summary>自机狙回溯窗口（毫秒）。</summary>
     private const int CenterHistoryWindowMs = 500;
 
@@ -114,8 +112,6 @@ internal sealed class DanmakuSoul
     private ulong? _boundPlayerNetId;
 
     private bool _debugHitKeyWasDown;
-
-    private const Key DebugSimulateHitKey = Key.F9;
 
     private DanmakuGrazeAppearVisual _grazeAppear = null!;
 
@@ -812,7 +808,7 @@ internal sealed class DanmakuSoul
     internal Vector2 GetTrailSampleCenter() =>
         Node.Position + GetStandingMovementBoundsInNode().GetCenter();
 
-    /// <summary>弹幕命中叠乘速度（如酸液 ×0.93）；与 X 键慢走独立。</summary>
+    /// <summary>弹幕命中叠乘速度（如酸液 ×0.93）；与按键慢走独立。</summary>
     internal void ApplyStackedSpeedMultiplier(float factor)
     {
         if (factor <= 0f)
@@ -1747,7 +1743,7 @@ internal sealed class DanmakuSoul
 
     private void TryDebugSimulateBulletHit()
     {
-        var down = Input.IsKeyPressed(DebugSimulateHitKey);
+        var down = DanmakuInput.IsAnyHeld(DanmakuInput.GetSettings().DebugHit);
         if (!down)
         {
             _debugHitKeyWasDown = false;

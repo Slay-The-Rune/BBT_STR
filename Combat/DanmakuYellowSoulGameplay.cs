@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 黄魂玩法：自由移动 + Z/确认键点射与蓄力大招（对齐 Deltarune <c>color==1</c>）。
+/// 黄魂玩法：自由移动 + 点射与蓄力大招（对齐 Deltarune <c>color==1</c>）。
 /// </summary>
 internal static class DanmakuYellowSoulGameplay
 {
@@ -33,7 +33,8 @@ internal static class DanmakuYellowSoulGameplay
 
     private static float _chargeShotDelay;
 
-    private static bool _buttonWasDown;
+    private static bool _shootWasDown;
+    private static bool _sharedPress;
 
     private static bool _chargeLoopStarted;
 
@@ -91,7 +92,7 @@ internal static class DanmakuYellowSoulGameplay
         _zHold = 0f;
         _zHoldF = 0f;
         _chargeShotDelay = 0f;
-        _buttonWasDown = false;
+        _shootWasDown = _sharedPress = false;
         _chargeLoopStarted = false;
         _lastHeartFrame = -1;
         ClearChargeFx();
@@ -117,7 +118,7 @@ internal static class DanmakuYellowSoulGameplay
         _zHold = 0f;
         _zHoldF = 0f;
         _chargeShotDelay = 0f;
-        _buttonWasDown = false;
+        _shootWasDown = _sharedPress = false;
         _chargeLoopStarted = false;
         _lastHeartFrame = -1;
         ClearChargeFx();
@@ -144,9 +145,14 @@ internal static class DanmakuYellowSoulGameplay
         if (_chargeShotDelay > 0f)
             _chargeShotDelay = Mathf.Max(0f, _chargeShotDelay - frame);
 
-        var down = IsShootHeld();
-        var pressed = down && !_buttonWasDown;
-        var released = !down && _buttonWasDown;
+        var shoot = DanmakuInput.IsShootHeld();
+        var down = DanmakuInput.IsYellowChargeHeld();
+        var pressed = shoot && !_shootWasDown;
+        var released = !down && _zHold > 0;
+        // A shared key keeps the original tap, early release and full charge timing.
+        // A dedicated charge key alone never generates a normal shot.
+        if (down && _zHold == 0)
+            _sharedPress = pressed;
         var holdAtRelease = _zHold;
 
         if (down)
@@ -164,7 +170,8 @@ internal static class DanmakuYellowSoulGameplay
                 TickChargeLoopAudio((float)delta);
         }
 
-        if (pressed || (released && holdAtRelease >= EarlyReleaseMinHold && holdAtRelease < ChargeFullHold))
+        if ((pressed && holdAtRelease == 0)
+            || (_sharedPress && released && holdAtRelease >= EarlyReleaseMinHold && holdAtRelease < ChargeFullHold))
             TryFireNormal(soul);
 
         if (released && holdAtRelease >= ChargeFullHold)
@@ -180,7 +187,7 @@ internal static class DanmakuYellowSoulGameplay
             HideChargeVisuals();
         }
 
-        _buttonWasDown = down;
+        _shootWasDown = shoot;
 
         UpdateHeartFrame(soul);
         UpdateChargeFx(soul);
@@ -227,11 +234,6 @@ internal static class DanmakuYellowSoulGameplay
     /// </summary>
     internal static float Charge01 =>
         ChargeFullHold <= 0f ? 0f : Mathf.Clamp(_zHold / ChargeFullHold, 0f, 1f);
-
-    /// <summary>射击键是否按住。过场和点射用的是同一套输入。</summary>
-    internal static bool ShootHeld => IsShootHeld();
-
-    private static bool IsShootHeld() => DanmakuInput.IsShootHeld();
 
     private static int _lastHeartFrame = -1;
 

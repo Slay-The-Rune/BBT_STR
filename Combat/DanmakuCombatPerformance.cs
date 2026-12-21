@@ -89,8 +89,12 @@ internal static class DanmakuCombatPerformance
             || !IsMultiplayerDanmaku(combatState) || !IsActive(combatState))
             return;
 
-        TalkCmd.Play(MonsterModel.L10NMonsterLookup(PlayerTurn2HintMultiKey),
-            player.Creature, player.Character.SpeechBubbleColor);
+        var keys = DanmakuInput.GetSettings().ToggleSouls;
+        if (keys.Count == 0)
+            return;
+        var hint = MonsterModel.L10NMonsterLookup(PlayerTurn2HintMultiKey);
+        hint.Add("ToggleKey", DanmakuKeycap.Caption(keys));
+        TalkCmd.Play(hint, player.Creature, player.Character.SpeechBubbleColor);
         DanmakuTutorialState.MarkVisibilityHintSeen();
     }
 

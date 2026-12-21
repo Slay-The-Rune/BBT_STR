@@ -5,12 +5,10 @@ using MegaCrit.Sts2.Core.Combat;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 多人弹幕阶段：H 键纯本地切换其他玩家 soul 显隐；可见时应用设置中的透明度（0–10）。
+/// 多人弹幕阶段：本地切换其他玩家 soul 显隐；可见时应用设置中的透明度（0–10）。
 /// </summary>
 internal static class DanmakuSoulVisibility
 {
-    internal const Key ToggleKey = Key.H;
-
     private static bool _hideOtherSouls;
 
     private static bool _active;
@@ -103,7 +101,12 @@ internal static class DanmakuSoulVisibility
         // 每帧同步透明度，便于设置页改值后即时生效。
         ApplyToArena(_arena);
 
-        var down = Input.IsKeyPressed(ToggleKey);
+        var down = DanmakuInput.IsToggleSoulsHeld();
+        if (StrControlsPanel.IsOpen || DanmakuArenaHost.IsOverlayBlocking())
+        {
+            _toggleKeyWasDown = down;
+            return;
+        }
         if (!down)
         {
             _toggleKeyWasDown = false;

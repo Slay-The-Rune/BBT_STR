@@ -635,7 +635,7 @@ internal static class DanmakuOrangeSoulGameplay
         }
         else
         {
-            var shoot = DanmakuInput.IsShootHeld();
+            var shoot = DanmakuInput.IsOrangeChargeHeld();
             if (_chargeCon == 0 && _shakeHeart <= 0 && _heartCooldown <= 0f && _canCharge && shoot)
             {
                 _chargeCon = 1;

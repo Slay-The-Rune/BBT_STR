@@ -30,17 +30,18 @@ internal sealed partial class DanmakuTouchEditor
             var panel = Dialog(1660, 976, Text(Scheme.Mode.ToString()) + "   ·   " + Text("macro"));
             var name = new LineEdit
             {
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
                 Text = draft.Name, MaxLength = TouchScheme.MaxName, PlaceholderText = Text("name"),
                 Position = new Vector2(42, 108), Size = new Vector2(586, 84),
                 Alignment = HorizontalAlignment.Center, ClearButtonEnabled = true,
             };
-            name.AddThemeFontOverride("font", TouchPadView.ButtonFont);
+            name.AddThemeFontOverride("font", StrControlsTheme.Font);
             name.AddThemeFontSizeOverride("font_size", 36);
             name.AddThemeColorOverride("font_color", Colors.White);
-            name.AddThemeStyleboxOverride("normal", Box("0c1726", "446784"));
+            name.AddThemeStyleboxOverride("normal", StrControlsTheme.Box(3));
             name.TextChanged += text => draft.Name = text;
             panel.AddChild(name);
-            ButtonAt(panel, "ABC", 642, 108, 142, 84, () => EditName(draft, Render), Accent);
+            ButtonAt(panel, "ABC", 642, 108, 142, 84, () => EditName(draft, Render), Emphasis.Accent);
             SizeControl(panel, draft, 992, 108, 620);
             Caption(panel, Text("action"), 104, 205, 284, 67, 29);
             Caption(panel, Text("delay"), 411, 205, 406, 67, 29);
@@ -51,10 +52,10 @@ internal sealed partial class DanmakuTouchEditor
                 var i = page * perPage + row;
                 var step = steps[i];
                 var y = 280 + row * 106;
-                Caption(panel, (i + 1).ToString(), 30, y, 70, 88, 30, "91fbc2");
+                Caption(panel, (i + 1).ToString(), 30, y, 70, 88, 30, "ffffff");
                 ButtonAt(panel, Label(step.Action) + "  ›", 106, y, 284, 88,
-                    () => PickAction(step.Action, a => { step.Action = a; Render(); }, Render), Accent);
-                if (i == 0) Caption(panel, "0", 411, y, 406, 88, 32, "98afc4");
+                    () => PickAction(step.Action, a => { step.Action = a; Render(); }, Render), Emphasis.Accent);
+                if (i == 0) Caption(panel, "0", 411, y, 406, 88, 32, "aaaaaa");
                 else Timing(panel, 411, y, false, step.DelayMs, value => step.DelayMs = value, Render);
                 Timing(panel, 833, y, true, step.HoldMs, value => step.HoldMs = value, Render);
                 ButtonAt(panel, "↑", 1260, y, 104, 88, () => Swap(i, i - 1)).Disabled = i == 0;
@@ -65,7 +66,7 @@ internal sealed partial class DanmakuTouchEditor
                     steps[0].DelayMs = 0;
                     page = Math.Min(page, (steps.Count - 1) / perPage);
                     Render();
-                }, Danger).Disabled = steps.Count == 1;
+                }, Emphasis.Danger).Disabled = steps.Count == 1;
             }
 
             ButtonAt(panel, "+ " + Text("step"), 42, 715, 300, 85, () =>
@@ -75,21 +76,21 @@ internal sealed partial class DanmakuTouchEditor
                     page = (steps.Count - 1) / perPage;
                     Render();
                 }, Render)).Disabled = steps.Count == TouchScheme.MaxSteps;
-            Caption(panel, Text("timing"), 352, 716, 935, 82, 26, "b9d4e8");
+            Caption(panel, Text("timing"), 352, 716, 935, 82, 26, "ffffff");
             var last = (steps.Count - 1) / perPage;
             ButtonAt(panel, "‹", 1306, 715, 86, 85, () => { page--; Render(); }).Disabled = page == 0;
             Caption(panel, $"{page + 1}/{last + 1}", 1398, 715, 126, 85);
             ButtonAt(panel, "›", 1530, 715, 86, 85, () => { page++; Render(); }).Disabled = page == last;
             var error = Caption(panel, "", 38, 802, 1584, 45, 26, "ffb391");
             if (original != null)
-                ButtonAt(panel, Text("remove"), 42, 852, 270, 86, () => Remove(original), Danger);
-            ButtonAt(panel, Text("cancel"), 1042, 852, 270, 86, Dismiss);
+                ButtonAt(panel, Text("remove"), 42, 852, 270, 86, () => Remove(original), Emphasis.Danger);
+            ButtonAt(panel, Text("cancel"), 1042, 852, 270, 86, Dismiss).Name = "CancelMacro";
             ButtonAt(panel, Text("apply"), 1344, 852, 270, 86, () =>
             {
                 draft.Name = TouchScheme.CleanName(name.Text);
                 if (draft.Name.Length == 0) { error.Text = Text("name"); return; }
                 Commit(original, draft, error);
-            }, Confirm);
+            }, Emphasis.Confirm);
         }
 
         void Swap(int from, int to)
@@ -108,7 +109,7 @@ internal sealed partial class DanmakuTouchEditor
     private void Timing(Panel panel, int x, int y, bool duration, int value, Action<int> set, Action render)
     {
         var number = ButtonAt(panel, value.ToString(), x + 101, y, 204, 88, () =>
-            NumberPad(duration, value, set, render), "192e43", 36);
+            NumberPad(duration, value, set, render), Emphasis.Normal, 36);
         void Adjust(int by)
         {
             value = Math.Clamp(value + by, duration ? 10 : 0, TouchScheme.MaxDelay);
@@ -123,7 +124,7 @@ internal sealed partial class DanmakuTouchEditor
     {
         var min = duration ? 10 : 0;
         var panel = Dialog(834, 890, Text(duration ? "hold" : "delay") + $"   {min}–{TouchScheme.MaxDelay}");
-        var display = Caption(panel, current.ToString(), 45, 102, 744, 104, 54, "91fbc2");
+        var display = Caption(panel, current.ToString(), 45, 102, 744, 104, 54, "ffffff");
         var clear = true;
         void Digit(int digit)
         {
@@ -141,17 +142,17 @@ internal sealed partial class DanmakuTouchEditor
         {
             clear = false;
             display.Text = (int.Parse(display.Text) / 10).ToString();
-        }, Accent);
+        }, Emphasis.Accent);
         ButtonAt(panel, Text("cancel"), 45, 744, 360, 104, render);
         ButtonAt(panel, Text("apply"), 429, 744, 360, 104,
-            () => { set(Math.Max(min, int.Parse(display.Text))); render(); }, Confirm);
+            () => { set(Math.Max(min, int.Parse(display.Text))); render(); }, Emphasis.Confirm);
     }
 
     // Some Android ports don't expose an IME. Keep a compact name pad alongside normal text entry.
     private void EditName(TouchButton draft, Action render)
     {
         var panel = Dialog(1540, 838, Text("name"));
-        var display = Caption(panel, draft.Name, 44, 100, 1452, 93, 44, "91fbc2");
+        var display = Caption(panel, draft.Name, 44, 100, 1452, 93, 44, "ffffff");
         var letters = new List<Button>();
         var caps = false;
         string[] rows = ["1234567890", "QWERTYUIOP", "ASDFGHJKL-", "ZXCVBNM_ ."];
@@ -171,18 +172,18 @@ internal sealed partial class DanmakuTouchEditor
         {
             caps = !caps;
             foreach (var b in letters) b.Text = caps ? b.Text.ToUpperInvariant() : b.Text.ToLowerInvariant();
-        }, Accent);
+        }, Emphasis.Accent);
         ButtonAt(panel, "←", 245, 693, 190, 100, () =>
         {
             var text = display.Text;
             if (text.Length != 0) display.Text = text[..^(char.IsSurrogatePair(text, Math.Max(0, text.Length - 2)) ? 2 : 1)];
         });
-        ButtonAt(panel, Text("clear"), 448, 693, 228, 100, () => display.Text = "", Danger);
+        ButtonAt(panel, Text("clear"), 448, 693, 228, 100, () => display.Text = "", Emphasis.Danger);
         ButtonAt(panel, Text("cancel"), 944, 693, 268, 100, render);
         ButtonAt(panel, Text("apply"), 1224, 693, 280, 100, () =>
         {
             draft.Name = TouchScheme.CleanName(display.Text);
             render();
-        }, Confirm);
+        }, Emphasis.Confirm);
     }
 }

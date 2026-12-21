@@ -4,19 +4,27 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3773807190) · [Report an issue](https://github.com/Slay-The-Rune/BBT_STR/issues/new)
 
+## Controls
+
+Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and ally opacity. The layout editor saves separately.
+
+Hold **X** to move slowly, press **Z** to switch between split SOULs and press **H** to show or hide your allies' SOULs locally. Yellow fire, yellow charge and orange charge have independent bindings. Older settings start with your existing fire keys for all three. Keep a shared key to tap for a shot or hold and release for a charged shot. On touchscreens, the yellow Fire button still does both.
+
+**Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
+
 ## Touch controls
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
 
-Open **Settings → General → Slay the Rune → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** shows your inputs without starting a fight. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
+Open **Settings → General → Slay the Rune → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** lets you steer a SOUL in a practice arena. It uses the battle frame and SOUL sprites with local movement and action previews. No enemy turns, damage or network actions run in the editor. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
 
-The blue SOUL has **Jump**, **Grab** and **Dash**. Other forms show their own actions, including **Fire** for yellow and **Freeze** for cyan. Touch buttons use the displayed action independently of physical keyboard bindings. You can slide between ordinary buttons. Moving and pressing buttons at the same time requires the port to forward multi-touch events.
+The blue SOUL has **Jump** (Z), **Grab** (X) and **Dash** (C). The letters on the pad are touch labels. Other forms show their own actions, including **Fire** for yellow and **Freeze** for cyan. Touch buttons use the displayed action independently of physical keyboard bindings. You can slide between ordinary buttons. Moving and pressing buttons at the same time requires the port to forward multi-touch events.
 
 Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Dash for 50 ms, then presses Jump 80 ms after the start of Dash and holds Jump for 150 ms. Edit the name directly or with **ABC**. Tap a number for precise timing. Delay is measured between press starts (0–2000 ms), with zero for simultaneous actions. Hold is independent (10–2000 ms). A repeated action needs a release frame. Actual input timing is limited by the game frame rate. The normal rules for jump and dash availability still apply.
 
 Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
-On mobile, open **Settings → General → Slay the Rune**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash also accepts Shift, Ctrl, Alt and Meta on their own.
+On mobile, open **Settings → General → Slay the Rune**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash, Slow Move and Larger TP Steps also accept Shift, Ctrl, Alt and Meta on their own.
 
 ## Prerequisites
 
@@ -26,9 +34,9 @@ The commands below use Windows and PowerShell 7.3 or newer.
 - .NET SDK 9.0.200 or newer. The examples were tested with the .NET 10 SDK. The project targets `net9.0`, and the regression programs need the .NET 9 runtime. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [.NET 9 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 - Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
 
-## RR development branch
+## Compatibility and saves
 
-This RR test build (`1.0.20-rr.6`) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Earlier builds use a different network format.
+Version 1.0.21 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Earlier builds use a different network format.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 
@@ -111,7 +119,7 @@ Use `fight BYRDONIS_ELITE` to test the blue SOUL tutorial. The first room teache
 
 Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 
-The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text and controls retain the game's fonts. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
+The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text retains the game’s fonts. The key binding menus use GNU Unifont. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
 
 Run the regression suite from the repository root. Passing `-Sts2Path` also runs packet tests against the installed game's serializer.
 

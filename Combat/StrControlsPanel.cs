@@ -6,11 +6,11 @@ namespace BBT_STR.Combat;
 /// <summary>Local-only settings. The keyboard and layout editor are modal children.</summary>
 internal sealed class StrControlsPanel
 {
-    private static readonly Vector2 PanelSize = new(1580, 930);
-    private static readonly Color Mint = new("85f0d4");
-    private const string Normal = "263d56", Selected = "17655d";
+    private static readonly Vector2 PanelSize = new(1640, 932);
+    internal static bool IsOpen => _active != null;
+    private readonly Control _playKeys = new(), _debugKeys = new() { Visible = false };
     private readonly DanmakuSettingsDto _draft = DanmakuSettingsRegistration.Draft();
-    private readonly Dictionary<ControlBinding, HBoxContainer> _rows = [];
+    private readonly Dictionary<ControlBinding, (HBoxContainer Keys, Button Add)> _rows = [];
     private readonly Dictionary<TouchControlMode, Button> _modes = [];
     private readonly Panel _panel = new() { Size = PanelSize };
     private readonly Label _value = new(), _status = new();
@@ -18,7 +18,7 @@ internal sealed class StrControlsPanel
     private readonly Button _opener;
     private readonly ColorRect _shade = new()
     {
-        Name = "StrControls", Color = new Color("030912db"), MouseFilter = MouseFilterEnum.Stop,
+        Name = "StrControls", Color = new Color("000000ed"), MouseFilter = MouseFilterEnum.Stop,
     };
     private readonly CanvasLayer _layer = new()
     {
@@ -37,10 +37,31 @@ internal sealed class StrControlsPanel
 
     internal static Button CreateOpener()
     {
-        var button = MakeButton("", Selected, 27);
+        var button = StrControlsTheme.Button("", 42, 7);
         button.Name = "BBT_STR_Controls";
-        button.CustomMinimumSize = new(0, 68);
-        void Refresh() => button.Text = "Slay the Rune   ·   " + Text("controls");
+        button.CustomMinimumSize = new(0, 72);
+        StrControlsTheme.Corners(button, 42, 10);
+        var center = new CenterContainer { MouseBehaviorRecursive = MouseBehaviorRecursiveEnum.Disabled };
+        button.AddChild(center);
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var title = new HBoxContainer();
+        center.AddChild(title);
+        title.AddThemeConstantOverride("separation", 52);
+        var logo = StrControlsTheme.Logo();
+        logo.CustomMinimumSize = new(204, 36);
+        title.AddChild(logo);
+        var label = new Label { TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+        label.AddThemeFontOverride("font", StrControlsTheme.Font);
+        label.AddThemeFontSizeOverride("font_size", 40);
+        label.AddThemeColorOverride("font_color", Colors.White);
+        title.AddChild(label);
+        // The wordmark has an opaque black background. Keep that background on hover.
+        foreach (var state in new[] { "hover", "pressed", "hover_pressed" })
+        {
+            button.AddThemeStyleboxOverride(state, StrControlsTheme.Box(10));
+            button.AddThemeColorOverride("font_" + state + "_color", Colors.White);
+        }
+        void Refresh() => label.Text = Text("controls");
         button.VisibilityChanged += Refresh;
         Refresh();
         button.Pressed += () =>
@@ -61,7 +82,8 @@ internal sealed class StrControlsPanel
         opener.AddChild(_layer);
         _layer.AddChild(_shade);
         _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _panel.AddThemeStyleboxOverride("panel", Surface("111f30", "658098", 24));
+        _panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
+        StrControlsTheme.Corners(_panel, 58);
         _shade.AddChild(_panel);
         Build();
         Arrange();
@@ -101,157 +123,177 @@ internal sealed class StrControlsPanel
             bounds = bounds.Intersection(safe);
         var scale = Math.Min(bounds.Size.X / PanelSize.X, bounds.Size.Y / PanelSize.Y) * 0.94f;
         _panel.Scale = Vector2.One * scale;
-        _panel.Position = bounds.GetCenter() - PanelSize * scale / 2;
+        _panel.Position = (bounds.GetCenter() - PanelSize * scale / 2).Round();
     }
 
-    private static StyleBoxFlat Surface(string fill, string border, int radius)
+    private void Place(Control item, int x, int y, int width, int height, Control? parent = null)
     {
-        var box = new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(border) };
-        box.SetBorderWidthAll(2);
-        box.SetCornerRadiusAll(radius);
-        return box;
-    }
-
-    private static Button MakeButton(string caption, string color, int size)
-    {
-        var button = DanmakuTouchEditor.MakeButton(caption, color, size);
-        button.FocusMode = FocusModeEnum.All;
-        button.AddThemeStyleboxOverride("focus", Surface("00000000", "ffdf86", 14));
-        return button;
-    }
-
-    private void Place(Control item, int x, int y, int width, int height)
-    {
-        _panel.AddChild(item);
+        (parent ?? _panel).AddChild(item);
         item.Position = new(x, y);
         item.Size = new(width, height);
     }
 
-    private void Caption(string text, int x, int y, int width, int height, int size = 26,
-        string color = "eaf3ff", Label? target = null, bool wrap = false)
+    private Label Caption(string text, int x, int y, int width, int height, int size = 28,
+        Label? target = null, bool wrap = false, Control? parent = null)
     {
         var label = target ?? new Label();
         label.MouseFilter = MouseFilterEnum.Ignore;
+        label.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         label.VerticalAlignment = VerticalAlignment.Center;
         label.ClipText = true;
         label.Text = text;
         if (wrap)
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        var font = TouchPadView.ButtonFont;
+        var font = StrControlsTheme.Font;
         if (!wrap)
             while (size > 18 && font.GetStringSize(text, fontSize: size).X > width - 4)
                 size--;
         label.AddThemeFontOverride("font", font);
         label.AddThemeFontSizeOverride("font_size", size);
-        label.AddThemeColorOverride("font_color", new Color(color));
-        Place(label, x, y, width, height);
+        label.AddThemeColorOverride("font_color", Colors.White);
+        Place(label, x, y, width, height, parent);
+        return label;
     }
 
     private Button ActionButton(string name, string text, int x, int y, int width, Action action,
-        string color = Normal)
+        int height = 66, int size = 30, Control? parent = null)
     {
-        var button = MakeButton(text, color, 26);
+        var button = StrControlsTheme.Button(text, size);
         button.Name = name;
         button.Pressed += action;
-        Place(button, x, y, width, 66);
+        Place(button, x, y, width, height, parent);
         return button;
+    }
+
+    private void Line(int x, int y, int w, int h) =>
+        Place(new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore }, x, y, w, h);
+
+    private void Star(int x, int y)
+    {
+        Line(x - 3, y - 15, 6, 30);
+        Line(x - 8, y - 8, 16, 16);
+        Line(x - 15, y - 3, 30, 6);
     }
 
     private void Build()
     {
-        Caption("Slay the Rune", 52, 28, 430, 56, 43, "ffdf86");
-        Caption(Text("controls"), 498, 28, 980, 56, 38);
-        Place(new ColorRect { Color = new Color("344d66") }, 48, 104, 1484, 2);
-        Caption(Text("bindings"), 52, 116, 850, 52, 27, "85f0d4");
-        int y = 177;
-        foreach (var row in ControlBinding.All)
-        {
-            var strip = new Panel { MouseFilter = MouseFilterEnum.Ignore };
-            strip.AddThemeStyleboxOverride("panel", Surface("182b40", "213952", 12));
-            Place(strip, 42, y, 935, 66);
-            Caption(Text(row.Id), 60, y, 308, 66, 24);
-            var scroll = new ScrollContainer
-            {
-                HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
-                VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
-                FollowFocus = true,
-            };
-            Place(scroll, 376, y + 4, 510, 60);
-            var keys = new HBoxContainer
-            {
-                Name = "Bindings_" + row.Id, SizeFlagsVertical = SizeFlags.ExpandFill,
-            };
-            keys.AddThemeConstantOverride("separation", 7);
-            scroll.AddChild(keys);
-            _rows[row] = keys;
-            RefreshKeys(row);
-            var add = ActionButton("Add_" + row.Id, "+", 900, y, 76, () => Capture(row, -1), "205971");
-            add.TooltipText = Text("keyboard.add");
-            y += 71;
-        }
+        Place(StrControlsTheme.Logo(), 644, 18, 352, 62);
+        Line(48, 46, 496, 3);
+        Star(556, 47);
+        Star(1084, 47);
+        Line(1096, 46, 496, 3);
+        Line(1040, 100, 3, 706);
 
-        Place(new ColorRect { Color = new Color("344d66") }, 1006, 136, 2, 672);
-        Caption(Text("touch"), 1042, 116, 493, 52, 27, "85f0d4");
-        var x = 1042;
+        // Both pages share one detached draft. Switching pages never discards edits.
+        var heading = Caption(Text("bindings"), 52, 86, 560, 54, 36);
+        var page = StrControlsTheme.Button(Text("debugKeys") + "  >", 24, 2);
+        page.Name = "BindingPage";
+        Place(page, 770, 90, 230, 44);
+        page.Pressed += () =>
+        {
+            _playKeys.Visible = !_playKeys.Visible;
+            _debugKeys.Visible = !_playKeys.Visible;
+            heading.Text = Text(_playKeys.Visible ? "bindings" : "debugKeys");
+            page.Text = _playKeys.Visible ? Text("debugKeys") + "  >" : "<  " + Text("bindings");
+        };
+        Place(_playKeys, 48, 144, 954, 676);
+        Place(_debugKeys, 48, 144, 954, 676);
+        BuildKeys(_playKeys, debug: false);
+        BuildKeys(_debugKeys, debug: true);
+
+        Caption(Text("touch"), 1084, 86, 508, 54, 36);
+        var x = 1084;
         foreach (var mode in Enum.GetValues<TouchControlMode>())
         {
-            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 181, 155,
+            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 164, 160,
                 () => SelectMode(mode));
-            x += 168;
+            x += 174;
         }
         SelectMode(_draft.TouchControls);
-        Caption(Text("touchDescription"), 1042, 252, 494, 115, 22, "b3cce2", wrap: true);
+        Caption(Text("touchDescription"), 1084, 244, 508, 116, 25, wrap: true);
         _layout = DanmakuTouchEditor.CreateOpener();
         _layout.Name = "EditLayouts";
-        Place(_layout, 1042, 380, 490, 76);
+        Place(_layout, 1084, 376, 508, 76);
 
-        Caption(Text("display"), 1042, 480, 490, 50, 27, "85f0d4");
-        Caption(Text("soulOpacity"), 1042, 540, 404, 48, 24);
-        Caption("", 1454, 540, 78, 48, 24, "ffdf86", _value);
-        _value.HorizontalAlignment = HorizontalAlignment.Right;
+        Line(1084, 496, 508, 2);
+        Caption(Text("display"), 1084, 528, 508, 54, 36);
+        Caption(Text("soulOpacity"), 1084, 606, 404, 48);
+        Caption("", 1502, 606, 90, 48, 28, _value).HorizontalAlignment = HorizontalAlignment.Right;
         var slider = new HSlider
         {
             Name = "Opacity", MinValue = 0, MaxValue = 10, Step = 1, TickCount = 11,
             Value = _draft.MultiplayerSoulOpacity, FocusMode = FocusModeEnum.All,
         };
-        foreach (var (part, color) in new[] { ("slider", "354e65"), ("grabber_area", "4ebfac"),
-                     ("grabber_area_highlight", "85f0d4") })
+        foreach (var part in new[] { "slider", "grabber_area", "grabber_area_highlight" })
         {
-            var track = new StyleBoxFlat { BgColor = new Color(color), ContentMarginTop = 6, ContentMarginBottom = 6 };
-            track.SetCornerRadiusAll(6);
+            var track = StrControlsTheme.Box(3, part != "slider");
+            track.ContentMarginTop = track.ContentMarginBottom = 9;
             slider.AddThemeStyleboxOverride(part, track);
         }
+        var thumb = StrControlsTheme.SliderThumb();
+        slider.AddThemeIconOverride("grabber", thumb);
+        slider.AddThemeIconOverride("grabber_highlight", thumb);
         slider.ValueChanged += value =>
         {
             _draft.MultiplayerSoulOpacity = (int)value;
             _value.Text = $"{(int)value}/10";
         };
         _value.Text = $"{_draft.MultiplayerSoulOpacity}/10";
-        Place(slider, 1042, 597, 490, 56);
-        Caption(Text("soulOpacityDescription"), 1042, 655, 490, 99, 22, "b3cce2", wrap: true);
+        Place(slider, 1084, 660, 508, 64);
+        Caption(Text("soulOpacityDescription"), 1084, 724, 508, 70, 25, wrap: true);
 
-        Place(new ColorRect { Color = new Color("344d66") }, 48, 830, 1484, 2);
-        Caption(Text("bindingHint"), 52, 837, 868, 80, 21, "b3cce2", _status, wrap: true);
-        ActionButton("Reset", Text("pad.reset"), 942, 846, 178, ResetControls);
-        ActionButton("Cancel", Text("pad.cancel"), 1134, 846, 178, Close);
-        ActionButton("Save", Text("pad.save"), 1326, 846, 206, Save, Selected);
+        Line(48, 828, 1544, 3);
+        Caption(Text("bindingHint"), 52, 839, 900, 74, 24, _status, wrap: true);
+        ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
+        ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
+        ActionButton("Save", Text("pad.save"), 1392, 844, 200, Save);
+    }
+
+    private void BuildKeys(Control parent, bool debug)
+    {
+        int y = 0;
+        foreach (var row in ControlBinding.All.Where(row => row.Debug == debug))
+        {
+            Caption(Text(row.Id), 6, y, 306, 48, 27, parent: parent);
+            var scroll = new ScrollContainer
+            {
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Auto,
+                VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                FollowFocus = true,
+            };
+            var bar = scroll.GetHScrollBar();
+            var rail = StrControlsTheme.Box(0);
+            rail.ContentMarginTop = rail.ContentMarginBottom = 3;
+            bar.AddThemeStyleboxOverride("scroll", rail);
+            foreach (var part in new[] { "grabber", "grabber_highlight", "grabber_pressed" })
+                bar.AddThemeStyleboxOverride(part, StrControlsTheme.Box(0, true));
+            Place(scroll, 320, y, 552, 48, parent);
+            var keys = new HBoxContainer
+            {
+                Name = "Bindings_" + row.Id, SizeFlagsVertical = SizeFlags.ExpandFill,
+            };
+            keys.AddThemeConstantOverride("separation", 10);
+            scroll.AddChild(keys);
+            var add = ActionButton("Add_" + row.Id, "+", 886, y + 4, 66, () => Capture(row, -1), 40, 32, parent);
+            add.TooltipText = Text("keyboard.add");
+            _rows[row] = (keys, add);
+            RefreshKeys(row);
+            y += debug ? 66 : 48;
+        }
+        if (debug)
+            Caption(Text("debugDescription"), 6, y + 16, 936, 90, 26, wrap: true, parent: parent);
     }
 
     private void SelectMode(TouchControlMode mode)
     {
         _draft.TouchControls = mode;
         foreach (var (key, button) in _modes)
-        {
-            var active = mode == key;
-            button.AddThemeStyleboxOverride("normal",
-                active ? Surface(Selected, "85f0d4", 14) : Surface(Normal, "456176", 14));
-            button.AddThemeColorOverride("font_color", active ? Mint : Colors.White);
-        }
+            StrControlsTheme.Highlight(button, mode == key);
     }
 
     private void RefreshKeys(ControlBinding row)
     {
-        var line = _rows[row];
+        var line = _rows[row].Keys;
         foreach (var child in line.GetChildren())
         {
             line.RemoveChild(child);
@@ -266,14 +308,16 @@ internal sealed class StrControlsPanel
             {
                 "action:ui_accept" => Text("accept"),
                 "KpEnter" => "Num ↵",
+                "Bracketleft" => "[",
+                "Bracketright" => "]",
                 _ => name,
             };
-            var button = MakeButton(label, Normal, 22);
+            var button = StrControlsTheme.Button(label, 27, 2);
             button.SizeFlagsVertical = SizeFlags.ShrinkCenter;
             button.Name = $"Key_{row.Id}_{i}";
             button.TooltipText = name;
-            button.CustomMinimumSize = new(Math.Clamp(30 + TouchPadView.ButtonFont.GetStringSize(
-                label, fontSize: 22).X, 66, 228), 46);
+            button.CustomMinimumSize = new(Math.Clamp(26 + StrControlsTheme.Font.GetStringSize(
+                label, fontSize: 27).X, 68, 244), 38);
             button.Pressed += () => Capture(row, index);
             line.AddChild(button);
         }
@@ -302,13 +346,18 @@ internal sealed class StrControlsPanel
     {
         if (_capturing is not { } row)
             return;
+        var count = row.Keys(_draft).Count;
         if (key != Key.Escape)
         {
             row.Edit(_draft, _slot, key == Key.Delete ? null : key.ToString());
             RefreshKeys(row);
         }
         CancelCapture();
-        _panel.GetNode<Button>("Add_" + row.Id).GrabFocus();
+        var (keys, add) = _rows[row];
+        if (keys.GetChildCount() > count)
+            keys.GetChild<Button>(-1).GrabFocus();
+        else
+            add.GrabFocus();
     }
 
     internal static bool HandleKey(InputEventKey key)

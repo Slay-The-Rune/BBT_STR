@@ -1,6 +1,6 @@
 {
   "BBT_STR_DANMAKU_TUTORIAL.player.byrdonisKeys": "I can change my controls in Settings → General → Slay the Rune.",
-  "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti": "Press [gold]H[/gold] to toggle other players' [red]SOULs[/red]...",
+  "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti": "Press [gold]{ToggleKey}[/gold] to show or hide your allies' [red]SOULs[/red]...",
   "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.name": "Danmaku Test Dummy",
   "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.intro.soulDemand": "Hand over your [red]SOUL[/red]!",
   "BBT_STR_MONSTER_TEST_DANMAKU_ENEMY.moves.PLACEHOLDER_DAMAGE.title": "???"

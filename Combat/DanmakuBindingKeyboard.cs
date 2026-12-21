@@ -19,7 +19,7 @@ internal sealed class DanmakuBindingKeyboard
     {
         _choose = choose;
         _viewport = editor.GetViewport();
-        var shade = new ColorRect { Color = new Color("050a13bb"), MouseFilter = Control.MouseFilterEnum.Stop };
+        var shade = new ColorRect { Color = new Color("000000df"), MouseFilter = Control.MouseFilterEnum.Stop };
         _layer.AddChild(shade);
         shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         shade.AddChild(_panel);
@@ -60,41 +60,28 @@ internal sealed class DanmakuBindingKeyboard
     private static string Text(string key, string fallback) =>
         StrLocalization.Ui("UI.settings.keyboard." + key, fallback);
 
-    private static StyleBoxFlat Box(string fill, string border, int radius)
-    {
-        var box = new StyleBoxFlat { BgColor = new Color(fill), BorderColor = new Color(border) };
-        box.SetCornerRadiusAll(radius);
-        box.SetBorderWidthAll(2);
-        box.BorderWidthBottom = 5;
-        return box;
-    }
-
     private void Build(string label, string? old, bool allowModifierOnly)
     {
         const int width = 1540, step = 148, gap = 12, height = 108;
-        var font = TouchPadView.ButtonFont;
-        var normal = Box("28384c", "47617d", 14);
-        var special = Box("18464b", "3a8182", 14);
-        var active = Box("80612b", "f2c468", 14);
-        var hover = Box("3b5872", "70a8c1", 14);
-        var down = Box("197d75", "93f6dc", 14);
         _panel.Size = new Vector2(width, 150 + (allowModifierOnly ? 6 : 5) * height);
-        _panel.AddThemeStyleboxOverride("panel", Box("122031", "527289", 24));
+        _panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
+        StrControlsTheme.Corners(_panel, 58);
         var title = new Label
         {
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
             Text = label + "   ·   " + (old == null
                 ? Text("add", "Add binding") : Text("replace", "Replace") + "  " + old),
             Position = new Vector2(44, 24), Size = new Vector2(960, 84),
             VerticalAlignment = VerticalAlignment.Center, ClipText = true,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
-        title.AddThemeFontOverride("font", font);
+        title.AddThemeFontOverride("font", StrControlsTheme.Font);
         title.AddThemeFontSizeOverride("font_size", 38);
-        title.AddThemeColorOverride("font_color", new Color("ecf6ff"));
+        title.AddThemeColorOverride("font_color", Colors.White);
         _panel.AddChild(title);
         if (old != null)
-            Add(Key.Delete, Text("remove", "Remove"), 1032, 26, 225, 80, Box("592d39", "a95660", 14));
-        Add(Key.Escape, Text("cancel", "Cancel"), 1272, 26, 232, 80, normal);
+            Add(Key.Delete, Text("remove", "Remove"), 1032, 26, 225, 80);
+        Add(Key.Escape, Text("cancel", "Cancel"), 1272, 26, 232, 80);
 
         Row(0, "1234567890");
         Row(1, "QWERTYUIOP");
@@ -126,26 +113,16 @@ internal sealed class DanmakuBindingKeyboard
 
         void Keycap(Key key, string label, int row, float column, float units = 1)
         {
-            var style = string.Equals(key.ToString(), old, StringComparison.OrdinalIgnoreCase)
-                ? active : row >= 4 || key == Key.Up ? special : normal;
-            Add(key, label, 36 + column * step, 124 + row * height, units * step - gap, height - gap, style);
+            Add(key, label, 36 + column * step, 124 + row * height, units * step - gap, height - gap);
         }
 
-        void Add(Key key, string label, float x, float y, float w, float h, StyleBoxFlat style)
+        void Add(Key key, string label, float x, float y, float w, float h)
         {
-            var button = new Button
-            {
-                Name = "Bind" + key, Text = label, FocusMode = Control.FocusModeEnum.None,
-                MouseFilter = Control.MouseFilterEnum.Stop, ClipText = true,
-            };
-            button.AddThemeFontOverride("font", font);
-            button.AddThemeFontSizeOverride("font_size", y < 124 ? 32 : 40);
-            button.AddThemeColorOverride("font_color", Colors.White);
-            button.AddThemeColorOverride("font_hover_color", Colors.White);
-            button.AddThemeColorOverride("font_pressed_color", Colors.White);
-            button.AddThemeStyleboxOverride("normal", style);
-            button.AddThemeStyleboxOverride("hover", hover);
-            button.AddThemeStyleboxOverride("pressed", down);
+            var button = StrControlsTheme.Button(label, y < 124 ? 32 : 40);
+            button.Name = "Bind" + key;
+            button.FocusMode = Control.FocusModeEnum.None;
+            if (string.Equals(key.ToString(), old, StringComparison.OrdinalIgnoreCase))
+                StrControlsTheme.Highlight(button, true);
             button.Position = new Vector2(x, y);
             button.Size = new Vector2(w, h);
             button.Pressed += () => Choose(key);
