@@ -29,7 +29,42 @@ internal static class PhaseScenarios
             frame.SetResult(0.05f);
         }
 
+        await TraversalDeadlineAsync(manager, check);
         await MoveDeadlineAsync(manager, check);
+    }
+
+    private static async Task TraversalDeadlineAsync(CombatManager manager, Action<bool, string> check)
+    {
+        foreach (var cancel in new[] { false, true })
+        {
+            var state = new State();
+            manager.StartCombat(state);
+            var leave = NewGate();
+            var frame = new TaskCompletionSource<float>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ticks = 0;
+            DanmakuFrameWait.NextFrame = () => ++ticks <= 6000 ? Task.FromResult(0.05f) : frame.Task;
+            try
+            {
+                var move = DanmakuPhase.RunAsync(() => leave.Task,
+                    new() { Layout = DanmakuArenaLayout.Celeste, SoulColor = DanmakuSoulColor.Blue });
+                check(ticks > 6000 && !move.IsCompleted && DanmakuArenaHost.IsVisible,
+                    "the map remains interactive after five minutes of active traversal");
+                if (cancel)
+                    manager.EndCombat();
+                else
+                    leave.SetResult();
+                await move.WaitAsync(Deadline);
+                check(!DanmakuPhase.IsActive && !DanmakuArenaHost.IsVisible,
+                    cancel ? "combat cancellation still closes traversal" : "the exit closes a long traversal");
+            }
+            finally
+            {
+                DanmakuFrameWait.NextFrame = null;
+                manager.EndCombat();
+                leave.TrySetResult();
+                frame.TrySetResult(0.05f);
+            }
+        }
     }
 
     private static async Task SharedLayoutAsync(CombatManager manager, Action<bool, string> check)

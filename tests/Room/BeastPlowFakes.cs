@@ -24,7 +24,7 @@ namespace BBT_STR
 
 namespace BBT_STR.Combat
 {
-    internal sealed class DanmakuSoul
+    internal sealed partial class DanmakuSoul
     {
         internal float HitShift { get; set; }
     }

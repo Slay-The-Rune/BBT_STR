@@ -1439,6 +1439,7 @@ internal sealed class DanmakuCelesteRoomHost
         _graze.Add(new DanmakuGrazeTarget
         {
             GetHitbox = () => track.Hit.Grow(_tile * 0.2f),
+            InSoulParentSpace = true,
             GrazePoints = HazardGrazePoints,
         });
     }
@@ -2268,6 +2269,7 @@ internal sealed class DanmakuCelesteRoomHost
         _graze.Add(new DanmakuGrazeTarget
         {
             GetHitbox = () => hitbox,
+            InSoulParentSpace = true,
             GrazePoints = points,
         });
     }

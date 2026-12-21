@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
 namespace BBT_STR.DevConsole;
 
 /// <summary>碰撞箱调试开关：<c>hb</c>（hitbox）。</summary>
-public sealed class DanmakuHitboxDebugConsoleCmd : AbstractConsoleCmd
+public class DanmakuHitboxDebugConsoleCmd : AbstractConsoleCmd
 {
     public override string CmdName => "hb";
 
@@ -20,11 +20,16 @@ public sealed class DanmakuHitboxDebugConsoleCmd : AbstractConsoleCmd
     public override CmdResult Process(Player? issuingPlayer, string[] args)
     {
         if (args.Length > 0)
-            return new CmdResult(false, "Usage: hb");
+            return new CmdResult(false, $"Usage: {CmdName}");
 
         var enabled = DanmakuHitboxDebug.Toggle();
         return new CmdResult(
             true,
             enabled ? "Hitbox debug on." : "Hitbox debug off.");
     }
+}
+
+public sealed class DanmakuHitboxConsoleCmd : DanmakuHitboxDebugConsoleCmd
+{
+    public override string CmdName => "hitbox";
 }

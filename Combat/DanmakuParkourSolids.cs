@@ -137,17 +137,20 @@ internal static class DanmakuParkourSolids
             into.Add(solid);
     }
 
-    internal static bool ContainsPoint(Vector2 point)
+    internal static bool IntersectsHorizontal(float left, float right, float y)
     {
+        bool Touches(Rect2 block) => left < block.End.X && right > block.Position.X
+            && y >= block.Position.Y && y < block.End.Y;
+
         foreach (var solid in Solids)
         {
-            if (solid.HasPoint(point))
+            if (Touches(solid))
                 return true;
         }
 
         foreach (var solid in Dynamics.Values)
         {
-            if (solid.HasPoint(point))
+            if (Touches(solid))
                 return true;
         }
 

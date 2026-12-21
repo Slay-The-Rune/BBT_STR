@@ -195,5 +195,6 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     && new DanmakuCeremonialBeastHeartPath(100f, 2).DelaySec > upperStar.DelaySec,
     "plow stars launch in staggered mirrored pairs");
 
+BlueSoulProbe.Run(Check);
 await BeastPlowSessionProbe.RunAsync(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

@@ -112,7 +112,6 @@ public partial class MainFile : Node
         DanmakuSoulColorOverride.Register();
         DanmakuGreenSoulTurn.Register();
         DanmakuGreenSoulGameplay.Register();
-        DanmakuHitboxDebug.Register();
         DanmakuDeathSource.Register();
         DanmakuDeathHandler.Register();
         DanmakuMultiplayerNetRegistration.RegisterLifecycle();

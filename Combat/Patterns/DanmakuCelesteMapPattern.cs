@@ -37,10 +37,11 @@ internal static class DanmakuCelesteMapPattern
         DanmakuInvulnerability.GrantSouls(arena.Souls, DanmakuCelesteSession.HitInvulnSeconds);
 
         var host = DanmakuCelesteRoomHost.TryCreate(arena);
-        host?.RegisterGraze(field);
-
         try
         {
+            if (host == null)
+                return;
+            host.RegisterGraze(field);
             while (true)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -48,10 +49,9 @@ internal static class DanmakuCelesteMapPattern
                     return;
 
                 var dt = await DanmakuFrameWait.NextDeltaAsync();
-                if (host != null)
-                    await host.TickAsync(arena, enemy, damagePerBullet, dt);
+                await host.TickAsync(arena, enemy, damagePerBullet, dt);
 
-                if (host != null && host.VictoryPending)
+                if (host.VictoryPending)
                 {
                     if (enemy.Creature is { IsDead: false })
                         await CreatureCmd.Kill(enemy.Creature);
@@ -59,7 +59,7 @@ internal static class DanmakuCelesteMapPattern
                     return;
                 }
 
-                if (host != null && host.AllLivingExited(arena))
+                if (host.AllLivingExited(arena))
                     return;
             }
         }

@@ -75,7 +75,7 @@ Open the in-game developer console with the backtick key on a US keyboard.
 | --- | --- |
 | `dm <id> <difficulty>` | Overrides the next danmaku move. Try `dm 1010 0` for the orange SOUL test pattern. |
 | `sc <color>` | Overrides the next danmaku SOUL color. Try `sc blue`. |
-| `hb` | Toggles hitbox overlays. |
+| `hb` or `hitbox` | Toggles hitboxes. The overlay follows new fights and rooms until toggled off or the game closes. |
 | `event BBT_STR_EVENT_PROPHECY` | Opens Prophecy in a test run. In multiplayer, issue it from the host on the map. |
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.

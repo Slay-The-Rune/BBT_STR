@@ -234,16 +234,23 @@ internal static class DanmakuPhase
         || DanmakuDeathHandler.IsAwaitingAllDeathDecision || DanmakuTimeStopController.IsActive
         || DanmakuBlueSoulGameplay.IsDashFreezeActive || RunManager.Instance?.IsPaused == true;
 
+    // Traversal is paced by the players. Keep watching for cancellation, a stuck
+    // opening, or a concurrent timed move, without timing out an open map.
+    private static bool CountsAgainstMoveLimit(Phase phase) =>
+        phase.RunningMoves > 0 && !PausesBudget
+        && !(phase.RunningMoves == 1 && phase.OpenConfig.Layout == DanmakuArenaLayout.Celeste
+            && phase.Ready.Task.IsCompletedSuccessfully);
+
     private static async Task WatchMovesAsync(Phase phase)
     {
         while (!phase.Closing && ReferenceEquals(Current, phase))
         {
-            var advancing = phase.RunningMoves > 0 && !PausesBudget;
+            var advancing = CountsAgainstMoveLimit(phase);
             var delta = await DanmakuFrameWait.NextClampedProcessDeltaAsync();
             if (phase.Closing || !ReferenceEquals(Current, phase))
                 break;
 
-            if (advancing && phase.RunningMoves > 0 && !PausesBudget)
+            if (advancing && CountsAgainstMoveLimit(phase))
                 phase.MoveElapsed += delta;
 
             if (phase.MoveElapsed >= MoveTimeoutSeconds)

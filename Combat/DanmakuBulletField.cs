@@ -868,12 +868,16 @@ internal sealed class DanmakuBulletField
             }
         }
 
+        Rect2? parentMask = null;
         foreach (var target in _grazeTargets)
         {
             if (target.GrazePoints <= 0f)
                 continue;
 
-            if (!DanmakuBulletCollision.Intersects(maskHitbox, target.GetHitbox()))
+            var mask = target.InSoulParentSpace
+                ? (parentMask ??= DanmakuGraze.GetMaskHitbox(activeSoul.GetHitbox()))
+                : maskHitbox;
+            if (!DanmakuBulletCollision.Intersects(mask, target.GetHitbox()))
                 continue;
 
             isGrazing = true;

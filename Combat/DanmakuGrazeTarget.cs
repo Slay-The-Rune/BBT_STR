@@ -7,6 +7,9 @@ internal sealed class DanmakuGrazeTarget
 {
     internal required Func<Rect2> GetHitbox { get; init; }
 
+    /// <summary>Scrolling room hazards share the SOUL's parent, not the bullet field's origin.</summary>
+    internal bool InSoulParentSpace { get; init; }
+
     internal required float GrazePoints { get; init; }
 
     internal bool HasEnteredGrazeMask { get; set; }

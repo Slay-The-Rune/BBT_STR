@@ -862,11 +862,12 @@ internal static class DanmakuBlueSoulGameplay
         var movement = soul.GetMovementBoundsInNode();
         var world = new Rect2(soul.Node.Position + movement.Position, movement.Size);
         var y = world.Position.Y + S(4f + addY);
-        var at = _facing > 0
-            ? new Vector2(world.End.X, y)
-            : new Vector2(world.Position.X - S(1f), y);
-        var above = at + new Vector2(0f, S(-4f + addY));
-        return !DanmakuParkourSolids.ContainsPoint(at) && !DanmakuParkourSolids.ContainsPoint(above);
+        // ClimbCheck accepts gaps below one map pixel. A point on the collider edge
+        // can still be in that gap and make a flat wall look like a new ledge.
+        var reach = S(1f);
+        var x = _facing > 0 ? world.End.X : world.Position.X - reach;
+        return !DanmakuParkourSolids.IntersectsHorizontal(x, x + reach, y)
+            && !DanmakuParkourSolids.IntersectsHorizontal(x, x + reach, y + S(-4f + addY));
     }
 
     /// <summary>

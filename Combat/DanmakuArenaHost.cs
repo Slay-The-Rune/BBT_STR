@@ -330,6 +330,7 @@ internal static class DanmakuArenaHost
         room.MoveChildSafely(_arena.Node, room.GetChildCount() - 1);
         _arena.SyncLayoutToViewport();
         _arena.ListenForViewportResize();
+        DanmakuHitboxDebug.OnArenaAttached();
 
         return IsCurrentArena(_arena);
     }
