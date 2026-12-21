@@ -19,6 +19,7 @@ using (var image = new PEReader(File.OpenRead(mod.Location)))
     }
 }
 Console.WriteLine("PASS no framework types outside RunData");
+RunWireScenarios.Run(mod);
 CheckInstalledApi("EnemyTurnApi", "Current");
 if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: true)!
         .GetProperty("Supported", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null) is not true)

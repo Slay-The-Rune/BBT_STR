@@ -112,5 +112,25 @@ internal static class StrRunEndPatch
 [HarmonyPatch(typeof(RunSaveManager), nameof(RunSaveManager.SaveRun), typeof(AbstractRoom))]
 internal static class StrRunSavingPatch
 {
-    private static void Prefix() => MossRoomRunState.OnRunSaving();
+    private static void Prefix(out Action? __state) => __state = MossRoomRunState.OnRunSaving();
+
+    private static void Postfix(ref Task __result, Action? __state, bool __runOriginal)
+    {
+        if (__state == null)
+            return;
+        if (!__runOriginal)
+            __state();
+        else
+            __result = RollBackOnFailure(__result, __state);
+    }
+
+    private static async Task RollBackOnFailure(Task write, Action undo)
+    {
+        try { await write; }
+        catch
+        {
+            undo();
+            throw;
+        }
+    }
 }

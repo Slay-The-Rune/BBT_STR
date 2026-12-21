@@ -4,23 +4,14 @@ using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
-using STS2RitsuLib.RunData;
+using BBT_STR.Persistence;
 
 namespace BBT_STR.Events;
 
 internal static class MossRoomRunState
 {
-    internal const string DataKey = "moss_room";
-
-    private static RunSavedData<MossRoomRunDataDto>? _data;
     private static ModelId? _mossRoomEventId;
     private static ModelId? _eggTreeEventId;
-
-    internal static void Register()
-    {
-        _data = RunSavedDataStore.For(MainFile.ModId)
-            .Register<MossRoomRunDataDto>(DataKey, () => new MossRoomRunDataDto());
-    }
 
     internal static bool ShouldShowEggTree(IRunState runState) =>
         runState is RunState state && Get(state).EggTreeUnlocked;
@@ -32,10 +23,10 @@ internal static class MossRoomRunState
         Get(state).EggTreeBgmRollIndex;
 
     internal static void LockEggTreePianoBgm(RunState state) =>
-        _data!.Modify(state, dto => dto.EggTreePianoBgmLocked = true);
+        Get(state).EggTreePianoBgmLocked = true;
 
     internal static void SetAwaitingChoice(RunState state, bool awaiting) =>
-        _data!.Modify(state, dto => dto.AwaitingChoice = awaiting);
+        Get(state).AwaitingChoice = awaiting;
 
     internal static void ClearAwaitingChoice(RunState state) =>
         SetAwaitingChoice(state, awaiting: false);
@@ -82,13 +73,13 @@ internal static class MossRoomRunState
         {
             saveManager.Saved -= OnSaved;
             if (restoreUnlock && !saved)
-                _data!.Modify(state, dto => dto.EggTreeUnlocked = false);
+                Get(state).EggTreeUnlocked = false;
         }
 
         void OnSaved() => saved = true;
     }
 
-    private static MossRoomRunDataDto Get(RunState state) => _data!.Get(state);
+    private static MossRoomRunDataDto Get(RunState state) => RunProgress.For(state).Moss;
 
     private static ModelId MossRoomEventId =>
         _mossRoomEventId ??= ModelDb.GetId<MossRoom>();
@@ -96,20 +87,29 @@ internal static class MossRoomRunState
     private static ModelId EggTreeEventId =>
         _eggTreeEventId ??= ModelDb.GetId<MossEggTree>();
 
-    internal static void OnRunSaving()
+    internal static Action? OnRunSaving()
     {
         var runManager = RunManager.Instance;
         var state = runManager.DebugOnlyGetState();
         if (state is null || !runManager.ShouldSave ||
             runManager.NetService.Type is not (NetGameType.Singleplayer or NetGameType.Host))
-            return;
+            return null;
 
-        if (IsAwaitingMossRoomChoice(runManager, state))
-            _data!.Modify(state, dto => dto.EggTreeUnlocked = true);
+        var moss = Get(state);
+        if (!moss.EggTreeUnlocked && IsAwaitingMossRoomChoice(runManager, state))
+        {
+            moss.EggTreeUnlocked = true;
+            return () => moss.EggTreeUnlocked = false;
+        }
 
         // 未锁定钢琴曲时，在蛋树中保存（含保存退出）递增代数，加载后全体玩家用同一新种子重 roll。
-        if (IsInEggTreeEvent(runManager, state) && !Get(state).EggTreePianoBgmLocked)
-            _data!.Modify(state, dto => dto.EggTreeBgmRollIndex++);
+        if (IsInEggTreeEvent(runManager, state) && !moss.EggTreePianoBgmLocked && moss.EggTreeBgmRollIndex < int.MaxValue)
+        {
+            var previous = moss.EggTreeBgmRollIndex++;
+            return () => moss.EggTreeBgmRollIndex = previous;
+        }
+
+        return null;
     }
 
     private static bool IsAwaitingMossRoomChoice(RunManager runManager, RunState state)
@@ -136,6 +136,8 @@ internal static class MossRoomRunState
         if (eventId != EggTreeEventId)
             return false;
 
+        if (!runManager.EventSynchronizer.Events.Any())
+            return false;
         var localEvent = runManager.EventSynchronizer.GetLocalEvent();
         return localEvent.Id == EggTreeEventId && !localEvent.IsFinished;
     }

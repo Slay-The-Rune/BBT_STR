@@ -2,23 +2,13 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib.RunData;
+using BBT_STR.Persistence;
 
 namespace BBT_STR.Equipments;
 
 internal static class SoulEquipmentRunState
 {
-    internal const string DataKey = "soul_equipment";
-
     internal const int MaxCollected = 3;
-
-    private static RunSavedData<SoulEquipmentRunDataDto>? _data;
-
-    internal static void Register()
-    {
-        _data = RunSavedDataStore.For(MainFile.ModId)
-            .Register<SoulEquipmentRunDataDto>(DataKey, () => new SoulEquipmentRunDataDto());
-    }
 
     internal static bool TryGetActiveState(out RunState state)
     {
@@ -26,7 +16,7 @@ internal static class SoulEquipmentRunState
         return state != null;
     }
 
-    internal static SoulEquipmentRunDataDto Get(RunState state) => _data!.Get(state);
+    internal static SoulEquipmentRunDataDto Get(RunState state) => RunProgress.For(state).Equipment;
 
     internal static int CollectedCount(RunState state) => Get(state).CollectedKinds.Count;
 
@@ -113,7 +103,7 @@ internal static class SoulEquipmentRunState
         player.Relics.Any(relic => relic is SoulEquipmentRelic equipment && equipment.Kind == kind);
 
     internal static void MarkSeekUsed(RunState state) =>
-        _data!.Modify(state, dto => dto.SeekUsed = true);
+        Get(state).SeekUsed = true;
 
     internal static void OnObtained(SoulEquipmentRelic relic)
     {
@@ -157,26 +147,20 @@ internal static class SoulEquipmentRunState
 
     private static void Remember(RunState state, SoulEquipmentKind kind)
     {
+        var dto = Get(state);
         var key = kind.ToString();
-        _data!.Modify(state, dto =>
-        {
-            if (!dto.CollectedKinds.Contains(key))
-                dto.CollectedKinds.Add(key);
-
-            if (dto.CollectedKinds.Count >= MaxCollected)
-                dto.ArchitectCgUnlocked = true;
-        });
+        if (!dto.CollectedKinds.Contains(key))
+            dto.CollectedKinds.Add(key);
+        if (dto.CollectedKinds.Count >= MaxCollected)
+            dto.ArchitectCgUnlocked = true;
     }
 
     private static void Forget(RunState state, SoulEquipmentKind kind)
     {
-        var key = kind.ToString();
-        _data!.Modify(state, dto =>
-        {
-            dto.CollectedKinds.Remove(key);
-            if (dto.CollectedKinds.Count < MaxCollected)
-                dto.ArchitectCgUnlocked = false;
-        });
+        var dto = Get(state);
+        dto.CollectedKinds.Remove(kind.ToString());
+        if (dto.CollectedKinds.Count < MaxCollected)
+            dto.ArchitectCgUnlocked = false;
     }
 
     internal static bool TryGrant(Player player, SoulEquipmentKind kind, out string error)
@@ -219,12 +203,9 @@ internal static class SoulEquipmentRunState
             return;
 
         var rolled = RollSequence(state.Rng.StringSeed);
-        _data!.Modify(state, data =>
-        {
-            data.EliteKind = rolled[0].ToString();
-            data.RestKind = rolled[1].ToString();
-            data.ChestKind = rolled[2].ToString();
-        });
+        dto.EliteKind = rolled[0].ToString();
+        dto.RestKind = rolled[1].ToString();
+        dto.ChestKind = rolled[2].ToString();
     }
 
     internal static SoulEquipmentKind[] RollSequence(string seed)

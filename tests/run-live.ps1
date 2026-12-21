@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [Parameter(Mandatory)][string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -65,10 +65,16 @@ foreach ($file in $artifacts) {
 }
 $metadata | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $work 'build.json')
 
-function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
+function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $saveMode = '') {
     $app = New-Item -Path (Join-Path $work "$role-appdata") -ItemType Directory
     $local = New-Item -Path (Join-Path $work "$role-localappdata") -ItemType Directory
     $profile = New-Item -Path (Join-Path $app.FullName 'SlayTheSpire2/default/1') -ItemType Directory
+    if ($role -in @('resume', 'native', 'reload-host', 'return-host')) {
+        $saves = New-Item -Path (Join-Path $profile.FullName 'modded/profile1/saves') -ItemType Directory
+        $file = if ($role -in @('reload-host','return-host')) { 'current_run_mp.save' } else { 'current_run.save' }
+        $source = if ($role -eq 'native') { 'resume' } elseif ($role -eq 'return-host') { 'reload-host' } else { 'host' }
+        Copy-Item -LiteralPath "$work/$source-appdata/SlayTheSpire2/default/1/modded/profile1/saves/$file" -Destination $saves.FullName
+    }
     $settings = @{
         schema_version = 8
         seen_ea_disclaimer = $true
@@ -97,11 +103,12 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
 
     $argsList = @('--force-steam=off', '--max-fps', $fps, '--log-file',
         ('"{0}"' -f (Join-Path $work "$role.log")))
+    if ($saveMode) { $argsList += "--bbt-save-mode=$saveMode" }
     if ($Scenario -eq 'Solo') {
         $argsList += '--bbt-solo'
         if ($Windowed) { $argsList += @('--windowed', '--bbt-settings-shots') }
     }
-    else { $argsList += "--fastmp=$fastMode" }
+    elseif ($fastMode) { $argsList += "--fastmp=$fastMode" }
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Touch') {
         $argsList += '--bbt-touch'
@@ -128,7 +135,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps) {
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Touch', 'Solo')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -226,11 +233,139 @@ function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Proc
     throw "Timed out waiting for '$pattern' in $log"
 }
 
+function Close-ProbeProcess([System.Diagnostics.Process] $player) {
+    if ($null -eq $player) { return }
+    if (!$player.HasExited) {
+        $player.Kill()
+        $player.WaitForExit()
+    }
+    $player.Dispose()
+}
+
+function Test-RunMigration {
+    $expected = ''
+    foreach ($role in 'host', 'resume', 'native') {
+        $log = Join-Path $work "$role.log"
+        $mode = if ($role -eq 'host') { 'write' } else { 'resume' }
+        $player = Start-Player $role '' 60 $mode
+        try {
+            Wait-ForLine $log "Preloading 'Common' Complete" $player
+            $marker = Join-Path $game "$mode-ready"
+            if (!(Test-Path -LiteralPath $marker)) { New-Item -Path $marker -ItemType File | Out-Null }
+            Wait-ForLine $log '^BBT_SMOKE complete$' $player
+            $line = (Select-String -LiteralPath $log -Pattern "^BBT_SMOKE save $mode (.+)$").Matches
+            if (!$line) { throw "Missing save fingerprint in $log" }
+            $actual = $line[0].Groups[1].Value
+            if ($expected -and $actual -cne $expected) { throw "Different save progress in $log" }
+            $expected = $actual
+            if ($role -ne 'host' -and !(Has-Line $log '^BBT_SMOKE run packet and replay passed$')) {
+                throw "Save protocol check failed in $log"
+            }
+        } finally { Close-ProbeProcess $player }
+        Remove-Item -LiteralPath $marker
+
+        $path = "$work/$role-appdata/SlayTheSpire2/default/1/modded/profile1/saves/current_run.save"
+        $doc = [System.Text.Json.Nodes.JsonNode]::Parse([IO.File]::ReadAllText($path))
+        if ($null -eq $doc['_bbt_str']) { throw "Missing extension in $path" }
+        if ($role -eq 'host') {
+            # Recreate the version-one slot layout inside the disposable fixture only.
+            $old = [System.Text.Json.Nodes.JsonNode]::Parse('{"version":1,"run_saved_data":{"BBT_STR":{}}}')
+            foreach ($key in 'moss_room', 'soul_equipment') {
+                $slot = [System.Text.Json.Nodes.JsonNode]::Parse('{"schema":1,"kind":"run"}')
+                $slot['data'] = $doc['_bbt_str'][$key].DeepClone()
+                $old['run_saved_data']['BBT_STR'][$key] = $slot
+            }
+            $doc['_ritsulib'] = $old
+            $null = $doc.AsObject().Remove('_bbt_str')
+            [IO.File]::WriteAllText($path, $doc.ToJsonString())
+        }
+        "Verified $role $actual"
+    }
+    "PASS Migration on $version. Logs and build hashes are in $work"
+}
+
+function Test-RunReconnect {
+    $hostProc = $guestProc = $newGuest = $null
+    $hostReadLog = Join-Path $work 'reload-host.log'
+    $guestReadLog = Join-Path $work 'reload-guest.log'
+    $newGuestLog = Join-Path $work 'rejoin.log'
+    try {
+        $hostProc = Start-Player 'host' 'host_standard' 60 'seed'
+        Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostProc
+        $guestProc = Start-Player 'guest' 'join' 100 'seed'
+        Wait-ForLine $hostLog '^BBT_SMOKE multiplayer saved ' $hostProc
+        Wait-ForLine $guestLog '^BBT_SMOKE initial guest connected$' $guestProc
+        $original = (Select-String -LiteralPath $hostLog -Pattern '^BBT_SMOKE multiplayer saved (.+)$').Matches[0].Groups[1].Value
+        Close-ProbeProcess $guestProc
+        $guestProc = $null
+        Close-ProbeProcess $hostProc
+        $hostProc = $null
+
+        $hostProc = Start-Player 'reload-host' 'load' 60 'reload'
+        Wait-ForLine $hostReadLog 'main menu loaded \(complete\)' $hostProc
+        $guestProc = Start-Player 'reload-guest' 'join' 100 'reload'
+        Wait-ForLine $hostReadLog '^BBT_SMOKE resumed combat ' $hostProc
+        Wait-ForLine $guestReadLog '^BBT_SMOKE resumed combat ' $guestProc
+        foreach ($log in $hostReadLog, $guestReadLog) {
+            foreach ($stage in 'loaded lobby', 'loaded run', 'resumed combat') {
+                if (!(Has-Line $log ("^BBT_SMOKE $stage " + [regex]::Escape($original) + '$'))) {
+                    throw "$stage did not restore the saved progression in $log"
+                }
+            }
+        }
+        Close-ProbeProcess $guestProc
+        $guestProc = $null
+        Wait-ForLine $hostReadLog '^BBT_SMOKE host ready for rejoin ' $hostProc
+        $newGuest = Start-Player 'rejoin' 'join' 100 'receive'
+        Wait-ForLine $newGuestLog '^BBT_SMOKE rejoin response ' $newGuest
+        $expected = $original.Replace('/17/', '/29/')
+        if (!(Has-Line $newGuestLog ('^BBT_SMOKE rejoin response ' + [regex]::Escape($expected) + '$'))) {
+            throw 'Rejoin response was stale'
+        }
+        "Lobby and resumed combat matched $original"
+        "Live rejoin response matched $expected"
+
+        # The current game declines direct entry into a running session. Recreate
+        # its saved lobby, then verify both players can actually take a turn.
+        Close-ProbeProcess $newGuest
+        $newGuest = $null
+        Close-ProbeProcess $hostProc
+        $hostProc = $null
+        $hostLog2 = Join-Path $work 'return-host.log'
+        $guestLog2 = Join-Path $work 'return-guest.log'
+        $hostProc = Start-Player 'return-host' 'load' 60 'recover'
+        Wait-ForLine $hostLog2 'main menu loaded \(complete\)' $hostProc
+        $guestProc = Start-Player 'return-guest' 'join' 100 'recover'
+        Wait-ForLine $hostLog2 '^BBT_SMOKE complete$' $hostProc
+        Wait-ForLine $guestLog2 '^BBT_SMOKE complete$' $guestProc
+        foreach ($log in $hostLog2,$guestLog2) {
+            if (!(Has-Line $log ('^BBT_SMOKE recovered turn ' + [regex]::Escape($original) + '$'))) {
+                throw "Failed to recover the checkpoint in $log"
+            }
+        }
+        $a = @(Select-String -LiteralPath $hostLog2 -Pattern '^BBT_SMOKE checksum ' | ForEach-Object Line)
+        $b = @(Select-String -LiteralPath $guestLog2 -Pattern '^BBT_SMOKE checksum ' | ForEach-Object Line)
+        if (!$a.Count -or ($a -join '|') -cne ($b -join '|')) { throw 'Post-reconnect checksums differ' }
+        "Recovered both players from the saved lobby and matched $($a.Count) checksums"
+        "PASS Reconnect on $version. Logs and build hashes are in $work"
+    } finally {
+        foreach ($player in $newGuest, $guestProc, $hostProc) { Close-ProbeProcess $player }
+    }
+}
+
 $hostPlayer = $guestPlayer = $null
 $hostLog = Join-Path $work 'host.log'
 $guestLog = Join-Path $work 'guest.log'
 $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
 try {
+    if ($Scenario -eq 'Migration') {
+        Test-RunMigration
+        return
+    }
+    if ($Scenario -eq 'Reconnect') {
+        Test-RunReconnect
+        return
+    }
     $hostPlayer = Start-Player 'host' 'host_standard' 60
     Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostPlayer
     if ($Scenario -eq 'Solo') {

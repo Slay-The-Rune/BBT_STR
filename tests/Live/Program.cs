@@ -103,6 +103,9 @@ public static partial class LiveCombatProbe
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _solo = CommandLineHelper.HasArg("bbt-solo");
+        _saveMode = CommandLineHelper.GetValue("bbt-save-mode");
+        if (_saveMode == "receive")
+            WatchRejoin();
         _suite = _gold ? [Cubex]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
@@ -135,6 +138,35 @@ public static partial class LiveCombatProbe
         {
             CheckPresentation();
             _presentationChecked = true;
+        }
+
+        if (_saveMode == "receive")
+        {
+            if (_rejoined is { } response)
+            {
+                Check(response.combatState != null, "rejoin response lost combat data");
+                var fingerprint = Progress(RunState.FromSerializable(response.serializableRun), 29, false);
+                GD.Print($"BBT_SMOKE rejoin response {fingerprint}");
+                Finish();
+            }
+            return;
+        }
+        if ((_saveMode is "reload" or "recover") && !_ready)
+        {
+            TryReadyLoadedLobby();
+            return;
+        }
+        if (_saveMode is "write" or "resume")
+        {
+            if (!File.Exists(_saveMode + "-ready"))
+                return;
+            _soloCheck ??= CheckSaveProcess(_saveMode);
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
         }
 
         if (_solo)
@@ -177,6 +209,19 @@ public static partial class LiveCombatProbe
         if (RunManager.Instance is not { IsInProgress: true } manager
             || manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } local)
             return;
+
+        if (_saveMode is "seed" or "reload" or "recover")
+        {
+            if (run.CurrentRoom == null || manager.NetService.IsGameLoading)
+                return;
+            _soloCheck ??= CheckNetworkSave(manager, run, local);
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
 
         if (_pause)
         {

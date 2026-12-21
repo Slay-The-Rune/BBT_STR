@@ -33,6 +33,7 @@ public static class MainFile
 
         var harmony = new Harmony(ModId);
         harmony.PatchAll(assembly);
+        RunJsonPatch.Verify(harmony);
         StrLocalization.Register();
         RubyRaiderDanmakuMoves.Apply(harmony);
         SlitheringStranglerDanmakuMoves.Apply(harmony);
@@ -65,9 +66,7 @@ public static class MainFile
         DanmakuTpBarHost.Register();
         DanmakuTutorialState.Register();
         StrAchievementService.Register();
-        MossRoomRunState.Register();
         MossEggTreeMusic.Register();
-        SoulEquipmentRunState.Register();
 
         Logger.Info("BBT_STR: Slay the Rune danmaku combat loaded.");
     }

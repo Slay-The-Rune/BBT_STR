@@ -6,6 +6,10 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <Compile Include="../../Persistence/RunProgress.cs" />
+        <Compile Include="../../Equipments/SoulEquipmentRunDataDto.cs" />
+        <Compile Include="../../Equipments/SoulEquipmentKind.cs" />
+        <Compile Include="../../Combat/DanmakuSoulColor.cs" />
         <Compile Include="../../Events/MossRoomRunState.cs" />
         <Compile Include="../../Events/MossRoomRunDataDto.cs" />
         <Compile Include="../../Patches/MossRoomEventPatches.cs" />

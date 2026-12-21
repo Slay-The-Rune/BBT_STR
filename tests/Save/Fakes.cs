@@ -208,32 +208,13 @@ namespace MegaCrit.Sts2.Core.Saves
         public void ConfirmPreviousWrite() => _saved?.Invoke();
         private async Task WriteRun()
         {
-            BBT_STR.Events.MossRoomRunState.OnRunSaving();
+            var undo = BBT_STR.Events.MossRoomRunState.OnRunSaving();
             LastSerializedEggTree = BBT_STR.Events.MossRoomRunState.ShouldShowEggTree(RunManager.Instance.CurrentState!);
             WriteCalls++;
-            await Write();
+            try { await Write(); }
+            catch { undo?.Invoke(); throw; }
             _saved?.Invoke();
         }
-    }
-}
-
-namespace STS2RitsuLib.RunData
-{
-    public class RunSavedDataStore
-    {
-        public static RunSavedDataStore For(string id) => new();
-        public RunSavedData<T> Register<T>(string key, Func<T> factory) => new(factory);
-    }
-    public class RunSavedData<T>(Func<T> factory)
-    {
-        private readonly Dictionary<RunState, T> _data = [];
-        public T Get(RunState state)
-        {
-            if (!_data.TryGetValue(state, out var value))
-                _data[state] = value = factory();
-            return value;
-        }
-        public void Modify(RunState state, Action<T> set) => set(Get(state));
     }
 }
 

@@ -21,7 +21,7 @@ var capstone = NCapstoneContainer.Instance;
 var screen = ActiveScreenContext.Instance;
 var prefix = typeof(MossRoomSaveAndQuitPatch).GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic)!;
 var assertions = 0;
-MossRoomRunState.Register();
+RunProgressScenarios.Run(Check);
 
 Check(Press(new()), "outside a run delegates to base");
 var (state, menu) = Start();
@@ -137,6 +137,18 @@ run.CurrentState = new();
 current.SetResult();
 await TaskHelper.LastTask;
 Check(menu.CloseCount == 0 && modal.OpenModal == null, "replacing the run prevents a late exit");
+(state, menu) = Start();
+var tree = ModelDb.Event<MossEggTree>();
+state.CurrentRoom = new EventRoom(tree);
+run.EventSynchronizer.Events.Clear();
+run.EventSynchronizer.Events.Add(tree);
+var rollback = MossRoomRunState.OnRunSaving();
+Check(MossRoomRunState.GetEggTreeBgmRollIndex(state) == 1, "advance music exactly once before serialization");
+rollback!();
+Check(MossRoomRunState.GetEggTreeBgmRollIndex(state) == 0, "failed writes restore the music index");
+MossRoomRunState.LockEggTreePianoBgm(state);
+Check(MossRoomRunState.OnRunSaving() == null && MossRoomRunState.GetEggTreeBgmRollIndex(state) == 0,
+    "locked piano survives saves without another roll");
 Console.WriteLine($"Moss save probe passed {assertions} assertions.");
 
 (RunState, NPauseMenu) Start(NetGameType netType = NetGameType.Singleplayer)
