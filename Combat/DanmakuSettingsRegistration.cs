@@ -36,6 +36,7 @@ internal static class DanmakuSettingsRegistration
                     "danmaku_controls",
                     section => section
                         .WithTitle(Text("controls"))
+                        .AddCustom("touch_layout", Text("pad.edit"), DanmakuTouchEditor.CreateOpener)
                         .AddEnumChoice(
                             "touch_controls",
                             Text("touch"),

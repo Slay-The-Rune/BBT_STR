@@ -7,6 +7,8 @@ internal sealed class DanmakuSettingsDto
 {
     public TouchControlMode TouchControls { get; set; } = TouchControlMode.Auto;
 
+    public List<TouchScheme> TouchLayouts { get; set; } = [];
+
     public List<string> MoveUp { get; set; } = ["W", "Up"];
 
     public List<string> MoveDown { get; set; } = ["S", "Down"];

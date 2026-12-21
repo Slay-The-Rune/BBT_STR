@@ -8,7 +8,13 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
 
-Use the left stick for eight-way movement. Hold **X** to slow down or grab a wall. **Z** jumps, shoots, stops time or switches halves depending on the SOUL. **C** dashes with the blue SOUL. You can slide between buttons while moving. Rebinding physical keys leaves these touch actions unchanged. Simultaneous movement and button presses require the port to forward multi-touch events.
+Open **RitsuLib → BBT_STR → Danmaku Controls → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** shows your inputs without starting a fight. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
+
+The blue SOUL has **Jump**, **Grab** and **Dash**. Other forms show their own actions, including **Fire** for yellow and **Freeze** for cyan. Touch buttons use the displayed action independently of physical keyboard bindings. You can slide between ordinary buttons. Moving and pressing buttons at the same time requires the port to forward multi-touch events.
+
+Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Dash for 50 ms, then presses Jump 80 ms after the start of Dash and holds Jump for 150 ms. Edit the name directly or with **ABC**. Tap a number for precise timing. Delay is measured between press starts (0–2000 ms), with zero for simultaneous actions. Hold is independent (10–2000 ms). A repeated action needs a release frame. Actual input timing is limited by the game frame rate. The normal rules for jump and dash availability still apply.
+
+Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
 On mobile, open **RitsuLib → BBT_STR → Danmaku Controls**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash also accepts Shift, Ctrl, Alt and Meta on their own.
 

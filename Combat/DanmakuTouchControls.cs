@@ -6,7 +6,6 @@ namespace BBT_STR.Combat;
 /// <summary>A viewport-space layer owned by one arena opening. Never emits global key events.</summary>
 internal sealed class DanmakuTouchControls
 {
-    private const int MousePointer = -1;
     private readonly CanvasLayer _layer = new()
     {
         Name = "DanmakuTouchControls",
@@ -18,34 +17,34 @@ internal sealed class DanmakuTouchControls
     private readonly SceneTree _tree;
     private readonly Viewport _viewport;
     private readonly Window _window;
-    private readonly Control _stick, _z, _x, _c;
+    private readonly List<Control> _surfaces = [];
+    private readonly List<TouchScheme> _saved;
     private bool _closed;
+    private ulong _lastTick;
     internal DanmakuTouchPad Pad { get; } = new();
 
     internal static bool Mobile => OS.HasFeature("mobile") || OS.HasFeature("android") || OS.HasFeature("ios");
 
     internal static DanmakuTouchControls? Open(DanmakuArena arena)
     {
-        var mode = DanmakuInput.GetSettings().TouchControls;
+        var settings = DanmakuInput.GetSettings();
+        var mode = settings.TouchControls;
         if (mode == TouchControlMode.Off ||
             (mode != TouchControlMode.On && !Mobile && !DisplayServer.IsTouchscreenAvailable()))
             return null;
-        return new DanmakuTouchControls(arena);
+        return new DanmakuTouchControls(arena, settings.TouchLayouts);
     }
 
-    private DanmakuTouchControls(DanmakuArena arena)
+    private DanmakuTouchControls(DanmakuArena arena, List<TouchScheme> saved)
     {
         _arena = arena;
+        _saved = saved;
         _tree = arena.Node.GetTree();
         _viewport = arena.Node.GetViewport();
         _window = arena.Node.GetWindow();
         arena.Node.AddChild(_layer);
-        _art.Draw += DrawPad;
+        _art.Draw += () => TouchPadView.Draw(_art, Pad);
         _layer.AddChild(_art);
-        _stick = AddSurface("Stick");
-        _z = AddSurface("Z");
-        _x = AddSurface("X");
-        _c = AddSurface("C");
         _viewport.SizeChanged += Resize;
         _window.FocusExited += ClearTouches;
         _tree.ProcessFrame += BeginFrame;
@@ -54,37 +53,47 @@ internal sealed class DanmakuTouchControls
         RefreshVisibility();
     }
 
-    // Native controls retain each touch focus until release, including drags outside the initial hit area.
-    // No full-screen input surface sits between the player and the game's UI.
-    private Control AddSurface(string name)
+    private TouchMode CurrentMode()
     {
-        var surface = new Control { Name = name, MouseFilter = Control.MouseFilterEnum.Stop };
-        surface.GuiInput += input => OnInput(surface.Position, input);
-        _layer.AddChild(surface);
-        return surface;
+        if (_arena.LocalSoul?.RightHalf != null) return TouchMode.Split;
+        DanmakuSoulColorOverride.TryGetActive(out var color);
+        return color switch
+        {
+            DanmakuSoulColor.Blue => TouchMode.Blue,
+            DanmakuSoulColor.Green => TouchMode.Green,
+            DanmakuSoulColor.Purple => TouchMode.Purple,
+            DanmakuSoulColor.Cyan => TouchMode.Cyan,
+            DanmakuSoulColor.Yellow => TouchMode.Yellow,
+            DanmakuSoulColor.Orange => TouchMode.Orange,
+            _ => TouchMode.Red,
+        };
     }
 
     private void Resize()
     {
-        var area = _viewport.GetVisibleRect();
-        if (Mobile)
+        var scheme = TouchScheme.Load(_saved, CurrentMode());
+        var layout = new TouchLayout(TouchPadView.SafeArea(_viewport), scheme);
+        Pad.Configure(layout);
+        // Native GUI controls keep each finger's touch focus even beyond its starting rectangle.
+        // Only the stick and visible buttons intercept the underlying HUD.
+        while (_surfaces.Count <= scheme.Buttons.Count)
         {
-            var safe = _viewport.GetScreenTransform().AffineInverse() * (Rect2)DisplayServer.GetDisplaySafeArea();
-            if (area.Intersects(safe)) area = area.Intersection(safe);
+            var surface = new Control { MouseFilter = Control.MouseFilterEnum.Stop };
+            surface.GuiInput += input => OnInput(surface.Position, input);
+            _layer.AddChild(surface);
+            _surfaces.Add(surface);
         }
-        Pad.SetArea(area);
-        var layout = Pad.Layout;
-        Place(_stick, layout.Stick, layout.StickRadius);
-        Place(_z, layout.Center(TouchKey.Z), layout.KeyRadius);
-        Place(_x, layout.Center(TouchKey.X), layout.KeyRadius);
-        Place(_c, layout.Center(TouchKey.C), layout.KeyRadius);
+        for (var i = 0; i < _surfaces.Count; i++)
+        {
+            var surface = _surfaces[i];
+            surface.Visible = i <= scheme.Buttons.Count;
+            if (!surface.Visible) continue;
+            var key = i == 0 ? scheme.Stick : scheme.Buttons[i - 1];
+            surface.Size = Vector2.One * (2 * layout.HitRadius(key));
+            surface.Position = layout.Center(key) - surface.Size * 0.5f;
+        }
+        _lastTick = Time.GetTicksMsec();
         _art.QueueRedraw();
-
-        static void Place(Control surface, Vector2 center, float radius)
-        {
-            surface.Size = Vector2.One * (2.32f * radius);
-            surface.Position = center - surface.Size * 0.5f;
-        }
     }
 
     private bool CanUse() => DanmakuPhase.IsActive && DanmakuArenaHost.IsArenaOpen(_arena)
@@ -104,13 +113,18 @@ internal sealed class DanmakuTouchControls
 
     private void BeginFrame()
     {
-        Pad.BeginFrame();
         RefreshVisibility();
+        if (!_layer.Visible) return;
+        if (Pad.Layout.Scheme.Mode != CurrentMode()) Resize();
+        var now = Time.GetTicksMsec();
+        if (Pad.BeginFrame((int)(now - _lastTick))) _art.QueueRedraw();
+        _lastTick = now;
     }
 
     private void ClearTouches()
     {
         Pad.Reset();
+        _lastTick = Time.GetTicksMsec();
         _art.QueueRedraw();
     }
 
@@ -135,65 +149,7 @@ internal sealed class DanmakuTouchControls
 
     private void OnInput(Vector2 origin, InputEvent input)
     {
-        // The GUI surface absorbs Godot's mouse echo. Never turn it into a second finger.
-        if (_closed || input.Device == InputEvent.DeviceIdEmulation || !_layer.Visible || !CanUse()) return;
-        var captured = input switch
-        {
-            InputEventScreenTouch touch => touch.Pressed && !touch.Canceled
-                ? Pad.Press(touch.Index, origin + touch.Position) : Pad.Release(touch.Index, touch.Canceled),
-            InputEventScreenDrag drag => Pad.Drag(drag.Index, origin + drag.Position),
-            InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse => mouse.Pressed && !mouse.Canceled
-                ? Pad.Press(MousePointer, origin + mouse.Position) : Pad.Release(MousePointer, mouse.Canceled),
-            InputEventMouseMotion mouse => Pad.Drag(MousePointer, origin + mouse.Position),
-            _ => false,
-        };
-        if (captured) _art.QueueRedraw();
-    }
-
-    private static readonly Color Ink = new("080b19aa"), Rim = new("fff9ebba"), Light = new("fff9ebf0");
-
-    private void DrawPad()
-    {
-        var layout = Pad.Layout;
-        var s = layout.Scale;
-        if (s <= 0) return;
-        var center = layout.Stick;
-        var radius = layout.StickRadius;
-        _art.DrawCircle(center, radius, Ink, antialiased: true);
-        _art.DrawCircle(center, radius, Pad.StickDown ? Light : Rim, false, 5 * s, true);
-        foreach (var axis in Directions)
-        {
-            var tip = center + axis * (radius - 16 * s);
-            var tail = tip - axis * (18 * s);
-            var side = axis.Orthogonal() * (18 * s);
-            _art.DrawColoredPolygon([tip, tail + side, tail - side],
-                Pad.Direction.Dot(axis) > 0 ? Colors.Gold : Rim);
-        }
-        var thumb = center + Pad.ThumbOffset;
-        _art.DrawCircle(thumb, 56 * s, Pad.StickDown ? Light : Rim, antialiased: true);
-        _art.DrawCircle(thumb, 46 * s, Ink, false, 4 * s, true);
-
-        DrawKey(TouchKey.Z, new Color("ffdf68"), [31, 1, 2, 4, 8, 16, 31]);
-        DrawKey(TouchKey.X, new Color("73eaff"), [17, 17, 10, 4, 10, 17, 17]);
-        DrawKey(TouchKey.C, new Color("ff9bc8"), [14, 17, 16, 16, 16, 17, 14]);
-    }
-
-    private static readonly Vector2[] Directions = [Vector2.Up, Vector2.Right, Vector2.Down, Vector2.Left];
-
-    private void DrawKey(TouchKey key, Color accent, ReadOnlySpan<byte> glyph)
-    {
-        var layout = Pad.Layout;
-        var center = layout.Center(key);
-        var down = (Pad.Held & key) != 0;
-        var radius = layout.KeyRadius;
-        _art.DrawCircle(center, radius, down ? accent : Ink, antialiased: true);
-        _art.DrawCircle(center, radius, down ? Colors.White : Rim, false, (down ? 8 : 5) * layout.Scale, true);
-        var unit = 9 * layout.Scale;
-        var origin = center - new Vector2(2.5f, 3.5f) * unit;
-        for (var y = 0; y < glyph.Length; y++)
-        for (var x = 0; x < 5; x++)
-            if ((glyph[y] & (16 >> x)) != 0)
-                _art.DrawRect(new Rect2(origin + new Vector2(x, y) * unit, Vector2.One * (unit + 0.5f)),
-                    down ? Colors.Black : accent);
+        if (!_closed && _layer.Visible && CanUse() && TouchPadView.Route(Pad, origin, input))
+            _art.QueueRedraw();
     }
 }

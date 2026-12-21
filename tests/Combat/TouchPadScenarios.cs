@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BBT_STR.Combat;
 using Godot;
 
@@ -6,24 +7,26 @@ internal static class TouchPadScenarios
     internal static void Run(Action<bool, string> check)
     {
         var pad = new DanmakuTouchPad();
+        var blue = TouchScheme.Default(TouchMode.Blue);
+        var area = new Rect2(0, 0, 1920, 1080);
         foreach (var size in new Vector2[] { new(1920, 1080), new(1080, 810), new(2400, 1080), new(680, 900) })
         {
-            var area = new Rect2(new Vector2(65, 31), size);
-            pad.SetArea(area);
-            var layout = pad.Layout;
-            var safe = area.Grow(-layout.KeyRadius * 1.16f);
-            check(area.Grow(-layout.StickRadius * 1.16f).HasPoint(layout.Stick)
-                && new[] { TouchKey.Z, TouchKey.X, TouchKey.C }.All(k => safe.HasPoint(layout.Center(k))
-                    && layout.HitKey(layout.Center(k)) == k), $"touch controls fit inset viewport {size}");
+            var space = new Rect2(new Vector2(65, 31), size);
+            var inset = new TouchLayout(space, blue);
+            check(space.Grow(-inset.HitRadius(blue.Stick)).HasPoint(inset.Stick)
+                && blue.Buttons.All(k => space.Grow(-inset.HitRadius(k)).HasPoint(inset.Center(k))
+                    && inset.Hit(inset.Center(k)) == k && inset.Fits(k)), $"touch controls fit safe area {size}");
         }
 
-        var stick = pad.Layout.Stick;
-        var radius = pad.Layout.StickRadius;
-        var z = pad.Layout.Center(TouchKey.Z);
-        var x = pad.Layout.Center(TouchKey.X);
-        var c = pad.Layout.Center(TouchKey.C);
-        check(!pad.Press(3, pad.Layout.Area.GetCenter()) && !pad.Drag(3, z) && !pad.Release(3, false),
-            "touch outside the pad remains unclaimed even when dragged onto Z");
+        var layout = new TouchLayout(area, blue);
+        pad.Configure(layout);
+        var stick = layout.Stick;
+        var radius = layout.StickRadius;
+        var jump = layout.Center(blue.Buttons[0]);
+        var grab = layout.Center(blue.Buttons[1]);
+        var dash = layout.Center(blue.Buttons[2]);
+        check(!pad.Press(3, area.GetCenter()) && !pad.Drag(3, jump) && !pad.Release(3, false),
+            "outside touches remain unclaimed even when dragged over a button");
         check(pad.Press(1, stick + Vector2.Right * (radius * 0.1f)) && pad.Direction == Vector2.Zero,
             "stick dead zone prevents drift");
         pad.Press(6, stick + Vector2.Left * radius);
@@ -31,34 +34,104 @@ internal static class TouchPadScenarios
         check(pad.Direction == Vector2.Zero && pad.Drag(1, stick + new Vector2(3, -3) * radius)
             && pad.Direction == new Vector2(1, -1) && pad.ThumbOffset.Length() < radius,
             "stick keeps its original finger and clamps diagonal drags outside the base");
-        pad.Press(7, z);
-        pad.Press(9, x);
-        pad.BeginFrame();
-        check(pad.IsDown(TouchKey.Z) && pad.IsDown(TouchKey.X) && !pad.IsDown(TouchKey.C)
-            && pad.Direction == new Vector2(1, -1), "move, jump and grab at the same time");
-        pad.Drag(7, c);
-        check(pad.Held == (TouchKey.C | TouchKey.X), "sliding from jump to dash releases jump");
-        pad.Press(4, c);
+        pad.Press(7, jump);
+        pad.Press(9, grab);
+        pad.BeginFrame(16);
+        check(pad.Output == (TouchAction.Jump | TouchAction.Grab) && pad.Direction == new Vector2(1, -1),
+            "no shoot, time stop, split or slow input leaks from blue jump and grab");
+        pad.Drag(7, dash);
+        check(pad.Held == (TouchAction.Dash | TouchAction.Grab), "slide between jump and dash");
+        pad.Press(4, dash);
         pad.Release(7, true);
         pad.Drag(9, stick);
-        check(pad.Held == TouchKey.C && pad.Direction == new Vector2(1, -1),
-            "two fingers on C release independently and a button drag cannot take over movement");
+        check(pad.Held == TouchAction.Dash && pad.Direction == new Vector2(1, -1),
+            "two fingers on one button release independently and a drag cannot take over movement");
         pad.Drag(1, stick + new Vector2(-1, 0.15f) * radius);
         check(pad.Direction == Vector2.Left && pad.Release(1, false) && pad.Direction == Vector2.Zero
-            && !pad.StickDown && pad.IsDown(TouchKey.C), "lift recenters the stick without releasing dash");
+            && !pad.StickDown && pad.IsDown(TouchAction.Dash), "lifting the stick does not release dash");
         pad.Reset();
-        pad.Press(7, z);
+        pad.Press(7, jump);
         pad.Release(7, false);
-        pad.BeginFrame();
-        check(pad.IsDown(TouchKey.Z), "short tap survives until the soul polls");
-        pad.BeginFrame();
-        pad.Press(8, c);
+        pad.BeginFrame(16);
+        check(pad.IsDown(TouchAction.Jump), "short tap survives until the soul polls");
+        pad.BeginFrame(16);
+        pad.Press(8, dash);
         pad.Release(8, true);
-        check(!pad.IsDown(TouchKey.Z | TouchKey.C), "no repeat after tap or canceled press");
-        pad.Press(2, stick + Vector2.Up * radius);
-        pad.Press(1, x);
-        pad.SetArea(new Rect2(0, 0, 960, 540));
-        check(!pad.StickDown && !pad.IsDown(TouchKey.X) && !pad.Drag(2, z) && !pad.Drag(1, c),
-            "resize and teardown forget all pointers including delayed drags");
+        check(pad.Output == TouchAction.None, "no repeat after tap or canceled press");
+
+        var macro = TouchButton.SuperDash();
+        check(layout.PlaceNew(macro), "macro gets a free position");
+        blue.Buttons.Add(macro);
+        var target = layout.Center(macro);
+        pad.Press(1, stick + Vector2.Right * radius);
+        pad.Press(2, target);
+        pad.Release(2, false);
+        pad.BeginFrame(16);
+        check(pad.Output == TouchAction.Dash && pad.Direction == Vector2.Right, "one tap starts dash without stealing aim");
+        pad.BeginFrame(49);
+        check(pad.Output == TouchAction.Dash, "dash still held at 49ms");
+        pad.BeginFrame(1);
+        check(pad.Output == TouchAction.None, "dash released at 50ms");
+        pad.BeginFrame(29);
+        check(pad.Output == TouchAction.None, "jump waits for the selected interval");
+        pad.BeginFrame(1);
+        check(pad.Output == TouchAction.Jump, "jump starts 80ms after dash");
+        pad.Press(3, jump);
+        pad.BeginFrame(90);
+        pad.BeginFrame(60);
+        check(pad.IsDown(TouchAction.Jump) && !pad.Lit(macro), "macro ending preserves a manual hold");
+        pad.Release(3, false);
+        check(!pad.IsDown(TouchAction.Jump), "manual release after macro");
+        macro.Steps[1].DelayMs = 0;
+        pad.Press(2, target);
+        pad.BeginFrame(25);
+        check(pad.Output == (TouchAction.Jump | TouchAction.Dash), "zero interval gives simultaneous input");
+        pad.Release(2, true);
+        check(pad.Output == TouchAction.None, "canceled pointer stops its running macro");
+        macro.Steps[1] = new TouchStep { Action = TouchAction.Dash, HoldMs = 10, DelayMs = 15 };
+        pad.Press(4, target);
+        pad.BeginFrame(16);
+        pad.BeginFrame(65);
+        check(pad.Output == TouchAction.None, "a repeated action gets a release frame even after a frame drop");
+        pad.BeginFrame(16);
+        check(pad.Output == TouchAction.Dash, "repeat starts on a new press edge");
+        pad.BeginFrame(16);
+        check(pad.Output == TouchAction.None, "holding a macro button never loops");
+        pad.Release(4, false);
+        pad.Press(5, target);
+        pad.BeginFrame(16);
+        pad.Configure(new TouchLayout(area, TouchScheme.Default(TouchMode.Red)));
+        pad.BeginFrame(90);
+        check(!pad.StickDown && pad.Output == TouchAction.None && !pad.Drag(1, grab) && !pad.Drag(5, dash),
+            "layout changes clear pointers and pending steps");
+
+        var draft = TouchScheme.Load([blue], TouchMode.Blue);
+        var editor = new TouchLayout(area, draft);
+        check(editor.TrySwap(draft.Buttons[0], grab) && editor.Hit(jump)?.Action == TouchAction.Grab
+            && editor.Hit(grab)?.Action == TouchAction.Jump && !editor.TrySwap(draft.Buttons[0], stick),
+            "dropping jump onto grab exchanges their positions without moving the stick");
+        editor.TrySwap(draft.Buttons[0], jump);
+        draft.Buttons[0].Steps[0].Action = TouchAction.Grab;
+        draft.Buttons[1].Steps[0].Action = TouchAction.Jump;
+        draft.Buttons[3].Name = "Double";
+        draft.Buttons[3].Size = 125;
+        check(blue.Buttons[0].Action == TouchAction.Jump && macro.Name == "SuperDash", "editing uses a detached copy");
+        var custom = new TouchLayout(area, draft);
+        custom.Move(draft.Buttons[3], custom.Stick);
+        check(!custom.Fits(draft.Buttons[3]), "reject a button overlapping the stick");
+        custom.Move(draft.Buttons[3], new Vector2(480, 540));
+        var saved = JsonSerializer.Deserialize<List<TouchScheme>>(JsonSerializer.Serialize(new[] { draft }));
+        var loaded = TouchScheme.Load(saved, TouchMode.Blue);
+        var restored = new TouchLayout(new Rect2(0, 0, 960, 540), loaded);
+        pad.Configure(restored);
+        pad.Press(8, restored.Center(loaded.Buttons[0]));
+        check(pad.Output == TouchAction.Grab, "reassigned button executes its displayed action after reload");
+        check(loaded.Buttons[3].Name == "Double" && loaded.Buttons[3].Size == 125 &&
+            restored.Center(loaded.Buttons[3]) == new Vector2(240, 270) && loaded.Buttons[3].Steps[1].DelayMs == 15,
+            "custom name, position, size and timing survive serialization and rescaling");
+        check(TouchScheme.Load(saved, TouchMode.Yellow).Buttons.First().Action == TouchAction.Shoot
+            && TouchScheme.Load(null, TouchMode.Green).Buttons.Count == 0, "new and missing modes use their own defaults");
+        draft.Buttons.Clear();
+        check(TouchScheme.Load([draft], TouchMode.Blue).Buttons.Count == 0, "deliberately removed buttons stay removed");
     }
 }

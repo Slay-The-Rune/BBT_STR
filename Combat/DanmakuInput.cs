@@ -39,17 +39,16 @@ internal static class DanmakuInput
         }
     }
 
-    // Virtual keys represent actions even if the player has rebound the physical keyboard.
-    private static bool Touch(TouchKey key) => DanmakuArenaHost.TouchPad?.IsDown(key) == true;
+    private static bool Touch(TouchAction action) => DanmakuArenaHost.TouchPad?.IsDown(action) == true;
 
     internal static (bool Left, bool Right, bool Up, bool Down) ReadMoveKeys()
     {
         var settings = GetSettings();
         var stick = DanmakuArenaHost.TouchPad?.Direction ?? Vector2.Zero;
-        return (stick.X < 0 || IsAnyHeld(settings.MoveLeft),
-            stick.X > 0 || IsAnyHeld(settings.MoveRight),
-            stick.Y < 0 || IsAnyHeld(settings.MoveUp),
-            stick.Y > 0 || IsAnyHeld(settings.MoveDown));
+        return (stick.X < 0 || Touch(TouchAction.Left) || IsAnyHeld(settings.MoveLeft),
+            stick.X > 0 || Touch(TouchAction.Right) || IsAnyHeld(settings.MoveRight),
+            stick.Y < 0 || Touch(TouchAction.Up) || IsAnyHeld(settings.MoveUp),
+            stick.Y > 0 || Touch(TouchAction.Down) || IsAnyHeld(settings.MoveDown));
     }
 
     internal static Vector2 ReadMoveDirection()
@@ -59,19 +58,19 @@ internal static class DanmakuInput
             (keys.Down ? 1 : 0) - (keys.Up ? 1 : 0));
     }
 
-    internal static bool IsJumpHeld() => Touch(TouchKey.Z) || IsAnyHeld(GetSettings().Jump);
+    internal static bool IsJumpHeld() => Touch(TouchAction.Jump) || IsAnyHeld(GetSettings().Jump);
 
-    internal static bool IsDashHeld() => Touch(TouchKey.C) || IsAnyHeld(GetSettings().Dash);
+    internal static bool IsDashHeld() => Touch(TouchAction.Dash) || IsAnyHeld(GetSettings().Dash);
 
-    internal static bool IsGrabHeld() => Touch(TouchKey.X) || IsAnyHeld(GetSettings().Grab);
+    internal static bool IsGrabHeld() => Touch(TouchAction.Grab) || IsAnyHeld(GetSettings().Grab);
 
-    internal static bool IsShootHeld() => Touch(TouchKey.Z) || IsAnyHeld(GetSettings().Shoot);
+    internal static bool IsShootHeld() => Touch(TouchAction.Shoot | TouchAction.Charge) || IsAnyHeld(GetSettings().Shoot);
 
-    internal static bool IsTimeStopHeld() => Touch(TouchKey.Z) || IsAnyHeld(GetSettings().TimeStop);
+    internal static bool IsTimeStopHeld() => Touch(TouchAction.Stop) || IsAnyHeld(GetSettings().TimeStop);
 
-    internal static bool IsSplitSwitchHeld() => Touch(TouchKey.Z) || Input.IsKeyPressed(Key.Z);
+    internal static bool IsSplitSwitchHeld() => Touch(TouchAction.Switch) || Input.IsKeyPressed(Key.Z);
 
-    internal static bool IsSlowMoveHeld() => Touch(TouchKey.X) || Input.IsKeyPressed(DanmakuSoul.SlowMoveKey);
+    internal static bool IsSlowMoveHeld() => Touch(TouchAction.Slow) || Input.IsKeyPressed(DanmakuSoul.SlowMoveKey);
 
     /// <summary>联机其他灵魂不透明度（0–1）。</summary>
     internal static float GetMultiplayerSoulAlpha() =>
