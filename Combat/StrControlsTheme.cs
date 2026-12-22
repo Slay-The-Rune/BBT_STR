@@ -2,7 +2,7 @@ using Godot;
 
 namespace BBT_STR.Combat;
 
-/// <summary>Local theme for the settings entry, controls panel and binding keyboard.</summary>
+/// <summary>Shared pixel theme for the controls and achievement gallery.</summary>
 internal static class StrControlsTheme
 {
     internal static Font Font { get; } = LoadFont();
@@ -34,6 +34,51 @@ internal static class StrControlsTheme
         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
         TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
     };
+
+    internal static Panel WindowPanel()
+    {
+        var panel = new Panel
+        {
+            Size = new Vector2(1640, 932), TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        panel.AddThemeStyleboxOverride("panel", Box(8));
+        Corners(panel, 58);
+        var logo = Logo();
+        logo.Position = new Vector2(644, 18);
+        logo.Size = new Vector2(352, 62);
+        panel.AddChild(logo);
+        Line(panel, 48, 46, 496, 3);
+        Star(556);
+        Star(1084);
+        Line(panel, 1096, 46, 496, 3);
+        Line(panel, 48, 828, 1544, 3);
+        return panel;
+
+        void Star(int x)
+        {
+            Line(panel, x - 3, 32, 6, 30);
+            Line(panel, x - 8, 39, 16, 16);
+            Line(panel, x - 15, 44, 30, 6);
+        }
+    }
+
+    internal static void Line(Control parent, int x, int y, int width, int height) =>
+        parent.AddChild(new ColorRect
+        {
+            Color = Colors.White, MouseFilter = Control.MouseFilterEnum.Ignore,
+            Position = new Vector2(x, y), Size = new Vector2(width, height),
+        });
+
+    internal static void FitWindow(Control panel)
+    {
+        var viewport = panel.GetViewport();
+        var bounds = viewport.GetVisibleRect();
+        var safe = viewport.GetScreenTransform().AffineInverse() * (Rect2)DisplayServer.GetDisplaySafeArea();
+        if (bounds.Intersects(safe)) bounds = bounds.Intersection(safe);
+        var scale = Math.Min(bounds.Size.X / panel.Size.X, bounds.Size.Y / panel.Size.Y) * 0.94f;
+        panel.Scale = Vector2.One * scale;
+        panel.Position = (bounds.GetCenter() - panel.Size * scale / 2).Round();
+    }
 
     internal static StyleBoxFlat Box(int stroke, bool inverted = false)
     {

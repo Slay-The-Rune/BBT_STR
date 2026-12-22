@@ -134,8 +134,16 @@ public static partial class LiveCombatProbe
             case 5:
                 Shot("held");
                 Check(node.Position.X > _startX, "synthetic drag did not move the local soul");
+                Send(new InputEventScreenTouch { Index = 2, Position = center, Pressed = false });
+                Check(!(bool)Poll("IsGrabHeld") && (bool)Poll("IsJumpHeld") &&
+                    (Vector2)Poll("ReadMoveDirection") == Vector2.Right, "releasing grab outside stole the other fingers");
                 Send(new InputEventScreenDrag { Index = 3, Position = KeyAt(2) });
                 Check((bool)Poll("IsDashHeld") && !(bool)Poll("IsJumpHeld"), "slide jump to dash");
+                Press(2, KeyAt(1));
+                Check((bool)Poll("IsGrabHeld") && (bool)Poll("IsDashHeld"), "reusing a released touch id");
+                var trace = (string)ModType("TouchLog").GetMethod("Snapshot", Static)!.Invoke(null, null)!;
+                Check(trace.Contains("battle/Blue input up id=2") && trace.Contains("pointers=3"),
+                    "battle fingers did not reach the pre-GUI receiver");
                 layer.GetWindow().EmitSignal(Window.SignalName.FocusExited);
                 Check(!(bool)Poll("IsDashHeld") && !(bool)Poll("IsGrabHeld")
                     && (Vector2)Poll("ReadMoveDirection") == Vector2.Zero, "focus loss did not release fingers");

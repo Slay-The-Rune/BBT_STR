@@ -10,6 +10,8 @@ internal enum TouchAction
 {
     None = 0, Jump = 1, Grab = 2, Dash = 4, Slow = 8, Shoot = 16, Stop = 32, Switch = 64,
     Charge = 128, Left = 256, Right = 512, Up = 1024, Down = 2048,
+    // Keep each diagonal distinct for step timing, even when two steps share an axis.
+    UpLeft = 4096, UpRight = 8192, DownLeft = 16384, DownRight = 32768,
 }
 
 // The delay is relative to the previous press, so a long hold can overlap the next step.
@@ -56,26 +58,33 @@ internal sealed class TouchScheme
     public TouchButton Stick { get; set; } = new() { X = 370f / 1920, Y = 1 - 184f / 1080 };
     public List<TouchButton> Buttons { get; set; } = [];
 
-    internal static TouchAction[] Actions(TouchMode mode)
+    internal static ReadOnlySpan<TouchAction> Directions =>
+    [
+        TouchAction.UpLeft, TouchAction.Up, TouchAction.UpRight,
+        TouchAction.Left,                  TouchAction.Right,
+        TouchAction.DownLeft, TouchAction.Down, TouchAction.DownRight,
+    ];
+
+    internal static TouchAction[] PrimaryActions(TouchMode mode) => mode switch
     {
-        TouchAction[] primary = mode switch
-        {
-            TouchMode.Blue => [TouchAction.Jump, TouchAction.Grab, TouchAction.Dash],
-            TouchMode.Yellow => [TouchAction.Shoot, TouchAction.Slow],
-            TouchMode.Cyan => [TouchAction.Stop, TouchAction.Slow],
-            TouchMode.Orange => [TouchAction.Charge],
-            TouchMode.Split => [TouchAction.Switch, TouchAction.Slow],
-            TouchMode.Green => [],
-            _ => [TouchAction.Slow],
-        };
-        return [.. primary, TouchAction.Left, TouchAction.Up, TouchAction.Down, TouchAction.Right];
-    }
+        TouchMode.Blue => [TouchAction.Jump, TouchAction.Grab, TouchAction.Dash],
+        TouchMode.Yellow => [TouchAction.Shoot, TouchAction.Slow],
+        TouchMode.Cyan => [TouchAction.Stop, TouchAction.Slow],
+        TouchMode.Orange => [TouchAction.Charge],
+        TouchMode.Split => [TouchAction.Switch, TouchAction.Slow],
+        TouchMode.Green => [],
+        _ => [TouchAction.Slow],
+    };
+
+    internal static TouchAction[] Actions(TouchMode mode, bool includeDiagonals = false) => includeDiagonals
+        ? [.. PrimaryActions(mode), .. Directions]
+        : [.. PrimaryActions(mode), TouchAction.Left, TouchAction.Up, TouchAction.Down, TouchAction.Right];
 
     internal static TouchScheme Default(TouchMode mode)
     {
         var scheme = new TouchScheme { Mode = mode };
-        var actions = Actions(mode);
-        var count = actions.Length - 4;
+        var actions = PrimaryActions(mode);
+        var count = actions.Length;
         for (var i = 0; i < count; i++)
         {
             var button = TouchButton.Single(actions[i]);
@@ -114,7 +123,8 @@ internal sealed class TouchScheme
         if (stick) return button;
         button.Name = CleanName(item.Name);
         button.CustomLabel = CleanName(item.CustomLabel);
-        var available = Actions(mode);
+        // A macro converted to a single button also keeps its first direction.
+        var available = Actions(mode, includeDiagonals: true);
         foreach (var step in (item.Steps ?? []).Take(button.Macro ? MaxSteps : 1))
         {
             if (step == null || !available.Contains(step.Action)) continue;

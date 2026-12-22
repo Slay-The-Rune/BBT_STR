@@ -71,6 +71,29 @@ internal static class TouchPadScenarios
         pad.Release(8, true);
         check(pad.Output == TouchAction.None, "no repeat after tap or canceled press");
 
+        pad.Press(0, jump);
+        pad.Press(9, stick + Vector2.Right * radius);
+        pad.Press(17, stick);
+        for (var frame = 0; frame < 180; frame++) pad.BeginFrame(16);
+        check(pad.Direction == Vector2.Right && pad.IsDown(TouchAction.Jump) && pad.PointerCount == 3,
+            "button before joystick and long stationary holds stay independent");
+        check(pad.Release(17, false) && pad.Release(0, false) && pad.Direction == Vector2.Right
+            && pad.Held == TouchAction.None, "the second stick finger cannot release the first");
+        pad.Press(0, grab);
+        pad.Release(0, false);
+        pad.Press(0, jump);
+        pad.BeginFrame(16);
+        pad.Release(0, false);
+        pad.BeginFrame(16);
+        check(pad.Output == TouchAction.None && pad.StickDown && pad.PointerCount == 1,
+            "rapidly reusing a finger id for grab then jump leaves no stuck button");
+        pad.Press(2, grab);
+        pad.Release(9, true);
+        check(pad.Direction == Vector2.Zero && pad.IsDown(TouchAction.Grab),
+            "canceling the original stick finger does not cancel grab");
+        check(!pad.Press(2, area.GetCenter()) && !pad.Owns(2) && pad.Output == TouchAction.None,
+            "a recycled id outside the pad clears an orphaned press without claiming the new touch");
+
         var macro = TouchButton.SuperDash();
         check(layout.PlaceNew(macro), "macro gets a free position");
         blue.Buttons.Add(macro);

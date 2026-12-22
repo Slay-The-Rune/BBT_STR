@@ -11,6 +11,7 @@ internal static class TouchPadView
     internal static string Label(TouchAction action) => action switch
     {
         TouchAction.Up => "↑", TouchAction.Down => "↓", TouchAction.Left => "←", TouchAction.Right => "→",
+        TouchAction.UpLeft => "↖", TouchAction.UpRight => "↗", TouchAction.DownLeft => "↙", TouchAction.DownRight => "↘",
         _ => Text(action.ToString()),
     };
 
@@ -23,21 +24,6 @@ internal static class TouchPadView
             if (area.Intersects(safe)) area = area.Intersection(safe);
         }
         return area;
-    }
-
-    internal static bool Route(DanmakuTouchPad pad, Vector2 origin, InputEvent input)
-    {
-        if (input.Device == InputEvent.DeviceIdEmulation) return false;
-        return input switch
-        {
-            InputEventScreenTouch touch => touch.Pressed && !touch.Canceled
-                ? pad.Press(touch.Index, origin + touch.Position) : pad.Release(touch.Index, touch.Canceled),
-            InputEventScreenDrag drag => pad.Drag(drag.Index, origin + drag.Position),
-            InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse => mouse.Pressed && !mouse.Canceled
-                ? pad.Press(-1, origin + mouse.Position) : pad.Release(-1, mouse.Canceled),
-            InputEventMouseMotion mouse => pad.Drag(-1, origin + mouse.Position),
-            _ => false,
-        };
     }
 
     // A small stepped disc stays crisp at every layout size. Only draw calls are repeated

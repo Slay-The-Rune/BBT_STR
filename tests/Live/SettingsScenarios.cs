@@ -160,7 +160,16 @@ public static partial class LiveCombatProbe
             using var input = new InputEventScreenTouch { Index = id, Position = point, Pressed = down };
             _tree.Root.PushInput(input, true);
         }
-        await Frames(12); // Wait for contact, not just the approach to the floor.
+        // The fall uses real elapsed time. A fixed frame count can still be midair on a fast client.
+        var previousY = heart.Position.Y;
+        var settled = 0;
+        for (var i = 0; i < 300 && settled < 4; i++)
+        {
+            await Frames(1);
+            settled = Mathf.IsEqualApprox(previousY, heart.Position.Y) ? settled + 1 : 0;
+            previousY = heart.Position.Y;
+        }
+        Check(settled == 4, "practice did not reach the floor");
         var ground = heart.Position;
         TouchAt(0, stick + Vector2.Right * bounds.Size.Y * 0.06f, true);
         TouchAt(1, jump, true);
@@ -170,9 +179,28 @@ public static partial class LiveCombatProbe
         await Shot("layout-pressed");
         TouchAt(1, jump, false);
         TouchAt(0, stick, false);
+        await Frames(2);
+        var grab = bounds.Position + bounds.Size * new Vector2(1 - 296f / 1920, 1 - 150f / 1080);
+        var outside = bounds.GetCenter();
+        TouchAt(4, grab, true);
+        TouchAt(8, stick + Vector2.Right * 60, true);
+        TouchAt(4, outside, false);
+        TouchAt(4, jump, true);
+        TouchAt(4, outside, false);
+        using (var cancel = new InputEventScreenTouch { Index = 8, Position = outside, Canceled = true })
+            _tree.Root.PushInput(cancel, true);
+        await Frames(2);
+        string Trace() => (string)ModType("TouchLog").GetMethod("Snapshot", Static)!.Invoke(null, null)!;
+        var trace = Trace();
+        Check(trace.Contains("practice/Blue input down id=8") && trace.Contains("input up id=4")
+            && trace.Contains("input cancel id=8") && trace.Contains("pointers=2") &&
+            trace.TrimEnd().Split('\n')[^1].Contains("pointers=0 stick=False"),
+            "practice must receive each finger before GUI dispatch and release outside the pad");
+        GD.Print("BBT_SMOKE practice pre-GUI touch, reused finger, release outside and cancellation passed");
         Press("TestLayout");
         await Frames(2);
-        Check(heart.Position == origin, "practice did not reset");
+        GD.Print($"BBT_SMOKE practice reset: {origin} -> {heart.Position}, size={heart.Size}");
+        Check(heart.Position == origin, $"practice did not reset {origin} -> {heart.Position}");
         Press("AddMacro");
         await Frames(3);
         await Shot("macro");
@@ -182,7 +210,10 @@ public static partial class LiveCombatProbe
         {
             Press("NextSoul");
             await Frames(2);
-            Check(heart.IsVisibleInTree(), "switching layouts lost the SOUL");
+            // Each SOUL mode creates a new isolated practice session.
+            var current = editor.FindChild("NDanmakuArena", true, false) as Control;
+            Check(current?.GetNodeOrNull<Control>("Interior/Soul")?.IsVisibleInTree() == true,
+                "switching layouts lost the SOUL");
         }
         async Task EditAt(Vector2 point)
         {
@@ -235,6 +266,12 @@ public static partial class LiveCombatProbe
         await Frames(3);
         Press("SaveLayouts");
         await Frames(3);
+        Press("ExportTouchLog");
+        var export = Directory.EnumerateFiles(ProjectSettings.GlobalizePath("user://"), "BBT_STR-touch-*.txt").Single();
+        var exported = File.ReadAllText(export);
+        Check(exported.Contains("practice/Blue input down id=8") && exported.Contains("input cancel id=8")
+            && !exported.Contains("HopDash"), "export must include pad events without custom names");
+        GD.Print("BBT_SMOKE touch log export passed");
         Press("Save");
         await Frames(3);
         settings = Poll("GetSettings");

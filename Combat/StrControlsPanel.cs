@@ -4,15 +4,14 @@ using static Godot.Control;
 namespace BBT_STR.Combat;
 
 /// <summary>Local-only settings. The keyboard and layout editor are modal children.</summary>
-internal sealed class StrControlsPanel
+internal sealed partial class StrControlsPanel
 {
-    private static readonly Vector2 PanelSize = new(1640, 932);
     internal static bool IsOpen => _active != null;
     private readonly Control _playKeys = new(), _debugKeys = new() { Visible = false };
     private readonly DanmakuSettingsDto _draft = DanmakuSettingsRegistration.Draft();
     private readonly Dictionary<ControlBinding, (HBoxContainer Keys, Button Add)> _rows = [];
     private readonly Dictionary<TouchControlMode, Button> _modes = [];
-    private readonly Panel _panel = new() { Size = PanelSize };
+    private readonly Panel _panel = StrControlsTheme.WindowPanel();
     private readonly Label _value = new(), _status = new();
     private static StrControlsPanel? _active;
     private readonly Button _opener;
@@ -26,7 +25,7 @@ internal sealed class StrControlsPanel
     };
     private readonly Viewport _viewport;
     private readonly Window _window;
-    private Control _layout = null!;
+    private Button _layout = null!;
     private DanmakuBindingKeyboard? _keyboard;
     private ControlBinding? _capturing;
     private Key _modifier;
@@ -82,8 +81,6 @@ internal sealed class StrControlsPanel
         opener.AddChild(_layer);
         _layer.AddChild(_shade);
         _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
-        StrControlsTheme.Corners(_panel, 58);
         _shade.AddChild(_panel);
         Build();
         Arrange();
@@ -116,14 +113,8 @@ internal sealed class StrControlsPanel
 
     private void Arrange()
     {
-        var viewport = _viewport;
-        var bounds = viewport.GetVisibleRect();
-        var safe = viewport.GetScreenTransform().AffineInverse() * (Rect2)DisplayServer.GetDisplaySafeArea();
-        if (bounds.Intersects(safe))
-            bounds = bounds.Intersection(safe);
-        var scale = Math.Min(bounds.Size.X / PanelSize.X, bounds.Size.Y / PanelSize.Y) * 0.94f;
-        _panel.Scale = Vector2.One * scale;
-        _panel.Position = (bounds.GetCenter() - PanelSize * scale / 2).Round();
+        StrControlsTheme.FitWindow(_panel);
+        if (_transfer != null) StrControlsTheme.FitWindow(_transfer);
     }
 
     private void Place(Control item, int x, int y, int width, int height, Control? parent = null)
@@ -165,27 +156,13 @@ internal sealed class StrControlsPanel
         return button;
     }
 
-    private void Line(int x, int y, int w, int h) =>
-        Place(new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore }, x, y, w, h);
-
-    private void Star(int x, int y)
-    {
-        Line(x - 3, y - 15, 6, 30);
-        Line(x - 8, y - 8, 16, 16);
-        Line(x - 15, y - 3, 30, 6);
-    }
-
     private void Build()
     {
-        Place(StrControlsTheme.Logo(), 644, 18, 352, 62);
-        Line(48, 46, 496, 3);
-        Star(556, 47);
-        Star(1084, 47);
-        Line(1096, 46, 496, 3);
-        Line(1040, 100, 3, 706);
+        StrControlsTheme.Line(_panel, 1040, 100, 3, 706);
 
         // Both pages share one detached draft. Switching pages never discards edits.
-        var heading = Caption(Text("bindings"), 52, 86, 560, 54, 36);
+        var heading = Caption(Text("bindings"), 52, 86, 396, 54, 36);
+        ActionButton("ShareControls", Text("share.title"), 466, 85, 284, OpenTransfer, 54, 26);
         var page = StrControlsTheme.Button(Text("debugKeys") + "  >", 24, 2);
         page.Name = "BindingPage";
         Place(page, 770, 90, 230, 44);
@@ -205,17 +182,19 @@ internal sealed class StrControlsPanel
         var x = 1084;
         foreach (var mode in Enum.GetValues<TouchControlMode>())
         {
-            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 164, 160,
+            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 148, 160,
                 () => SelectMode(mode));
             x += 174;
         }
         SelectMode(_draft.TouchControls);
-        Caption(Text("touchDescription"), 1084, 244, 508, 116, 25, wrap: true);
+        Caption(Text("touchDescription"), 1084, 219, 508, 104, 24, wrap: true);
         _layout = DanmakuTouchEditor.CreateOpener();
         _layout.Name = "EditLayouts";
-        Place(_layout, 1084, 376, 508, 76);
+        Place(_layout, 1084, 326, 508, 76);
+        ActionButton("ExportTouchLog", Text("exportTouch"), 1084, 416, 248, () => ShareLog(false), 62, 26);
+        ActionButton("CopyTouchLog", Text("copyTouch"), 1344, 416, 248, () => ShareLog(true), 62, 26);
 
-        Line(1084, 496, 508, 2);
+        StrControlsTheme.Line(_panel, 1084, 496, 508, 2);
         Caption(Text("display"), 1084, 528, 508, 54, 36);
         Caption(Text("soulOpacity"), 1084, 606, 404, 48);
         Caption("", 1502, 606, 90, 48, 28, _value).HorizontalAlignment = HorizontalAlignment.Right;
@@ -242,11 +221,36 @@ internal sealed class StrControlsPanel
         Place(slider, 1084, 660, 508, 64);
         Caption(Text("soulOpacityDescription"), 1084, 724, 508, 70, 25, wrap: true);
 
-        Line(48, 828, 1544, 3);
         Caption(Text("bindingHint"), 52, 839, 900, 74, 24, _status, wrap: true);
         ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
         ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
         ActionButton("Save", Text("pad.save"), 1392, 844, 200, Save);
+    }
+
+    private void ShareLog(bool copy)
+    {
+        try
+        {
+            if (copy)
+            {
+                if (!DisplayServer.HasFeature(DisplayServer.Feature.Clipboard)) throw new NotSupportedException();
+                DisplayServer.ClipboardSet(TouchLog.Snapshot());
+                _status.Text = Text("touchCopied");
+            }
+            else
+            {
+                var location = TouchLog.Export();
+                var internalFile = OS.HasFeature("android") && location.StartsWith("user://", StringComparison.Ordinal);
+                _status.Text = Text(internalFile ? "touchInLauncher" : "touchExported") + "\n" + location;
+            }
+            _status.AddThemeColorOverride("font_color", new Color("fff86a"));
+        }
+        catch (Exception error)
+        {
+            _status.Text = Text("touchLogFailed");
+            _status.AddThemeColorOverride("font_color", new Color("ff9587"));
+            MainFile.Logger.Warn($"Touch log export failed: {error.GetType().Name}");
+        }
     }
 
     private void BuildKeys(Control parent, bool debug)
@@ -372,7 +376,8 @@ internal sealed class StrControlsPanel
         }
         if (!key.Pressed || key.Echo || key.Keycode != Key.Escape)
             return false;
-        active.Close();
+        if (active._transfer != null) active.CloseTransfer();
+        else active.Close();
         return true;
     }
 

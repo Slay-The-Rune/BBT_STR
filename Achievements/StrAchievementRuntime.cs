@@ -3,7 +3,7 @@ using Godot;
 namespace BBT_STR.Achievements;
 
 /// <summary>
-/// 常驻层：Steam 式弹窗。用内置 CanvasLayer + ProcessFrame，避免自定义 Node 子类触发 Godot/MonoMod JIT 异常。
+/// 常驻成就通知层。用内置 CanvasLayer + ProcessFrame，避免自定义 Node 子类触发 Godot/MonoMod JIT 异常。
 /// </summary>
 internal static class StrAchievementRuntime
 {

@@ -1,7 +1,6 @@
+using BBT_STR.Combat;
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Localization.Fonts;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Achievements;
 
@@ -11,9 +10,9 @@ internal static class StrAchievementToastHost
 
     private const float HoldSeconds = 3.4f;
 
-    private const float Width = 420f;
+    private const float Width = 540f;
 
-    private const float Height = 86f;
+    private const float Height = 112f;
 
     private static readonly Queue<StrAchievementDef> _queue = new();
 
@@ -128,60 +127,19 @@ internal static class StrAchievementToastHost
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
 
-        var style = new StyleBoxFlat
-        {
-            BgColor = StrAchievementVisuals.SteamPanel,
-            BorderColor = StrAchievementVisuals.SteamEdge,
-            BorderWidthLeft = 2,
-            BorderWidthTop = 2,
-            BorderWidthRight = 2,
-            BorderWidthBottom = 2,
-            CornerRadiusTopLeft = 3,
-            CornerRadiusTopRight = 3,
-            CornerRadiusBottomLeft = 3,
-            CornerRadiusBottomRight = 3,
-            ContentMarginLeft = 10,
-            ContentMarginTop = 10,
-            ContentMarginRight = 10,
-            ContentMarginBottom = 10,
-        };
-        panel.AddThemeStyleboxOverride("panel", style);
+        panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(5));
+        StrControlsTheme.Corners(panel, 34, 6);
+        panel.AddChild(StrAchievementVisuals.Icon(def, true, 20, 20, 72));
 
-        var icon = new TextureRect
-        {
-            Texture = StrAchievementVisuals.LoadIcon(def),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            Position = new Vector2(12, 11),
-            Size = new Vector2(64, 64),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        icon.Material = StrAchievementVisuals.CreateHsvMaterial(1f, 1f, 1f);
-        panel.AddChildSafely(icon);
+        var header = StrAchievementVisuals.Caption(StrAchievementLoc.Text("TOAST.unlocked"), 22, 400);
+        header.Position = new Vector2(114, 14);
+        header.Size = new Vector2(400, 34);
+        panel.AddChild(header);
 
-        var header = new Label
-        {
-            Text = StrAchievementLoc.Text("TOAST.unlocked"),
-            Position = new Vector2(86, 12),
-            Size = new Vector2(320, 24),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        StrAchievementVisuals.ApplyFont(header, FontType.Regular, 16);
-        header.AddThemeColorOverride("font_color", new Color("A3A3A3"));
-        panel.AddChildSafely(header);
-
-        var title = new Label
-        {
-            Text = StrAchievementLoc.Title(def, unlocked: true),
-            Position = new Vector2(86, 38),
-            Size = new Vector2(320, 32),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            ClipText = true,
-        };
-        StrAchievementVisuals.ApplyFont(title, FontType.Bold, 22);
-        title.AddThemeColorOverride("font_color", Colors.White);
-        panel.AddChildSafely(title);
-
+        var title = StrAchievementVisuals.Caption(StrAchievementLoc.Title(def, true), 30, 400);
+        title.Position = new Vector2(114, 48);
+        title.Size = new Vector2(400, 48);
+        panel.AddChild(title);
         return panel;
     }
 
