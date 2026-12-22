@@ -4,7 +4,7 @@ using static Godot.Control;
 namespace BBT_STR.Combat;
 
 /// <summary>Local-only settings. The keyboard and layout editor are modal children.</summary>
-internal sealed class StrControlsPanel
+internal sealed partial class StrControlsPanel
 {
     internal static bool IsOpen => _active != null;
     private readonly Control _playKeys = new(), _debugKeys = new() { Visible = false };
@@ -25,7 +25,7 @@ internal sealed class StrControlsPanel
     };
     private readonly Viewport _viewport;
     private readonly Window _window;
-    private Control _layout = null!;
+    private Button _layout = null!;
     private DanmakuBindingKeyboard? _keyboard;
     private ControlBinding? _capturing;
     private Key _modifier;
@@ -111,7 +111,11 @@ internal sealed class StrControlsPanel
             Close();
     }
 
-    private void Arrange() => StrControlsTheme.FitWindow(_panel);
+    private void Arrange()
+    {
+        StrControlsTheme.FitWindow(_panel);
+        if (_transfer != null) StrControlsTheme.FitWindow(_transfer);
+    }
 
     private void Place(Control item, int x, int y, int width, int height, Control? parent = null)
     {
@@ -157,7 +161,8 @@ internal sealed class StrControlsPanel
         StrControlsTheme.Line(_panel, 1040, 100, 3, 706);
 
         // Both pages share one detached draft. Switching pages never discards edits.
-        var heading = Caption(Text("bindings"), 52, 86, 560, 54, 36);
+        var heading = Caption(Text("bindings"), 52, 86, 396, 54, 36);
+        ActionButton("ShareControls", Text("share.title"), 466, 85, 284, OpenTransfer, 54, 26);
         var page = StrControlsTheme.Button(Text("debugKeys") + "  >", 24, 2);
         page.Name = "BindingPage";
         Place(page, 770, 90, 230, 44);
@@ -371,7 +376,8 @@ internal sealed class StrControlsPanel
         }
         if (!key.Pressed || key.Echo || key.Keycode != Key.Escape)
             return false;
-        active.Close();
+        if (active._transfer != null) active.CloseTransfer();
+        else active.Close();
         return true;
     }
 

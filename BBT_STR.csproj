@@ -66,6 +66,7 @@
     </Target>
 
     <ItemGroup>
+        <EmbeddedResource Include="Macros\Blue.strmacro" LogicalName="BBT_STR/Macros/Blue.strmacro" />
         <EmbeddedResource Include="$(MSBuildProjectDirectory)\BBT_STR\localization\zhs\*.json">
             <LogicalName>BBT_STR/localization/%(Filename).zhs.json</LogicalName>
         </EmbeddedResource>

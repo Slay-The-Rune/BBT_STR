@@ -40,7 +40,7 @@ internal sealed partial class DanmakuTouchEditor
     private TouchButton? _drag;
     private Vector2 _start, _offset, _original;
 
-    internal static Control CreateOpener()
+    internal static Button CreateOpener()
     {
         var open = StrControlsTheme.Button(Text("edit"), 30, 4);
         open.CustomMinimumSize = new Vector2(0, 76);
@@ -54,10 +54,11 @@ internal sealed partial class DanmakuTouchEditor
         return open;
     }
 
-    private DanmakuTouchEditor(Button opener)
+    internal DanmakuTouchEditor(Button opener, List<TouchScheme>? preview = null, TouchMode first = TouchMode.Blue)
     {
         var saved = DanmakuSettingsRegistration.ReadLayouts();
-        _draft = Modes.Select(mode => TouchScheme.Load(saved, mode)).ToList();
+        _draft = preview ?? Modes.Select(mode => TouchScheme.Load(saved, mode)).ToList();
+        _mode = Array.IndexOf(Modes, first);
         _opener = opener;
         _viewport = opener.GetViewport();
         _window = opener.GetWindow();
@@ -98,6 +99,7 @@ internal sealed partial class DanmakuTouchEditor
         _window.FocusExited += OnFocusLost;
         _tree.ProcessFrame += Tick;
         Resize();
+        if (preview != null) Hint("importPreview");
     }
 
     private Button Toolbar(string label, int x, int width, Action action, Emphasis emphasis = Emphasis.Normal) =>

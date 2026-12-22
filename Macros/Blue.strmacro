@@ -1,0 +1,44 @@
+{
+  "format": "BBT_STR.controls/1",
+  "mode": "Blue",
+  "macros": [
+    {
+      "name": "左凌波微步",
+      "steps": [
+        { "action": "Jump", "delayMs": 0, "holdMs": 100 },
+        { "action": "DownLeft", "delayMs": 140, "holdMs": 250 },
+        { "action": "Dash", "delayMs": 0, "holdMs": 60 },
+        { "action": "Jump", "delayMs": 200, "holdMs": 200 },
+        { "action": "Left", "delayMs": 0, "holdMs": 250 }
+      ]
+    },
+    {
+      "name": "右凌波微步",
+      "steps": [
+        { "action": "Jump", "delayMs": 0, "holdMs": 100 },
+        { "action": "DownRight", "delayMs": 140, "holdMs": 250 },
+        { "action": "Dash", "delayMs": 0, "holdMs": 60 },
+        { "action": "Jump", "delayMs": 200, "holdMs": 200 },
+        { "action": "Right", "delayMs": 0, "holdMs": 250 }
+      ]
+    },
+    {
+      "name": "左充能Hyper",
+      "steps": [
+        { "action": "DownLeft", "delayMs": 0, "holdMs": 250 },
+        { "action": "Dash", "delayMs": 0, "holdMs": 60 },
+        { "action": "Jump", "delayMs": 200, "holdMs": 200 },
+        { "action": "Left", "delayMs": 0, "holdMs": 250 }
+      ]
+    },
+    {
+      "name": "右充能Hyper",
+      "steps": [
+        { "action": "DownRight", "delayMs": 0, "holdMs": 250 },
+        { "action": "Dash", "delayMs": 0, "holdMs": 60 },
+        { "action": "Jump", "delayMs": 200, "holdMs": 200 },
+        { "action": "Right", "delayMs": 0, "holdMs": 250 }
+      ]
+    }
+  ]
+}

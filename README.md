@@ -28,6 +28,16 @@ When adding or editing a macro step, choose any of the eight directions. A diago
 
 Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
+### Sharing controls
+
+Open **Settings → General → Slay the Rune → Import / Export**. Select a JSON file or paste its contents. **Preview import** opens an editable draft. Use **Save** in the preview to keep it, or **Cancel** to discard it. On ports without a system file picker, use **Copy JSON** and **Paste JSON**.
+
+- **Keys** exports the current keyboard bindings, including debug keys. Import replaces only the listed bindings. Display preferences, touch activation and logs are excluded.
+- **All layouts** or **This layout** exports saved sticks, buttons and macros. Import replaces only the listed SOUL layouts. Buttons that overlap on the new screen move to free positions.
+- Use the arrows to select a SOUL and a saved macro. Export one macro or all macros for that SOUL. Import adds new buttons in free slots and numbers duplicate names. If the whole group cannot fit, no buttons are added.
+
+**Blue SOUL presets** offers left and right Wavedash and Extended Hyper individually or as a [set of four](Macros/Blue.strmacro). Start on flat ground with a dash available, room ahead and the stick neutral. Wavedash starts with a short jump and waits 140 ms before dashing diagonally down. Extended Hyper starts with the same dash from the ground. Both press Jump 200 ms after the dash starts. These are editable timings. Frame rate, time scaling and terrain can affect the result.
+
 ### Touch diagnostics (retouch)
 
 Reproduce the problem in battle or in **Test**, then return to **Settings → General → Slay the Rune** before quitting. **Copy log** copies the current trace. **Export log** writes a text file and shows its location. On Android check Downloads or the launcher's file browser for the displayed filename. The last 1,024 entries stay in memory during the session. They include touch IDs, viewport coordinates, timing, actions and release states. Custom labels, typed text and account IDs are excluded. Nothing is sent automatically.
