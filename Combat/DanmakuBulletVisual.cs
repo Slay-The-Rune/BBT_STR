@@ -9,7 +9,8 @@ internal static class DanmakuBulletVisual
     internal static Control Create(DanmakuBullet data) =>
         data.TypeId switch
         {
-            Patterns.DanmakuFogmogChargePattern.ChargeTypeId
+            Patterns.DanmakuExoskeletonPattern.HazardId
+                or Patterns.DanmakuFogmogChargePattern.ChargeTypeId
                 or DanmakuLouseWebHit.TypeId
                 or Patterns.DanmakuLousePouncePattern.ContactTypeId => CreateInvisible(data),
             Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuBowlbugHoneyPattern.BulletType

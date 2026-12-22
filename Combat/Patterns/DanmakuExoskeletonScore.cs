@@ -1,143 +1,161 @@
 namespace BBT_STR.Combat.Patterns;
 
-/// <summary>One deterministic score for all attack intents in the encounter.</summary>
-internal sealed record DanmakuExoskeletonScore(float Duration, DanmakuExoskeletonScore.Beat[] Beats)
+/// <summary>One score per opened box. X is a fraction of the inner width, Y a rail index, time in 30 Hz frames.</summary>
+internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool HasRig, int Duration, DanmakuExoskeletonScore.Beat[] Beats)
 {
     internal const int SkitterId = 105;
     internal const int MandiblesId = 106;
+    internal const int SlingFrames = 96;
+    internal const int ChargeFrames = 24;
+    internal const int FullCarry = 52;
+    private const int QuickCarry = 20;
 
-    internal readonly record struct Cell(int X, int Y);
-    internal sealed record Beat(int Attacker, bool Bite, bool Wing, float Start, float Warning, float Active,
-        int Danger, Cell[][] Paths);
-
-    internal static DanmakuExoskeletonScore Create(int difficulty, int survivors, int seed, IReadOnlyList<int> attacks)
+    // Owned by one combat, never advanced by a buff-only turn or a console preview.
+    internal sealed class Sequence
     {
-        var random = new Random(seed);
-        var grid = difficulty > 0;
-        var finale = grid && survivors == 1;
-        var cadence = finale ? 0.84f : 0.97f;
-        var beatCount = attacks.Count switch
+        private int _played;
+        private int _previous;
+        private int _streak;
+        private bool _ready;
+
+        internal DanmakuExoskeletonScore Next(int difficulty, int survivors, int attacks, int seed)
         {
-            >= 3 => 6,
-            2 => 4,
-            _ when finale || attacks[0] == SkitterId => 3,
-            _ => 1,
+            var scene = _played switch
+            {
+                0 => SkitterId,
+                1 => MandiblesId,
+                _ when _streak == 2 => _previous == SkitterId ? MandiblesId : SkitterId,
+                _ => new Random(seed ^ 0x50c71).Next(2) == 0 ? SkitterId : MandiblesId,
+            };
+            var score = Create(scene, difficulty, survivors, attacks, seed, _ready);
+            _ready = score.HasRig;
+            _streak = scene == _previous ? _streak + 1 : 1;
+            _previous = scene;
+            _played++;
+            return score;
+        }
+    }
+
+    internal enum Move { Run, Drop, Fly, Snag, Sling }
+    internal readonly record struct Point(float X, float Y);
+    internal readonly record struct Beat(int Actor, int Owner, Move Action, bool Mirror, int Lane,
+        int Start, int Warning, int Active)
+    {
+        internal int Fire => Start + Warning;
+        internal int End => Fire + Active;
+        internal int Destination => Action switch
+        {
+            Move.Drop => Lane + 1,
+            Move.Fly or Move.Snag => Lane - 1,
+            _ => Lane
         };
-        var lastCharge = Enumerable.Range(0, beatCount).LastOrDefault(i => attacks[i % attacks.Count] == SkitterId, -1);
-        var charge = random.Next(12);
-        var biteLane = random.Next(3);
-        var beats = new Beat[beatCount];
-        for (var i = 0; i < beatCount; i++)
+
+        // Rendering, hazard and preview all sample the same continuous path.
+        internal Point At(float elapsed)
         {
-            var attacker = i % attacks.Count;
-            var bite = attacks[attacker] == MandiblesId;
-            var wing = !grid && !bite && i == lastCharge;
-            Cell[][] paths = bite ? [] : grid ? GridCharge(random, charge++, i == lastCharge) : RailCharge(charge++, wing);
-            var danger = bite
-                ? grid ? GridBite(random) : 1 << (biteLane++ % 3)
-                : PathMask(paths, grid);
-            beats[i] = new(attacker, bite, wing, 0.18f + i * cadence,
-                bite && grid ? 0.50f : 0.45f, bite ? (grid ? 0.22f : 0.25f) : (finale ? 0.35f : 0.47f),
-                danger, paths);
-        }
-
-        var last = beats[^1];
-        return new(last.Start + last.Warning + last.Active + 0.22f, beats);
-    }
-
-    private static Cell[][] RailCharge(int index, bool wing)
-    {
-        var start = index % 2 == 0 ? -1 : 4;
-        var end = 3 - start;
-        var row = index % 3;
-        if (wing)
-        {
-            var turn = start < 0 ? 2 : 1;
-            var next = row == 0 || row == 1 && start < 0 ? row + 1 : row - 1;
-            return [[new(start, row), new(turn, row), new(turn, next), new(start, next)]];
-        }
-
-        return index % 4 == 1
-            ? [[new(start, 0), new(end, 0)], [new(end, 2), new(start, 2)]]
-            : [[new(start, row), new(end, row)]];
-    }
-
-    private static Cell[][] GridCharge(Random random, int index, bool lastCharge)
-    {
-        var vertical = index % 2 == 0;
-        var start = random.Next(2) == 0 ? -1 : 4;
-        var end = 3 - start;
-        var row = random.Next(4);
-        Cell Orient(int x, int y) => vertical ? new(y, x) : new(x, y);
-
-        if (lastCharge || index % 4 >= 2)
-        {
-            var first = random.Next(32);
-            // Try each of the 16 turn points and both exits in seed order.
-            for (var offset = 0; offset < 32; offset++)
+            var u = Math.Clamp(elapsed / Active, 0f, 1f);
+            var (x, y) = Action switch
             {
-                var candidate = (first + offset) % 32;
-                var x = candidate % 4;
-                var y = candidate / 4 % 4;
-                Cell[][] path = [[Orient(start, y), Orient(x, y), Orient(x, candidate < 16 ? -1 : 4)]];
-                if (HasOneHopEscape(PathMask(path, true)))
-                    return path;
-            }
+                Move.Run => (-0.08f + 1.16f * (u + 0.075f * MathF.Sin(2 * MathF.PI * u)), (float)Lane),
+                Move.Drop => (Traverse(u, .40f, .62f), Lane + Square(Unit(u, .40f, .67f))),
+                Move.Fly => (-.08f + 1.16f * u, Lane - Ease(Unit(u, .24f, .76f))),
+                Move.Snag => (Traverse(u, .34f, .61f), Lane - Snag(u)),
+                _ => Bounce(Math.Clamp(elapsed, 0f, SlingFrames))
+            };
+            return new(Mirror ? 1f - x : x, y);
         }
 
-        return [[Orient(start, row), Orient(end, row)]];
-    }
+        private static float Traverse(float t, float a, float b) =>
+            t < a ? -.08f + .53f * t / a : t <= b ? .45f : .45f + .63f * (t - b) / (1 - b);
 
-    private static int GridBite(Random random)
-    {
-        if (random.Next(2) == 0)
+        private static float Snag(float u)
         {
-            var first = random.Next(9);
-            for (var offset = 0; offset < 9; offset++)
-            {
-                var square = (first + offset) % 9;
-                var mask = 0b0011_0011 << (square % 3 + 4 * (square / 3));
-                if (HasOneHopEscape(mask))
-                    return mask;
-            }
+            if (u < .34f) return 0f;
+            if (u < .61f) return .24f * Ease(Unit(u, .34f, .61f));
+            var v = Unit(u, .61f, .81f);
+            return .24f + .76f * (1f - Square(1f - v));
         }
 
-        // An inward-facing L always leaves a cardinal escape from each marked cell.
-        var x = random.Next(1, 3);
-        var y = random.Next(1, 3);
-        var dx = random.Next(2) * 2 - 1;
-        var dy = random.Next(2) * 2 - 1;
-        return GridCell(x, y) | GridCell(x + dx, y) | GridCell(x, y + dy);
-    }
-
-    private static int PathMask(Cell[][] paths, bool grid)
-    {
-        var mask = 0;
-        foreach (var path in paths)
+        // Four rail contacts at frames 12, 36, 60 and 84. Fold X once at the side wall.
+        private static (float X, float Y) Bounce(float f)
         {
-            for (var i = 1; i < path.Length; i++)
+            if (f < 12f)
             {
-                var from = path[i - 1];
-                var to = path[i];
-                for (var y = Math.Max(0, Math.Min(from.Y, to.Y)); y <= Math.Min(grid ? 3 : 2, Math.Max(from.Y, to.Y)); y++)
-                {
-                    if (!grid)
-                        mask |= 1 << y;
-                    else
-                        for (var x = Math.Max(0, Math.Min(from.X, to.X)); x <= Math.Min(3, Math.Max(from.X, to.X)); x++)
-                            mask |= GridCell(x, y);
-                }
+                var t = f / 12f;
+                return (.5f + .16f * t, -1.26f + 3.26f * t);
             }
+            if (f >= 84f)
+            {
+                var t = (f - 84f) / 12f;
+                return (.2f - .32f * t, -1.08f * t);
+            }
+
+            var hops = (f - 12f) / 24f;
+            var hop = (int)hops;
+            var p = hops - hop;
+            var x = .66f + .34f * hops;
+            var curve = .55f * p * (1f - p);
+            return (.94f - MathF.Abs(.94f - x), 2f * ((hop & 1) == 0 ? 1f - p - curve : p - curve));
         }
-        return mask;
+
+        private static float Unit(float t, float start, float end) => Math.Clamp((t - start) / (end - start), 0f, 1f);
+        private static float Ease(float t) => t * t * (3 - 2 * t);
+        private static float Square(float t) => t * t;
     }
 
-    internal static int GridCell(int x, int y) => 1 << (y * 4 + x);
-
-    internal static bool HasOneHopEscape(int danger)
+    internal static DanmakuExoskeletonScore Create(int scene, int difficulty, int survivors, int attacks,
+        int seed, bool rigReady)
     {
-        var safe = ~danger & 0xffff;
-        var reachable = safe | (safe << 4) | (safe >> 4) | ((safe & 0x7777) << 1) | ((safe & 0xeeee) >> 1);
-        return (reachable & 0xffff) == 0xffff;
+        if (survivors is < 1 or > 4)
+            throw new ArgumentOutOfRangeException(nameof(survivors));
+        if (attacks < 1 || attacks > survivors)
+            throw new ArgumentOutOfRangeException(nameof(attacks));
+        if (scene is not (SkitterId or MandiblesId))
+            throw new ArgumentOutOfRangeException(nameof(scene));
+
+        var random = new Random(seed);
+        var sling = scene == MandiblesId && survivors >= 2;
+        var carry = rigReady ? 0 : sling ? QuickCarry : survivors >= 3 ? FullCarry : 0;
+        var hasRig = survivors >= 2 && (rigReady || carry != 0);
+        var ordinary = survivors - (sling ? 1 : 0);
+        Move[] deck = [Move.Run, Move.Drop, Move.Fly, Move.Snag];
+        random.Shuffle(deck.AsSpan());
+        // Show the snag when the prop first arrives.
+        if (carry == FullCarry && Array.IndexOf(deck, Move.Snag) >= ordinary)
+            deck[ordinary - 1] = Move.Snag;
+
+        var beats = new List<Beat>(6);
+        if (sling)
+            beats.Add(new(0, 0, Move.Sling, random.Next(2) == 1, 0,
+                carry + (survivors >= 3 ? 20 : 2), ChargeFrames, SlingFrames));
+
+        var count = survivors switch { 1 => 3, 2 => 4, _ => 6 };
+        var cadence = (survivors == 1 ? 27 : 29) - (difficulty > 0 ? 1 : 0);
+        var warning = difficulty > 0 ? 14 : 16;
+        var active = survivors == 1 ? 22 : 24;
+        var mirrored = random.Next(2) == 0;
+        var row = random.Next(3);
+        for (var i = 0; i < count - (sling ? 1 : 0); i++)
+        {
+            var actor = i % ordinary + (sling ? 1 : 0);
+            var action = deck[i % ordinary];
+            // Save a solo snag for the payoff. The two approach runs do not add hit budgets.
+            if (survivors == 1 && scene == MandiblesId)
+                action = i == count - 1 ? Move.Snag : Move.Run;
+            var lane = action switch
+            {
+                Move.Drop => row % 2,
+                Move.Fly or Move.Snag => 1 + row % 2,
+                _ => row
+            };
+            var start = sling
+                ? (survivors == 2 ? 8 + i * (cadence + 11) : 5 + i * (cadence + 4))
+                : 4 + i * cadence;
+            // Actors determine the choreography, attacks determine the independent hit budgets.
+            beats.Add(new(actor, actor % attacks, action, mirrored, lane, start, warning, active));
+            row = (row + 1 + random.Next(2)) % 3;
+            mirrored = !mirrored;
+        }
+        return new(scene, carry, hasRig, beats.Max(b => b.End) + 6, beats.ToArray());
     }
 }

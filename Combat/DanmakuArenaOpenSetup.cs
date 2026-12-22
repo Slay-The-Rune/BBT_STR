@@ -25,7 +25,7 @@ internal static class DanmakuArenaOpenSetup
                 DanmakuExoskeletonScore.SkitterId or DanmakuExoskeletonScore.MandiblesId => requested with
                 {
                     SoulColor = DanmakuSoulColor.Purple,
-                    PurpleMode = difficulty == 0 ? DanmakuPurpleSoulMode.Rails : DanmakuPurpleSoulMode.Grid,
+                    PurpleMode = DanmakuPurpleSoulMode.Rails,
                 },
                 DanmakuMawlerClawPattern.PatternId or DanmakuMawlerRipPattern.PatternId
                     or DanmakuVineShamblerSwipePattern.PatternId =>
