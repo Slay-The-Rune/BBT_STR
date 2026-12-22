@@ -4,6 +4,46 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3773807190) · [Report an issue](https://github.com/Slay-The-Rune/BBT_STR/issues/new)
 
+## Controls
+
+Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and ally opacity. The layout editor saves separately.
+
+Hold **X** to move slowly, press **Z** to switch between split SOULs and press **H** to show or hide your allies' SOULs locally. Yellow fire, yellow charge and orange charge have independent bindings. Older settings start with your existing fire keys for all three. Keep a shared key to tap for a shot or hold and release for a charged shot. On touchscreens, the yellow Fire button still does both.
+
+**Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
+
+## Touch controls
+
+Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
+
+Open **Settings → General → Slay the Rune → Edit touch layout and macros**. Each SOUL and the split pair have separate layouts. Drag the stick or a button to move it. Drop one action button onto another to swap positions. Tap to change an action, resize or remove a button. **Test** lets you steer a SOUL in a practice arena. It runs the combat SOUL controllers in a separate viewport with the selected form’s arena, including the wide blue frame, scrolling orange field and twin frames for split SOULs. Practice has its own inputs, movement, projectiles and time stop. No enemy turns, damage or network actions run in the editor. When you save settings during a pattern, the current arena keeps its controls until it closes. **Reset** restores only the selected layout. **Save** applies all layouts and **Cancel** discards the draft.
+
+The blue SOUL has **Jump**, **Grab** and **Dash**. Buttons show the action by default, or your custom button or macro name. Other forms show their own actions, including **Fire** for yellow and **Freeze** for cyan. Touch buttons use the displayed action independently of physical keyboard bindings. You can slide between ordinary buttons. Moving and pressing buttons at the same time requires the port to forward multi-touch events.
+
+Tap any action button, including the defaults, to rename it. Clear the name to restore the localized action label. **Make macro** starts with that action and keeps the button’s position and size. **Make single button** keeps the first action, which you can change before applying. Later steps are removed when you apply. Save the layout to keep your changes.
+
+Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Dash for 50 ms, then presses Jump 80 ms after the start of Dash and holds Jump for 150 ms. Edit the name directly or with **ABC**. Tap a number for precise timing. Delay is measured between press starts (0–2000 ms), with zero for simultaneous actions. Hold is independent (10–2000 ms). A repeated action needs a release frame. Actual input timing is limited by the game frame rate. The normal rules for jump and dash availability still apply.
+
+When adding or editing a macro step, choose any of the eight directions. A diagonal (↖, ↗, ↙ or ↘) holds both axes for the same duration and uses one step. For an upward-right dash, choose ↗ followed by **Dash** with a delay of 0 ms.
+
+Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
+
+### Sharing controls
+
+Open **Settings → General → Slay the Rune → Import / Export**. Select a JSON file or paste its contents. **Preview import** opens an editable draft. Use **Save** in the preview to keep it, or **Cancel** to discard it. On ports without a system file picker, use **Copy JSON** and **Paste JSON**.
+
+- **Keys** exports the current keyboard bindings, including debug keys. Import replaces only the listed bindings. Display preferences, touch activation and logs are excluded.
+- **All layouts** or **This layout** exports saved sticks, buttons and macros. Import replaces only the listed SOUL layouts. Buttons that overlap on the new screen move to free positions.
+- Use the arrows to select a SOUL and a saved macro. Export one macro or all macros for that SOUL. Import adds new buttons in free slots and numbers duplicate names. If the whole group cannot fit, no buttons are added.
+
+**Blue SOUL presets** offers left and right Wavedash and Extended Hyper individually or as a [set of four](Macros/Blue.strmacro). Start on flat ground with a dash available, room ahead and the stick neutral. Wavedash starts with a short jump and waits 140 ms before dashing diagonally down. Extended Hyper starts with the same dash from the ground. Both press Jump 200 ms after the dash starts. These are editable timings. Frame rate, time scaling and terrain can affect the result.
+
+### Touch diagnostics (retouch)
+
+Reproduce the problem in battle or in **Test**, then return to **Settings → General → Slay the Rune** before quitting. **Copy log** copies the current trace. **Export log** writes a text file and shows its location. On Android check Downloads or the launcher's file browser for the displayed filename. The last 1,024 entries stay in memory during the session. They include touch IDs, viewport coordinates, timing, actions and release states. Custom labels, typed text and account IDs are excluded. Nothing is sent automatically.
+
+On mobile, open **Settings → General → Slay the Rune**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash, Slow Move and Larger TP Steps also accept Shift, Ctrl, Alt and Meta on their own.
+
 ## Prerequisites
 
 The commands below use Windows and PowerShell 7.3 or newer.
@@ -11,14 +51,27 @@ The commands below use Windows and PowerShell 7.3 or newer.
 - A local Slay the Spire 2 installation. The current minimum is 0.114.0. Use the game assemblies and `release_info.json` from the same installation. [Mod manifest](mod_manifest.json)
 - .NET SDK 9.0.200 or newer. The examples were tested with the .NET 10 SDK. The project targets `net9.0`, and the regression programs need the .NET 9 runtime. [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) · [.NET 9 runtime](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 - Godot 4.5.1 **.NET** and its matching export templates for building `BBT_STR.pck`. [Godot 4.5.1 downloads](https://godotengine.org/download/archive/4.5.1-stable/)
-- RitsuLib 0.6.19 or newer installed and enabled in the test game. The C# project restores its build-time package from NuGet. [RitsuLib 0.6.19 release](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
+
+## Compatibility and saves
+
+The Hive build of 1.0.22 includes Hunter Killer and Exoskeleton encounters. Everyone in a multiplayer session needs the same Hive build, even if the main branch shows the same version number. This build runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. Match the game version, mods, DLL and PCK across all players. Earlier builds use a different network format.
+
+Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
+
+- [Input](Combat/DanmakuInput.cs) reads Godot keys, game actions and the touch pad. [Saved bindings](Combat/DanmakuBinding.cs) are parsed once per binding. Edit key bindings, touch mode and multiplayer opacity in **Settings → General → Slay the Rune** from the main or pause menu. Save to apply the changes. The layout editor saves layouts separately.
+- [Audio](Combat/StrAudio.cs) plays loose or packed clips through Godot, with separate SFX and music levels. Vanilla music continues through the game's FMOD controller.
+- [Localization](StrLocalization.cs) uses the game's PCK table merge and embedded translations. Gallery and interface text have private tables. Missing keys fall back to English, and intentionally blank descriptions stay blank.
+- [Run progress](Persistence/RunProgress.cs) reads the old Moss Room and SOUL equipment slots and writes a versioned `_bbt_str` record. A [bounded packet extension](Persistence/RunWire.cs) carries only gameplay fields into loaded lobbies, rejoin responses and combat replays. After a disconnect, use the saved multiplayer lobby to resume from the last checkpoint.
+- [Content registration](StrContent.cs) preserves the existing model entries, adds the card and relic pools through the game API, and installs a combat listener for Evanescent. [The event and model patches](Patches/StrModelPatches.cs) preserve act placement and saved IDs.
+
+Use `Solo` for settings, content and retry, `Migration` for cross-process saves, `Reconnect` for saved lobbies, and `Touch` and `Combat` for co-op. See [test instructions](tests/README.md).
 
 ## Build and run locally
 
 Close the game, clone the repository, and set `$game` to your own installation directory.
 
 ```powershell
-git clone https://github.com/Slay-The-Rune/BBT_STR.git
+git clone --branch RR https://github.com/Slay-The-Rune/BBT_STR.git
 Set-Location BBT_STR
 
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'
@@ -50,7 +103,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PCK export failed.' }
 Copy-Item -LiteralPath $pack -Destination (Join-Path $game 'mods\BBT_STR') -Force
 ```
 
-Launch Slay the Spire 2 with mods enabled. Check that RitsuLib and Slay the Rune both load, then enter a supported fight. For C# changes, rebuild and restart the game using the existing pack. To stage a build for distribution, run [Prepare-Workshop.ps1](tools/Prepare-Workshop.ps1) to check pack resources and verify the copied files.
+Launch Slay the Spire 2 with mods enabled. Check that Slay the Rune loads, then enter a supported fight. For C# changes, rebuild and restart the game using the existing pack. To stage a build for distribution, run [Prepare-Workshop.ps1](tools/Prepare-Workshop.ps1) to check pack resources and verify the copied files.
 
 ## Where to make changes
 
@@ -75,7 +128,7 @@ Open the in-game developer console with the backtick key on a US keyboard.
 | --- | --- |
 | `dm <id> <difficulty>` | Overrides the next danmaku move. Try `dm 1010 0` for the orange SOUL test pattern. |
 | `sc <color>` | Overrides the next danmaku SOUL color. Try `sc blue`. |
-| `hb` | Toggles hitbox overlays. |
+| `hb` or `hitbox` | Toggles hitboxes. The overlay follows new fights and rooms until toggled off or the game closes. |
 | `fight HUNTER_KILLER_NORMAL` | Open the six-room blue SOUL chase. End your turn to start the hunt. |
 | `event BBT_STR_EVENT_PROPHECY` | Opens Prophecy in a test run. In multiplayer, issue it from the host on the map. |
 
@@ -87,7 +140,7 @@ For a direct test, use `dm 114 0` (goop), `dm 115 0` (bite) or `dm 116 0` (punct
 
 Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.
 
-The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text and controls retain the game's fonts. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
+The portrait uses Vonwaon Bitmap 16px, with [GNU Unifont](https://unifoundry.com/unifont/index.html) for missing glyphs ([SIL OFL 1.1](BBT_STR/fonts/Unifont/OFL.txt)). The event text retains the game’s fonts. The key binding menus use GNU Unifont. Use `Scenario = 'Prophecy'` in the two-client test below to compare independent choices and actual opening draws.
 
 Run the regression suite from the repository root. Passing `-Sts2Path` also runs packet tests against the installed game's serializer.
 
@@ -95,13 +148,12 @@ Run the regression suite from the repository root. Passing `-Sts2Path` also runs
 .\tests\run.ps1 -Sts2Path $game
 ```
 
-Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. Point `RitsuLibPath` to the folder containing your installed RitsuLib and use a new work directory.
+Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. By default, it stages only Slay the Rune and the probe. Supply `-RitsuLibPath` with a library directory to test coexistence.
 
 ```powershell
 $probe = @{
     Sts2Path      = $game
     ModPck        = $pack
-    RitsuLibPath  = 'C:\Path\To\RitsuLib'
     WorkDirectory = (Join-Path $env:TEMP ('bbt-live-' + [guid]::NewGuid().ToString('N')))
     Scenario      = 'Bagel'
 }

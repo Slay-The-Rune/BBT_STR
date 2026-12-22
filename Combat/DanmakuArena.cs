@@ -155,8 +155,15 @@ internal sealed partial class DanmakuArena
 
     internal static DanmakuArena Create()
     {
-        return TryCreateFromScene() ?? CreateProgrammatic();
+        var arena = CreateFrame();
+        arena.EnsureBulletField();
+        arena.EnsureSouls();
+        arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
+        return arena;
     }
+
+    // The touch editor uses this frame without binding players or starting combat services.
+    internal static DanmakuArena CreateFrame() => TryCreateFromScene() ?? CreateProgrammatic();
 
     private static DanmakuArena? TryCreateFromScene()
     {
@@ -186,9 +193,6 @@ internal sealed partial class DanmakuArena
         template.QueueFree();
         var arena = new DanmakuArena(root);
         arena.WireInterior(interior);
-        arena.EnsureBulletField();
-        arena.EnsureSouls();
-        arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
         return arena;
     }
 
@@ -227,9 +231,6 @@ internal sealed partial class DanmakuArena
         root.AddChildSafely(border);
         root.AddChildSafely(interior);
         arena.WireInterior(interior);
-        arena.EnsureBulletField();
-        arena.EnsureSouls();
-        arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
         return arena;
     }
 
@@ -250,6 +251,18 @@ internal sealed partial class DanmakuArena
         _bulletField = DanmakuBulletField.Create();
         _interior.AddChildSafely(_bulletField.Node);
         _bulletField.ConfigureBounds(BulletCoordinateBounds);
+    }
+
+    // No Player, combat listener, simulation lease or network identity in the settings UI.
+    internal void AttachPracticeSoul(DanmakuSoul soul)
+    {
+        EnsureBulletField();
+        _souls.Add(0, soul);
+        soul.Node.ZIndex = 2;
+        _interior.AddChild(soul.Node);
+        soul.ConfigurePlayableBounds(PlayableBounds);
+        soul.ResetToCenter();
+        soul.StampActiveSoulColor();
     }
 
     private void EnsureSouls()

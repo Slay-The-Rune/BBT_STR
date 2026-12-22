@@ -86,20 +86,44 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
         if (!IsAttached(left.Node) || left.RightHalf != null)
             return;
 
+        _pairs.Add((left, AttachHalf(_arena, left, LeftBounds, RightBounds)));
+    }
+
+    // Same pair and field geometry without the boss, player anchors or room transitions.
+    internal static void AttachPracticePair(DanmakuArena arena, DanmakuSoul soul)
+    {
+        arena.SetDefaultChromeVisible(false);
+        var (left, right) = FieldBounds(DefaultFrameWidth, 0f);
+        var border = DanmakuArena.FrameBorderWidth;
+        new DanmakuSplitSoulFrame(arena.Interior, true).SetRect(left.Grow(border), border);
+        new DanmakuSplitSoulFrame(arena.Interior, false).SetRect(right.Grow(border), border);
+        AttachHalf(arena, soul, left, right);
+    }
+
+    internal static void ResetPracticePair(DanmakuSoul soul)
+    {
+        var (left, right) = FieldBounds(DefaultFrameWidth, 0f);
+        soul.ConfigurePlayableBounds(left);
+        soul.RightHalf!.ConfigurePlayableBounds(right);
+        soul.ResetPracticePair();
+    }
+
+    private static DanmakuSoul AttachHalf(DanmakuArena arena, DanmakuSoul left, Rect2 leftBounds, Rect2 rightBounds)
+    {
         var right = DanmakuSoul.Create();
         right.Node.Name = $"RightHalf_{left.BoundPlayerNetId}";
         right.Node.ZIndex = left.Node.ZIndex;
-        _arena.Interior.AddChild(right.Node);
+        arena.Interior.AddChild(right.Node);
         if (left.WholeSpriteTexture is { } texture)
             right.ApplyExternalSoulTexture(texture);
-        left.ConfigurePlayableBounds(LeftBounds);
-        right.ConfigurePlayableBounds(RightBounds);
+        left.ConfigurePlayableBounds(leftBounds);
+        right.ConfigurePlayableBounds(rightBounds);
         left.SetHorizontalHalf(DanmakuSoulHalf.Left);
         right.SetHorizontalHalf(DanmakuSoulHalf.Right);
         left.SnapToPlayableCenter();
         right.SnapToPlayableCenter();
         left.SetRightHalf(right);
-        _pairs.Add((left, right));
+        return right;
     }
 
     internal float BeginFirstCutDrop(Vector2 seam, Vector2 landingOffset)
@@ -497,11 +521,14 @@ internal sealed class DanmakuSplitSoulSession : IDisposable
             frame.Node.QueueFree();
     }
 
-    private void SetFieldBounds(float frameWidth, float shiftLeftPx)
+    private void SetFieldBounds(float frameWidth, float shiftLeftPx) =>
+        (LeftBounds, RightBounds) = FieldBounds(frameWidth, shiftLeftPx);
+
+    private static (Rect2 Left, Rect2 Right) FieldBounds(float frameWidth, float shiftLeftPx)
     {
         var size = new Vector2(frameWidth, DefaultFrameWidth);
-        LeftBounds = new Rect2(Vector2.Left * shiftLeftPx, size);
-        RightBounds = new Rect2(Vector2.Right * (frameWidth + DanmakuArena.FrameBorderWidth * 2f + BattleGap), size);
+        return (new Rect2(Vector2.Left * shiftLeftPx, size),
+            new Rect2(Vector2.Right * (frameWidth + DanmakuArena.FrameBorderWidth * 2f + BattleGap), size));
     }
 
     private static Rect2 PackedAt(DanmakuSoul soul, Vector2 position)

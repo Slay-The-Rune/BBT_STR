@@ -57,8 +57,13 @@ internal static class DanmakuTimeStopController
         Freedom,
     }
 
-    private static Phase _phase;
-    private static float _remainingSeconds;
+    private sealed class Clock
+    {
+        internal Phase Phase;
+        internal float Remaining;
+    }
+
+    private static Clock Timer => SoulSimulation.State<Clock>();
     private static ulong _lastTickMsec;
     private static Callable? _processFrameCallable;
     private static Binding? _binding;
@@ -69,10 +74,10 @@ internal static class DanmakuTimeStopController
     private static bool _changedTreePause;
     private static readonly List<(Control Node, Node.ProcessModeEnum Mode)> SoulModes = [];
 
-    internal static bool IsActive => _phase != Phase.None;
+    internal static bool IsActive => Timer.Phase != Phase.None;
 
     /// <summary>仅 Freedom 阶段允许青魂移动。</summary>
-    internal static bool AllowsSoulMovement => _phase == Phase.Freedom;
+    internal static bool AllowsSoulMovement => Timer.Phase == Phase.Freedom;
 
     internal static void Register()
     {
@@ -140,6 +145,15 @@ internal static class DanmakuTimeStopController
 
     internal static void TryBeginFromLocal()
     {
+        if (SoulSimulation.Practice is { } preview)
+        {
+            // Local presentation only. Never change SceneTree.Paused, the network
+            // phase or process modes of the players in the paused fight.
+            DanmakuCyanSoulGameplay.ApplyTimeStopCharge();
+            StartIntro(preview.Soul.GetGlobalHitboxCenter());
+            return;
+        }
+
         if (DanmakuNetworkPhase.Current is not { } phase || !CanStart(phase) || DanmakuArenaHost.IsOverlayBlocking())
             return;
 
@@ -236,8 +250,6 @@ internal static class DanmakuTimeStopController
         DanmakuCyanSoulGameplay.ApplyTimeStopCharge();
         _owner = phase;
         _frozenArena = arena;
-        _phase = Phase.Intro;
-        _remainingSeconds = DanmakuTimeStopFx.IntroSeconds;
         _lastTickMsec = 0;
         _pausedTree = tree;
         _changedTreePause = !tree.Paused;
@@ -254,10 +266,17 @@ internal static class DanmakuTimeStopController
         }
 
         SetFrameSignalConnected(tree, true);
+        StartIntro(arena.LocalSoul?.GetGlobalHitboxCenter() ?? tree.Root.GetVisibleRect().Size * 0.5f);
+    }
+
+    private static void StartIntro(Vector2 center)
+    {
+        Timer.Phase = Phase.Intro;
+        Timer.Remaining = DanmakuTimeStopFx.IntroSeconds;
         try
         {
             DanmakuTimeStopSounds.PlayTimeStop();
-            DanmakuTimeStopFx.BeginIntro(arena.LocalSoul?.GetGlobalHitboxCenter() ?? tree.Root.GetVisibleRect().Size * 0.5f);
+            DanmakuTimeStopFx.BeginIntro(center);
             DanmakuCyanSoulGameplay.BeginTimeStopIntroGhosts();
         }
         catch (Exception ex)
@@ -274,23 +293,30 @@ internal static class DanmakuTimeStopController
 
     private static void EnterFreedom()
     {
-        if (_phase != Phase.Intro)
+        if (Timer.Phase != Phase.Intro)
             return;
 
-        _phase = Phase.Freedom;
-        _remainingSeconds = DefaultDurationSeconds;
+        Timer.Phase = Phase.Freedom;
+        Timer.Remaining = DefaultDurationSeconds;
         DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
         DanmakuTimeStopFx.EnterHoldGray();
     }
 
     private static void EndInternal()
     {
+        Timer.Phase = Phase.None;
+        Timer.Remaining = 0f;
+        if (!SoulSimulation.IsPractice) RestoreBattle();
+        DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
+        DanmakuTimeStopFx.End();
+    }
+
+    private static void RestoreBattle()
+    {
         var tree = _pausedTree;
         _pausedTree = null;
         _owner = null;
         _frozenArena = null;
-        _phase = Phase.None;
-        _remainingSeconds = 0f;
         if (GodotObject.IsInstanceValid(tree))
         {
             SetFrameSignalConnected(tree!, false);
@@ -305,8 +331,6 @@ internal static class DanmakuTimeStopController
                 node.ProcessMode = mode;
         }
         SoulModes.Clear();
-        DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
-        DanmakuTimeStopFx.End();
     }
 
     private static void OnProcessFrameSignal()
@@ -329,22 +353,28 @@ internal static class DanmakuTimeStopController
             ? 1.0 / 60.0
             : Math.Min(0.1, (now - _lastTickMsec) / 1000.0);
         _lastTickMsec = now;
+        if (StrControlsPanel.IsOpen && RunManager.Instance?.IsPaused == true) return;
+        Advance(arena, delta);
+    }
 
+    internal static void Advance(DanmakuArena arena, double delta)
+    {
         try
         {
             DanmakuTimeStopFx.Tick((float)delta);
-            TickSoulsDuringTimeStop(arena, delta);
-            _remainingSeconds -= (float)delta;
-            if (_phase == Phase.Intro)
+            if (SoulSimulation.IsPractice || !StrControlsPanel.IsOpen)
+                TickSoulsDuringTimeStop(arena, delta);
+            Timer.Remaining -= (float)delta;
+            if (Timer.Phase == Phase.Intro)
             {
                 DanmakuCyanSoulGameplay.TickTimeStopIntroGhosts((float)delta);
-                if (_remainingSeconds <= 0f)
+                if (Timer.Remaining <= 0f)
                     EnterFreedom();
             }
             else
             {
-                DanmakuSoulPositionSync.TickWhileTimeStopped(delta);
-                if (_remainingSeconds <= 0f)
+                if (!SoulSimulation.IsPractice) DanmakuSoulPositionSync.TickWhileTimeStopped(delta);
+                if (Timer.Remaining <= 0f)
                     EndInternal();
             }
         }

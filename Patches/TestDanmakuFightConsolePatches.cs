@@ -1,4 +1,4 @@
-﻿using BBT_STR.Encounters;
+using BBT_STR.Encounters;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.DevConsole;
 using MegaCrit.Sts2.Core.DevConsole.ConsoleCommands;
@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Models;
 namespace BBT_STR.Patches;
 
 /// <summary>
-/// <see cref="TestDanmakuEncounter"/> uses <c>IsValidForAct =&gt; false</c> (不进走廊池)，因此不在
+/// <see cref="TestDanmakuEncounter"/> 不进走廊池，因此不在
 /// <see cref="ModelDb.AllEncounters"/> 中；<c>fight</c> 需解析别名并补全候选。
 /// </summary>
 [HarmonyPatch(typeof(FightConsoleCmd), nameof(FightConsoleCmd.Process))]

@@ -1,0 +1,132 @@
+using Godot;
+
+namespace BBT_STR.Combat;
+
+/// <summary>A touch keyboard scoped to one binding edit. Send input only to its editor.</summary>
+internal sealed class DanmakuBindingKeyboard
+{
+    private readonly Action<Key> _choose;
+    private readonly CanvasLayer _layer = new()
+    {
+        Name = "DanmakuBindingKeyboard", Layer = 121, ProcessMode = Node.ProcessModeEnum.Always,
+    };
+    private readonly Panel _panel = new() { MouseFilter = Control.MouseFilterEnum.Stop };
+    private readonly Viewport _viewport;
+    private bool _closed;
+
+    internal DanmakuBindingKeyboard(Control editor, string label, string? old, bool allowModifierOnly,
+        Action<Key> choose)
+    {
+        _choose = choose;
+        _viewport = editor.GetViewport();
+        var shade = new ColorRect { Color = new Color("000000df"), MouseFilter = Control.MouseFilterEnum.Stop };
+        _layer.AddChild(shade);
+        shade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        shade.AddChild(_panel);
+        Build(label, old, allowModifierOnly);
+        editor.AddChild(_layer);
+        Layout();
+        _viewport.SizeChanged += Layout;
+    }
+
+    private void Layout()
+    {
+        var bounds = _viewport.GetVisibleRect();
+        var safe = _viewport.GetScreenTransform().AffineInverse() * (Rect2)DisplayServer.GetDisplaySafeArea();
+        if (bounds.Intersects(safe)) bounds = bounds.Intersection(safe);
+        var scale = Math.Min(bounds.Size.X / _panel.Size.X, bounds.Size.Y / _panel.Size.Y) * 0.93f;
+        _panel.Scale = Vector2.One * scale;
+        _panel.Position = bounds.GetCenter() - _panel.Size * (scale * 0.5f);
+    }
+
+    internal void Close()
+    {
+        if (_closed) return;
+        _closed = true;
+        _viewport.SizeChanged -= Layout;
+        if (GodotObject.IsInstanceValid(_layer) && _layer.IsInsideTree())
+        {
+            _layer.Hide();
+            _layer.QueueFree();
+        }
+    }
+
+    private void Choose(Key key)
+    {
+        if (!_closed)
+            _choose(key);
+    }
+
+    private static string Text(string key, string fallback) =>
+        StrLocalization.Ui("UI.settings.keyboard." + key, fallback);
+
+    private void Build(string label, string? old, bool allowModifierOnly)
+    {
+        const int width = 1540, step = 148, gap = 12, height = 108;
+        _panel.Size = new Vector2(width, 150 + (allowModifierOnly ? 6 : 5) * height);
+        _panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
+        StrControlsTheme.Corners(_panel, 58);
+        var title = new Label
+        {
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            Text = label + "   ·   " + (old == null
+                ? Text("add", "Add binding") : Text("replace", "Replace") + "  " + old),
+            Position = new Vector2(44, 24), Size = new Vector2(960, 84),
+            VerticalAlignment = VerticalAlignment.Center, ClipText = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        };
+        title.AddThemeFontOverride("font", StrControlsTheme.Font);
+        title.AddThemeFontSizeOverride("font_size", 38);
+        title.AddThemeColorOverride("font_color", Colors.White);
+        _panel.AddChild(title);
+        if (old != null)
+            Add(Key.Delete, Text("remove", "Remove"), 1032, 26, 225, 80);
+        Add(Key.Escape, Text("cancel", "Cancel"), 1272, 26, 232, 80);
+
+        Row(0, "1234567890");
+        Row(1, "QWERTYUIOP");
+        Row(2, "ASDFGHJKL;");
+        Row(3, "ZXCVBNM,↑.");
+        Keycap(Key.Tab, "Tab", 4, 0);
+        Keycap(Key.Space, Text("space", "Space"), 4, 1, 3);
+        Keycap(Key.Enter, "Enter", 4, 4, 1.5f);
+        Keycap(Key.KpEnter, "Num ↵", 4, 5.5f, 1.5f);
+        Keycap(Key.Left, "←", 4, 7);
+        Keycap(Key.Down, "↓", 4, 8);
+        Keycap(Key.Right, "→", 4, 9);
+        if (allowModifierOnly)
+        {
+            Keycap(Key.Shift, "Shift", 5, 0, 2.5f);
+            Keycap(Key.Ctrl, "Ctrl", 5, 2.5f, 2.5f);
+            Keycap(Key.Alt, "Alt", 5, 5, 2.5f);
+            Keycap(Key.Meta, "Meta", 5, 7.5f, 2.5f);
+        }
+
+        void Row(int row, string letters)
+        {
+            for (var i = 0; i < letters.Length; i++)
+            {
+                var ch = letters[i];
+                Keycap(ch == '↑' ? Key.Up : (Key)ch, ch.ToString(), row, i);
+            }
+        }
+
+        void Keycap(Key key, string label, int row, float column, float units = 1)
+        {
+            Add(key, label, 36 + column * step, 124 + row * height, units * step - gap, height - gap);
+        }
+
+        void Add(Key key, string label, float x, float y, float w, float h)
+        {
+            var button = StrControlsTheme.Button(label, y < 124 ? 32 : 40);
+            button.Name = "Bind" + key;
+            button.FocusMode = Control.FocusModeEnum.None;
+            if (string.Equals(key.ToString(), old, StringComparison.OrdinalIgnoreCase))
+                StrControlsTheme.Highlight(button, true);
+            button.Position = new Vector2(x, y);
+            button.Size = new Vector2(w, h);
+            button.Pressed += () => Choose(key);
+            _panel.AddChild(button);
+        }
+    }
+}

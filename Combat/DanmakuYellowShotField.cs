@@ -6,13 +6,15 @@ namespace BBT_STR.Combat;
 /// <summary>黄魂玩家子弹场（点射 / 蓄力大招）。</summary>
 internal static class DanmakuYellowShotField
 {
-    private static readonly List<Shot> Shots = [];
+    private static Session Data => SoulSimulation.State<Session>();
 
-    private static Control? _root;
-
-    private static Control? _externalParent;
-
-    private static int _nextId = 1;
+    private sealed class Session
+    {
+        internal readonly List<Shot> Shots = [];
+        internal Control? Root;
+        internal Control? ExternalParent;
+        internal int NextId = 1;
+    }
 
     internal readonly struct ShotView
     {
@@ -30,7 +32,7 @@ internal static class DanmakuYellowShotField
         get
         {
             var count = 0;
-            foreach (var shot in Shots)
+            foreach (var shot in Data.Shots)
             {
                 if (shot.Alive)
                     count++;
@@ -43,7 +45,7 @@ internal static class DanmakuYellowShotField
     internal static void Spawn(Vector2 center, Vector2 velocity, bool big, float accelX = 0f)
     {
         EnsureRoot();
-        if (_root == null)
+        if (Data.Root == null)
             return;
 
         var texture = big
@@ -71,14 +73,14 @@ internal static class DanmakuYellowShotField
             Modulate = big ? new Color(1f, 1f, 1f, 0.5f) : Colors.White,
             ZIndex = 1,
         };
-        _root.AddChildSafely(node);
+        Data.Root.AddChildSafely(node);
 
         if (velocity.LengthSquared() > 1f)
             node.Rotation = velocity.Angle();
 
-        Shots.Add(new Shot
+        Data.Shots.Add(new Shot
         {
-            Id = _nextId++,
+            Id = Data.NextId++,
             Node = node,
             Velocity = velocity,
             AccelAlong = accelX,
@@ -90,7 +92,7 @@ internal static class DanmakuYellowShotField
     internal static void CopyActive(List<ShotView> into)
     {
         into.Clear();
-        foreach (var shot in Shots)
+        foreach (var shot in Data.Shots)
         {
             if (!shot.Alive)
                 continue;
@@ -107,20 +109,20 @@ internal static class DanmakuYellowShotField
 
     internal static void Remove(int id)
     {
-        for (var i = Shots.Count - 1; i >= 0; i--)
+        for (var i = Data.Shots.Count - 1; i >= 0; i--)
         {
-            if (Shots[i].Id != id)
+            if (Data.Shots[i].Id != id)
                 continue;
 
-            Shots[i].Dispose();
-            Shots.RemoveAt(i);
+            Data.Shots[i].Dispose();
+            Data.Shots.RemoveAt(i);
             return;
         }
     }
 
     internal static void Redirect(int id, Vector2 velocity)
     {
-        foreach (var shot in Shots)
+        foreach (var shot in Data.Shots)
         {
             if (shot.Id != id || !shot.Alive)
                 continue;
@@ -134,25 +136,25 @@ internal static class DanmakuYellowShotField
     }
 
     /// <summary>没有弹幕场地时，子弹挂到这个控件上（建筑师过场）。</summary>
-    internal static void SetExternalParent(Control? parent) => _externalParent = parent;
+    internal static void SetExternalParent(Control? parent) => Data.ExternalParent = parent;
 
     internal static void Tick(double delta)
     {
         EnsureRoot();
-        var field = DanmakuArenaHost.Arena?.BulletField;
-        var bounds = _externalParent != null
+        var field = SoulSimulation.CurrentArena?.BulletField;
+        var bounds = Data.ExternalParent != null
             ? new Rect2(-2000f, -2000f, 4000f, 4000f)
             : field?.PlayableBounds
-                ?? DanmakuArenaHost.Arena?.BulletCoordinateBounds
+                ?? SoulSimulation.CurrentArena?.BulletCoordinateBounds
                 ?? new Rect2(0, 0, 400, 400);
 
         var deltaF = (float)delta;
-        for (var i = Shots.Count - 1; i >= 0; i--)
+        for (var i = Data.Shots.Count - 1; i >= 0; i--)
         {
-            var shot = Shots[i];
+            var shot = Data.Shots[i];
             if (!shot.Alive)
             {
-                Shots.RemoveAt(i);
+                Data.Shots.RemoveAt(i);
                 continue;
             }
 
@@ -176,28 +178,28 @@ internal static class DanmakuYellowShotField
                 || center.X < bounds.Position.X - 120f)
             {
                 shot.Dispose();
-                Shots.RemoveAt(i);
+                Data.Shots.RemoveAt(i);
             }
         }
     }
 
     internal static void Clear()
     {
-        foreach (var shot in Shots)
+        foreach (var shot in Data.Shots)
             shot.Dispose();
-        Shots.Clear();
+        Data.Shots.Clear();
 
-        if (_root != null && GodotObject.IsInstanceValid(_root))
-            _root.QueueFree();
-        _root = null;
+        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
+            Data.Root.QueueFree();
+        Data.Root = null;
     }
 
     private static void EnsureRoot()
     {
-        if (_root != null && GodotObject.IsInstanceValid(_root))
+        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
             return;
 
-        if (_externalParent != null && GodotObject.IsInstanceValid(_externalParent))
+        if (Data.ExternalParent != null && GodotObject.IsInstanceValid(Data.ExternalParent))
         {
             var external = new Control
             {
@@ -205,12 +207,12 @@ internal static class DanmakuYellowShotField
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 ZIndex = 22,
             };
-            _externalParent.AddChildSafely(external);
-            _root = external;
+            Data.ExternalParent.AddChildSafely(external);
+            Data.Root = external;
             return;
         }
 
-        var arena = DanmakuArenaHost.Arena;
+        var arena = SoulSimulation.CurrentArena;
         if (arena == null)
             return;
 
@@ -223,7 +225,7 @@ internal static class DanmakuYellowShotField
         arena.BulletField?.Node.AddChildSafely(root);
         if (root.GetParent() == null)
             arena.Node.AddChildSafely(root);
-        _root = root;
+        Data.Root = root;
     }
 
     private static void TickBigScale(Shot shot, float deltaF)

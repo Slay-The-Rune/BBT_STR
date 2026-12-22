@@ -1,7 +1,5 @@
 using System.IO;
 using Godot;
-using MegaCrit.Sts2.Core.Saves;
-using STS2RitsuLib.Audio;
 
 namespace BBT_STR.Combat;
 
@@ -96,9 +94,9 @@ internal static class DanmakuCombatSounds
     /// <summary>DR 原游戏 pitch = 0.5。</summary>
     private const float KnifeSpawnPitch = 0.5f;
 
-    private static IAudioHandle? _knifeSpawnHandle;
+    private static StrAudio.Voice? _knifeSpawnHandle;
 
-    private static IAudioHandle? _colonFallHandle;
+    private static StrAudio.Voice? _colonFallHandle;
 
     private static string ModAudiosDir =>
         Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios");
@@ -174,61 +172,47 @@ internal static class DanmakuCombatSounds
     /// <summary>雾菇浓雾回合的方向语音，素材自带左右声像；上下两声为居中。</summary>
     private static readonly string[] FogmogCueFileNames = ["up.wav", "down.wav", "left.wav", "right.wav", "lead_in.wav"];
 
-    private static readonly Dictionary<string, float> WavDurations = new();
+    private static StrAudio.Voice? _knightRotatingLineHandle;
 
-    private static IAudioHandle? _knightRotatingLineHandle;
-
-    private static IAudioHandle? _smashRumbleHandle;
+    private static StrAudio.Voice? _smashRumbleHandle;
 
     internal static void Register()
     {
-        TryPreload(HurtPath, "hurt");
-        TryPreload(GrazePath, "graze");
-        TryPreload(SoulBreakPath, "soulbreak");
-        TryPreload(SoulApartPath, "soulapart");
-        TryPreload(ProphecyCracklePath, "prophecy_glass");
-        TryPreload(ProphecyRingPath, "prophecy_ring");
-        TryPreload(ProphecyImpactPath, "prophecy_impact");
-        TryPreload(AlertPath, "alert");
-        TryPreload(KnifeSpawnPath, "knife_spawn");
-        TryPreload(KnifeWaveCompletePath, "knife_wave_complete");
-        TryPreload(ColonImpactPath, "colon_impact");
-        TryPreload(PhrogLandImpactPath, "phrog_land_impact");
-        TryPreload(ColonFallPath, "colon_fall");
-        TryPreload(ColonFragmentDropPath, "colon_fragment_drop");
-        TryPreload(ColonBoostPath, "colon_boost");
-        TryPreload(ColonArisePath, "colon_arise");
-        TryPreload(ScratchPath, "scratch");
-        TryPreload(KnightRotatingLinePath, "knight_rotating_line");
-        TryPreload(KnightCutPath, "knight_cut");
-        TryPreload(WideSlashLowPath, "wideslash_low");
-        TryPreload(KnightBoxBreakPath, "knight_boxbreak");
-        TryPreload(ChargeShotFirePath, "chargeshot_fire");
-        TryPreload(BoltStickPath, "bolt_stick");
-        TryPreload(SlashFireworkPath, "slash_firework");
-        TryPreload(SmashBurstPath, "smash_burst");
-        TryPreload(SmashRumblePath, "smash_rumble");
-        TryPreload(GreenBlockPath, "green_block");
-        TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_leftblock.wav"), "kin_left");
-        TryPreload(Path.Combine(ModAudiosDir, "sounds", "kin_rightblock.wav"), "kin_right");
-        TryPreload(KinHighFivePath, "kin_highfive");
-        TryPreload(PerfectBlockPath, "green_perfect_block");
-        TryPreload(ShieldTurnPath, "green_shield_turn");
-        TryPreload(GreatShinePath, "great_shine");
+        StrAudio.Preload(HurtPath);
+        StrAudio.Preload(GrazePath);
+        StrAudio.Preload(SoulBreakPath);
+        StrAudio.Preload(SoulApartPath);
+        StrAudio.Preload(ProphecyCracklePath);
+        StrAudio.Preload(ProphecyRingPath);
+        StrAudio.Preload(ProphecyImpactPath);
+        StrAudio.Preload(AlertPath);
+        StrAudio.Preload(KnifeSpawnPath);
+        StrAudio.Preload(KnifeWaveCompletePath);
+        StrAudio.Preload(ColonImpactPath);
+        StrAudio.Preload(PhrogLandImpactPath);
+        StrAudio.Preload(ColonFallPath, loop: true);
+        StrAudio.Preload(ColonFragmentDropPath);
+        StrAudio.Preload(ColonBoostPath);
+        StrAudio.Preload(ColonArisePath);
+        StrAudio.Preload(ScratchPath);
+        StrAudio.Preload(KnightRotatingLinePath, loop: true);
+        StrAudio.Preload(KnightCutPath);
+        StrAudio.Preload(WideSlashLowPath);
+        StrAudio.Preload(KnightBoxBreakPath);
+        StrAudio.Preload(ChargeShotFirePath);
+        StrAudio.Preload(BoltStickPath);
+        StrAudio.Preload(SlashFireworkPath);
+        StrAudio.Preload(SmashBurstPath);
+        StrAudio.Preload(SmashRumblePath, loop: true);
+        StrAudio.Preload(GreenBlockPath);
+        StrAudio.Preload(Path.Combine(ModAudiosDir, "sounds", "kin_leftblock.wav"));
+        StrAudio.Preload(Path.Combine(ModAudiosDir, "sounds", "kin_rightblock.wav"));
+        StrAudio.Preload(KinHighFivePath);
+        StrAudio.Preload(PerfectBlockPath);
+        StrAudio.Preload(ShieldTurnPath);
+        StrAudio.Preload(GreatShinePath);
         foreach (var name in FogmogCueFileNames)
-            TryPreload(Path.Combine(ModAudiosDir, "sounds", name), $"fogmog_cue_{name}");
-    }
-
-    private static void TryPreload(string path, string label)
-    {
-        if (!File.Exists(path))
-        {
-            MainFile.Logger.Warn($"DanmakuCombatSounds: {label} sfx not found at {path}");
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPreloadAsSound(path))
-            MainFile.Logger.Warn($"DanmakuCombatSounds: failed to preload {path}");
+            StrAudio.Preload(Path.Combine(ModAudiosDir, "sounds", name));
     }
 
     internal static void PlaySoulHurt() => PlaySound(HurtPath);
@@ -258,46 +242,7 @@ internal static class DanmakuCombatSounds
     internal static float PlayFogmogCue(string fileName)
     {
         var path = Path.Combine(ModAudiosDir, "sounds", fileName);
-        PlaySound(path);
-        return WavDurationSeconds(path);
-    }
-
-    private static float WavDurationSeconds(string path)
-    {
-        if (WavDurations.TryGetValue(path, out var cached))
-            return cached;
-
-        var seconds = 0.8f;
-        try
-        {
-            using var reader = new BinaryReader(File.OpenRead(path));
-            reader.BaseStream.Position = 12;
-            var byteRate = 0;
-            while (reader.BaseStream.Position + 8 <= reader.BaseStream.Length)
-            {
-                var id = new string(reader.ReadChars(4));
-                var size = reader.ReadInt32();
-                var next = reader.BaseStream.Position + size + (size & 1);
-                if (id == "fmt ")
-                {
-                    reader.BaseStream.Position += 8;
-                    byteRate = reader.ReadInt32();
-                }
-                else if (id == "data" && byteRate > 0)
-                {
-                    seconds = (float)size / byteRate;
-                    break;
-                }
-                reader.BaseStream.Position = next;
-            }
-        }
-        catch (Exception error)
-        {
-            MainFile.Logger.Warn($"DanmakuCombatSounds: cannot read wav length of {path}: {error.Message}");
-        }
-
-        WavDurations[path] = seconds;
-        return seconds;
+        return (float)(StrAudio.Play(path)?.Length ?? 0.8);
     }
 
     internal static void PlayScratch() => PlaySound(ScratchPath);
@@ -307,34 +252,12 @@ internal static class DanmakuCombatSounds
     {
         StopKnightRotatingLine();
 
-        if (!File.Exists(KnightRotatingLinePath))
-            return;
-
-        var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
-            KnightRotatingLinePath,
-            new AudioPlaybackOptions
-            {
-                Volume = GetEffectiveSfxVolume(),
-                AutoPlay = false,
-                UseVanillaRouting = true,
-                UsesLoopParameter = true,
-                Scope = AudioLifecycleScope.Manual,
-                AllowFadeOutOnStop = true,
-                DebugName = "Danmaku/KnightRotatingLine",
-            });
-
-        if (handle is { IsValid: true } && handle.TryPlay() == true)
-        {
-            _knightRotatingLineHandle = handle;
-            return;
-        }
-
-        PlaySound(KnightRotatingLinePath);
+        _knightRotatingLineHandle = StrAudio.Play(KnightRotatingLinePath, loop: true);
     }
 
     internal static void StopKnightRotatingLine()
     {
-        _knightRotatingLineHandle?.TryStop(allowFadeOut: true);
+        _knightRotatingLineHandle?.Stop(fade: true);
         _knightRotatingLineHandle = null;
     }
 
@@ -364,34 +287,12 @@ internal static class DanmakuCombatSounds
     {
         StopSmashRumble();
 
-        if (!File.Exists(SmashRumblePath))
-            return;
-
-        var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
-            SmashRumblePath,
-            new AudioPlaybackOptions
-            {
-                Volume = GetScaledSfxVolume(SmashRumbleVolumeMultiplier),
-                AutoPlay = false,
-                UseVanillaRouting = true,
-                UsesLoopParameter = true,
-                Scope = AudioLifecycleScope.Manual,
-                AllowFadeOutOnStop = true,
-                DebugName = "Danmaku/SmashRumble",
-            });
-
-        if (handle is { IsValid: true } && handle.TryPlay() == true)
-        {
-            _smashRumbleHandle = handle;
-            return;
-        }
-
-        PlaySound(SmashRumblePath, volumeMultiplier: SmashRumbleVolumeMultiplier);
+        _smashRumbleHandle = StrAudio.Play(SmashRumblePath, SmashRumbleVolumeMultiplier, loop: true);
     }
 
     internal static void StopSmashRumble()
     {
-        _smashRumbleHandle?.TryStop(allowFadeOut: true);
+        _smashRumbleHandle?.Stop(fade: true);
         _smashRumbleHandle = null;
     }
 
@@ -419,24 +320,7 @@ internal static class DanmakuCombatSounds
     {
         StopKnifeSpawn();
 
-        if (!File.Exists(KnifeSpawnPath))
-            return;
-
-        var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
-            KnifeSpawnPath,
-            new AudioPlaybackOptions
-            {
-                Volume = GetEffectiveSfxVolume(),
-                Pitch = KnifeSpawnPitch,
-                AutoPlay = true,
-                Scope = AudioLifecycleScope.Combat,
-                DebugName = "Danmaku/KnifeSpawn",
-            });
-
-        if (handle == null)
-            MainFile.Logger.Warn($"DanmakuCombatSounds: failed to play {KnifeSpawnPath}");
-        else
-            _knifeSpawnHandle = handle;
+        _knifeSpawnHandle = StrAudio.Play(KnifeSpawnPath, pitch: KnifeSpawnPitch);
     }
 
     /// <summary>一圈 / 一波刀阵布置完毕；同时 stop 生成预警音。</summary>
@@ -460,38 +344,12 @@ internal static class DanmakuCombatSounds
     {
         StopColonFall();
 
-        if (!File.Exists(ColonFallPath))
-            return;
-
-        var handle = FmodStudioStreamingFiles.TryCreateSoundHandle(
-            ColonFallPath,
-            new AudioPlaybackOptions
-            {
-                Volume = GetScaledSfxVolume(ColonFallVolumeMultiplier),
-                AutoPlay = false,
-                UseVanillaRouting = true,
-                UsesLoopParameter = true,
-                Scope = AudioLifecycleScope.Manual,
-                AllowFadeOutOnStop = true,
-                DebugName = "Danmaku/ColonFall",
-            });
-
-        if (handle is { IsValid: true } && handle.TryPlay() == true)
-        {
-            _colonFallHandle = handle;
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(
-                ColonFallPath,
-                GetScaledSfxVolume(ColonFallVolumeMultiplier),
-                1f))
-            MainFile.Logger.Warn($"DanmakuCombatSounds: failed to play {ColonFallPath}");
+        _colonFallHandle = StrAudio.Play(ColonFallPath, ColonFallVolumeMultiplier, loop: true);
     }
 
     internal static void StopColonFall()
     {
-        _colonFallHandle?.TryStop(allowFadeOut: true);
+        _colonFallHandle?.Stop(fade: true);
         _colonFallHandle = null;
     }
 
@@ -519,31 +377,12 @@ internal static class DanmakuCombatSounds
 
     private static void StopKnifeSpawn()
     {
-        _knifeSpawnHandle?.TryStop(allowFadeOut: false);
+        _knifeSpawnHandle?.Stop();
         _knifeSpawnHandle = null;
     }
 
-    private static void PlaySound(string path, float pitch = 1f, float volumeMultiplier = 1f)
-    {
-        if (!File.Exists(path))
-            return;
+    private static void PlaySound(string path, float pitch = 1f, float volumeMultiplier = 1f) =>
+        StrAudio.Play(path, volumeMultiplier, pitch);
 
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(path, GetScaledSfxVolume(volumeMultiplier), pitch))
-            MainFile.Logger.Warn($"DanmakuCombatSounds: failed to play {path}");
-    }
-
-    private static float GetScaledSfxVolume(float multiplier) =>
-        Mathf.Clamp(GetEffectiveSfxVolume() * multiplier, 0f, 1f);
-
-    internal static float GetEffectiveSfxVolume()
-    {
-        var settings = SaveManager.Instance.SettingsSave;
-        var sfxBus = FmodStudioBusAccess.TryGetVolume(FmodStudioRouting.SfxBus);
-        var masterBus = FmodStudioBusAccess.TryGetVolume(FmodStudioRouting.MasterBus);
-        if (sfxBus < 0f)
-            sfxBus = Mathf.Pow(settings.VolumeSfx, 2f);
-        if (masterBus < 0f)
-            masterBus = Mathf.Pow(settings.VolumeMaster, 2f);
-        return sfxBus * masterBus;
-    }
+    internal static float GetEffectiveSfxVolume() => StrAudio.SfxVolume;
 }

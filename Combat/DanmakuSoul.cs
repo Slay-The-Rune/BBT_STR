@@ -26,8 +26,6 @@ internal sealed class DanmakuSoul
 
     internal const float SlowMoveSpeedMultiplier = 0.5f;
 
-    internal const Key SlowMoveKey = Key.X;
-
     /// <summary>自机狙回溯窗口（毫秒）。</summary>
     private const int CenterHistoryWindowMs = 500;
 
@@ -114,8 +112,6 @@ internal sealed class DanmakuSoul
     private ulong? _boundPlayerNetId;
 
     private bool _debugHitKeyWasDown;
-
-    private const Key DebugSimulateHitKey = Key.F9;
 
     private DanmakuGrazeAppearVisual _grazeAppear = null!;
 
@@ -812,7 +808,7 @@ internal sealed class DanmakuSoul
     internal Vector2 GetTrailSampleCenter() =>
         Node.Position + GetStandingMovementBoundsInNode().GetCenter();
 
-    /// <summary>弹幕命中叠乘速度（如酸液 ×0.93）；与 X 键慢走独立。</summary>
+    /// <summary>弹幕命中叠乘速度（如酸液 ×0.93）；与按键慢走独立。</summary>
     internal void ApplyStackedSpeedMultiplier(float factor)
     {
         if (factor <= 0f)
@@ -1055,6 +1051,17 @@ internal sealed class DanmakuSoul
         right.SetHalfOutline(true);
     }
 
+    internal void ResetPracticePair()
+    {
+        if (RightHalf is not { } other) return;
+        ControlsRightHalf = false;
+        SetHalfOutline(false);
+        other.SetHalfOutline(true);
+        ResetToCenter();
+        other.ResetToCenter();
+        LatchSplitSwitchKey();
+    }
+
     internal void SetControlledHalf(bool right)
     {
         if (RightHalf is not { } other || ControlsRightHalf == right)
@@ -1079,11 +1086,11 @@ internal sealed class DanmakuSoul
         }
     }
 
-    internal void LatchSplitSwitchKey() => _splitSwitchWasDown = Input.IsKeyPressed(Key.Z);
+    internal void LatchSplitSwitchKey() => _splitSwitchWasDown = DanmakuInput.IsSplitSwitchHeld();
 
     internal bool PollSplitSwitch(bool enabled = true)
     {
-        var down = Input.IsKeyPressed(Key.Z);
+        var down = DanmakuInput.IsSplitSwitchHeld();
         var tapped = down && !_splitSwitchWasDown;
         _splitSwitchWasDown = down;
         if (!enabled || !tapped || RightHalf == null)
@@ -1256,7 +1263,8 @@ internal sealed class DanmakuSoul
     internal ulong? BoundPlayerNetId => _boundPlayerNetId;
 
     internal bool IsBoundToLocalPlayer() =>
-        _boundPlayerNetId is ulong netId && LocalContext.NetId == netId;
+        SoulSimulation.Practice is { } preview ? ReferenceEquals(this, preview.Soul) :
+            _boundPlayerNetId is ulong netId && LocalContext.NetId == netId;
 
     internal Rect2 GetHitbox()
     {
@@ -1657,12 +1665,19 @@ internal sealed class DanmakuSoul
         var now = Time.GetTicksMsec();
         var delta = _lastSignalTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastSignalTickMsec) / 1000.0);
         _lastSignalTickMsec = now;
+        if (StrControlsPanel.IsOpen) return;
         TickInvulnerabilityFlash(now);
+        TickLocalControls(delta, now);
+        TryDebugSimulateBulletHit();
+    }
+
+    internal void TickLocalControls(double delta, ulong now)
+    {
         if (!DanmakuTimeStopController.IsActive)
         {
             if (RightHalf != null)
                 TickMovement(delta);
-            else if (DanmakuRubyRaiderSoulStun.TryMove(this, delta))
+            else if (!SoulSimulation.IsPractice && DanmakuRubyRaiderSoulStun.TryMove(this, delta))
             {
                 // 拳头僵直期间不吃方向键。
             }
@@ -1671,7 +1686,8 @@ internal sealed class DanmakuSoul
             else if (DanmakuBlueSoulGameplay.IsActive)
             {
                 DanmakuBlueSoulGameplay.Tick(this, delta);
-                DanmakuCelesteRoomHost.Active?.FollowAfterSoulMove(this, (float)delta);
+                if (!SoulSimulation.IsPractice)
+                    DanmakuCelesteRoomHost.Active?.FollowAfterSoulMove(this, (float)delta);
             }
             else if (DanmakuCyanSoulGameplay.IsActive)
                 DanmakuCyanSoulGameplay.Tick(this, delta);
@@ -1699,7 +1715,6 @@ internal sealed class DanmakuSoul
         }
         DanmakuYellowSoulGameplay.Tick(this, delta);
         DanmakuPurpleSoulGameplay.Maintain();
-        TryDebugSimulateBulletHit();
     }
 
     private void RecordCenterHistory(ulong nowMsec)
@@ -1747,7 +1762,7 @@ internal sealed class DanmakuSoul
 
     private void TryDebugSimulateBulletHit()
     {
-        var down = Input.IsKeyPressed(DebugSimulateHitKey);
+        var down = DanmakuInput.IsAnyHeld(DanmakuInput.GetSettings().DebugHit);
         if (!down)
         {
             _debugHitKeyWasDown = false;
@@ -1792,16 +1807,16 @@ internal sealed class DanmakuSoul
 
             var active = ActiveHalf;
             active.TranslateBy(ReadMoveDirection().Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta);
-            Patterns.DanmakuMyteProjectiles.Nudge(active, (float)delta);
+            if (!SoulSimulation.IsPractice) Patterns.DanmakuMyteProjectiles.Nudge(active, (float)delta);
             MirrorHalfPosition(active, ControlsRightHalf ? this : right);
             return;
         }
 
-        var slipped = DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta);
+        var slipped = !SoulSimulation.IsPractice && DanmakuInkletSlip.TryMove(this, GetCurrentMoveSpeedPxPerSec(), (float)delta);
         var direction = slipped ? Vector2.Zero : ReadMoveDirection();
         if (!slipped && direction != Vector2.Zero)
             Node.Position += direction.Normalized() * GetCurrentMoveSpeedPxPerSec() * (float)delta;
-        if (!Patterns.DanmakuMyteProjectiles.Nudge(this, (float)delta) && !slipped && direction != Vector2.Zero)
+        if ((SoulSimulation.IsPractice || !Patterns.DanmakuMyteProjectiles.Nudge(this, (float)delta)) && !slipped && direction != Vector2.Zero)
             ClampToPlayable();
     }
 
@@ -1814,10 +1829,13 @@ internal sealed class DanmakuSoul
 
     private float GetCurrentMoveSpeedPxPerSec()
     {
-        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier
-            * Patterns.DanmakuBowlbugHoneyGround.MovementFactor(this)
-            * Patterns.DanmakuLouseWebGround.MovementFactor(this);
-        if (Input.IsKeyPressed(SlowMoveKey))
+        var speed = MoveSpeedPxPerSec * _stackedSpeedMultiplier;
+        if (!SoulSimulation.IsPractice)
+        {
+            speed *= Patterns.DanmakuBowlbugHoneyGround.MovementFactor(this);
+            speed *= Patterns.DanmakuLouseWebGround.MovementFactor(this);
+        }
+        if (DanmakuInput.IsSlowMoveHeld())
             speed *= SlowMoveSpeedMultiplier;
         return speed;
     }
@@ -1867,7 +1885,7 @@ internal sealed class DanmakuSoul
             return;
 
         ClampPlayableAxes();
-        DanmakuSoulPushSolids.Resolve(this);
+        if (!SoulSimulation.IsPractice) DanmakuSoulPushSolids.Resolve(this);
         ClampPlayableAxes();
     }
 
@@ -1877,7 +1895,7 @@ internal sealed class DanmakuSoul
         if (!DanmakuSoulPushSolids.HasSolid)
             return;
 
-        DanmakuSoulPushSolids.Resolve(this);
+        if (!SoulSimulation.IsPractice) DanmakuSoulPushSolids.Resolve(this);
         ClampPlayableAxes();
     }
 

@@ -4,7 +4,6 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib;
 
 namespace BBT_STR.Achievements;
 
@@ -36,9 +35,6 @@ internal static class StrAchievementTracker
     {
         CombatManager.Instance!.CombatSetUp += OnCombatSetUp;
         CombatManager.Instance.CombatWon += OnCombatWon;
-        RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => OnNewRun(), replayCurrentState: false);
-        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => OnRunLoaded(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(OnRunEnded, replayCurrentState: false);
     }
 
     internal static void OnNewRun()
@@ -103,8 +99,7 @@ internal static class StrAchievementTracker
 
     internal static void NotifyGaveUp()
     {
-        // 灵魂碎裂后点「放弃」即算。不要依赖 _diedThisLife：
-        // 原版 Kill 会先调 OnEnded，RitsuLib 仍发 RunEndedEvent，旗标可能已被清掉。
+        // 以确认放弃为准，普通死亡和回到主菜单不会触发。
         StrAchievementService.Unlock(StrAchievementId.DarknessFalls);
         _diedThisLife = false;
         PersistRunFlags();
@@ -207,12 +202,9 @@ internal static class StrAchievementTracker
     private static bool IsEliteOrBoss(CombatRoom room) =>
         room.RoomType is RoomType.Elite or RoomType.Boss;
 
-    private static void OnRunEnded(RunEndedEvent ev)
+    internal static void OnRunEnded(bool isVictory)
     {
-        if (DanmakuDeathSource.IsPrematureRunEndedEvent())
-            return;
-
-        if (ev.IsVictory)
+        if (isVictory)
         {
             StrAchievementService.Unlock(StrAchievementId.UntilNextTime);
             if (!_runBulletHit && _runHadDanmaku)

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using BBT_STR.Cards.Danmaku;
@@ -13,16 +13,11 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
 
 namespace BBT_STR.Powers;
 
-/// <summary>
-/// [涓嬫敞] 鈥?鏁屼汉涓嬪洖鍚堟摝寮?TP +15%锛涜嫢璇ュ洖鍚堟湭鍙椾激锛岀帺瀹跺啀涓嬪洖鍚堝紑濮嬫椂杩旇繕 24% TP 鍚庣Щ闄ゃ€?
-/// </summary>
-[RegisterPower]
-public sealed class BetPower : ModPowerTemplate
+/// <summary>下一次敌人回合增加擦弹 TP 收益。若未受伤，下个玩家回合开始时返还下注的 TP。</summary>
+public sealed class BetPower : PowerModel, IStrPowerArt
 {
     internal const float GrazeBonusPercent = 15f;
 
@@ -36,11 +31,9 @@ public sealed class BetPower : ModPowerTemplate
 
     public override PowerStackType StackType => PowerStackType.Single;
 
-    public override PowerAssetProfile AssetProfile => new(
-        IconPath: "res://BBT_STR/images/powers/ACTPower.png",
-        BigIconPath: "res://BBT_STR/images/powers/ACTPower.png");
+    string IStrPowerArt.Art => "res://BBT_STR/images/powers/ACTPower.png";
 
-    protected override IEnumerable<IHoverTip> AdditionalHoverTips =>
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromCard<ActBetCard>()];
 
     internal static float ApplyGrazeBonus(float baseTp, ulong? playerNetId)

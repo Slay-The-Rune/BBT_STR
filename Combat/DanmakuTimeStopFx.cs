@@ -14,31 +14,35 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuTimeStopFx
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal Control? Root;
+        internal ColorRect? Wave;
+        internal ShaderMaterial? Material;
+        internal Control? AuraRoot;
+        internal Panel? AuraCore;
+        internal Panel? AuraOuter;
+        internal float Elapsed;
+        internal Vector2 CenterGlobal;
+        internal bool Active;
+        internal bool HoldMode;
+        internal readonly List<Debris> DebrisBits = [];
+    }
+
     /// <summary>冲击段（魂不可动）；外扩/收束放慢。</summary>
     internal const float IntroSeconds = 1.9f;
 
     private const int DebrisCount = 48;
 
-    private static Control? _root;
-    private static ColorRect? _wave;
-    private static ShaderMaterial? _material;
-    private static Control? _auraRoot;
-    private static Panel? _auraCore;
-    private static Panel? _auraOuter;
-    private static float _elapsed;
-    private static Vector2 _centerGlobal;
-    private static bool _active;
-    private static bool _holdMode;
-
-    private static readonly List<Debris> DebrisBits = [];
-
     internal static void BeginIntro(Vector2 centerGlobal)
     {
         End();
-        _active = true;
-        _holdMode = false;
-        _elapsed = 0f;
-        _centerGlobal = centerGlobal;
+        Data.Active = true;
+        Data.HoldMode = false;
+        Data.Elapsed = 0f;
+        Data.CenterGlobal = centerGlobal;
 
         EnsureOverlay();
         SpawnAura(centerGlobal);
@@ -49,50 +53,50 @@ internal static class DanmakuTimeStopFx
 
     internal static void EnterHoldGray()
     {
-        if (!_active)
+        if (!Data.Active)
             return;
 
-        _holdMode = true;
+        Data.HoldMode = true;
         ClearAura();
         SyncShader();
     }
 
     internal static void Tick(float delta)
     {
-        if (!_active)
+        if (!Data.Active)
             return;
 
-        if (!_holdMode)
-            _elapsed += delta;
+        if (!Data.HoldMode)
+            Data.Elapsed += delta;
 
         UpdateCenterFromLocalSoul();
         SyncShader();
         TickDebris(delta);
-        if (!_holdMode)
-            SyncAura(_centerGlobal, AuraPulse());
+        if (!Data.HoldMode)
+            SyncAura(Data.CenterGlobal, AuraPulse());
     }
 
     internal static void End()
     {
-        _active = false;
-        _holdMode = false;
+        Data.Active = false;
+        Data.HoldMode = false;
         ClearDebris();
         ClearAura();
 
-        if (_root != null && GodotObject.IsInstanceValid(_root))
-            _root.QueueFree();
+        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
+            Data.Root.QueueFree();
 
-        _root = null;
-        _wave = null;
-        _material = null;
-        _auraRoot = null;
-        _auraCore = null;
-        _auraOuter = null;
+        Data.Root = null;
+        Data.Wave = null;
+        Data.Material = null;
+        Data.AuraRoot = null;
+        Data.AuraCore = null;
+        Data.AuraOuter = null;
     }
 
     private static float AuraPulse()
     {
-        var t = Mathf.Clamp(_elapsed / IntroSeconds, 0f, 1f);
+        var t = Mathf.Clamp(Data.Elapsed / IntroSeconds, 0f, 1f);
         // Flo 爆发期光晕最亮，随后随 Lens 衰减
         if (t < 0.14f)
             return Mathf.Lerp(1.4f, 1.1f, t / 0.14f);
@@ -103,64 +107,64 @@ internal static class DanmakuTimeStopFx
 
     private static void EnsureOverlay()
     {
-        var parent = NGame.Instance as Control
-                     ?? DanmakuArenaHost.Arena?.GetSoulTransitionParent()
-                     ?? DanmakuArenaHost.Arena?.Node;
+        var parent = SoulSimulation.Practice?.Arena.Node ?? NGame.Instance as Control
+                     ?? SoulSimulation.CurrentArena?.GetSoulTransitionParent()
+                     ?? SoulSimulation.CurrentArena?.Node;
         if (parent == null || !GodotObject.IsInstanceValid(parent))
             return;
 
-        var viewport = parent.GetViewportRect().Size;
+        var viewport = SoulSimulation.IsPractice ? parent.Size : parent.GetViewportRect().Size;
         if (viewport.X < 1f || viewport.Y < 1f)
             viewport = new Vector2(1920f, 1080f);
 
-        _root = new Control
+        Data.Root = new Control
         {
             Name = "DanmakuTimeStopFx",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ProcessMode = Node.ProcessModeEnum.Always,
-            TopLevel = true,
+            TopLevel = !SoulSimulation.IsPractice,
             ZAsRelative = false,
             ZIndex = 180,
             Position = Vector2.Zero,
             Size = viewport,
         };
-        parent.AddChildSafely(_root);
-        parent.MoveChildSafely(_root, parent.GetChildCount() - 1);
+        parent.AddChildSafely(Data.Root);
+        parent.MoveChildSafely(Data.Root, parent.GetChildCount() - 1);
 
         var shader = new Shader { Code = WaveShaderCode };
-        _material = new ShaderMaterial { Shader = shader };
+        Data.Material = new ShaderMaterial { Shader = shader };
 
-        _wave = new ColorRect
+        Data.Wave = new ColorRect
         {
             Name = "TimeStopWave",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Color = Colors.White,
             Position = Vector2.Zero,
             Size = viewport,
-            Material = _material,
+            Material = Data.Material,
             ZIndex = 0,
         };
-        _root.AddChildSafely(_wave);
+        Data.Root.AddChildSafely(Data.Wave);
     }
 
     private static void SpawnAura(Vector2 centerGlobal)
     {
-        if (_root == null)
+        if (Data.Root == null)
             return;
 
-        _auraRoot = new Control
+        Data.AuraRoot = new Control
         {
             Name = "TimeStopAura",
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ProcessMode = Node.ProcessModeEnum.Always,
             ZIndex = 3,
         };
-        _root.AddChildSafely(_auraRoot);
+        Data.Root.AddChildSafely(Data.AuraRoot);
 
-        _auraOuter = CreateAuraPanel("AuraOuter", 120f, Color.FromHtml("55FFFF") with { A = 0.35f });
-        _auraCore = CreateAuraPanel("AuraCore", 56f, Colors.White with { A = 0.55f });
-        _auraRoot.AddChildSafely(_auraOuter);
-        _auraRoot.AddChildSafely(_auraCore);
+        Data.AuraOuter = CreateAuraPanel("AuraOuter", 120f, Color.FromHtml("55FFFF") with { A = 0.35f });
+        Data.AuraCore = CreateAuraPanel("AuraCore", 56f, Colors.White with { A = 0.55f });
+        Data.AuraRoot.AddChildSafely(Data.AuraOuter);
+        Data.AuraRoot.AddChildSafely(Data.AuraCore);
         SyncAura(centerGlobal, 0.4f);
     }
 
@@ -195,10 +199,10 @@ internal static class DanmakuTimeStopFx
 
     private static void SyncAura(Vector2 centerGlobal, float intensity)
     {
-        if (_auraRoot == null || !GodotObject.IsInstanceValid(_auraRoot))
+        if (Data.AuraRoot == null || !GodotObject.IsInstanceValid(Data.AuraRoot))
             return;
 
-        _auraRoot.Modulate = Colors.White with { A = Mathf.Clamp(intensity, 0f, 1.4f) };
+        Data.AuraRoot.Modulate = Colors.White with { A = Mathf.Clamp(intensity, 0f, 1.4f) };
 
         void Place(Panel? panel, float baseSize, float scale)
         {
@@ -219,22 +223,22 @@ internal static class DanmakuTimeStopFx
         }
 
         var pulse = 1f + 0.08f * Mathf.Sin(Time.GetTicksMsec() * 0.02f);
-        Place(_auraOuter, 130f, intensity * pulse);
-        Place(_auraCore, 58f, intensity * (2f - pulse));
+        Place(Data.AuraOuter, 130f, intensity * pulse);
+        Place(Data.AuraCore, 58f, intensity * (2f - pulse));
     }
 
     private static void ClearAura()
     {
-        if (_auraRoot != null && GodotObject.IsInstanceValid(_auraRoot))
-            _auraRoot.QueueFree();
-        _auraRoot = null;
-        _auraCore = null;
-        _auraOuter = null;
+        if (Data.AuraRoot != null && GodotObject.IsInstanceValid(Data.AuraRoot))
+            Data.AuraRoot.QueueFree();
+        Data.AuraRoot = null;
+        Data.AuraCore = null;
+        Data.AuraOuter = null;
     }
 
     private static void SpawnDebris(Vector2 centerGlobal)
     {
-        if (_root == null)
+        if (Data.Root == null)
             return;
 
         var rng = new RandomNumberGenerator();
@@ -256,32 +260,32 @@ internal static class DanmakuTimeStopFx
                 ZIndex = 2,
                 ProcessMode = Node.ProcessModeEnum.Always,
             };
-            _root.AddChildSafely(rect);
+            Data.Root.AddChildSafely(rect);
             rect.GlobalPosition = pos;
-            DebrisBits.Add(new Debris(rect, vel, scatterSeconds: rng.RandfRange(0.25f, 0.55f)));
+            Data.DebrisBits.Add(new Debris(rect, vel, scatterSeconds: rng.RandfRange(0.25f, 0.55f)));
         }
     }
 
     private static void TickDebris(float delta)
     {
-        foreach (var d in DebrisBits)
-            d.Tick(delta, _holdMode);
+        foreach (var d in Data.DebrisBits)
+            d.Tick(delta, Data.HoldMode);
     }
 
     private static void ClearDebris()
     {
-        foreach (var d in DebrisBits)
+        foreach (var d in Data.DebrisBits)
         {
             if (GodotObject.IsInstanceValid(d.Node))
                 d.Node.QueueFree();
         }
 
-        DebrisBits.Clear();
+        Data.DebrisBits.Clear();
     }
 
     private static void UpdateCenterFromLocalSoul()
     {
-        var arena = DanmakuArenaHost.Arena;
+        var arena = SoulSimulation.CurrentArena;
         if (arena == null)
             return;
 
@@ -290,22 +294,22 @@ internal static class DanmakuTimeStopFx
             if (!soul.IsBoundToLocalPlayer() || !GodotObject.IsInstanceValid(soul.Node))
                 continue;
 
-            _centerGlobal = soul.GetGlobalHitboxCenter();
+            Data.CenterGlobal = soul.GetGlobalHitboxCenter();
             return;
         }
     }
 
     private static void SyncShader()
     {
-        if (_material == null || _wave == null || !GodotObject.IsInstanceValid(_wave))
+        if (Data.Material == null || Data.Wave == null || !GodotObject.IsInstanceValid(Data.Wave))
             return;
 
-        var size = _wave.Size;
+        var size = Data.Wave.Size;
         if (size.X < 1f)
             size = new Vector2(1920f, 1080f);
 
         var cover = size.Length() * 0.72f;
-        var t = _holdMode ? 1f : Mathf.Clamp(_elapsed / IntroSeconds, 0f, 1f);
+        var t = Data.HoldMode ? 1f : Mathf.Clamp(Data.Elapsed / IntroSeconds, 0f, 1f);
 
         // Flo / Lens / 反色 / 彩色化 / 灰
         float flo;
@@ -323,7 +327,7 @@ internal static class DanmakuTimeStopFx
         float ripple;
         float pinch;
 
-        if (_holdMode)
+        if (Data.HoldMode)
         {
             flo = 0f;
             floScale = 180f;
@@ -445,27 +449,27 @@ internal static class DanmakuTimeStopFx
             pinch = Mathf.Lerp(0.32f, 0f, ease);
         }
 
-        var localCenter = _centerGlobal;
-        if (_root != null && GodotObject.IsInstanceValid(_root))
-            localCenter = _root.GetGlobalTransformWithCanvas().AffineInverse() * _centerGlobal;
+        var localCenter = Data.CenterGlobal;
+        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
+            localCenter = Data.Root.GetGlobalTransformWithCanvas().AffineInverse() * Data.CenterGlobal;
 
-        _material.SetShaderParameter("center", localCenter);
-        _material.SetShaderParameter("flo_amount", flo);
-        _material.SetShaderParameter("flo_scale", floScale);
-        _material.SetShaderParameter("lens_radius", lensRadius);
-        _material.SetShaderParameter("lens_strength", lensStrength);
-        _material.SetShaderParameter("lens_width", lensWidth);
-        _material.SetShaderParameter("impact", impact);
-        _material.SetShaderParameter("invert_amount", invert);
-        _material.SetShaderParameter("invert2_amount", invert2);
-        _material.SetShaderParameter("colorize", colorize);
-        _material.SetShaderParameter("radial_blur", radialBlur);
-        _material.SetShaderParameter("ring_blur", ringBlur);
-        _material.SetShaderParameter("hold", hold);
-        _material.SetShaderParameter("ripple", ripple);
-        _material.SetShaderParameter("pinch", pinch);
-        _material.SetShaderParameter("fade_out", 0f);
-        _material.SetShaderParameter("resolution", size);
+        Data.Material.SetShaderParameter("center", localCenter);
+        Data.Material.SetShaderParameter("flo_amount", flo);
+        Data.Material.SetShaderParameter("flo_scale", floScale);
+        Data.Material.SetShaderParameter("lens_radius", lensRadius);
+        Data.Material.SetShaderParameter("lens_strength", lensStrength);
+        Data.Material.SetShaderParameter("lens_width", lensWidth);
+        Data.Material.SetShaderParameter("impact", impact);
+        Data.Material.SetShaderParameter("invert_amount", invert);
+        Data.Material.SetShaderParameter("invert2_amount", invert2);
+        Data.Material.SetShaderParameter("colorize", colorize);
+        Data.Material.SetShaderParameter("radial_blur", radialBlur);
+        Data.Material.SetShaderParameter("ring_blur", ringBlur);
+        Data.Material.SetShaderParameter("hold", hold);
+        Data.Material.SetShaderParameter("ripple", ripple);
+        Data.Material.SetShaderParameter("pinch", pinch);
+        Data.Material.SetShaderParameter("fade_out", 0f);
+        Data.Material.SetShaderParameter("resolution", size);
     }
 
     private static float EaseInOut(float u)

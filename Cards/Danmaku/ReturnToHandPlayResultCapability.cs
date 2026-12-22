@@ -1,13 +1,12 @@
-using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Models.Capabilities;
 
 namespace BBT_STR.Cards.Danmaku;
 
-[RegisterModelCapability]
-[RegisterDefaultModelCapability(typeof(ActAccumulateEnergyCard))]
-internal sealed class ReturnToHandPlayResultCapability : CardCapability, ICardPlayResultContributor
+// Retain the MODEL_CAPABILITY category and its existing serialization slot.
+// The effect itself lives on ActAccumulateEnergyCard and has no hook here.
+internal abstract class ModelCapability : AbstractModel
 {
-    public PileType? GetResultPileTypeForCardPlay(CardModel owner) => PileType.Hand;
+    public override bool ShouldReceiveCombatHooks => false;
 }
+
+internal sealed class ReturnToHandPlayResultCapability : ModelCapability;

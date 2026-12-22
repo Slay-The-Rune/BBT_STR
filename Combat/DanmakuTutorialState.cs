@@ -7,86 +7,42 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Runs;
-using STS2RitsuLib;
-using STS2RitsuLib.Data;
-using STS2RitsuLib.Utils.Persistence;
+using BBT_STR.Persistence;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 弹幕战开战挂接：常驻 TP 条与 ACT；另管存档内仅一次的 X 键减速提示。
+/// 弹幕战开战挂接：常驻 TP 条与 ACT；按存档记录减速与队友显隐提示。
 /// </summary>
 internal static class DanmakuTutorialState
 {
-    internal const string ModDataKey = "danmaku_tutorial";
+    internal static bool CanShowControlsHint { get; private set; } = true;
 
-    private static bool _profileSlowMoveHintSeen;
-
-    private static bool _slowMoveHintEligible = true;
-
-    internal static bool IsDanmakuCombat(ICombatState? combatState) =>
-        DanmakuCombatGate.IsDanmakuCombat(combatState);
-
-    /// <summary>本存档首次抵达弹幕战玩家第 2 回合时展示 X 键提示（仅一次）。</summary>
-    internal static bool ShouldShowSlowMoveHint(ICombatState combatState, int playerTurnNumber) =>
-        _slowMoveHintEligible
-        && !_profileSlowMoveHintSeen
-        && IsDanmakuCombat(combatState)
-        && playerTurnNumber == 2;
-
-    internal static void Register()
-    {
-        RitsuLibFramework.SubscribeLifecycle<RunLoadedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunStartedEvent>(_ => HydrateFromActiveRun(), replayCurrentState: true);
-        RitsuLibFramework.SubscribeLifecycle<RunEndedEvent>(
-            _ => OnRunEndedClear(),
-            replayCurrentState: false);
-    }
+    // Retain tutorial progress when the same profile is opened on main.
+    internal static bool ClearedByrdonisEntry { get; private set; }
 
     internal static void OnDanmakuCombatStarted() => DanmakuTpBarHost.Show();
 
-    internal static void MarkSlowMoveHintSeen()
+    internal static void MarkControlsHintSeen()
     {
-        if (_profileSlowMoveHintSeen)
-            return;
-
-        _profileSlowMoveHintSeen = true;
-
         try
         {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.HasSeenSlowMoveHint = true);
-            store.Save(ModDataKey);
+            StrData.Tutorial.Change(dto =>
+            {
+                dto.HasSeenSlowMoveHint = true;
+                dto.SlowMoveHintEligible = false;
+            });
+            CanShowControlsHint = false;
         }
         catch (Exception ex)
         {
-            MainFile.Logger.Warn($"BBT_STR DanmakuTutorial: persist slow-move hint failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>弹幕战进入玩家第 2 回合后调用，消费存档内仅一次的 X 键提示资格。</summary>
-    internal static void ConsumeSlowMoveHintEligibility()
-    {
-        if (!_slowMoveHintEligible)
-            return;
-
-        _slowMoveHintEligible = false;
-
-        try
-        {
-            var store = ModDataStore.For(MainFile.ModId);
-            store.Modify<DanmakuTutorialPersistenceDto>(ModDataKey, dto => dto.SlowMoveHintEligible = false);
-            store.Save(ModDataKey);
-        }
-        catch (Exception ex)
-        {
-            MainFile.Logger.Warn($"BBT_STR DanmakuTutorial: persist slow-move eligibility failed: {ex.Message}");
+            MainFile.Logger.Warn($"Could not save controls hint: {ex.Message}");
         }
     }
 
     internal static async Task EnsureActPowerAsync(ICombatState? combatState)
     {
-        if (combatState == null || !IsDanmakuCombat(combatState))
+        if (combatState == null || !DanmakuCombatGate.IsDanmakuCombat(combatState))
             return;
 
         var applier = combatState.Enemies.FirstOrDefault(enemy =>
@@ -113,14 +69,14 @@ internal static class DanmakuTutorialState
 
     internal static void HydrateFromActiveRun()
     {
-        _profileSlowMoveHintSeen = false;
-        _slowMoveHintEligible = true;
+        CanShowControlsHint = true;
+        ClearedByrdonisEntry = false;
 
         try
         {
-            var dto = ModDataStore.For(MainFile.ModId).Get<DanmakuTutorialPersistenceDto>(ModDataKey);
-            _profileSlowMoveHintSeen = dto.HasSeenSlowMoveHint;
-            _slowMoveHintEligible = dto.HasSeenSlowMoveHint ? false : dto.SlowMoveHintEligible;
+            var dto = StrData.Tutorial.Value;
+            ClearedByrdonisEntry = dto.ClearedByrdonisEntry;
+            CanShowControlsHint = dto.SlowMoveHintEligible && !dto.HasSeenSlowMoveHint;
         }
         catch (Exception ex)
         {

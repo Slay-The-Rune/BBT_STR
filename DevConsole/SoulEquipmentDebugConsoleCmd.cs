@@ -22,7 +22,16 @@ public sealed class SoulEquipmentDebugConsoleCmd : AbstractConsoleCmd
         if (args.Length > 0)
             return new CmdResult(false, "Usage: debug");
 
-        var enabled = SoulEquipmentDebug.Toggle();
+        bool enabled;
+        try
+        {
+            enabled = SoulEquipmentDebug.Toggle();
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"Could not save equipment debug switch: {ex.Message}");
+            return new CmdResult(false, "Cannot save the debug setting.");
+        }
         return new CmdResult(
             true,
             enabled

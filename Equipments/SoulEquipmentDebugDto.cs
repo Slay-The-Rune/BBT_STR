@@ -4,4 +4,7 @@ namespace BBT_STR.Equipments;
 public sealed class SoulEquipmentDebugDto
 {
     public bool Enabled { get; set; }
+
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
 }

@@ -8,11 +8,9 @@ using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Audio;
-using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
-using MegaCrit.Sts2.Core.Saves.Managers;
 using MegaCrit.Sts2.Core.TestSupport;
 
 namespace BBT_STR.Combat;
@@ -28,30 +26,49 @@ internal static class DanmakuDeathGraceController
 
     private static bool _retryInProgress;
 
-    private static bool _retryArmed;
-
-    private static string? _cachedFloorStartSaveJson;
+    // LoadRunSave also associates extension data with this exact object. A plain
+    // JSON round trip would silently lose it on retry.
+    private static SerializableRun? _floorStart;
+    private static RunState? _floorOwner;
 
     internal static bool IsFinalizingVanillaLoss => _finalizingVanillaLoss;
-
-    internal static bool IsRetryArmed => _retryArmed;
 
     internal static bool IsRetryInProgress => _retryInProgress;
 
     internal static void ArmFloorRetry()
     {
-        if (!IsRetrySupported() || _retryArmed)
+        if (!IsRetrySupported() || RunManager.Instance.DebugOnlyGetState() is not { } state
+            || ReferenceEquals(_floorOwner, state))
             return;
 
-        CaptureFloorStartSaveSnapshot();
-        _retryArmed = true;
-        MainFile.Logger.Info("DanmakuDeathGraceController: floor retry armed");
+        _floorOwner = state;
+        _floorStart = ReadSnapshot(state);
+        if (_floorStart != null)
+            MainFile.Logger.Info("DanmakuDeathGraceController: floor retry armed");
+    }
+
+    private static SerializableRun? ReadSnapshot(RunState state)
+    {
+        try
+        {
+            var result = SaveManager.Instance.LoadRunSave();
+            if (result.Success && result.SaveData is { } save
+                && save.SerializableRng.Seed == state.Rng.StringSeed && save.CurrentActIndex == state.CurrentActIndex
+                && save.VisitedMapCoords.SequenceEqual(state.VisitedMapCoords))
+                return save;
+            MainFile.Logger.Warn("DanmakuDeathGraceController: no matching floor-start snapshot");
+        }
+        catch (Exception ex)
+        {
+            MainFile.Logger.Warn($"DanmakuDeathGraceController: failed to read floor start: {ex.Message}");
+        }
+        return null;
     }
 
     internal static bool IsRetrySupported()
     {
         var runManager = RunManager.Instance;
-        return runManager is { IsInProgress: true }
+        return runManager is { IsInProgress: true, HasRunEnded: false, ShouldSave: true }
             && runManager.NetService.Type == NetGameType.Singleplayer;
     }
 
@@ -67,7 +84,10 @@ internal static class DanmakuDeathGraceController
             return;
         }
 
-        var serializableRun = LoadFloorStartSaveSnapshot();
+        var state = RunManager.Instance.DebugOnlyGetState();
+        if (state == null || !ReferenceEquals(state, _floorOwner))
+            return;
+        var serializableRun = _floorStart ?? ReadSnapshot(state);
         if (serializableRun == null || NGame.Instance == null)
         {
             MainFile.Logger.Warn("DanmakuDeathGraceController: floor snapshot missing, falling back to give up");
@@ -90,8 +110,9 @@ internal static class DanmakuDeathGraceController
             if (combatManager != null)
                 await combatManager.CheckWinCondition();
 
-            RestoreFloorStartSaveToDisk();
-            ClearRetryState(keepDiskRestore: true);
+            if (!ReferenceEquals(state, RunManager.Instance.DebugOnlyGetState()))
+                return;
+            ClearState();
 
             NRun.Instance?.RunMusicController.StopMusic();
             RunManager.Instance.CleanUp(graceful: true);
@@ -104,7 +125,6 @@ internal static class DanmakuDeathGraceController
                 0.8f,
                 "res://materials/transitions/fade_transition_mat.tres",
                 null);
-            DanmakuDeathPresentationHost.ReleaseWhiteCover();
 
             DanmakuDeathSource.Clear();
             StrAchievementTracker.NotifyRetried();
@@ -112,19 +132,23 @@ internal static class DanmakuDeathGraceController
         }
         finally
         {
+            DanmakuDeathPresentationHost.ReleaseWhiteCover();
             _retryInProgress = false;
-            _cachedFloorStartSaveJson = null;
-            _retryArmed = false;
+            if (ReferenceEquals(_floorOwner, state))
+                ClearState();
         }
     }
 
     internal static async Task ConfirmGiveUpAsync()
     {
+        var state = RunManager.Instance.DebugOnlyGetState();
         var combatManager = CombatManager.Instance;
         if (combatManager != null)
             await combatManager.CheckWinCondition();
 
-        ConfirmGiveUp();
+        if (state != null && ReferenceEquals(state, RunManager.Instance.DebugOnlyGetState())
+            && !RunManager.Instance.HasRunEnded)
+            ConfirmGiveUp();
     }
 
     internal static void ConfirmGiveUp()
@@ -141,7 +165,7 @@ internal static class DanmakuDeathGraceController
             DanmakuDeathPresentationGate.EndBlocking();
             DanmakuDeathPresentationHost.HideBlackScreen();
             DanmakuDeathPresentationHost.Detach();
-            ClearRetryState(keepDiskRestore: false);
+            ClearState();
 
             var runManager = RunManager.Instance;
             var nRun = NRun.Instance;
@@ -168,70 +192,12 @@ internal static class DanmakuDeathGraceController
         }
     }
 
-    internal static void PrepareForMainMenuReturn()
+    // Deferred game over never deletes the save. Let the native saved-run setup
+    // perform its normal write, including other mods' extension data and backups.
+    internal static void ClearState()
     {
-        TryRestoreFloorStartSaveToDisk();
-        ClearRetryState(keepDiskRestore: true);
-    }
-
-    internal static void ClearState() => ClearRetryState(keepDiskRestore: false);
-
-    private static void CaptureFloorStartSaveSnapshot()
-    {
-        var result = SaveManager.Instance.LoadRunSave();
-        if (!result.Success || result.SaveData == null)
-        {
-            _cachedFloorStartSaveJson = null;
-            MainFile.Logger.Warn("DanmakuDeathGraceController: failed to capture floor-start snapshot");
-            return;
-        }
-
-        _cachedFloorStartSaveJson = JsonSerializationUtility.ToJson(result.SaveData);
-    }
-
-    private static SerializableRun? LoadFloorStartSaveSnapshot()
-    {
-        if (!string.IsNullOrWhiteSpace(_cachedFloorStartSaveJson))
-        {
-            var cached = JsonSerializationUtility.FromJson<SerializableRun>(_cachedFloorStartSaveJson);
-            if (cached.Success && cached.SaveData != null)
-                return cached.SaveData;
-
-            MainFile.Logger.Warn("DanmakuDeathGraceController: cached floor snapshot invalid, reloading current_run.save");
-        }
-
-        var result = SaveManager.Instance.LoadRunSave();
-        return result.Success ? result.SaveData : null;
-    }
-
-    private static void TryRestoreFloorStartSaveToDisk()
-    {
-        try
-        {
-            RestoreFloorStartSaveToDisk();
-        }
-        catch (Exception ex)
-        {
-            MainFile.Logger.Error($"DanmakuDeathGraceController: failed to restore current_run.save: {ex}");
-        }
-    }
-
-    private static void RestoreFloorStartSaveToDisk()
-    {
-        if (!_retryArmed || string.IsNullOrWhiteSpace(_cachedFloorStartSaveJson))
-            return;
-
-        var runSavePath = RunSaveManager.GetRunSavePath(SaveManager.Instance.CurrentProfileId, "current_run.save");
-        var fileIo = new GodotFileIo(UserDataPathProvider.GetAccountScopedBasePath(null, null, null));
-        fileIo.WriteFile(runSavePath, _cachedFloorStartSaveJson);
-        MainFile.Logger.Info("DanmakuDeathGraceController: restored current_run.save to floor-start snapshot");
-    }
-
-    private static void ClearRetryState(bool keepDiskRestore)
-    {
-        _retryArmed = false;
-        if (!keepDiskRestore)
-            _cachedFloorStartSaveJson = null;
+        _floorStart = null;
+        _floorOwner = null;
     }
 
     private static async Task SetUpSavedSinglePlayerCompat(RunState runState, SerializableRun serializableRun)

@@ -1,13 +1,11 @@
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Relics;
-using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Runs;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Relics;
 
@@ -15,8 +13,7 @@ namespace BBT_STR.Relics;
 /// 战斗结束时按全局音量给金币。v 是设置里保存的全局音量，范围 0–1，金币 = floor(15v + 3)，所以是 3 到 18。
 /// 联机时由遗物主人上报换算值，主机统一结算。
 /// </summary>
-[RegisterRelic(typeof(SharedRelicPool))]
-public sealed class CdBagel : ModRelicTemplate
+public sealed class CdBagel : StrRelic
 {
     private const string IconTexture = "res://BBT_STR/images/relics/cd_bagel.png";
     private int _payoutIndex;
@@ -28,8 +25,7 @@ public sealed class CdBagel : ModRelicTemplate
     public override bool ShowCounter => IsMutable && LocalContext.IsMe(Owner);
     public override int DisplayAmount => GoldFromMasterVolume();
 
-    public override RelicAssetProfile AssetProfile =>
-        new(IconPath: IconTexture, IconOutlinePath: IconTexture, BigIconPath: IconTexture);
+    protected override string Art => IconTexture;
 
     /// <summary>本局已经结算过的次数。各端按同一顺序递增，用来对上同一次战斗的金币消息。</summary>
     [SavedProperty]

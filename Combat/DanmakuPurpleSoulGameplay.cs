@@ -9,51 +9,46 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuPurpleSoulGameplay
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal readonly DanmakuPurpleSoulMotion Motion = new();
+        internal Control? Tracks;
+        internal TextureRect? Box;
+        internal Node2D? HopPulse;
+        internal void Draw() => DrawHopPulse(this);
+        internal Vector2 HopPulseCenter;
+        internal float HopPulseRemaining;
+        internal float BgY = -27f;
+        internal DanmakuPurpleSoulMode Mode = DanmakuPurpleSoulMode.Rails;
+        internal bool ModeLatched;
+        internal bool Ready;
+        internal Rect2 Travel;
+        internal Rect2 Full;
+    }
+
     internal const int RailsPatternId = 1002;
 
     internal const int GridPatternId = 1003;
 
     private const float HopPulseSeconds = 0.16f;
 
-    private static readonly DanmakuPurpleSoulMotion Motion = new();
-
     private static readonly Color HopPulseColor = new("d378f0");
-
-    private static Control? _tracks;
-
-    private static TextureRect? _box;
-
-    private static Node2D? _hopPulse;
-
-    private static Vector2 _hopPulseCenter;
-
-    private static float _hopPulseRemaining;
-
-    private static float _bgY = -27f;
-
-    private static DanmakuPurpleSoulMode _mode = DanmakuPurpleSoulMode.Rails;
-
-    private static bool _modeLatched;
-
-    private static bool _ready;
-
-    private static Rect2 _travel;
-
-    private static Rect2 _full;
 
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Purple;
 
-    internal static DanmakuPurpleSoulMode Mode => _mode;
+    internal static DanmakuPurpleSoulMode Mode => Data.Mode;
 
     internal static void SetMode(DanmakuPurpleSoulMode mode)
     {
-        if (_modeLatched && _mode == mode)
+        if (Data.ModeLatched && Data.Mode == mode)
             return;
 
-        _mode = mode;
-        _modeLatched = true;
-        _ready = false;
+        Data.Mode = mode;
+        Data.ModeLatched = true;
+        Data.Ready = false;
     }
 
     internal static void OnPhaseEntered()
@@ -64,19 +59,19 @@ internal static class DanmakuPurpleSoulGameplay
             return;
         }
 
-        if (_ready || _modeLatched)
+        if (Data.Ready || Data.ModeLatched)
             return;
 
-        _mode = ResolveMode();
-        _modeLatched = true;
+        Data.Mode = ResolveMode();
+        Data.ModeLatched = true;
     }
 
     internal static void Reset()
     {
-        _ready = false;
-        _modeLatched = false;
-        _mode = DanmakuPurpleSoulMode.Rails;
-        _bgY = -27f;
+        Data.Ready = false;
+        Data.ModeLatched = false;
+        Data.Mode = DanmakuPurpleSoulMode.Rails;
+        Data.BgY = -27f;
         ClearVisuals();
     }
 
@@ -86,7 +81,7 @@ internal static class DanmakuPurpleSoulGameplay
         if (IsActive)
             return;
 
-        if (_tracks != null)
+        if (Data.Tracks != null)
             ClearVisuals();
     }
 
@@ -108,61 +103,61 @@ internal static class DanmakuPurpleSoulGameplay
         if (!IsActive || soul.ScriptedMotion || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer())
             return;
 
-        if (!GodotObject.IsInstanceValid(soul.Node) || !TryLayout(soul, _mode, out var travel, out var full, out var scale))
+        if (!GodotObject.IsInstanceValid(soul.Node) || !TryLayout(soul, Data.Mode, out var travel, out var full, out var scale))
             return;
 
         var dt = (float)delta;
-        if (!_ready)
+        if (!Data.Ready)
             Begin(soul, travel, full);
-        else if (!SameRect(travel, _travel) || !SameRect(full, _full))
+        else if (!SameRect(travel, Data.Travel) || !SameRect(full, Data.Full))
         {
             ClearHopPulse();
-            Motion.Conform(travel);
-            _travel = travel;
-            _full = full;
+            Data.Motion.Conform(travel);
+            Data.Travel = travel;
+            Data.Full = full;
             Rebuild(soul.Node.GetParent(), full);
             Place(soul);
         }
 
-        var hopped = Motion.Tick(travel, dt, ReadInput(), soul.GetColorScaledMoveSpeedPxPerSec(1f), scale.X, scale.Y);
+        var hopped = Data.Motion.Tick(travel, dt, ReadInput(), soul.GetColorScaledMoveSpeedPxPerSec(1f), scale.X, scale.Y);
         Place(soul);
         TickHopPulse(travel, dt, hopped);
 
-        if (_mode == DanmakuPurpleSoulMode.Rails)
+        if (Data.Mode == DanmakuPurpleSoulMode.Rails)
         {
-            _bgY += 1.5f * dt * 30f;
-            while (_bgY >= 78f)
-                _bgY -= 24f;
+            Data.BgY += 1.5f * dt * 30f;
+            while (Data.BgY >= 78f)
+                Data.BgY -= 24f;
         }
 
         var parent = soul.Node.GetParent();
-        if (parent != null && _tracks != null && GodotObject.IsInstanceValid(_tracks) && _tracks.GetParent() == parent
-            && parent.GetChildCount() > 0 && parent.GetChild(0) != _tracks)
-            parent.MoveChild(_tracks, 0);
+        if (parent != null && Data.Tracks != null && GodotObject.IsInstanceValid(Data.Tracks) && Data.Tracks.GetParent() == parent
+            && parent.GetChildCount() > 0 && parent.GetChild(0) != Data.Tracks)
+            parent.MoveChild(Data.Tracks, 0);
 
-        DanmakuPurpleSoulSurface.Paint(_mode, _bgY);
+        DanmakuPurpleSoulSurface.Paint(Data.Mode, Data.BgY);
     }
 
     private static void Begin(DanmakuSoul soul, Rect2 travel, Rect2 full)
     {
-        if (!_modeLatched)
+        if (!Data.ModeLatched)
         {
-            _mode = ResolveMode();
-            _modeLatched = true;
+            Data.Mode = ResolveMode();
+            Data.ModeLatched = true;
         }
 
         ClearHopPulse();
-        Motion.Reset(_mode, travel, soul.GetPlayableClampCenter());
-        _travel = travel;
-        _full = full;
-        _ready = true;
+        Data.Motion.Reset(Data.Mode, travel, soul.GetPlayableClampCenter());
+        Data.Travel = travel;
+        Data.Full = full;
+        Data.Ready = true;
         Rebuild(soul.Node.GetParent(), full);
-        DanmakuPurpleSoulSurface.Paint(_mode, _bgY);
+        DanmakuPurpleSoulSurface.Paint(Data.Mode, Data.BgY);
         Place(soul);
     }
 
     private static void Place(DanmakuSoul soul) =>
-        soul.PlacePlayableClampCenter(new Vector2(Motion.X, Motion.Y));
+        soul.PlacePlayableClampCenter(new Vector2(Data.Motion.X, Data.Motion.Y));
 
     private static DanmakuPurpleSoulMode ResolveMode()
     {
@@ -174,13 +169,13 @@ internal static class DanmakuPurpleSoulGameplay
 
     private static DanmakuPurpleSoulInput ReadInput()
     {
-        var settings = DanmakuInput.GetSettings();
+        var keys = DanmakuInput.ReadMoveKeys();
         return new DanmakuPurpleSoulInput
         {
-            Left = DanmakuInput.IsAnyHeld(settings.MoveLeft),
-            Right = DanmakuInput.IsAnyHeld(settings.MoveRight),
-            Up = DanmakuInput.IsAnyHeld(settings.MoveUp),
-            Down = DanmakuInput.IsAnyHeld(settings.MoveDown),
+            Left = keys.Left,
+            Right = keys.Right,
+            Up = keys.Up,
+            Down = keys.Down,
         };
     }
 
@@ -219,12 +214,12 @@ internal static class DanmakuPurpleSoulGameplay
             return;
 
         EnsureTracks(parent);
-        if (_tracks == null)
+        if (Data.Tracks == null)
             return;
 
-        if (_box == null || !GodotObject.IsInstanceValid(_box))
+        if (Data.Box == null || !GodotObject.IsInstanceValid(Data.Box))
         {
-            _box = new TextureRect
+            Data.Box = new TextureRect
             {
                 Name = "PurpleSoulBox",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -233,43 +228,43 @@ internal static class DanmakuPurpleSoulGameplay
                 ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                 StretchMode = TextureRect.StretchModeEnum.Scale,
             };
-            _tracks.AddChild(_box);
-            _hopPulse = new Node2D { Name = "PurpleSoulHopPulse" };
-            _hopPulse.Draw += DrawHopPulse;
-            _tracks.AddChild(_hopPulse);
+            Data.Tracks.AddChild(Data.Box);
+            Data.HopPulse = new Node2D { Name = "PurpleSoulHopPulse" };
+            Data.HopPulse.Draw += Data.Draw;
+            Data.Tracks.AddChild(Data.HopPulse);
         }
 
-        _tracks.Position = full.Position;
-        _tracks.Size = full.Size;
-        _box.Position = Vector2.Zero;
-        _box.Size = full.Size;
+        Data.Tracks.Position = full.Position;
+        Data.Tracks.Size = full.Size;
+        Data.Box.Position = Vector2.Zero;
+        Data.Box.Size = full.Size;
     }
 
     private static void EnsureTracks(Node parent)
     {
-        if (_tracks != null && GodotObject.IsInstanceValid(_tracks))
+        if (Data.Tracks != null && GodotObject.IsInstanceValid(Data.Tracks))
         {
-            if (_tracks.GetParent() != parent)
+            if (Data.Tracks.GetParent() != parent)
             {
-                _tracks.GetParent()?.RemoveChild(_tracks);
-                parent.AddChild(_tracks);
+                Data.Tracks.GetParent()?.RemoveChild(Data.Tracks);
+                parent.AddChild(Data.Tracks);
             }
         }
         else
         {
-            _tracks = new Control
+            Data.Tracks = new Control
             {
                 Name = "PurpleSoulTracks",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 ClipContents = true,
                 ZIndex = 0,
             };
-            parent.AddChildSafely(_tracks);
-            _box = null;
+            parent.AddChildSafely(Data.Tracks);
+            Data.Box = null;
         }
 
-        if (_tracks.GetParent() == parent)
-            parent.MoveChild(_tracks, 0);
+        if (Data.Tracks.GetParent() == parent)
+            parent.MoveChild(Data.Tracks, 0);
     }
 
     private static void TickHopPulse(Rect2 travel, float dt, bool hopped)
@@ -277,68 +272,68 @@ internal static class DanmakuPurpleSoulGameplay
         if (hopped)
         {
             DanmakuCombatSounds.PlayShieldTurn();
-            var target = DanmakuPurpleSoulMotion.Point(_mode, travel, Motion.LaneX, Motion.LaneY);
-            if (_mode == DanmakuPurpleSoulMode.Rails)
-                target.X = Motion.X;
+            var target = DanmakuPurpleSoulMotion.Point(Data.Mode, travel, Data.Motion.LaneX, Data.Motion.LaneY);
+            if (Data.Mode == DanmakuPurpleSoulMode.Rails)
+                target.X = Data.Motion.X;
 
-            _hopPulseCenter = target - _full.Position;
-            _hopPulseRemaining = HopPulseSeconds;
+            Data.HopPulseCenter = target - Data.Full.Position;
+            Data.HopPulseRemaining = HopPulseSeconds;
         }
-        else if (_hopPulseRemaining > 0f)
+        else if (Data.HopPulseRemaining > 0f)
         {
-            _hopPulseRemaining = Mathf.Max(0f, _hopPulseRemaining - dt);
+            Data.HopPulseRemaining = Mathf.Max(0f, Data.HopPulseRemaining - dt);
         }
         else
         {
             return;
         }
 
-        if (_hopPulse != null && GodotObject.IsInstanceValid(_hopPulse))
-            _hopPulse.QueueRedraw();
+        if (Data.HopPulse != null && GodotObject.IsInstanceValid(Data.HopPulse))
+            Data.HopPulse.QueueRedraw();
     }
 
-    private static void DrawHopPulse()
+    private static void DrawHopPulse(Session state)
     {
-        if (_hopPulse == null || _hopPulseRemaining <= 0f)
+        if (state.HopPulse == null || state.HopPulseRemaining <= 0f)
             return;
 
-        var strength = _hopPulseRemaining / HopPulseSeconds;
-        var unit = Mathf.Min(_full.Size.X, _full.Size.Y) / DanmakuPurpleSoulSurface.Surface;
+        var strength = state.HopPulseRemaining / HopPulseSeconds;
+        var unit = Mathf.Min(state.Full.Size.X, state.Full.Size.Y) / DanmakuPurpleSoulSurface.Surface;
         var color = HopPulseColor with { A = 0.75f * strength * strength };
-        if (_mode == DanmakuPurpleSoulMode.Rails)
+        if (state.Mode == DanmakuPurpleSoulMode.Rails)
         {
             var extent = Vector2.Right * (Mathf.Lerp(14f, 8f, strength) * unit);
-            var left = _hopPulseCenter - extent;
-            var right = _hopPulseCenter + extent;
-            _hopPulse.DrawLine(left, right, color with { A = color.A * 0.3f }, 4f * unit, true);
-            _hopPulse.DrawLine(left, right, color, 1.25f * unit, true);
+            var left = state.HopPulseCenter - extent;
+            var right = state.HopPulseCenter + extent;
+            state.HopPulse.DrawLine(left, right, color with { A = color.A * 0.3f }, 4f * unit, true);
+            state.HopPulse.DrawLine(left, right, color, 1.25f * unit, true);
         }
         else
         {
             var radius = Mathf.Lerp(9f, 4.5f, strength) * unit;
-            _hopPulse.DrawCircle(_hopPulseCenter, radius, color, false, 1.25f * unit, true);
+            state.HopPulse.DrawCircle(state.HopPulseCenter, radius, color, false, 1.25f * unit, true);
         }
     }
 
     private static void ClearHopPulse()
     {
-        _hopPulseRemaining = 0f;
-        if (_hopPulse != null && GodotObject.IsInstanceValid(_hopPulse))
-            _hopPulse.QueueRedraw();
+        Data.HopPulseRemaining = 0f;
+        if (Data.HopPulse != null && GodotObject.IsInstanceValid(Data.HopPulse))
+            Data.HopPulse.QueueRedraw();
     }
 
     private static void ClearVisuals()
     {
-        if (_hopPulse != null && GodotObject.IsInstanceValid(_hopPulse))
-            _hopPulse.Draw -= DrawHopPulse;
+        if (Data.HopPulse != null && GodotObject.IsInstanceValid(Data.HopPulse))
+            Data.HopPulse.Draw -= Data.Draw;
 
-        if (_tracks != null && GodotObject.IsInstanceValid(_tracks))
-            _tracks.QueueFree();
+        if (Data.Tracks != null && GodotObject.IsInstanceValid(Data.Tracks))
+            Data.Tracks.QueueFree();
 
-        _tracks = null;
-        _box = null;
-        _hopPulse = null;
-        _hopPulseRemaining = 0f;
+        Data.Tracks = null;
+        Data.Box = null;
+        Data.HopPulse = null;
+        Data.HopPulseRemaining = 0f;
     }
 
     private static bool SameRect(Rect2 a, Rect2 b) =>

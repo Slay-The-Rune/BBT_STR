@@ -34,17 +34,14 @@ namespace MegaCrit.Sts2.Core.Commands
     }
 }
 
-namespace STS2RitsuLib.Scaffolding.Content
+namespace MegaCrit.Sts2.Core.Entities.RestSite
 {
-    public sealed record RestSiteOptionAssetProfile(string Path);
-    public abstract class ModRestSiteOptionTemplate(Player owner)
+    public abstract class RestSiteOption(Player owner)
     {
         protected Player Owner { get; } = owner;
         public abstract string OptionId { get; }
-        public abstract LocString CustomTitle { get; }
         public abstract LocString Description { get; }
-        public abstract string? CustomIconPath { get; }
-        public abstract RestSiteOptionAssetProfile AssetProfile { get; }
+        public abstract IEnumerable<string> AssetPaths { get; }
         public abstract Task<bool> OnSelect();
     }
 }

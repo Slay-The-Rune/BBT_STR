@@ -1,7 +1,5 @@
 using Godot;
-using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Rooms;
 
 namespace BBT_STR.Combat;
 
@@ -40,11 +38,6 @@ internal static class DanmakuHitboxDebug
 
     internal static bool IsEnabled => _enabled;
 
-    internal static void Register()
-    {
-        CombatManager.Instance!.CombatEnded += OnCombatEnded;
-    }
-
     internal static bool Toggle()
     {
         SetEnabled(!_enabled);
@@ -56,30 +49,22 @@ internal static class DanmakuHitboxDebug
         if (_enabled == enabled)
             return;
 
-        if (enabled)
-            InvalidateStaleOverlayHost();
-
         _enabled = enabled;
-
         if (_enabled)
-        {
-            EnsureOverlayHost();
-            SetFrameSignalConnected(true);
-            SyncOverlays();
-            return;
-        }
-
-        SetFrameSignalConnected(false);
-        HideAllFrames();
+            OnArenaAttached();
+        else
+            OnArenaDetached();
     }
 
-    private static void OnCombatEnded(CombatRoom room)
+    // The toggle belongs to the console session, the nodes and callbacks to one arena.
+    internal static void OnArenaAttached()
     {
-        if (!DanmakuCombatGate.WasDanmakuCombat(room))
+        if (!_enabled || DanmakuArenaHost.Arena == null)
             return;
 
-        SetEnabled(false);
-        DestroyOverlayHost();
+        EnsureOverlayHost();
+        SetFrameSignalConnected(true);
+        SyncOverlays();
     }
 
     internal static void OnArenaDetached()
@@ -146,7 +131,7 @@ internal static class DanmakuHitboxDebug
 
     private static void SyncOverlays()
     {
-        if (_overlayHost == null || !GodotObject.IsInstanceValid(_overlayHost))
+        if (!_enabled || _overlayHost == null || !GodotObject.IsInstanceValid(_overlayHost))
             return;
 
         _activeFrameCount = 0;

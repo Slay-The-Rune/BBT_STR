@@ -7,19 +7,16 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models.Powers;
-using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Saves.Runs;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Relics;
 
 /// <summary>
 /// 计数跨战斗保留。你的回合开始时加一，满 5 回合时回到 0 并获得无实体；第 4 点时遗物发光。
 /// </summary>
-[RegisterRelic(typeof(EventRelicPool))]
-public sealed class ScarletRibbon : ModRelicTemplate
+public sealed class ScarletRibbon : StrRelic
 {
     private const string IconTexture = "res://BBT_STR/images/relics/scarlet_ribbon.png";
     private const string TurnsKey = "Turns";
@@ -33,8 +30,7 @@ public sealed class ScarletRibbon : ModRelicTemplate
 
     public override int DisplayAmount => IsActivating ? DynamicVars[TurnsKey].IntValue : TurnsSeen;
 
-    public override RelicAssetProfile AssetProfile =>
-        new(IconPath: IconTexture, IconOutlinePath: IconTexture, BigIconPath: IconTexture);
+    protected override string Art => IconTexture;
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -42,7 +38,7 @@ public sealed class ScarletRibbon : ModRelicTemplate
         new PowerVar<IntangiblePower>(1m),
     ];
 
-    protected override IEnumerable<IHoverTip> AdditionalHoverTips => [HoverTipFactory.FromPower<IntangiblePower>()];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [HoverTipFactory.FromPower<IntangiblePower>()];
 
     private bool IsActivating
     {

@@ -1,4 +1,4 @@
-﻿using Godot;
+using Godot;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
@@ -166,8 +166,8 @@ internal sealed class DanmakuDeathDecisionPopup
         if (language is "jpn" or "zht")
             font = FontManager.GetSubstituteFont(language, FontType.Regular) ?? font;
 
-        _retryButton = new OptionButton(MainFile.Localization.Get("UI.death.retry", "Retry"), font, OnRetryPressed, _multiplayerMode);
-        _giveUpButton = new OptionButton(MainFile.Localization.Get("UI.death.giveUp", "Give Up"), font, OnGiveUpPressed, _multiplayerMode);
+        _retryButton = new OptionButton(StrLocalization.Ui("UI.death.retry", "Retry"), font, OnRetryPressed, _multiplayerMode);
+        _giveUpButton = new OptionButton(StrLocalization.Ui("UI.death.giveUp", "Give Up"), font, OnGiveUpPressed, _multiplayerMode);
         _retryButton.Modulate = Colors.Transparent;
         _giveUpButton.Modulate = Colors.Transparent;
 
@@ -176,7 +176,7 @@ internal sealed class DanmakuDeathDecisionPopup
             _retryDisabledNotice = new Label
             {
                 Name = "RetryDisabledNotice",
-                Text = MainFile.Localization.Get("UI.death.multiplayerRetryDisabled", "Multiplayer retries are still in the works."),
+                Text = StrLocalization.Ui("UI.death.multiplayerRetryDisabled", "Multiplayer retries are still in the works."),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 MouseFilter = Control.MouseFilterEnum.Ignore,

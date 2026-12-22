@@ -49,11 +49,12 @@ internal sealed partial class HunterKillerView
         for (var i = 0; i < combat.Players.Count; i++)
             _numbers[combat.Players[i].NetId] = i + 1;
         var input = DanmakuInput.GetSettings();
-        static string Key(List<string>? keys) => keys?.FirstOrDefault(k => !k.Contains(':')) ?? "–";
-        _keys = $"{Key(input.Jump)} {Text("jump")}   {Key(input.Dash)} {Text("dash")}   {Key(input.Grab)} {Text("grab")}";
+        string Hint(string name, List<string> keys) => DanmakuArenaHost.TouchPad == null
+            ? $"{DanmakuKeycap.Caption(keys)} {Text(name)}" : Text(name);
+        _keys = $"{Hint("jump", input.Jump)}   {Hint("dash", input.Dash)}   {Hint("grab", input.Grab)}";
     }
 
-    private static string Text(string key) => MainFile.Localization.Get("UI.hunt." + key, key);
+    private static string Text(string key) => StrLocalization.Ui("UI.hunt." + key, key);
     private static Node2D Layer(string name, int z) => new() { Name = name, ZIndex = z };
 
     internal void Build()

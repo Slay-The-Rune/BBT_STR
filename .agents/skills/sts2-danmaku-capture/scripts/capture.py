@@ -51,7 +51,7 @@ def options():
     p.add_argument("--perfect", type=int, metavar="N", help="Require N Kin contacts, all perfect, no HP loss")
     p.add_argument("--silent", action="store_true", help="Omit effects mix and sound MP4")
     p.add_argument("--driver", choices=("gl", "d3d12", "vulkan"), default="gl")
-    p.add_argument("--game", type=Path, help="Slay the Spire 2 install, with BBT_STR and RitsuLib")
+    p.add_argument("--game", type=Path, help="Slay the Spire 2 install with BBT_STR")
     p.add_argument("--ffmpeg", type=Path)
     p.add_argument("--out", type=Path, help="A new folder. Never merges or overwrites previous takes")
     p.add_argument("--work-root", type=Path, help="Parent for a unique temporary game and recording")
@@ -105,14 +105,19 @@ def tools(a):
     for file in [EXE, PCK, DATA+"/sts2.dll", DATA+"/GodotSharp.dll", DATA+"/0Harmony.dll",
                  "mods/BBT_STR/mod_manifest.json", "mods/BBT_STR/BBT_STR.dll", "mods/BBT_STR/BBT_STR.pck"]:
         check((game/file).is_file(), f"Missing {game/file}. Check --game and the deployed mod")
-    ritsu = []
-    for path in (game/"mods").glob("*/mod_manifest.json"):
-        try:
-            if read(path).get("id") == "STS2-RitsuLib":
-                ritsu.append(path.parent)
-        except (OSError, ValueError, AttributeError):
-            continue
-    check(len(ritsu)==1, f"Expected one installed RitsuLib, found {ritsu}")
+    manifest = read(game/"mods/BBT_STR/mod_manifest.json")
+    ritsu = None
+    dependencies = manifest.get("dependencies") or []
+    if any((dep.get("id") if isinstance(dep, dict) else dep) == "STS2-RitsuLib" for dep in dependencies):
+        matches = []
+        for path in (game/"mods").glob("*/mod_manifest.json"):
+            try:
+                if read(path).get("id") == "STS2-RitsuLib":
+                    matches.append(path.parent)
+            except (OSError, ValueError, AttributeError):
+                continue
+        check(len(matches)==1, f"This BBT_STR build requires one installed RitsuLib, found {matches}")
+        ritsu = matches[0]
     check(shutil.which("dotnet"), "Install .NET SDK 9 or later")
     sdks = subprocess.check_output(["dotnet", "--list-sdks"], text=True, errors="replace")
     check(any(int(n)>=9 for n in re.findall(r"^(\d+)\.", sdks, re.M)), "Missing .NET SDK 9+")
@@ -138,10 +143,10 @@ def tools(a):
     free = shutil.disk_usage(parent).free
     need = (game/EXE).stat().st_size+(game/PCK).stat().st_size+1_000_000_000+180_000_000*a.turns
     check(free >= need, f"Allow ~{need/1e9:.1f} GB on --work-root. Free {free/1e9:.1f} GB")
-    print(f"Game {game}\nMod {read(game/'mods/BBT_STR/mod_manifest.json')['version']}"
-          f" / {sha(game/'mods/BBT_STR/BBT_STR.dll')}\nDependency {ritsu[0].name}\n"
+    print(f"Game {game}\nMod {manifest['version']}"
+          f" / {sha(game/'mods/BBT_STR/BBT_STR.dll')}\nDependency {ritsu.name if ritsu else 'none'}\n"
           f"FFmpeg {ff}\nWork {scratch} ({free/1e9:.1f} GB free)", flush=True)
-    return game, ritsu[0], ff, scratch
+    return game, ritsu, ff, scratch
 
 
 def stage(game, ritsu, work):
@@ -155,8 +160,9 @@ def stage(game, ritsu, work):
     for name in (DATA, "controller_config"):
         if (game/name).is_dir():
             shutil.copytree(game/name, clone/name)
-    for mod in (game/"mods/BBT_STR", ritsu):
-        shutil.copytree(mod, clone/"mods"/mod.name)
+    shutil.copytree(game/"mods/BBT_STR", clone/"mods/BBT_STR")
+    if ritsu:
+        shutil.copytree(ritsu, clone/"mods"/ritsu.name)
     src = work/"probe"
     shutil.copytree(HERE/"probe", src)
     for item in src.glob("*.cs.txt"):

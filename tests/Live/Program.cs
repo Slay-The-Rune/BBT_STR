@@ -100,8 +100,14 @@ public static partial class LiveCombatProbe
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
+        _touch = CommandLineHelper.HasArg("bbt-touch");
+        _solo = CommandLineHelper.HasArg("bbt-solo");
+        _saveMode = CommandLineHelper.GetValue("bbt-save-mode");
+        if (_saveMode == "receive")
+            WatchRejoin();
         _suite = _gold ? [Cubex]
             : CommandLineHelper.HasArg("bbt-hunter") ? [Hunter]
+            : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
@@ -135,9 +141,54 @@ public static partial class LiveCombatProbe
             _presentationChecked = true;
         }
 
+        if (_saveMode == "receive")
+        {
+            if (_rejoined is { } response)
+            {
+                Check(response.combatState != null, "rejoin response lost combat data");
+                var fingerprint = Progress(RunState.FromSerializable(response.serializableRun), 29, false);
+                GD.Print($"BBT_SMOKE rejoin response {fingerprint}");
+                Finish();
+            }
+            return;
+        }
+        if ((_saveMode is "reload" or "recover") && !_ready)
+        {
+            TryReadyLoadedLobby();
+            return;
+        }
+        if (_saveMode is "write" or "resume")
+        {
+            if (!File.Exists(_saveMode + "-ready"))
+                return;
+            _soloCheck ??= CheckSaveProcess(_saveMode);
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
+
+        if (_solo)
+        {
+            if (!File.Exists("solo-ready"))
+                return;
+            _soloCheck ??= CheckSolo();
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
+
         if (!_ready && FindSelect(_tree.Root) is { Lobby: { } lobby } && lobby.Players.Count == _expectedPlayers)
         {
+            if (_touch && !File.Exists("touch-ready")) return;
             _ready = true;
+            if (_touch)
+                CheckRuntimeServices();
             SaveManager.Instance.MarkFtueAsComplete("combat_rules_ftue");
             SaveManager.Instance.MarkFtueAsComplete("shuffle_ftue");
             if (_suite[0] == Hunter) SaveManager.Instance.MarkFtueAsComplete("map_select_ftue");
@@ -149,6 +200,7 @@ public static partial class LiveCombatProbe
             _pauseClientStarted = true;
         if ((_quitRequested || _pauseClientStarted) && !RunManager.Instance.IsInProgress && NGame.Instance?.MainMenu != null)
         {
+            Check(!LifecycleAttached(), "network handlers still bound after save and quit");
             GD.Print(_quitRequested
                 ? "BBT_SMOKE pause save and quit reached main menu"
                 : "BBT_SMOKE pause guest reached main menu");
@@ -159,6 +211,19 @@ public static partial class LiveCombatProbe
         if (RunManager.Instance is not { IsInProgress: true } manager
             || manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } local)
             return;
+
+        if (_saveMode is "seed" or "reload" or "recover")
+        {
+            if (run.CurrentRoom == null || manager.NetService.IsGameLoading)
+                return;
+            _soloCheck ??= CheckNetworkSave(manager, run, local);
+            if (_soloCheck.IsCompleted)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
+        }
 
         if (_pause)
         {
@@ -177,6 +242,7 @@ public static partial class LiveCombatProbe
 
         if (!_recordingChecksums)
         {
+            Check(LifecycleAttached(), "active run has no lifecycle bindings");
             _recordingChecksums = true;
             manager.ChecksumTracker.ChecksumGenerated += RecordChecksum;
         }
@@ -198,8 +264,8 @@ public static partial class LiveCombatProbe
         if (!_entered && run.CurrentRoom != null && encounter == Hunter
             && !HunterRoomReady(manager.NetService.Type == NetGameType.Host, local.NetId))
             return;
-        if (!_entered && run.CurrentRoom != null && encounter == Kin
-            && !KinRoomReady(manager.NetService.Type == NetGameType.Host))
+        if (!_entered && encounter != Hunter && _index == 0 && run.CurrentRoom != null
+            && !GuestRoomReady(manager.NetService.Type == NetGameType.Host))
             return;
         if (!_entered && run.CurrentRoom != null && manager.NetService.Type == NetGameType.Host)
         {
@@ -249,6 +315,7 @@ public static partial class LiveCombatProbe
         }
         _wasActive = active;
         if (active && encounter == Hunter) ObserveHunter(state, local.NetId);
+        if (_touch && active) ObserveTouch(manager.NetService.Type == NetGameType.Host);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
         {
@@ -276,6 +343,7 @@ public static partial class LiveCombatProbe
             return;
 
         _endedRound = local.PlayerCombatState.TurnNumber;
+        if (_touch) CheckTouchTurn(manager.NetService.Type == NetGameType.Host);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
@@ -419,17 +487,25 @@ public static partial class LiveCombatProbe
             is System.Collections.IDictionary { Count: > 0 };
     }
 
+    private static bool LifecycleAttached() => (bool)_mod.GetType("BBT_STR.Patches.StrRunLifecycle", true)!
+        .GetProperty("Attached", Static)!.GetValue(null)!;
+
     private static bool HandleDeathVote()
     {
         var awaiting = (bool)_awaitingVote.GetValue(null)!;
         if (_voted && !awaiting)
         {
+            if (!RunManager.Instance.HasRunEnded)
+                return true;
+            Check(!LifecycleAttached(), "end of run retained multiplayer handlers");
             GD.Print("BBT_SMOKE all-death vote resolved");
             Finish();
             return true;
         }
         if (!_voted && awaiting && _popup.GetValue(null) is { } popup)
         {
+            Check(LifecycleAttached() && !RunManager.Instance.HasRunEnded,
+                "death presentation finalized the run before a decision");
             _voted = true;
             GD.Print("BBT_SMOKE all-death popup opened");
             Invoke(popup, "OnGiveUpPressed");

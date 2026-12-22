@@ -1,303 +1,251 @@
+using BBT_STR.Combat;
 using Godot;
-using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Localization.Fonts;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Achievements;
 
 internal static class StrAchievementVisuals
 {
-    internal const string SoulIconPath = "res://BBT_STR/images/danmaku/soul/red/redheart.png";
+    internal const int RowHeight = 148;
+    private static readonly Color Dim = new("989898");
 
-    internal const string IconRoot = "res://BBT_STR/images/achievements";
-
-    internal const string BorderPath = "res://images/packed/achievements/achievement_border.png";
-
-    internal const string LockPath = "res://images/packed/achievements/achievement_lock.png";
-
-    internal const string HsvShaderPath = "res://shaders/hsv.gdshader";
-
-    internal static readonly Color Cream = new("FFF6E2");
-
-    internal static readonly Color Gold = StsColors.gold;
-
-    internal static readonly Color LockedRed = new("E85D4C");
-
-    internal static readonly Color DateBlue = new("87CEE8");
-
-    internal static readonly Color SteamPanel = new("1B2838");
-
-    internal static readonly Color SteamEdge = new("66C0F4");
-
-    internal static readonly Color SteamBar = new("67C1F5");
-
-    internal static readonly Color SteamBarTrack = new("3D4450");
-
-    internal static Texture2D? LoadTexture(string path)
+    internal static Label Caption(string text, int size, int width, bool wrap = false)
     {
-        if (!ResourceLoader.Exists(path))
-            return null;
-
-        return ResourceLoader.Load<Texture2D>(path);
-    }
-
-    internal static Texture2D? LoadIcon(StrAchievementDef def)
-    {
-        foreach (var stem in IconStems(def))
+        var font = StrControlsTheme.Font;
+        if (!wrap)
+            while (size > 18 && font.GetStringSize(text, fontSize: size).X > width - 4)
+                size--;
+        var label = new Label
         {
-            var texture = LoadTexture($"{IconRoot}/{stem}.png");
-            if (texture != null)
-                return texture;
-        }
-
-        return LoadTexture(SoulIconPath);
-    }
-
-    private static IEnumerable<string> IconStems(StrAchievementDef def)
-    {
-        yield return def.InternalName;
-
-        var snake = StrAchievementCatalog.Snake(def.Id);
-        if (!string.Equals(snake, def.InternalName, StringComparison.OrdinalIgnoreCase))
-            yield return snake;
-
-        // 文件名与内部名不完全一致时的别名（已进 PCK 的 darkness_fall.png）
-        if (def.Id == StrAchievementId.DarknessFalls)
-            yield return "darkness_fall";
-    }
-
-    internal static ShaderMaterial? CreateHsvMaterial(float h, float s, float v)
-    {
-        if (!ResourceLoader.Exists(HsvShaderPath))
-            return null;
-
-        var shader = ResourceLoader.Load<Shader>(HsvShaderPath);
-        if (shader == null)
-            return null;
-
-        var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("h", h);
-        material.SetShaderParameter("s", s);
-        material.SetShaderParameter("v", v);
-        return material;
-    }
-
-    internal static void ApplyUnlockHsv(CanvasItem icon, bool unlocked)
-    {
-        if (icon.Material is not ShaderMaterial hsv)
-        {
-            var created = CreateHsvMaterial(1f, unlocked ? 1f : 0.2f, unlocked ? 1f : 0.5f);
-            if (created != null)
-                icon.Material = created;
-            return;
-        }
-
-        hsv.SetShaderParameter("h", unlocked ? 1f : 0.4f);
-        hsv.SetShaderParameter("s", unlocked ? 1f : 0.2f);
-        hsv.SetShaderParameter("v", unlocked ? 1f : 0.5f);
-    }
-
-    internal static Font? UiFont(FontType type, int size)
-    {
-        var language = MegaCrit.Sts2.Core.Localization.LocManager.Instance?.Language ?? "eng";
-        var sub = FontManager.GetSubstituteFont(language, type);
-        if (sub != null)
-            return sub;
-
-        var path = type == FontType.Bold
-            ? "res://themes/kreon_bold_glyph_space_one.tres"
-            : "res://themes/kreon_regular_glyph_space_one.tres";
-        if (ResourceLoader.Exists(path))
-            return ResourceLoader.Load<Font>(path);
-
-        return null;
-    }
-
-    internal static void ApplyFont(Label label, FontType type, int size)
-    {
-        var font = UiFont(type, size);
-        if (font != null)
-            label.AddThemeFontOverride("font", font);
-
+            Text = text, ClipText = true, VerticalAlignment = VerticalAlignment.Center,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        if (wrap)
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.AddThemeFontOverride("font", font);
         label.AddThemeFontSizeOverride("font_size", size);
-    }
-
-    internal static void ApplyFont(RichTextLabel label, int size)
-    {
-        var regular = UiFont(FontType.Regular, size);
-        var bold = UiFont(FontType.Bold, size);
-        if (regular != null)
-            label.AddThemeFontOverride("normal_font", regular);
-        if (bold != null)
-            label.AddThemeFontOverride("bold_font", bold);
-
-        label.AddThemeFontSizeOverride("normal_font_size", size);
-        label.AddThemeFontSizeOverride("bold_font_size", size);
+        label.AddThemeColorOverride("font_color", Colors.White);
+        return label;
     }
 
     internal static Control CreateHolder(StrAchievementDef def)
     {
         var unlocked = StrAchievementService.IsUnlocked(def.Id);
-        var row = new PanelContainer
+        var secret = !unlocked && def.Hidden;
+        var progress = !secret && def.ProgressTarget > 1;
+        var row = new Panel
         {
+            Name = "Achievement_" + (int)def.Id,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            CustomMinimumSize = new Vector2(0, 108),
+            CustomMinimumSize = new Vector2(700, RowHeight),
             MouseFilter = Control.MouseFilterEnum.Ignore,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         };
-        var style = new StyleBoxFlat
-        {
-            BgColor = SteamPanel,
-            ContentMarginLeft = 14,
-            ContentMarginRight = 18,
-            ContentMarginTop = 10,
-            ContentMarginBottom = 10,
-        };
-        row.AddThemeStyleboxOverride("panel", style);
+        var border = StrControlsTheme.Box(unlocked ? 3 : 2);
+        if (!unlocked) border.BorderColor = new Color("686868");
+        row.AddThemeStyleboxOverride("panel", border);
+        row.AddChild(Icon(def, unlocked, 20, 22, 104));
+        var state = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddChild(state);
+        state.SetAnchorsPreset(Control.LayoutPreset.TopRight);
+        state.OffsetLeft = -50;
+        state.OffsetRight = -20;
+        state.OffsetTop = 18;
+        state.OffsetBottom = 48;
+        state.Draw += () => DrawBadge(state, unlocked);
 
-        var hbox = new HBoxContainer
+        // Reserve room for a two-line description and the date/progress footer.
+        var footer = unlocked || progress;
+        var title = Caption(StrAchievementLoc.Title(def, unlocked), 32, 536);
+        AddLine(row, title, footer ? 8 : 20, 40, 62);
+        var body = Caption(StrAchievementLoc.Description(def, unlocked), 24, 570, wrap: true);
+        body.Name = "Info";
+        AddLine(row, body, footer ? 48 : 62, 54, 18);
+        if (unlocked)
         {
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        hbox.AddThemeConstantOverride("separation", 16);
-        row.AddChildSafely(hbox);
-
-        var iconWrap = new Control
-        {
-            CustomMinimumSize = new Vector2(88, 88),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        var icon = new TextureRect
-        {
-            Name = "Icon",
-            Texture = LoadIcon(def),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            Position = new Vector2(0, 0),
-            Size = new Vector2(88, 88),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        icon.Material = CreateHsvMaterial(1f, unlocked ? 1f : 0.2f, unlocked ? 1f : 0.5f);
-        ApplyUnlockHsv(icon, unlocked);
-        iconWrap.AddChildSafely(icon);
-
-        var border = new TextureRect
-        {
-            Texture = LoadTexture(BorderPath),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            Position = new Vector2(-4, -4),
-            Size = new Vector2(96, 96),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Material = CreateHsvMaterial(1f, unlocked ? 1f : 0.4f, unlocked ? 1f : 0.8f),
-        };
-        icon.AddChildSafely(border);
-
-        var lockIcon = new TextureRect
-        {
-            Name = "Lock",
-            Texture = LoadTexture(LockPath),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            Position = new Vector2(16, 16),
-            Size = new Vector2(56, 56),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = !unlocked,
-        };
-        icon.AddChildSafely(lockIcon);
-        hbox.AddChildSafely(iconWrap);
-
-        var infoCol = new VBoxContainer
-        {
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        infoCol.AddThemeConstantOverride("separation", 4);
-
-        var info = new RichTextLabel
-        {
-            Name = "Info",
-            BbcodeEnabled = true,
-            FitContent = true,
-            ScrollActive = false,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        ApplyFont(info, 22);
-        info.AddThemeColorOverride("default_color", Cream);
-        info.Text = HolderBbcode(def, unlocked);
-        infoCol.AddChildSafely(info);
-
-        if (def.ProgressTarget > 1 && (unlocked || !def.Hidden))
+            var date = Caption(FormatUnlockDate(def.Id), 21, progress ? 334 : 548);
+            date.Name = "Date";
+            AddLine(row, date, 107, 30, progress ? 248 : 16);
+        }
+        if (progress)
         {
             var current = StrAchievementService.GetProgress(def.Id);
-            var rowBar = new HBoxContainer
+            var count = Caption(FormatProgressCount(def.Id, current, def.ProgressTarget), 21, 112);
+            count.HorizontalAlignment = HorizontalAlignment.Right;
+            AddLine(row, count, 107, 30, 18);
+            var track = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+            AddLine(row, track, 116, 12, 132);
+            if (unlocked)
             {
-                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            rowBar.AddThemeConstantOverride("separation", 10);
-
-            var bar = new ProgressBar
-            {
-                MinValue = 0,
-                MaxValue = def.ProgressTarget,
-                Value = current,
-                ShowPercentage = false,
-                CustomMinimumSize = new Vector2(0, 8),
-                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            bar.AddThemeStyleboxOverride("background", new StyleBoxFlat { BgColor = SteamBarTrack });
-            bar.AddThemeStyleboxOverride("fill", new StyleBoxFlat { BgColor = Gold });
-            rowBar.AddChildSafely(bar);
-
-            var count = new Label
-            {
-                Text = FormatProgressCount(def.Id, current, def.ProgressTarget),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            ApplyFont(count, FontType.Regular, 16);
-            count.AddThemeColorOverride("font_color", Cream);
-            rowBar.AddChildSafely(count);
-            infoCol.AddChildSafely(rowBar);
+                track.AnchorLeft = 1;
+                track.OffsetLeft = -252;
+            }
+            track.Draw += () => DrawMeter(track, current, def.ProgressTarget);
+            track.Resized += track.QueueRedraw;
         }
-
-        hbox.AddChildSafely(infoCol);
-
-        var date = new Label
-        {
-            Name = "Date",
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
-            CustomMinimumSize = new Vector2(280, 0),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Visible = unlocked,
-            AutowrapMode = TextServer.AutowrapMode.Off,
-        };
-        ApplyFont(date, FontType.Regular, 18);
-        date.AddThemeColorOverride("font_color", DateBlue);
-        date.Text = FormatUnlockDate(def.Id);
-        hbox.AddChildSafely(date);
-
         return row;
     }
 
-    internal static string HolderBbcode(StrAchievementDef def, bool unlocked)
+    private static void AddLine(Control row, Control child, int top, int height, int right)
     {
-        var titleColor = unlocked ? "EFC851" : "E85D4C";
-        var title = StrAchievementLoc.Title(def, unlocked);
-        var body = StrAchievementLoc.Description(def, unlocked);
-        return $"[b][color=#{titleColor}]{title}[/color][/b]\n{body}";
+        row.AddChild(child);
+        child.SetAnchorsPreset(Control.LayoutPreset.TopWide);
+        child.OffsetLeft = 146;
+        child.OffsetRight = -right;
+        child.OffsetTop = top;
+        child.OffsetBottom = top + height;
     }
 
-    internal static string FormatUnlockDate(StrAchievementId id)
+    internal static void DrawMeter(Control bar, int value, int total)
+    {
+        if (total <= 0 || bar.Size.X < 8) return;
+        var cells = total <= 20 ? total : 1;
+        var pitch = (bar.Size.X + 4) / cells;
+        var fraction = Math.Clamp((float)value / total, 0, 1);
+        for (int i = 0; i < cells; ++i)
+        {
+            var left = Mathf.Round(i * pitch);
+            var width = Mathf.Round((i + 1) * pitch) - left - 4;
+            if (width <= 0) continue;
+            var cell = new Rect2(left, 0, width, bar.Size.Y);
+            bar.DrawRect(cell, Colors.White);
+            var inner = cell.Grow(-2);
+            bar.DrawRect(inner, Colors.Black);
+            var amount = Math.Clamp(fraction * cells - i, 0, 1);
+            if (amount > 0)
+                bar.DrawRect(new Rect2(inner.Position, new Vector2(Mathf.Round(inner.Size.X * amount), inner.Size.Y)), Colors.White);
+        }
+    }
+
+    private static void DrawBadge(Control target, bool unlocked)
+    {
+        // A tick and a closed padlock remain distinct in monochrome.
+        string[] pixels = unlocked
+            ? [".........",".......##","......###",".....###.","##..###..",".#####...", "..##....."]
+            : ["..#####..",".##...##.",".##...##.",".##...##.","#########","####.####","####.####","#########"];
+        Paint(target, pixels, unlocked ? Colors.White : Dim, Colors.White);
+    }
+
+    internal static Control Icon(StrAchievementDef def, bool unlocked, int x, int y, int side)
+    {
+        var badge = new Control
+        {
+            Name = "Icon", Position = new Vector2(x, y), Size = Vector2.One * side,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest, MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        if (!unlocked && def.Hidden)
+        {
+            var hidden = Caption("?", side * 3 / 4, side);
+            hidden.HorizontalAlignment = HorizontalAlignment.Center;
+            hidden.Size = badge.Size;
+            badge.AddChild(hidden);
+            return badge;
+        }
+
+        var texture = LoadIcon(def);
+        if (texture != null)
+        {
+            badge.AddChild(new TextureRect
+            {
+                Size = badge.Size, Texture = texture,
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                SelfModulate = unlocked ? Colors.White : Dim,
+            });
+        }
+        else
+        {
+            var pixels = Symbol(def.Id);
+            badge.Draw += () => Paint(badge, pixels, unlocked ? Colors.White : Dim,
+                unlocked ? new Color("ff5252") : new Color("626262"));
+        }
+        return badge;
+    }
+
+    private static Texture2D? LoadIcon(StrAchievementDef def)
+    {
+        static Texture2D? Load(string stem)
+        {
+            var path = $"res://BBT_STR/images/achievements/{stem}.png";
+            return ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        }
+        var texture = Load(def.InternalName);
+        if (texture != null) return texture;
+        var snake = StrAchievementCatalog.Snake(def.Id);
+        if (snake != def.InternalName) texture = Load(snake);
+        return texture ?? (def.Id == StrAchievementId.DarknessFalls ? Load("darkness_fall") : null);
+    }
+
+    private static void Paint(Control target, string[] pixels, Color ink, Color accent)
+    {
+        int w = pixels[0].Length;
+        var unit = Mathf.Max(1, Mathf.Floor(Mathf.Min(target.Size.X / w, target.Size.Y / pixels.Length)));
+        var origin = ((target.Size - new Vector2(w, pixels.Length) * unit) / 2).Round();
+        for (int y = 0; y < pixels.Length; ++y)
+        for (int x = 0; x < pixels[y].Length; ++x)
+        {
+            var pixel = pixels[y][x];
+            if (pixel != '.')
+                target.DrawRect(new Rect2(origin + new Vector2(x, y) * unit, Vector2.One * unit),
+                    pixel == '#' ? ink : accent);
+        }
+    }
+
+    // Per-achievement pixel art for entries without an illustration in the pack.
+    private static string[] Symbol(StrAchievementId id) => id switch
+    {
+        StrAchievementId.RudeBuster => [
+            ".........####",".........##.#","........##.##",".......##.###","......##.###.",
+            ".##..##.###..","..####.###...","...######....","....###......","...##.##.....",
+            "..##...##....",".##..........","##..........."],
+        StrAchievementId.Cough => [
+            ".....###.....","..####.####..","###.......###","##....+....##","##....+....##",
+            "##..+++++..##","##....+....##",".##...+...##.",".##.......##.","..##.....##..",
+            "...###.###...",".....###.....","......#......"],
+        StrAchievementId.Undying => [
+            "..+++...+++..",".+++++.+++++.","++++++#++++++","+++++##++++++","++++++#++++++",
+            ".+++++#+++++.","..++++#++++..","...++###++...","....+++++....",".....+++.....","......+......"],
+        StrAchievementId.VioleNtTactics => [
+            "......+......",".....+++.....","#.....+.....#","##...###...##",".##.#####.##.",
+            ".#####.#####.",".###..+..###.",".##..+++..##.","..#########..",".............","..#########.."],
+        StrAchievementId.ButItRefused => [
+            ".....#####...","...#########.","..##......###",".##........##","###..++.++..#",
+            ".#...+++++...","......+++....",".......+....#",".##........##","..##......##.",
+            "...########..",".....####...."],
+        StrAchievementId.HyperDeath => Rank(1),
+        StrAchievementId.UltraDeath => Rank(2),
+        StrAchievementId.WoW => Rank(3),
+        StrAchievementId.ThanksForPlaying => [
+            "......#......",".....###.....",".....###.....","....##+##....","#####+++#####",
+            ".##+++++++##.","..##+++++##..","...##+++##...","...###+###...","..###...###..","..#.......#.."],
+        StrAchievementId.DontForget => [
+            ".....###.....","....#####....","...##..###...","..##..#####..","..##.######..",
+            ".###########.",".###########.",".###########.",".###########.","..#########..",
+            "...#######...",".....###....."],
+        StrAchievementId.UntilNextTime => [
+            ".##..........",".##########..",".##++++++##..",".##+++++##...",".##++++##....",
+            ".##+++++##...",".##++++++##..",".##########..",".##..........",".##..........",".##.........."],
+        StrAchievementId.ATrueTactician => [
+            ".###########.","..##.....##..","..##+++++##..","...##+++##...","....##+##....",
+            ".....###.....","......#......",".....###.....","....##+##....","...##.+.##...",
+            "..##.+++.##..","..##+++++##..",".###########."],
+        StrAchievementId.TensionMax => [
+            ".......####..","......####...",".....####....","....####.....","...####......",
+            "..##########.",".##########..","......####...",".....####....","....####.....",
+            "...###.......","..##.........",".#..........."],
+        _ => [".###...###.","#####.#####","###########",".#########.","..#######..","...#####...","....###....",".....#....."],
+    };
+
+    private static string[] Rank(int count)
+    {
+        var lines = new List<string> { ".....+++.....", "......+......", "............." };
+        for (int i = 0; i < count; ++i)
+            lines.AddRange(["....#####....", "..#########..", "####.....####", "##.........##"]);
+        return lines.ToArray();
+    }
+
+    private static string FormatUnlockDate(StrAchievementId id)
     {
         var time = StrAchievementService.UnlockTimeUtc(id);
         if (time == null)
@@ -311,7 +259,7 @@ internal static class StrAchievementVisuals
         return StrAchievementLoc.Format("UNLOCK_DATE.text", ("Date", stamp));
     }
 
-    internal static string FormatProgressCount(StrAchievementId id, int current, int target)
+    private static string FormatProgressCount(StrAchievementId id, int current, int target)
     {
         if (id == StrAchievementId.ATrueTactician)
         {

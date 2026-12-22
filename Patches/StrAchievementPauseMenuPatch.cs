@@ -21,7 +21,6 @@ internal static class StrAchievementPauseMenuPatch
     [HarmonyPostfix]
     private static void Postfix(NPauseMenu __instance)
     {
-        StrAchievementLoc.EnsureLocaleHooked();
         StrAchievementRuntime.Ensure();
 
         var container = __instance.GetNodeOrNull<Control>("%ButtonContainer");

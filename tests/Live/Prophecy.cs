@@ -65,6 +65,8 @@ public static partial class LiveCombatProbe
                 && NEventRoom.Instance?.Layout?.OptionButtons.Any() == true, "event entry");
             NMapScreen.Instance?.Close(false);
             await Frames(35);
+            Check(NEventRoom.Instance!.FindChild("ProphecyGlass", true, false) != null,
+                "missing prophecy portrait animation");
             return events.GetLocalEvent();
         }
         async Task Choose(EventModel ev, string name)

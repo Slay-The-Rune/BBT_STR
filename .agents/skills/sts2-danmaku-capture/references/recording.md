@@ -2,7 +2,7 @@
 
 ## 本机入口
 
-在 PowerShell 使用 64 位 Python 3.11+、.NET SDK 9+、当前 Windows 游戏和已安装的 BBT_STR、RitsuLib。默认游戏路径为 `D:/SteamLibrary/steamapps/common/Slay the Spire 2`，可用 `--game` 或 `STS2_GAME` 指定。FFmpeg 可用 `--ffmpeg`、`STS2_FFMPEG`、PATH、Codex 用户目录下的 `tools/sts2-danmaku-capture/ffmpeg.exe` 或 Python 的 `imageio-ffmpeg`。需要支持 libx264、libx264rgb、AAC、ebur128、alimiter 的现代构建。
+在 PowerShell 使用 64 位 Python 3.11+、.NET SDK 9+、当前 Windows 游戏和已安装的 BBT_STR。独立版只复制 BBT_STR。录制仍声明 RitsuLib 依赖的旧版时，游戏的 mods 目录中应有且只有一份 RitsuLib。可用 `--game` 或 `STS2_GAME` 指定。FFmpeg 可用 `--ffmpeg`、`STS2_FFMPEG`、PATH、Codex 用户目录下的 `tools/sts2-danmaku-capture/ffmpeg.exe` 或 Python 的 `imageio-ffmpeg`。需要支持 libx264、libx264rgb、AAC、ebur128、alimiter 的现代构建。
 
 本机若已通过 `--check`，无需重装工具。新机器缺 Python 依赖时，可在工作目录外建专用虚拟环境，用该环境的 Python 执行后续命令。
 

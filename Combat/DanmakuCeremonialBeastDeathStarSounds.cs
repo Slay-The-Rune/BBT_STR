@@ -1,12 +1,10 @@
-﻿using System.IO;
-using Godot;
-using STS2RitsuLib.Audio;
+using System.IO;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
 /// Death-star feint SFX: spawn 164 on emerge, fly 165 (RTL-swapped) on Arm/launch.
-/// Files live under mods/BBT_STR/audios/sounds/; FMOD one-shots like tutorial/blue.
+/// Files live under mods/BBT_STR/audios/sounds/.
 /// </summary>
 internal static class DanmakuCeremonialBeastDeathStarSounds
 {
@@ -24,8 +22,8 @@ internal static class DanmakuCeremonialBeastDeathStarSounds
 
     internal static void Register()
     {
-        TryPreload(SpawnPath, "ceremonial_beast_star_spawn_164");
-        TryPreload(FlyPath, "ceremonial_beast_star_fly_165_rtl");
+        StrAudio.Preload(SpawnPath);
+        StrAudio.Preload(FlyPath);
     }
 
     /// <summary>One-shot when a star blooms out of the deer (emerge mid-burst).</summary>
@@ -34,25 +32,6 @@ internal static class DanmakuCeremonialBeastDeathStarSounds
     /// <summary>One-shot when that star Arms / begins seek flight (RTL pan already in file).</summary>
     internal static void PlayFly() => Play(FlyPath, FlyVolume, 1f);
 
-    private static void Play(string path, float volumeMultiplier, float pitch)
-    {
-        if (!File.Exists(path))
-            return;
-
-        var volume = Mathf.Clamp(DanmakuCombatSounds.GetEffectiveSfxVolume() * volumeMultiplier, 0f, 1f);
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(path, volume, pitch))
-            MainFile.Logger.Warn($"DanmakuCeremonialBeastDeathStarSounds: failed to play {path}");
-    }
-
-    private static void TryPreload(string path, string label)
-    {
-        if (!File.Exists(path))
-        {
-            MainFile.Logger.Warn($"DanmakuCeremonialBeastDeathStarSounds: {label} not found at {path}");
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPreloadAsSound(path))
-            MainFile.Logger.Warn($"DanmakuCeremonialBeastDeathStarSounds: failed to preload {path}");
-    }
+    private static void Play(string path, float volumeMultiplier, float pitch) =>
+        StrAudio.Play(path, volumeMultiplier, pitch);
 }

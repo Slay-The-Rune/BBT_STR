@@ -1,19 +1,15 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
-using MegaCrit.Sts2.Core.Models.CardPools;
-using STS2RitsuLib.Cards.DynamicVars;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Scaffolding.Content;
+using MegaCrit.Sts2.Core.Models;
 
 namespace BBT_STR.Cards.Danmaku;
 
 /// <summary>[行动] / ACT — 从物品、蓄能、下注中选择加入手牌。纠缠，消耗。</summary>
-[RegisterCard(typeof(TokenCardPool))]
 public sealed class ActCard : DanmakuActCardBase
 {
     protected override IEnumerable<DynamicVar> CanonicalVars => [new CardsVar(1)];
@@ -23,7 +19,7 @@ public sealed class ActCard : DanmakuActCardBase
 
     private const string ActPortraitPath = "res://BBT_STR/images/cards/ActCard.png";
 
-    public override CardAssetProfile AssetProfile => new(PortraitPath: ActPortraitPath);
+    public override string PortraitPath => ActPortraitPath;
 
     protected override void OnUpgrade() => DynamicVars.Cards.UpgradeValueBy(1m);
 

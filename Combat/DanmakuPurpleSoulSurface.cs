@@ -9,6 +9,16 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuPurpleSoulSurface
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal readonly byte[] BoxPixels = new byte[Width * Width * 4];
+        internal readonly byte[] StripPixels = new byte[Width * StripHeight * 4];
+        internal Image? BoxImage;
+        internal ImageTexture? BoxTexture;
+    }
+
     internal const float Surface = 142f;
 
     internal static readonly Color Light = Color.Color8(0xAA, 0x00, 0xAA);
@@ -27,48 +37,40 @@ internal static class DanmakuPurpleSoulSurface
 
     private const byte DarkR = 0x3B;
 
-    private static readonly byte[] BoxPixels = new byte[Width * Width * 4];
-
-    private static readonly byte[] StripPixels = new byte[Width * StripHeight * 4];
-
-    private static Image? _boxImage;
-
-    private static ImageTexture? _boxTexture;
-
     internal static ImageTexture BoxTexture
     {
         get
         {
             EnsureTextures();
-            return _boxTexture!;
+            return Data.BoxTexture!;
         }
     }
 
     internal static void Paint(DanmakuPurpleSoulMode mode, float bgY)
     {
         EnsureTextures();
-        Array.Clear(BoxPixels);
+        Array.Clear(Data.BoxPixels);
         if (mode == DanmakuPurpleSoulMode.Grid)
             PaintGrid();
         else
             PaintRails(bgY);
 
-        _boxImage!.SetData(Width, Width, false, Image.Format.Rgba8, BoxPixels);
-        _boxTexture!.Update(_boxImage);
+        Data.BoxImage!.SetData(Width, Width, false, Image.Format.Rgba8, Data.BoxPixels);
+        Data.BoxTexture!.Update(Data.BoxImage);
     }
 
     private static void EnsureTextures()
     {
-        if (_boxTexture != null)
+        if (Data.BoxTexture != null)
             return;
 
-        _boxImage = Image.CreateEmpty(Width, Width, false, Image.Format.Rgba8);
-        _boxTexture = ImageTexture.CreateFromImage(_boxImage);
+        Data.BoxImage = Image.CreateEmpty(Width, Width, false, Image.Format.Rgba8);
+        Data.BoxTexture = ImageTexture.CreateFromImage(Data.BoxImage);
     }
 
     private static void PaintRails(float bgY)
     {
-        Array.Clear(StripPixels);
+        Array.Clear(Data.StripPixels);
         var tile = DanmakuPurpleSoulAssets.ArrowPixels(1);
         var mask = DanmakuPurpleSoulAssets.ArrowPixels(0);
         var spriteWidth = DanmakuPurpleSoulAssets.ArrowWidth;
@@ -79,7 +81,7 @@ internal static class DanmakuPurpleSoulSurface
             do
             {
                 for (var x = -1; x < Width; x += ArrowStepX)
-                    Blit(StripPixels, Width, StripHeight, tile, spriteWidth, spriteHeight, x, row, false);
+                    Blit(Data.StripPixels, Width, StripHeight, tile, spriteWidth, spriteHeight, x, row, false);
 
                 row += ArrowStepY;
             }
@@ -89,7 +91,7 @@ internal static class DanmakuPurpleSoulSurface
         if (mask != null)
         {
             for (var x = -1; x < Width; x += ArrowStepX)
-                Blit(StripPixels, Width, StripHeight, mask, spriteWidth, spriteHeight, x, 0f, true);
+                Blit(Data.StripPixels, Width, StripHeight, mask, spriteWidth, spriteHeight, x, 0f, true);
         }
 
         const int center = 70;
@@ -174,12 +176,13 @@ internal static class DanmakuPurpleSoulSurface
 
     private static void Stamp(int anchorX, int anchorY, bool turn)
     {
+        var state = Data;
         for (var y = 0; y < StripHeight; y++)
         {
             for (var x = 0; x < Width; x++)
             {
                 var src = ((y * Width) + x) * 4;
-                var alpha = StripPixels[src + 3];
+                var alpha = state.StripPixels[src + 3];
                 if (alpha == 0)
                     continue;
 
@@ -189,30 +192,31 @@ internal static class DanmakuPurpleSoulSurface
                     continue;
 
                 var dst = ((dy * Width) + dx) * 4;
-                if (alpha == 255 || BoxPixels[dst + 3] == 0)
+                if (alpha == 255 || state.BoxPixels[dst + 3] == 0)
                 {
-                    BoxPixels[dst] = StripPixels[src];
-                    BoxPixels[dst + 1] = StripPixels[src + 1];
-                    BoxPixels[dst + 2] = StripPixels[src + 2];
-                    BoxPixels[dst + 3] = alpha;
+                    state.BoxPixels[dst] = state.StripPixels[src];
+                    state.BoxPixels[dst + 1] = state.StripPixels[src + 1];
+                    state.BoxPixels[dst + 2] = state.StripPixels[src + 2];
+                    state.BoxPixels[dst + 3] = alpha;
                     continue;
                 }
 
-                var keep = BoxPixels[dst + 3] * (255 - alpha) / 255;
+                var keep = state.BoxPixels[dst + 3] * (255 - alpha) / 255;
                 var outA = alpha + keep;
-                var dr = BoxPixels[dst];
-                var dg = BoxPixels[dst + 1];
-                var db = BoxPixels[dst + 2];
-                BoxPixels[dst] = (byte)(((StripPixels[src] * alpha) + (dr * keep)) / outA);
-                BoxPixels[dst + 1] = (byte)(((StripPixels[src + 1] * alpha) + (dg * keep)) / outA);
-                BoxPixels[dst + 2] = (byte)(((StripPixels[src + 2] * alpha) + (db * keep)) / outA);
-                BoxPixels[dst + 3] = (byte)outA;
+                var dr = state.BoxPixels[dst];
+                var dg = state.BoxPixels[dst + 1];
+                var db = state.BoxPixels[dst + 2];
+                state.BoxPixels[dst] = (byte)(((state.StripPixels[src] * alpha) + (dr * keep)) / outA);
+                state.BoxPixels[dst + 1] = (byte)(((state.StripPixels[src + 1] * alpha) + (dg * keep)) / outA);
+                state.BoxPixels[dst + 2] = (byte)(((state.StripPixels[src + 2] * alpha) + (db * keep)) / outA);
+                state.BoxPixels[dst + 3] = (byte)outA;
             }
         }
     }
 
     private static void FillRect(int x, int y, int height, int width, byte r, byte b)
     {
+        var state = Data;
         if (width < 0)
         {
             x += width;
@@ -234,16 +238,17 @@ internal static class DanmakuPurpleSoulSurface
             for (var px = x1; px < x2; px++)
             {
                 var i = ((py * Width) + px) * 4;
-                BoxPixels[i] = r;
-                BoxPixels[i + 1] = 0;
-                BoxPixels[i + 2] = b;
-                BoxPixels[i + 3] = 255;
+                state.BoxPixels[i] = r;
+                state.BoxPixels[i + 1] = 0;
+                state.BoxPixels[i + 2] = b;
+                state.BoxPixels[i + 3] = 255;
             }
         }
     }
 
     private static void FillCircle(int centerX, int centerY, int radius)
     {
+        var state = Data;
         var limit = radius * radius;
         for (var y = centerY - radius; y <= centerY + radius; y++)
         {
@@ -261,10 +266,10 @@ internal static class DanmakuPurpleSoulSurface
                     continue;
 
                 var i = ((y * Width) + x) * 4;
-                BoxPixels[i] = LightR;
-                BoxPixels[i + 1] = 0;
-                BoxPixels[i + 2] = LightR;
-                BoxPixels[i + 3] = 255;
+                state.BoxPixels[i] = LightR;
+                state.BoxPixels[i + 1] = 0;
+                state.BoxPixels[i + 2] = LightR;
+                state.BoxPixels[i + 3] = 255;
             }
         }
     }

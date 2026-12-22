@@ -1,10 +1,31 @@
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using BBT_STR;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Runs;
 
 var mod = typeof(MainFile).Assembly;
+using (var image = new PEReader(File.OpenRead(mod.Location)))
+{
+    var metadata = image.GetMetadataReader();
+    foreach (var handle in metadata.AssemblyReferences)
+    {
+        var name = metadata.GetString(metadata.GetAssemblyReference(handle).Name);
+        if (name.Contains("RitsuLib", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Unexpected framework assembly: {name}");
+    }
+    foreach (var handle in metadata.TypeReferences)
+    {
+        var type = metadata.GetTypeReference(handle);
+        var ns = metadata.GetString(type.Namespace);
+        if (ns.Contains("RitsuLib", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Unexpected RitsuLib reference: {ns}.{metadata.GetString(type.Name)}");
+    }
+}
+Console.WriteLine("PASS standalone DLL has no RitsuLib assembly or type references");
+RunWireScenarios.Run(mod);
 CheckInstalledApi("EnemyTurnApi", "Current");
 if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: true)!
         .GetProperty("Supported", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null) is not true)
@@ -12,6 +33,14 @@ if (mod.GetType("BBT_STR.Patches.DanmakuParallelEnemyTurnPatch", throwOnError: t
 Console.WriteLine("PASS installed game enemy-turn state machine");
 CheckInstalledApi("PauseMenuApi", "SaveAndQuit");
 CheckInstalledApi("PauseMenuApi", "CloseToMenu");
+var initFlags = BindingFlags.NonPublic | BindingFlags.Instance;
+if (typeof(RunManager).GetMethod("InitializeNewRun", initFlags, Type.EmptyTypes)?.ReturnType != typeof(void)
+    || typeof(RunManager).GetMethod("InitializeSavedRun", initFlags,
+        [typeof(MegaCrit.Sts2.Core.Saves.SerializableRun)])?.ReturnType != typeof(void)
+    || typeof(MegaCrit.Sts2.Core.Saves.Managers.RunSaveManager).GetMethod("SaveRun",
+        [typeof(MegaCrit.Sts2.Core.Rooms.AbstractRoom)])?.ReturnType != typeof(Task))
+    throw new InvalidOperationException("Review the installed run initialization and save hooks.");
+Console.WriteLine("PASS native run setup, reload and save targets");
 var firstRoom = new RunLocation(1, new MapCoord(3, 7), 2);
 var nextRoom = new RunLocation(1, new MapCoord(3, 7), 3);
 var phase = Construct("DanmakuNetworkPhaseId", firstRoom, 3, 70_000u);

@@ -5,7 +5,7 @@ using MegaCrit.Sts2.Core.ControllerInput;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 弹幕阶段内压制 WASD / 方向键触发的战斗快捷键，避免与判定点移动冲突。
+/// 弹幕阶段内压制已绑定的操作键触发的战斗快捷键，避免与判定点移动冲突。
 /// </summary>
 internal static class DanmakuShortcutSuppression
 {
@@ -54,8 +54,7 @@ internal static class DanmakuShortcutSuppression
         _holdCombat?.TryGetTarget(out var held) == true && ReferenceEquals(held, combat);
 
     internal static bool IsSoulMovementKey(Key key) =>
-        key is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right
-            or DanmakuSoul.SlowMoveKey;
+        !StrControlsPanel.IsOpen && !DanmakuArenaHost.IsOverlayBlocking() && DanmakuInput.IsPlayKey(key);
 
     internal static bool ShouldBlockHotkeyInput(InputEvent inputEvent)
     {

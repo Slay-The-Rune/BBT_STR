@@ -1,14 +1,32 @@
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
-using STS2RitsuLib.Audio;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 黄魂玩法：自由移动 + Z/确认键点射与蓄力大招（对齐 Deltarune <c>color==1</c>）。
+/// 黄魂玩法：自由移动 + 点射与蓄力大招（对齐 Deltarune <c>color==1</c>）。
 /// </summary>
 internal static class DanmakuYellowSoulGameplay
 {
+    private static Session Data => SoulSimulation.State<Session>();
+
+    private sealed class Session
+    {
+        internal float ZHold;
+        internal float ZHoldF;
+        internal float ChargeShotDelay;
+        internal bool ShootWasDown;
+        internal bool SharedPress;
+        internal bool ChargeLoopStarted;
+        internal bool Presentation;
+        internal Vector2 Aim = Vector2.Right;
+        internal Control? ChargeFxRoot;
+        internal readonly TextureRect[] ChargeOrbs = new TextureRect[4];
+        internal TextureRect? ChargeGhostA;
+        internal TextureRect? ChargeGhostB;
+        internal int LastHeartFrame = -1;
+    }
+
     private const float DrFramesPerSecond = 60f;
 
     private const int MaxShots = 3;
@@ -28,22 +46,8 @@ internal static class DanmakuYellowSoulGameplay
 
     private const float BigShotAccelPxPerSecSq = 720f;
 
-    private static float _zHold;
-
-    private static float _zHoldF;
-
-    private static float _chargeShotDelay;
-
-    private static bool _buttonWasDown;
-
-    private static bool _chargeLoopStarted;
-
-    private static bool _presentation;
-
-    private static Vector2 _aim = Vector2.Right;
-
-    /// <summary>把加长后的 <c>_zHold</c> 映射回 DR 原版时间轴（满蓄 = 40）。</summary>
-    private static float ZHoldDr => _zHold * (40f / ChargeFullHold);
+    /// <summary>把加长后的 <c>Data.ZHold</c> 映射回 DR 原版时间轴（满蓄 = 40）。</summary>
+    private static float ZHoldDr => Data.ZHold * (40f / ChargeFullHold);
 
     /// <summary>
     /// 工程内 <c>yheart_charge</c> 已是 DR 7×7 ×4 的 28×28；
@@ -52,14 +56,6 @@ internal static class DanmakuYellowSoulGameplay
     private const float ChargeSpriteBakeScale = 4f;
 
     private const float GhostAlpha = 0.3f;
-
-    private static Control? _chargeFxRoot;
-
-    private static readonly TextureRect[] ChargeOrbs = new TextureRect[4];
-
-    private static TextureRect? _chargeGhostA;
-
-    private static TextureRect? _chargeGhostB;
 
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Yellow;
@@ -71,17 +67,17 @@ internal static class DanmakuYellowSoulGameplay
     internal static void BeginPresentation(Vector2 aim)
     {
         Reset();
-        _presentation = true;
-        _aim = aim.LengthSquared() > 0.0001f ? aim.Normalized() : Vector2.Up;
+        Data.Presentation = true;
+        Data.Aim = aim.LengthSquared() > 0.0001f ? aim.Normalized() : Vector2.Up;
     }
 
     internal static void EndPresentation()
     {
-        if (!_presentation)
+        if (!Data.Presentation)
             return;
 
-        _presentation = false;
-        _aim = Vector2.Right;
+        Data.Presentation = false;
+        Data.Aim = Vector2.Right;
         Reset();
         DanmakuYellowShotField.SetExternalParent(null);
     }
@@ -89,18 +85,18 @@ internal static class DanmakuYellowSoulGameplay
     internal static void Reset()
     {
         StopChargeLoop();
-        _zHold = 0f;
-        _zHoldF = 0f;
-        _chargeShotDelay = 0f;
-        _buttonWasDown = false;
-        _chargeLoopStarted = false;
-        _lastHeartFrame = -1;
+        Data.ZHold = 0f;
+        Data.ZHoldF = 0f;
+        Data.ChargeShotDelay = 0f;
+        Data.ShootWasDown = Data.SharedPress = false;
+        Data.ChargeLoopStarted = false;
+        Data.LastHeartFrame = -1;
         ClearChargeFx();
         DanmakuYellowShotField.Clear();
         DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
 
-        var arena = DanmakuArenaHost.Arena;
+        var arena = SoulSimulation.CurrentArena;
         if (arena != null)
         {
             foreach (var soul in arena.Souls)
@@ -115,25 +111,25 @@ internal static class DanmakuYellowSoulGameplay
     internal static void ClearVisualsForDeath()
     {
         StopChargeLoop();
-        _zHold = 0f;
-        _zHoldF = 0f;
-        _chargeShotDelay = 0f;
-        _buttonWasDown = false;
-        _chargeLoopStarted = false;
-        _lastHeartFrame = -1;
+        Data.ZHold = 0f;
+        Data.ZHoldF = 0f;
+        Data.ChargeShotDelay = 0f;
+        Data.ShootWasDown = Data.SharedPress = false;
+        Data.ChargeLoopStarted = false;
+        Data.LastHeartFrame = -1;
         ClearChargeFx();
     }
 
     internal static void Tick(DanmakuSoul soul, double delta)
     {
-        if (!_presentation && (!IsActive || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer()))
+        if (!Data.Presentation && (!IsActive || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer()))
             return;
 
         if (!GodotObject.IsInstanceValid(soul.Node))
             return;
 
         EnsureChargeFx(soul);
-        if (!_presentation)
+        if (!Data.Presentation)
         {
             soul.GrazeAppear.SetLyingFlat(true);
             soul.GrazeAppear.SetTipRadians(0f);
@@ -142,30 +138,36 @@ internal static class DanmakuYellowSoulGameplay
         }
 
         var frame = (float)(delta * DrFramesPerSecond);
-        if (_chargeShotDelay > 0f)
-            _chargeShotDelay = Mathf.Max(0f, _chargeShotDelay - frame);
+        if (Data.ChargeShotDelay > 0f)
+            Data.ChargeShotDelay = Mathf.Max(0f, Data.ChargeShotDelay - frame);
 
-        var down = IsShootHeld();
-        var pressed = down && !_buttonWasDown;
-        var released = !down && _buttonWasDown;
-        var holdAtRelease = _zHold;
+        var shoot = DanmakuInput.IsShootHeld();
+        var down = DanmakuInput.IsYellowChargeHeld();
+        var pressed = shoot && !Data.ShootWasDown;
+        var released = !down && Data.ZHold > 0;
+        // A shared key keeps the original tap, early release and full charge timing.
+        // A dedicated charge key alone never generates a normal shot.
+        if (down && Data.ZHold == 0)
+            Data.SharedPress = pressed;
+        var holdAtRelease = Data.ZHold;
 
         if (down)
         {
-            _zHoldF += frame;
-            _zHold = _zHoldF * 2f;
+            Data.ZHoldF += frame;
+            Data.ZHold = Data.ZHoldF * 2f;
 
-            if (!_chargeLoopStarted && _zHold >= ChargeStartHold)
+            if (!Data.ChargeLoopStarted && Data.ZHold >= ChargeStartHold)
             {
                 BeginChargeLoop();
-                _chargeLoopStarted = true;
+                Data.ChargeLoopStarted = true;
             }
 
-            if (_chargeLoopStarted)
+            if (Data.ChargeLoopStarted)
                 TickChargeLoopAudio((float)delta);
         }
 
-        if (pressed || (released && holdAtRelease >= EarlyReleaseMinHold && holdAtRelease < ChargeFullHold))
+        if ((pressed && holdAtRelease == 0)
+            || (Data.SharedPress && released && holdAtRelease >= EarlyReleaseMinHold && holdAtRelease < ChargeFullHold))
             TryFireNormal(soul);
 
         if (released && holdAtRelease >= ChargeFullHold)
@@ -173,15 +175,15 @@ internal static class DanmakuYellowSoulGameplay
 
         if (!down)
         {
-            if (_zHold > 0f || _chargeLoopStarted)
+            if (Data.ZHold > 0f || Data.ChargeLoopStarted)
                 StopChargeLoop();
-            _zHoldF = 0f;
-            _zHold = 0f;
-            _chargeLoopStarted = false;
+            Data.ZHoldF = 0f;
+            Data.ZHold = 0f;
+            Data.ChargeLoopStarted = false;
             HideChargeVisuals();
         }
 
-        _buttonWasDown = down;
+        Data.ShootWasDown = shoot;
 
         UpdateHeartFrame(soul);
         UpdateChargeFx(soul);
@@ -190,7 +192,7 @@ internal static class DanmakuYellowSoulGameplay
 
     private static void TryFireNormal(DanmakuSoul soul)
     {
-        if (_chargeShotDelay > 0f)
+        if (Data.ChargeShotDelay > 0f)
             return;
 
         if (DanmakuYellowShotField.ActiveCount >= MaxShots)
@@ -206,7 +208,7 @@ internal static class DanmakuYellowSoulGameplay
     private static void TryFireBig(DanmakuSoul soul)
     {
         StopChargeLoop();
-        _chargeLoopStarted = false;
+        Data.ChargeLoopStarted = false;
         DanmakuYellowSoulSounds.PlayChargeFire();
 
         DanmakuYellowShotField.Spawn(
@@ -215,32 +217,25 @@ internal static class DanmakuYellowSoulGameplay
             big: true,
             accelX: BigShotAccelPxPerSecSq);
 
-        _zHold = 0f;
-        _zHoldF = 0f;
-        _chargeShotDelay = ChargeShotDelayFrames;
+        Data.ZHold = 0f;
+        Data.ZHoldF = 0f;
+        Data.ChargeShotDelay = ChargeShotDelayFrames;
         HideChargeVisuals();
     }
 
-    private static Vector2 Aim => _presentation ? _aim : Vector2.Right;
+    private static Vector2 Aim => Data.Presentation ? Data.Aim : Vector2.Right;
 
     /// <summary>
     /// 当前蓄力 0–1（1 = 松手会打出大招）。建筑师 CG 的充能环只读它，不改射击判定。
     /// </summary>
     internal static float Charge01 =>
-        ChargeFullHold <= 0f ? 0f : Mathf.Clamp(_zHold / ChargeFullHold, 0f, 1f);
-
-    /// <summary>射击键是否按住。过场和点射用的是同一套输入。</summary>
-    internal static bool ShootHeld => IsShootHeld();
-
-    private static bool IsShootHeld() => DanmakuInput.IsShootHeld();
-
-    private static int _lastHeartFrame = -1;
+        ChargeFullHold <= 0f ? 0f : Mathf.Clamp(Data.ZHold / ChargeFullHold, 0f, 1f);
 
     private static void UpdateHeartFrame(DanmakuSoul soul)
     {
         // 待机固定 frame 0；仅满蓄力切到 frame 2（不再 0/1 闪烁）。
-        var frame = _zHold >= ChargeFullHold ? 2 : 0;
-        if (frame == _lastHeartFrame)
+        var frame = Data.ZHold >= ChargeFullHold ? 2 : 0;
+        if (frame == Data.LastHeartFrame)
             return;
 
         var texture = DanmakuYellowSoulAssets.HeartFrame(frame);
@@ -248,12 +243,12 @@ internal static class DanmakuYellowSoulGameplay
             return;
 
         soul.ApplyExternalSoulTexture(texture);
-        _lastHeartFrame = frame;
+        Data.LastHeartFrame = frame;
     }
 
     private static void EnsureChargeFx(DanmakuSoul soul)
     {
-        if (_chargeFxRoot != null && GodotObject.IsInstanceValid(_chargeFxRoot))
+        if (Data.ChargeFxRoot != null && GodotObject.IsInstanceValid(Data.ChargeFxRoot))
             return;
 
         // 残影 / 粒子画在魂心之下；本体 TextureRect 默认 ZIndex=0。
@@ -264,13 +259,13 @@ internal static class DanmakuYellowSoulGameplay
             ZIndex = -1,
         };
         soul.Node.AddChildSafely(root);
-        _chargeFxRoot = root;
+        Data.ChargeFxRoot = root;
 
-        _chargeGhostA = CreateGhost(root, "ChargeGhostA");
-        _chargeGhostB = CreateGhost(root, "ChargeGhostB");
+        Data.ChargeGhostA = CreateGhost(root, "ChargeGhostA");
+        Data.ChargeGhostB = CreateGhost(root, "ChargeGhostB");
 
         var chargeTex = DanmakuYellowSoulAssets.ChargeOrb;
-        for (var i = 0; i < ChargeOrbs.Length; i++)
+        for (var i = 0; i < Data.ChargeOrbs.Length; i++)
         {
             var orb = new TextureRect
             {
@@ -290,7 +285,7 @@ internal static class DanmakuYellowSoulGameplay
             }
 
             root.AddChildSafely(orb);
-            ChargeOrbs[i] = orb;
+            Data.ChargeOrbs[i] = orb;
         }
     }
 
@@ -312,7 +307,7 @@ internal static class DanmakuYellowSoulGameplay
 
     private static void UpdateChargeFx(DanmakuSoul soul)
     {
-        if (_chargeFxRoot == null || !GodotObject.IsInstanceValid(_chargeFxRoot))
+        if (Data.ChargeFxRoot == null || !GodotObject.IsInstanceValid(Data.ChargeFxRoot))
             return;
 
         var zHoldDr = ZHoldDr;
@@ -342,8 +337,8 @@ internal static class DanmakuYellowSoulGameplay
         var pivot = DanmakuSoul.HitboxSize * 0.5f;
         var waveA = Mathf.Abs(Mathf.Sin(nolimit / 10f));
         var waveB = Mathf.Abs(Mathf.Sin(nolimit / 14f));
-        PlaceGhostCentered(_chargeGhostA, yellow, pivot, 1.05f + waveA);
-        PlaceGhostCentered(_chargeGhostB, yellow, pivot, 1.25f + waveB);
+        PlaceGhostCentered(Data.ChargeGhostA, yellow, pivot, 1.05f + waveA);
+        PlaceGhostCentered(Data.ChargeGhostB, yellow, pivot, 1.25f + waveB);
     }
 
     private static void PlaceGhostCentered(
@@ -362,7 +357,7 @@ internal static class DanmakuYellowSoulGameplay
         ghost.Scale = Vector2.One * scale;
         // Position 是未缩放控件的左上角；绕 PivotOffset 放大后视觉中心仍在 pivot。
         ghost.Position = pivot - texSize * 0.5f;
-        ghost.Rotation = _presentation ? _aim.Angle() : 0f;
+        ghost.Rotation = Data.Presentation ? Data.Aim.Angle() : 0f;
         ghost.Modulate = new Color(1f, 1f, 1f, GhostAlpha);
         ghost.Visible = true;
     }
@@ -393,9 +388,9 @@ internal static class DanmakuYellowSoulGameplay
         var pivot = DanmakuSoul.HitboxSize * 0.5f;
         var texSize = chargeTex.GetSize();
 
-        for (var i = 0; i < ChargeOrbs.Length; i++)
+        for (var i = 0; i < Data.ChargeOrbs.Length; i++)
         {
-            var orb = ChargeOrbs[i];
+            var orb = Data.ChargeOrbs[i];
             if (orb == null || !GodotObject.IsInstanceValid(orb))
                 continue;
 
@@ -414,22 +409,22 @@ internal static class DanmakuYellowSoulGameplay
 
     private static void HideChargeGhosts()
     {
-        if (_chargeGhostA != null && GodotObject.IsInstanceValid(_chargeGhostA))
+        if (Data.ChargeGhostA != null && GodotObject.IsInstanceValid(Data.ChargeGhostA))
         {
-            _chargeGhostA.Visible = false;
-            _chargeGhostA.Scale = Vector2.One;
+            Data.ChargeGhostA.Visible = false;
+            Data.ChargeGhostA.Scale = Vector2.One;
         }
 
-        if (_chargeGhostB != null && GodotObject.IsInstanceValid(_chargeGhostB))
+        if (Data.ChargeGhostB != null && GodotObject.IsInstanceValid(Data.ChargeGhostB))
         {
-            _chargeGhostB.Visible = false;
-            _chargeGhostB.Scale = Vector2.One;
+            Data.ChargeGhostB.Visible = false;
+            Data.ChargeGhostB.Scale = Vector2.One;
         }
     }
 
     private static void HideChargeOrbs()
     {
-        foreach (var orb in ChargeOrbs)
+        foreach (var orb in Data.ChargeOrbs)
         {
             if (orb == null || !GodotObject.IsInstanceValid(orb))
                 continue;
@@ -449,13 +444,13 @@ internal static class DanmakuYellowSoulGameplay
     {
         HideChargeVisuals();
 
-        if (_chargeFxRoot != null && GodotObject.IsInstanceValid(_chargeFxRoot))
-            _chargeFxRoot.QueueFree();
+        if (Data.ChargeFxRoot != null && GodotObject.IsInstanceValid(Data.ChargeFxRoot))
+            Data.ChargeFxRoot.QueueFree();
 
-        _chargeFxRoot = null;
-        Array.Clear(ChargeOrbs);
-        _chargeGhostA = null;
-        _chargeGhostB = null;
+        Data.ChargeFxRoot = null;
+        Array.Clear(Data.ChargeOrbs);
+        Data.ChargeGhostA = null;
+        Data.ChargeGhostB = null;
     }
 
     private static void BeginChargeLoop() => DanmakuYellowSoulSounds.BeginChargeBed(0.1f);
@@ -464,9 +459,9 @@ internal static class DanmakuYellowSoulGameplay
     private static void TickChargeLoopAudio(float delta)
     {
         var span = Mathf.Max(ChargeFullHold - ChargeStartHold, 1f);
-        var pitch = _zHold >= ChargeFullHold
+        var pitch = Data.ZHold >= ChargeFullHold
             ? 1f
-            : Mathf.Clamp(0.1f + ((_zHold - ChargeStartHold) / span) * 0.9f, 0.1f, 1f);
+            : Mathf.Clamp(0.1f + ((Data.ZHold - ChargeStartHold) / span) * 0.9f, 0.1f, 1f);
         DanmakuYellowSoulSounds.TickChargeBed(delta, pitch);
     }
 

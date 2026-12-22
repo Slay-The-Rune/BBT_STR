@@ -1,14 +1,10 @@
-﻿using MegaCrit.Sts2.Core.Entities.Cards;
-using STS2RitsuLib.Content;
-using STS2RitsuLib.Interop.AutoRegistration;
-using STS2RitsuLib.Keywords;
+using MegaCrit.Sts2.Core.Entities.Cards;
 
 namespace BBT_STR.Keywords;
 
-[RegisterOwnedCardKeyword(nameof(Evanescent), CardDescriptionPlacement = ModKeywordCardDescriptionPlacement.BeforeCardDescription)]
 public sealed class EvanescentKeyword
 {
-    public static readonly CardKeyword Evanescent = ModContentRegistry
-        .GetQualifiedKeywordId(nameof(BBT_STR), nameof(Evanescent))
-        .GetModCardKeyword();
+    // The existing keyword value is part of card state on both peers.
+    public const CardKeyword Evanescent = (CardKeyword)0x6E8B7760;
+    internal const string Entry = "BBT_STR_KEYWORD_EVANESCENT";
 }

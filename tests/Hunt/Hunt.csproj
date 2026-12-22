@@ -11,6 +11,7 @@
         <Compile Include="../../Combat/Celeste/CelesteMapData.cs" />
         <Compile Include="../../Combat/Celeste/HunterKillerMaze.cs" />
         <Compile Include="../../Combat/Patterns/HunterKillerChase.cs" />
+        <Compile Include="../../Combat/SoulSimulation.cs" />
         <Compile Include="../../Combat/DanmakuBlueSoulGameplay.cs" />
         <Compile Include="../../Combat/DanmakuParkourSolids.cs" />
         <EmbeddedResource Include="../../BBT_STR/maps/HunterKiller.bin" LogicalName="BBT_STR/maps/HunterKiller.bin" />

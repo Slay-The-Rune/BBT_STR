@@ -1,6 +1,5 @@
 using System.IO;
 using BBT_STR.Combat;
-using STS2RitsuLib.Audio;
 
 namespace BBT_STR.Achievements;
 
@@ -15,32 +14,7 @@ internal static class StrAchievementSounds
             "sounds",
             UnlockFileName);
 
-    internal static void Register()
-    {
-        if (!File.Exists(UnlockPath))
-        {
-            MainFile.Logger.Warn($"BBT_STR achievements: unlock sfx missing at {UnlockPath}");
-            return;
-        }
+    internal static void Register() => StrAudio.Preload(UnlockPath);
 
-        if (!FmodStudioStreamingFiles.TryPreloadAsSound(UnlockPath))
-            MainFile.Logger.Warn($"BBT_STR achievements: failed to preload {UnlockPath}");
-    }
-
-    internal static void PlayUnlock()
-    {
-        if (!File.Exists(UnlockPath))
-        {
-            MainFile.Logger.Warn($"BBT_STR achievements: unlock sfx missing at {UnlockPath}");
-            return;
-        }
-
-        if (!FmodStudioStreamingFiles.TryPlaySoundFile(
-                UnlockPath,
-                DanmakuCombatSounds.GetEffectiveSfxVolume(),
-                1f))
-        {
-            MainFile.Logger.Warn($"BBT_STR achievements: failed to play {UnlockPath}");
-        }
-    }
+    internal static void PlayUnlock() => StrAudio.Play(UnlockPath);
 }

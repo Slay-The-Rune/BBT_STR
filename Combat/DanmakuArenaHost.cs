@@ -21,12 +21,25 @@ internal static class DanmakuArenaHost
 
     private static DanmakuArena? _openingArena;
 
+    private static DanmakuTouchControls? _touchControls;
+
+    internal static DanmakuTouchPad? TouchPad => _touchControls?.Pad;
+
+    private static void CloseTouchControls()
+    {
+        _touchControls?.Close();
+        _touchControls = null;
+        DanmakuSettingsRegistration.ApplyPendingControls();
+    }
+
     private static NCapstoneContainer? _boundCapstone;
 
     private static bool _screenHooked;
 
     /// <summary>弹幕阶段是否希望战斗框可见（与覆盖层临时压制无关）。</summary>
     private static bool _arenaWantedVisible;
+
+    internal static bool HasOpenFrame => _arenaWantedVisible;
 
     /// <summary>因 Capstone / 地图等覆盖层打开而临时隐藏。</summary>
     private static bool _hiddenForOverlay;
@@ -123,6 +136,8 @@ internal static class DanmakuArenaHost
         if (Arena is not { } arena)
             return;
 
+        CloseTouchControls();
+        _touchControls = DanmakuTouchControls.Open(arena);
         _openingArena = arena;
         try
         {
@@ -191,6 +206,7 @@ internal static class DanmakuArenaHost
         if (!DanmakuPhase.CanAccessArena)
             return;
 
+        CloseTouchControls();
         _openingArena = null;
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
@@ -219,6 +235,7 @@ internal static class DanmakuArenaHost
             return Task.CompletedTask;
         }
 
+        CloseTouchControls();
         arena.SetSoulsInputEnabled(false);
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
@@ -289,6 +306,7 @@ internal static class DanmakuArenaHost
 
     private static void DetachArena()
     {
+        CloseTouchControls();
         if (_arena is not { } arena)
             return;
 
@@ -333,6 +351,7 @@ internal static class DanmakuArenaHost
         room.MoveChildSafely(_arena.Node, room.GetChildCount() - 1);
         _arena.SyncLayoutToViewport();
         _arena.ListenForViewportResize();
+        DanmakuHitboxDebug.OnArenaAttached();
 
         return IsCurrentArena(_arena);
     }
@@ -466,6 +485,7 @@ internal static class DanmakuArenaHost
             return;
 
         _arena.Node.Visible = visible;
+        _touchControls?.RefreshVisibility();
         if (visible)
         {
             DanmakuPhrogInfectionHost.OnArenaShowing(_arena);

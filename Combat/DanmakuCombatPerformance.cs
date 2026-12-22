@@ -14,7 +14,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 弹幕战通用演出：首次弹幕 Move 展开战斗框、玩家第 2 回合 X 键提示等。
+/// 弹幕战通用演出：首次弹幕 Move 展开战斗框、玩家第 2 回合按键提示等。
 /// 测试怪物专属台词见 <see cref="DanmakuTestPerformance"/>。
 /// </summary>
 internal static class DanmakuCombatPerformance
@@ -22,6 +22,8 @@ internal static class DanmakuCombatPerformance
     private const string PlayerTurn2HintKey = "BBT_STR_DANMAKU_TUTORIAL.player.turn2Hint";
 
     private const string PlayerTurn2HintMultiKey = "BBT_STR_DANMAKU_TUTORIAL.player.turn2HintMulti";
+
+    private const string PlayerToggleHintKey = "BBT_STR_DANMAKU_TUTORIAL.player.toggleHint";
 
     private static bool _introArenaReady;
 
@@ -66,24 +68,23 @@ internal static class DanmakuCombatPerformance
         if (player?.PlayerCombatState == null)
             return;
 
-        var turnNumber = player.PlayerCombatState.TurnNumber;
-        var showSlowMoveHint = DanmakuTutorialState.ShouldShowSlowMoveHint(combatState, turnNumber);
-
-        if (turnNumber == 2)
-            DanmakuTutorialState.ConsumeSlowMoveHintEligibility();
-
-        if (!showSlowMoveHint)
+        if (player.PlayerCombatState.TurnNumber != 2 || !DanmakuTutorialState.CanShowControlsHint)
             return;
 
-        DanmakuTutorialState.MarkSlowMoveHintSeen();
-        await PlayPlayerLineAndWaitAsync(
-            player.Creature,
-            MonsterModel.L10NMonsterLookup(GetPlayerTurn2HintKey(combatState)),
-            player.Character.SpeechBubbleColor);
-    }
+        var settings = DanmakuInput.GetSettings();
+        var slow = settings.SlowMove.Count > 0;
+        var toggle = IsMultiplayerDanmaku(combatState) && settings.ToggleSouls.Count > 0;
+        if (!slow && !toggle)
+            return;
 
-    private static string GetPlayerTurn2HintKey(ICombatState combatState) =>
-        IsMultiplayerDanmaku(combatState) ? PlayerTurn2HintMultiKey : PlayerTurn2HintKey;
+        var hint = MonsterModel.L10NMonsterLookup(toggle
+            ? slow ? PlayerTurn2HintMultiKey : PlayerToggleHintKey
+            : PlayerTurn2HintKey);
+        if (slow) hint.Add("SlowKey", DanmakuKeycap.Caption(settings.SlowMove));
+        if (toggle) hint.Add("ToggleKey", DanmakuKeycap.Caption(settings.ToggleSouls));
+        DanmakuTutorialState.MarkControlsHintSeen();
+        await PlayPlayerLineAndWaitAsync(player.Creature, hint, player.Character.SpeechBubbleColor);
+    }
 
     private static bool IsMultiplayerDanmaku(ICombatState combatState)
     {

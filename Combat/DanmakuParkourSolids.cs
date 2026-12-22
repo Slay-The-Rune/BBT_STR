@@ -7,33 +7,35 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuParkourSolids
 {
-    private static readonly List<Rect2> Solids = [];
+    private static Session Data => SoulSimulation.State<Session>();
 
-    private static readonly List<Rect2> JumpThrus = [];
+    private sealed class Session
+    {
+        internal readonly List<Rect2> Solids = [];
+        internal readonly List<Rect2> JumpThrus = [];
+        internal readonly Dictionary<int, Rect2> Dynamics = [];
+        internal readonly Dictionary<int, Rect2> Seals = [];
+    }
 
-    private static readonly Dictionary<int, Rect2> Dynamics = [];
+    internal static IReadOnlyList<Rect2> All => Data.Solids;
 
-    private static readonly Dictionary<int, Rect2> Seals = [];
-
-    internal static IReadOnlyList<Rect2> All => Solids;
-
-    internal static bool HasBlocking => Solids.Count > 0 || Dynamics.Count > 0;
+    internal static bool HasBlocking => Data.Solids.Count > 0 || Data.Dynamics.Count > 0;
 
     internal static void Clear()
     {
-        Solids.Clear();
-        JumpThrus.Clear();
-        Dynamics.Clear();
-        Seals.Clear();
+        Data.Solids.Clear();
+        Data.JumpThrus.Clear();
+        Data.Dynamics.Clear();
+        Data.Seals.Clear();
     }
 
-    internal static void Seal(int id, Rect2 rect) => Seals[id] = rect;
+    internal static void Seal(int id, Rect2 rect) => Data.Seals[id] = rect;
 
-    internal static void Unseal(int id) => Seals.Remove(id);
+    internal static void Unseal(int id) => Data.Seals.Remove(id);
 
     internal static bool Covers(Rect2 body)
     {
-        foreach (var rect in Seals.Values)
+        foreach (var rect in Data.Seals.Values)
         {
             if (rect.Intersects(body))
                 return true;
@@ -47,7 +49,7 @@ internal static class DanmakuParkourSolids
         if (solid.Size.X <= 0f || solid.Size.Y <= 0f)
             return;
 
-        Solids.Add(solid);
+        Data.Solids.Add(solid);
     }
 
     internal static void Add(float x, float y, float w, float h) =>
@@ -58,30 +60,30 @@ internal static class DanmakuParkourSolids
         if (platform.Size.X <= 0f || platform.Size.Y <= 0f)
             return;
 
-        JumpThrus.Add(platform);
+        Data.JumpThrus.Add(platform);
     }
 
     internal static void SetDynamic(int id, Rect2 solid)
     {
         if (solid.Size.X <= 0f || solid.Size.Y <= 0f)
         {
-            Dynamics.Remove(id);
+            Data.Dynamics.Remove(id);
             return;
         }
 
-        Dynamics[id] = solid;
+        Data.Dynamics[id] = solid;
     }
 
-    internal static void RemoveDynamic(int id) => Dynamics.Remove(id);
+    internal static void RemoveDynamic(int id) => Data.Dynamics.Remove(id);
 
-    internal static bool TryGetDynamic(int id, out Rect2 solid) => Dynamics.TryGetValue(id, out solid);
+    internal static bool TryGetDynamic(int id, out Rect2 solid) => Data.Dynamics.TryGetValue(id, out solid);
 
     internal static bool TryGetDynamicBelow(Rect2 movementWorld, float probePx, out int id)
     {
         var probe = new Rect2(
             movementWorld.Position + new Vector2(0f, probePx),
             movementWorld.Size);
-        foreach (var pair in Dynamics)
+        foreach (var pair in Data.Dynamics)
         {
             if (!probe.Intersects(pair.Value))
                 continue;
@@ -109,7 +111,7 @@ internal static class DanmakuParkourSolids
         var probe = dir > 0
             ? new Rect2(movementWorld.End.X, movementWorld.Position.Y, probePx, movementWorld.Size.Y)
             : new Rect2(movementWorld.Position.X - probePx, movementWorld.Position.Y, probePx, movementWorld.Size.Y);
-        foreach (var pair in Dynamics)
+        foreach (var pair in Data.Dynamics)
         {
             if (!probe.Intersects(pair.Value))
                 continue;
@@ -132,20 +134,20 @@ internal static class DanmakuParkourSolids
     internal static void CopyBlocking(List<Rect2> into)
     {
         into.Clear();
-        into.AddRange(Solids);
-        foreach (var solid in Dynamics.Values)
+        into.AddRange(Data.Solids);
+        foreach (var solid in Data.Dynamics.Values)
             into.Add(solid);
     }
 
     internal static bool ContainsPoint(Vector2 point)
     {
-        foreach (var solid in Solids)
+        foreach (var solid in Data.Solids)
         {
             if (solid.HasPoint(point))
                 return true;
         }
 
-        foreach (var solid in Dynamics.Values)
+        foreach (var solid in Data.Dynamics.Values)
         {
             if (solid.HasPoint(point))
                 return true;
@@ -156,13 +158,13 @@ internal static class DanmakuParkourSolids
 
     internal static bool IntersectsBlocking(Rect2 world)
     {
-        foreach (var solid in Solids)
+        foreach (var solid in Data.Solids)
         {
             if (world.Intersects(solid))
                 return true;
         }
 
-        foreach (var solid in Dynamics.Values)
+        foreach (var solid in Data.Dynamics.Values)
         {
             if (world.Intersects(solid))
                 return true;
@@ -180,7 +182,7 @@ internal static class DanmakuParkourSolids
 
         var world = new Rect2(origin + movementInNode.Position, movementInNode.Size);
         var feet = world.End.Y;
-        foreach (var platform in JumpThrus)
+        foreach (var platform in Data.JumpThrus)
         {
             if (world.Position.X >= platform.End.X || world.End.X <= platform.Position.X)
                 continue;
@@ -316,13 +318,13 @@ internal static class DanmakuParkourSolids
             }
         }
 
-        if (movingDown && JumpThrus.Count > 0)
+        if (movingDown && Data.JumpThrus.Count > 0)
         {
             var feetFrom = fromY + movementInNode.End.Y;
             var feetTo = y + movementInNode.End.Y;
             var left = x + movementInNode.Position.X;
             var right = left + movementInNode.Size.X;
-            foreach (var platform in JumpThrus)
+            foreach (var platform in Data.JumpThrus)
             {
                 if (right <= platform.Position.X || left >= platform.End.X)
                     continue;
@@ -368,10 +370,10 @@ internal static class DanmakuParkourSolids
         foreach (var solid in EnumerateBlocking())
             ProbeVerticalAgainst(solid, movementWorld, wallDist, ref onGround, ref againstCeiling);
 
-        if (JumpThrus.Count == 0)
+        if (Data.JumpThrus.Count == 0)
             return;
 
-        foreach (var platform in JumpThrus)
+        foreach (var platform in Data.JumpThrus)
         {
             var horizontalOverlap = movementWorld.Position.X < platform.End.X
                                    && movementWorld.End.X > platform.Position.X;
@@ -387,10 +389,10 @@ internal static class DanmakuParkourSolids
 
     private static IEnumerable<Rect2> EnumerateBlocking()
     {
-        foreach (var solid in Solids)
+        foreach (var solid in Data.Solids)
             yield return solid;
 
-        foreach (var solid in Dynamics.Values)
+        foreach (var solid in Data.Dynamics.Values)
             yield return solid;
     }
 
