@@ -6,6 +6,7 @@ namespace BBT_STR.Combat;
 internal sealed class DanmakuTouchPad
 {
     private readonly Dictionary<int, TouchButton?> _fingers = [];
+    private readonly HashSet<int> _extraStickFingers = [];
     private readonly Dictionary<TouchButton, Sequence> _running = [];
     private int? _stickFinger;
     private TouchAction _pressed, _framePress, _sequenceKeys;
@@ -14,6 +15,16 @@ internal sealed class DanmakuTouchPad
     internal Vector2 Direction { get; private set; }
     internal Vector2 ThumbOffset { get; private set; }
     internal bool StickDown => _stickFinger.HasValue;
+    internal int PointerCount => (StickDown ? 1 : 0) + _fingers.Count + _extraStickFingers.Count;
+    internal bool Owns(int id) => _stickFinger == id || _fingers.ContainsKey(id) || _extraStickFingers.Contains(id);
+    internal string Target(int id)
+    {
+        if (id == _stickFinger) return "stick";
+        if (_extraStickFingers.Contains(id)) return "extra-stick";
+        if (!_fingers.TryGetValue(id, out var key)) return "-";
+        if (key == null) return "outside";
+        return key.Macro ? $"macro{Layout.Scheme.Buttons.IndexOf(key)}" : key.Action.ToString();
+    }
     internal TouchAction Held { get; private set; }
     internal TouchAction Output => Held | _pressed | _framePress | _sequenceKeys;
     internal bool IsDown(TouchAction action) => (Output & action) != 0;
@@ -50,6 +61,7 @@ internal sealed class DanmakuTouchPad
     internal void Reset()
     {
         _fingers.Clear();
+        _extraStickFingers.Clear();
         _running.Clear();
         _stickFinger = null;
         Direction = ThumbOffset = Vector2.Zero;
@@ -68,6 +80,7 @@ internal sealed class DanmakuTouchPad
                 _stickFinger = id;
                 MoveStick(point);
             }
+            else _extraStickFingers.Add(id);
             return true;
         }
 
@@ -94,7 +107,7 @@ internal sealed class DanmakuTouchPad
             return true;
         }
 
-        if (!_fingers.TryGetValue(id, out var previous)) return false;
+        if (!_fingers.TryGetValue(id, out var previous)) return _extraStickFingers.Contains(id);
         if (previous?.Macro == true) return true;
         var button = Layout.Hit(point);
         if (button == Layout.Scheme.Stick || button?.Macro == true) button = null;
@@ -114,7 +127,7 @@ internal sealed class DanmakuTouchPad
             Direction = ThumbOffset = Vector2.Zero;
             return true;
         }
-        if (!_fingers.Remove(id, out var key)) return false;
+        if (!_fingers.Remove(id, out var key)) return _extraStickFingers.Remove(id);
         if (canceled && key != null && !_fingers.ContainsValue(key))
         {
             if (key.Macro)

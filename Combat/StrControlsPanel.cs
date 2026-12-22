@@ -205,15 +205,17 @@ internal sealed class StrControlsPanel
         var x = 1084;
         foreach (var mode in Enum.GetValues<TouchControlMode>())
         {
-            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 164, 160,
+            _modes[mode] = ActionButton("Touch_" + mode, Text("touch" + mode), x, 148, 160,
                 () => SelectMode(mode));
             x += 174;
         }
         SelectMode(_draft.TouchControls);
-        Caption(Text("touchDescription"), 1084, 244, 508, 116, 25, wrap: true);
+        Caption(Text("touchDescription"), 1084, 219, 508, 104, 24, wrap: true);
         _layout = DanmakuTouchEditor.CreateOpener();
         _layout.Name = "EditLayouts";
-        Place(_layout, 1084, 376, 508, 76);
+        Place(_layout, 1084, 326, 508, 76);
+        ActionButton("ExportTouchLog", Text("exportTouch"), 1084, 416, 248, () => ShareLog(false), 62, 26);
+        ActionButton("CopyTouchLog", Text("copyTouch"), 1344, 416, 248, () => ShareLog(true), 62, 26);
 
         Line(1084, 496, 508, 2);
         Caption(Text("display"), 1084, 528, 508, 54, 36);
@@ -247,6 +249,32 @@ internal sealed class StrControlsPanel
         ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
         ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
         ActionButton("Save", Text("pad.save"), 1392, 844, 200, Save);
+    }
+
+    private void ShareLog(bool copy)
+    {
+        try
+        {
+            if (copy)
+            {
+                if (!DisplayServer.HasFeature(DisplayServer.Feature.Clipboard)) throw new NotSupportedException();
+                DisplayServer.ClipboardSet(TouchLog.Snapshot());
+                _status.Text = Text("touchCopied");
+            }
+            else
+            {
+                var location = TouchLog.Export();
+                var internalFile = OS.HasFeature("android") && location.StartsWith("user://", StringComparison.Ordinal);
+                _status.Text = Text(internalFile ? "touchInLauncher" : "touchExported") + "\n" + location;
+            }
+            _status.AddThemeColorOverride("font_color", new Color("fff86a"));
+        }
+        catch (Exception error)
+        {
+            _status.Text = Text("touchLogFailed");
+            _status.AddThemeColorOverride("font_color", new Color("ff9587"));
+            MainFile.Logger.Warn($"Touch log export failed: {error.GetType().Name}");
+        }
     }
 
     private void BuildKeys(Control parent, bool debug)

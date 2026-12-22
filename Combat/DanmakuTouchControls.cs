@@ -10,6 +10,7 @@ internal sealed class DanmakuTouchControls
     {
         Name = "DanmakuTouchControls",
         Layer = 1,
+        Visible = false,
         ProcessMode = Node.ProcessModeEnum.Always,
     };
     private readonly Node2D _art = new() { TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
@@ -22,6 +23,7 @@ internal sealed class DanmakuTouchControls
     private bool _closed;
     private ulong _lastTick;
     internal DanmakuTouchPad Pad { get; } = new();
+    private readonly TouchPadInput _input;
 
     internal static bool Mobile => OS.HasFeature("mobile") || OS.HasFeature("android") || OS.HasFeature("ios");
 
@@ -45,8 +47,9 @@ internal sealed class DanmakuTouchControls
         arena.Node.AddChild(_layer);
         _art.Draw += () => TouchPadView.Draw(_art, Pad);
         _layer.AddChild(_art);
+        _input = new TouchPadInput(_layer, _art, Pad, "battle", () => !_closed && _layer.Visible && CanUse());
         _viewport.SizeChanged += Resize;
-        _window.FocusExited += ClearTouches;
+        _window.FocusExited += OnFocusLost;
         _tree.ProcessFrame += BeginFrame;
         _layer.TreeExiting += Disconnect;
         Resize();
@@ -74,12 +77,13 @@ internal sealed class DanmakuTouchControls
         var scheme = TouchScheme.Load(_saved, CurrentMode());
         var layout = new TouchLayout(TouchPadView.SafeArea(_viewport), scheme);
         Pad.Configure(layout);
+        _input.Configured();
         // Native GUI controls keep each finger's touch focus even beyond its starting rectangle.
         // Only the stick and visible buttons intercept the underlying HUD.
         while (_surfaces.Count <= scheme.Buttons.Count)
         {
             var surface = new Control { MouseFilter = Control.MouseFilterEnum.Stop };
-            surface.GuiInput += input => OnInput(surface.Position, input);
+            surface.GuiInput += input => _input.Gui(surface.Position, input);
             _layer.AddChild(surface);
             _surfaces.Add(surface);
         }
@@ -108,7 +112,9 @@ internal sealed class DanmakuTouchControls
         var show = CanUse();
         if (_layer.Visible == show) return;
         _layer.Visible = show;
-        ClearTouches();
+        _input.Reset(show ? "show" : "hide");
+        _input.Enable(show);
+        _lastTick = Time.GetTicksMsec();
     }
 
     private void BeginFrame()
@@ -117,15 +123,14 @@ internal sealed class DanmakuTouchControls
         if (!_layer.Visible) return;
         if (Pad.Layout.Scheme.Mode != CurrentMode()) Resize();
         var now = Time.GetTicksMsec();
-        if (Pad.BeginFrame((int)(now - _lastTick))) _art.QueueRedraw();
+        _input.Frame((int)(now - _lastTick));
         _lastTick = now;
     }
 
-    private void ClearTouches()
+    private void OnFocusLost()
     {
-        Pad.Reset();
+        _input.Reset("focus-lost");
         _lastTick = Time.GetTicksMsec();
-        _art.QueueRedraw();
     }
 
     internal void Close()
@@ -140,16 +145,11 @@ internal sealed class DanmakuTouchControls
     {
         if (_closed) return;
         _closed = true;
-        Pad.Reset();
+        _input.Reset("close");
+        _input.Enable(false);
         _tree.ProcessFrame -= BeginFrame;
         _viewport.SizeChanged -= Resize;
-        _window.FocusExited -= ClearTouches;
+        _window.FocusExited -= OnFocusLost;
         _layer.TreeExiting -= Disconnect;
-    }
-
-    private void OnInput(Vector2 origin, InputEvent input)
-    {
-        if (!_closed && _layer.Visible && CanUse() && TouchPadView.Route(Pad, origin, input))
-            _art.QueueRedraw();
     }
 }

@@ -26,6 +26,10 @@ Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Da
 
 Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
+### Touch diagnostics (retouch)
+
+Reproduce the problem in battle or in **Test**, then return to **Settings → General → Slay the Rune** before quitting. **Copy log** copies the current trace. **Export log** writes a text file and shows its location. On Android check Downloads or the launcher's file browser for the displayed filename. The last 1,024 entries stay in memory during the session. They include touch IDs, viewport coordinates, timing, actions and release states. Custom labels, typed text and account IDs are excluded. Nothing is sent automatically.
+
 On mobile, open **Settings → General → Slay the Rune**. Tap **Add binding** or an existing key to open the in-game keyboard. Tap one key to record it, or choose **Cancel** to keep the current list. **Remove** affects only the selected binding. Dash, Slow Move and Larger TP Steps also accept Shift, Ctrl, Alt and Meta on their own.
 
 ## Prerequisites

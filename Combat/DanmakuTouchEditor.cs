@@ -12,6 +12,7 @@ internal sealed partial class DanmakuTouchEditor
     private int _mode;
     private TouchScheme Scheme => _draft[_mode];
     private readonly DanmakuTouchPad _pad = new();
+    private readonly TouchPadInput _input;
     private readonly Button _opener;
     private readonly Viewport _viewport;
     private readonly SceneTree _tree;
@@ -71,6 +72,8 @@ internal sealed partial class DanmakuTouchEditor
         _canvas.AddChild(_practice.Node);
         _art.Draw += () => Draw(_art, _pad, _drag);
         _canvas.AddChild(_art);
+        _input = new TouchPadInput(_layer, _art, _pad, "practice",
+            () => !_closed && _testing && _dialog == null && _opener.IsVisibleInTree());
         _canvas.AddChild(_bar);
         _bar.Size = new Vector2(1760, 240);
 
@@ -117,6 +120,8 @@ internal sealed partial class DanmakuTouchEditor
     {
         ClearInput();
         _pad.Configure(new TouchLayout(_area, Scheme));
+        _input.Enable(_testing);
+        if (_testing) _input.Configured();
         _practice.Reset(_pad);
         StrControlsTheme.Highlight(_testButton, _testing);
         _modeButton.Text = Text(Scheme.Mode.ToString());
@@ -154,7 +159,7 @@ internal sealed partial class DanmakuTouchEditor
         if (!_testing || _closed || _dialog != null) return;
         var now = Time.GetTicksMsec();
         var elapsed = (int)(now - _lastTick);
-        if (_pad.BeginFrame(elapsed)) _art.QueueRedraw();
+        _input.Frame(elapsed);
         _practice.Tick(Math.Clamp(elapsed, 0, 100) / 1000f);
         _lastTick = now;
         var pressed = _pad.Output & ~_lastOutput;
@@ -171,7 +176,7 @@ internal sealed partial class DanmakuTouchEditor
         if (_closed || _dialog != null || ev.Device == InputEvent.DeviceIdEmulation) return;
         if (_testing)
         {
-            if (Route(_pad, Vector2.Zero, ev)) _art.QueueRedraw();
+            _input.Gui(Vector2.Zero, ev);
             return;
         }
 
@@ -234,20 +239,19 @@ internal sealed partial class DanmakuTouchEditor
 
     private void OnFocusLost()
     {
-        ClearInput();
+        ClearInput("focus-lost");
         if (_testing && !_closed) _practice.Reset(_pad);
     }
 
-    private void ClearInput()
+    private void ClearInput(string reason = "clear")
     {
         if (_drag != null) (_drag.X, _drag.Y) = (_original.X, _original.Y);
         _pointer = null;
         _drag = null;
-        _pad.Reset();
+        _input.Reset(reason);
         _lastTick = Time.GetTicksMsec();
         _lastOutput = TouchAction.None;
         _history.Clear();
-        _art.QueueRedraw();
     }
 
     private void Save()
@@ -285,7 +289,8 @@ internal sealed partial class DanmakuTouchEditor
         if (_closed) return;
         _closed = true;
         _practice.Dispose();
-        _pad.Reset();
+        _input.Reset("close");
+        _input.Enable(false);
         _opener.VisibilityChanged -= CheckOwner;
         _layer.TreeExiting -= Disconnect;
         _viewport.SizeChanged -= Resize;
