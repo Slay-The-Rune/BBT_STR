@@ -13,12 +13,12 @@ internal static class ExoskeletonScoreScenarios
         var sequence = new Score.Sequence();
         var first = sequence.Next(0, 3, 2, 1);
         var second = sequence.Next(1, 2, 1, 2);
-        check(first.Scene == run && first.CarryFrames == 52 && first.Beats.All(b => b.Action != Move.Sling)
+        check(first.Scene == run && first.CarryFrames == 80 && first.Beats.All(b => b.Action != Move.Sling)
             && first.Beats.Any(b => b.Action == Move.Snag), "three roaches bring the rig and snag before launching");
         check(second.Scene == launch && second.CarryFrames == 0 && second.Beats[0].Action == Move.Sling,
             "a different survivor can reuse the rig");
         var pair = new Score.Sequence();
-        check(!pair.Next(1, 2, 1, 5).HasRig && pair.Next(1, 2, 1, 6).CarryFrames == 20,
+        check(!pair.Next(1, 2, 1, 5).HasRig && pair.Next(1, 2, 1, 6).CarryFrames == 34,
             "two survivors fill in a missing rig only at launch");
         var lone = sequence.Next(1, 1, 1, 3);
         check(!lone.HasRig && lone.Beats.All(b => b.Action != Move.Sling), "last survivor retires the launcher");
@@ -75,7 +75,7 @@ internal static class ExoskeletonScoreScenarios
                 || regular.Zip(regular.Skip(1)).Any(p => p.First.End > p.Second.Fire || p.First.Lane == p.Second.Lane)
                 || full.CarryFrames > 0 && full.Beats.First(b => b.Actor == full.Carrier).Start < full.CarryFrames
                 || full.CarryFrames == Score.FullCarry && regular[1].Action != Move.Snag
-                || n >= 3 && full.Duration is < 165 or > 199)
+                || n >= 3 && full.Duration is < 165 or > 218)
                 check(false, $"actor, timing or launch invariant failed: {id}/{d} n={n} seed={seed}");
 
             foreach (var actor in regular.GroupBy(b => b.Actor))
@@ -83,8 +83,8 @@ internal static class ExoskeletonScoreScenarios
             {
                 var exit = leaving.At(leaving.Active);
                 var lip = entering.At(0);
-                if (entering.Fire - leaving.End < 9 || Math.Abs(exit.X - lip.X) > .001f)
-                    check(false, $"actor {actor.Key} would teleport through the box: {id}/{d} n={n} seed={seed}");
+                if (entering.Start < leaving.End + Score.ExitFrames || Math.Abs(exit.X - lip.X) > .001f)
+                    check(false, $"actor {actor.Key} overlaps its next wind-up: {id}/{d} n={n} seed={seed}");
             }
 
             if (expected == 1)
@@ -115,6 +115,11 @@ internal static class ExoskeletonScoreScenarios
     private static void CheckMotion(Action<bool, string> check)
     {
         var run = new Beat(0, 0, Move.Run, false, 1, 0, 16, 28, .42f, Gait.Brake);
+        check(!run.OnStage(-.1f) && run.OnStage(0) && run.OnStage(run.Fire)
+            && run.OnStage(run.End + Score.ExitFrames - .01f) && !run.OnStage(run.End + Score.ExitFrames),
+            "ordinary bodies are only on stage for their wind-up, pass and exit");
+        check(Score.SetDown - Score.Fetch == 40 && Score.Pluck > Score.SetDown && Score.Pluck < Score.FullCarry,
+            "carry for forty frames before setting down and testing the strand");
         var reverse = run with { RunStyle = Gait.Reverse };
         check(run.At(11) == run.At(16) && run.At(18).X > run.Pivot && reverse.At(18).X < run.Pivot
             && reverse.At(28).X < 0, "braking stops the body and the two exits diverge");

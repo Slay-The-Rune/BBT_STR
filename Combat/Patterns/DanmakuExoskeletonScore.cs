@@ -7,9 +7,10 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
     internal const int MandiblesId = 106;
     internal const int SlingFrames = 96;
     internal const int ChargeFrames = 24;
-    internal const int FullCarry = 52;
-    private const int QuickCarry = 20;
-    internal const int LeadFrames = 18;
+    internal const int Fetch = 22, SetDown = Fetch + 40, Pluck = SetDown + 9;
+    internal const int FullCarry = Pluck + 9;
+    internal const int QuickCarry = 34;
+    internal const int ExitFrames = 7;
     internal const int FirstBounce = 12;
     internal const int BounceInterval = 24;
     internal const int LastBounce = 84;
@@ -53,6 +54,7 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
     {
         internal int Fire => Start + Warning;
         internal int End => Fire + Active;
+        internal bool OnStage(float frame) => frame >= Start && frame < End + ExitFrames;
         internal int Facing => Mirror ? -1 : 1;
         internal float GripX => Mirror ? 1f - Pivot : Pivot;
         internal const float BrakeAt = 11, Restart = 16;
@@ -167,11 +169,12 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
                 carry == 0 ? 20 : carry + 2, ChargeFrames, SlingFrames));
 
         var count = survivors switch { 1 => 3, 2 => 4, _ => 6 };
-        var cadence = (survivors == 1 ? 36 : 29) - (difficulty > 0 ? 1 : 0);
+        var cadence = 29 - (difficulty > 0 ? 1 : 0);
         var warning = difficulty > 0 ? 14 : 16;
         var active = survivors == 1 ? 26 : 28;
         var mirrored = random.Next(2) == 0;
         var previousLane = -1;
+        var start = sling ? (survivors == 2 ? 8 : 5) : 4;
         for (var i = 0; i < count - (sling ? 1 : 0); i++)
         {
             var actor = i % ordinary + (sling ? 1 : 0);
@@ -190,20 +193,21 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
             var gait = action == Move.Run ? (Gait)random.Next(3) : Gait.Dash;
             if (survivors == 1 && scene == MandiblesId && action == Move.Run)
                 gait = i == 0 ? Gait.Dash : Gait.Brake;
-            var start = sling
-                ? (survivors == 2 ? 8 + i * (cadence + 11) : 5 + i * (cadence + 4))
-                : 4 + i * cadence;
-            // A returning actor climbs the outside edge it just ran out of.
-            // A U-turn leaves it on its original side.
+            // Reserve the whole carry, exit and next wind-up for the same body.
+            // This also keeps the solo and two-survivor variants from skipping a tell.
+            if (carry == FullCarry && actor == survivors - 1)
+                start = Math.Max(start, FullCarry);
             if (i >= ordinary)
             {
                 var last = beats[^ordinary];
+                start = Math.Max(start, last.End + ExitFrames);
                 mirrored = last.RunStyle == Gait.Reverse ? last.Mirror : !last.Mirror;
             }
             // Actors determine the choreography, attacks determine the independent hit budgets.
             beats.Add(new(actor, actor % attacks, action, mirrored, lane, start, warning, active, pivot, gait));
+            start += cadence + (sling ? 4 : 0);
             if (gait != Gait.Reverse) mirrored = !mirrored;
         }
-        return new(scene, carry, hasRig, beats.Max(b => b.End) + 6, beats.ToArray());
+        return new(scene, carry, hasRig, beats.Max(b => b.End) + ExitFrames, beats.ToArray());
     }
 }
