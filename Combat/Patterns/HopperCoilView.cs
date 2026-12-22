@@ -6,34 +6,58 @@ namespace BBT_STR.Combat.Patterns;
 internal sealed class HopperCoilView : IDisposable
 {
     internal const float WaveSeconds = .19f;
+    internal readonly record struct Tug(Vector2 Point, float Age, bool Fling);
     private const int Samples = 112;
     private readonly Vector2[] _outline = new Vector2[2 * (Samples + 1)];
     private readonly Vector2[] _rim = new Vector2[2 * (Samples + 1) + 1];
     private readonly Vector2[] _path = new Vector2[HopperCoils.Segments + 1];
+    private readonly Vector2[] _feeler = new Vector2[49];
     private readonly Vector2[] _curl = new Vector2[11];
     private readonly DanmakuArena _arena;
+    private readonly DanmakuHopperStage _stage;
+    private readonly ShaderMaterial? _skin;
+    private readonly Node2D _pincer = new() { Name = "HopperCatch", ZIndex = 1 };
     private readonly Node2D _canvas = new() { Name = "HopperCoils" };
     private readonly float _width;
     private readonly Color _frame;
     private HopperCoils.Pose _pose;
-    private Vector2 _root;
+    private Tug? _tug;
+    private HopperCardFlight.Pose? _catcher;
+    private bool _left, _right;
 
     internal HopperCoilView(DanmakuHopperStage stage, DanmakuArena arena)
     {
         _arena = arena;
+        _stage = stage;
+        _skin = Skin(stage.Actor?.Visuals.SpineBody);
         _width = arena.BulletCoordinateBounds.Size.X;
         _frame = arena.CurrentFrameColor;
         stage.Layer.AddChild(_canvas);
+        stage.Layer.AddChild(_pincer);
         _canvas.Draw += Draw;
+        _pincer.Draw += DrawCatch;
         arena.FrameHidden += Restore;
         arena.SetDefaultChromeVisible(false);
     }
 
-    internal void Update(HopperCoils.Pose pose, Vector2 root)
+    internal void Update(HopperCoils.Pose pose, Tug? tug, HopperCardFlight.Pose? catcher)
     {
         _pose = pose;
-        _root = root;
+        _tug = tug;
+        _catcher = catcher;
+        SetExtended(pose.Release < 1 || tug.HasValue, catcher is { Reach: > 0 });
         _canvas.QueueRedraw();
+        _pincer.QueueRedraw();
+    }
+
+    private void SetExtended(bool left, bool right)
+    {
+        if (GodotObject.IsInstanceValid(_skin))
+        {
+            if (_left != left) _skin!.SetShaderParameter("extend_left", left);
+            if (_right != right) _skin!.SetShaderParameter("extend_right", right);
+        }
+        (_left, _right) = (left, right);
     }
 
     public void Dispose()
@@ -43,12 +67,18 @@ internal sealed class HopperCoilView : IDisposable
             _canvas.Draw -= Draw;
             _canvas.Hide();
         }
+        if (GodotObject.IsInstanceValid(_pincer))
+        {
+            _pincer.Draw -= DrawCatch;
+            _pincer.Hide();
+        }
         if (DanmakuPhase.CanAccessArena) Restore();
     }
 
     private void Restore()
     {
         _arena.FrameHidden -= Restore;
+        SetExtended(false, false);
         if (GodotObject.IsInstanceValid(_arena.Node)) _arena.SetDefaultChromeVisible(true);
     }
 
@@ -64,18 +94,7 @@ internal sealed class HopperCoilView : IDisposable
         // are exposed. A switch of side never drags a chord across the playfield.
         if (_pose.Release < 1)
         {
-            var wall = _pose.Section(_width);
-            var anchor = new Vector2(_width - 10, (wall.Top + wall.Bottom) * .5f);
-            var chord = anchor - _root;
-            var bow = new Vector2(0, -42 - 9 * Mathf.Sin(_pose.Time * 7));
-            var reach = HopperCoils.Ease(_pose.Time / .12f) * (1 - HopperCoils.Ease((_pose.Release - .4f) / .6f));
-            for (var j = 0; j < _path.Length; ++j)
-            {
-                var t = j * reach / HopperCoils.Segments;
-                _path[j] = _root.BezierInterpolate(_root + chord * .35f + bow,
-                    anchor - chord * .28f + bow * .25f, anchor, t);
-            }
-            if (reach > 0) Rope(_canvas, _path, Gold, 3);
+            if (!_tug.HasValue) DrawLead();
             for (var i = 0; i <= _pose.Index; ++i)
             {
                 var wound = Wound(i);
@@ -104,7 +123,8 @@ internal sealed class HopperCoilView : IDisposable
         }
         _rim[^1] = _rim[0];
         _canvas.DrawColoredPolygon(_outline, DanmakuArena.FrameInteriorFill);
-        _canvas.DrawPolyline(_rim, _frame.Lerp(Gold, .48f * _pose.Pressure), 12, true);
+        _canvas.DrawPolyline(_rim, _frame.Lerp(Gold, .48f * _pose.Pressure * (1 - _pose.Release)), 12, true);
+        if (_tug.HasValue) DrawLead();
         if (_pose.Release >= 1) return;
         if (_pose.Fraction < .66f && _pose.Release <= 0)
             Warning();
@@ -171,22 +191,65 @@ internal sealed class HopperCoilView : IDisposable
         }
     }
 
-    internal static void Whip(Node2D canvas, Vector2 root, Vector2 point, float age, bool fling)
+    private void DrawLead()
     {
-        var wave = age / WaveSeconds;
-        var pull = HopperCoils.Ease((age - (fling ? WaveSeconds : 0)) / .22f);
-        if (pull >= 1) return;
-        var tip = point.Lerp(root, pull);
-        var path = new Vector2[49];
-        for (var j = 0; j < path.Length; ++j)
+        var wall = _pose.Section(_width);
+        var anchor = new Vector2(_width - 10, (wall.Top + wall.Bottom) * .5f);
+        var reach = HopperCoils.Ease(_pose.Time / .15f) * (1 - HopperCoils.Ease((_pose.Release - .4f) / .6f));
+        var bend = 56 + 8 * Mathf.Sin(_pose.Time * 7);
+        var wave = -1f;
+        if (_tug is { } tug)
         {
-            var t = j / (float)(path.Length - 1);
-            var p = tip.Lerp(root, 1 - t);
-            var d = (t - wave) * 6;
-            if (fling && Mathf.Abs(d) < 1)
-                p.Y -= Mathf.Cos(d * Mathf.Pi * .5f) * 56 * (1 - d * d);
-            path[j] = p;
+            // The taut strand replaces the feeding curve for the duration of a hit.
+            // Do not add a separate whip for each player.
+            var pull = HopperCoils.Ease((tug.Age - (tug.Fling ? WaveSeconds : 0)) / .22f);
+            anchor = tug.Point.Lerp(anchor, pull);
+            bend *= pull;
+            if (tug.Fling) wave = tug.Age / WaveSeconds;
         }
-        Rope(canvas, path, Gold.Lerp(Colors.White, .45f), 3.5f);
+        DrawFeeler(_canvas, false, anchor, reach, bend, wave);
+    }
+
+    private void DrawCatch()
+    {
+        if (!_right || _catcher is not { } card) return;
+        DrawFeeler(_pincer, true, card.Grip, card.Reach, 97, -1);
+        var tip = _feeler[^1];
+        var dir = (tip - _feeler[^2]).Normalized();
+        var claw = dir.Orthogonal() * (3 + 5 * (1 - card.Reach));
+        Rope(_pincer, [tip + 9 * dir - claw, tip, tip + 9 * dir + claw], Gold, 2.4f);
+    }
+
+    private void DrawFeeler(Node2D canvas, bool right, Vector2 target, float reach, float bend, float wave)
+    {
+        var bounds = _arena.BulletCoordinateBounds;
+        var tip = _stage.AntennaRoot(bounds, right ? "antenna_r7" : "antenna_l7");
+        // When another material owns the rig, extend its live tip instead of
+        // overlaying an extra strand from the head.
+        var root = _skin == null ? tip : _stage.AntennaRoot(bounds, right ? "antenna_r" : "antenna_l");
+        var mid = reach < 1 && _skin != null
+            ? _stage.AntennaRoot(bounds, right ? "antenna_r3" : "antenna_l3") : root;
+        var chord = target - root;
+        var a = root + chord * .28f + Vector2.Up * bend;
+        var b = target - chord * .22f + Vector2.Up * (bend * (right ? .93f : .27f));
+        if (right)
+        {
+            a.X = root.X + 12;
+            b.X = Mathf.Max(target.X + 52, root.X + 92);
+        }
+        for (var j = 0; j < _feeler.Length; ++j)
+        {
+            var t = j / (float)(_feeler.Length - 1);
+            var rest = root.BezierInterpolate(mid, mid.Lerp(tip, .5f), tip, t);
+            var p = rest.Lerp(root.BezierInterpolate(a, b, target, t), reach);
+            var d = (t - wave) * 6;
+            if (Mathf.Abs(d) < 1)
+            {
+                var weight = HopperCoils.Ease(8 * Mathf.Min(t, 1 - t));
+                p.Y -= Mathf.Cos(d * Mathf.Pi * .5f) * 56 * (1 - d * d) * weight;
+            }
+            _feeler[j] = p;
+        }
+        Rope(canvas, _feeler, Gold, Mathf.Lerp(1.7f, 3.2f, reach));
     }
 }

@@ -49,5 +49,18 @@ internal static class HopperProbe
                 throw new Exception($"Last pocket {order} {pocket} squeezed {tight} release {(squeezed with { Release = 1 }).Section(0)}");
         }
         check(orders.Count > 1000, $"{orders.Count} Hopper orders have a slow route at 20/30/60/120 Hz and catch idle souls");
+        var flight = new HopperCardFlight(new(160, 200), new(770, 98));
+        HopperCardFlight.Pose At(float age) => flight.Sample(age, new(620, 280), new(.28f, .28f), .19f);
+        var flat = At(0);
+        var free = At(HopperCardFlight.ReachAt);
+        var caughtCard = At(HopperCardFlight.CatchAt);
+        var held = At(HopperCardFlight.HoldAt);
+        check(flat.Center == flight.Origin && flat.Scale.Y < flat.Scale.X / 6 && flat.Reach == 0
+            && free.Center.X > 580 && free.Center.Y < flight.CatchPoint.Y && free.Reach == 0
+            && free.Scale.Y >= .19f, "the flattened card opens and flies freely before the second antenna moves");
+        check(caughtCard.Center.IsEqualApprox(flight.CatchPoint) && caughtCard.Reach == 1
+            && At(HopperCardFlight.CatchAt + .04f).Center.X > caughtCard.Center.X &&
+            held.Center.IsEqualApprox(new(620, 280)) && held.Scale.IsEqualApprox(new(.28f, .28f))
+            && At(HopperCardFlight.End).Reach < .001f, "the second antenna cushions the catch and returns to idle after handoff");
     }
 }

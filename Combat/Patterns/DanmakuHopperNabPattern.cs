@@ -60,7 +60,7 @@ internal static class DanmakuHopperNabPattern
             }
 
             var bounds = arena.BulletCoordinateBounds;
-            var tip = stage.AntennaRoot(bounds);
+            var tip = stage.AntennaRoot(bounds, "antenna_l7");
             var outline = new Line2D { Closed = true, Width = 2.5f, Antialiased = true, DefaultColor = new Color("ffe0a4") };
             stage.Layer.AddChild(outline);
             var lastTime = 0f;
@@ -85,7 +85,7 @@ internal static class DanmakuHopperNabPattern
             void Pose(Vector2 position, bool grab = false)
             {
                 tip = position;
-                antenna.SetPose(stage.AntennaRoot(bounds), tip, time, grab);
+                antenna.SetPose(stage.AntennaRoot(bounds, "antenna_l7"), tip, time, grab);
             }
 
             for (var i = 0; i < slots.Length; i++)
@@ -132,7 +132,7 @@ internal static class DanmakuHopperNabPattern
                 flights.Add(new Throw(visual, tip, landing, i, heavy));
                 var release = tip;
                 await Animate(heavy ? FlightSeconds : 0.21f, t =>
-                    Pose(release.Lerp(stage.AntennaRoot(bounds), DanmakuHopperStage.Smooth(Mathf.Min(1f, t * (heavy ? 1.4f : 0.75f))))));
+                    Pose(release.Lerp(stage.AntennaRoot(bounds, "antenna_l7"), DanmakuHopperStage.Smooth(Mathf.Min(1f, t * (heavy ? 1.4f : 0.75f))))));
             }
 
             await Animate(0.30f, t =>
@@ -140,7 +140,7 @@ internal static class DanmakuHopperNabPattern
                 if (canResize)
                     ResizeArena(arena, Mathf.Lerp(180f, originalHeight, DanmakuHopperStage.Smooth(t)));
                 stage.UpdateLayerTransform();
-                Pose(stage.AntennaRoot(arena.BulletCoordinateBounds));
+                Pose(stage.AntennaRoot(arena.BulletCoordinateBounds, "antenna_l7"));
                 topBar.RestoreAlpha(DanmakuHopperStage.Smooth(t));
             });
         }

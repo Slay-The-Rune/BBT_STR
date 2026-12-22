@@ -6,8 +6,8 @@ namespace BBT_STR.Combat.Patterns;
 internal sealed class HopperCoils
 {
     internal const int Count = 12;
-    internal const float Turn = 22f / 30f;
-    internal const float Duration = (Count + .38f) * Turn;
+    internal const float Turn = 18f / 30f;
+    internal const float Duration = (Count + .60f) * Turn;
     internal const float Radius = 2.5f;
     internal const int Segments = 20;
     private const float Pocket = 60f;
@@ -56,8 +56,8 @@ internal sealed class HopperCoils
         {
             var plan = Coils[i];
             var t = Time / Turn - i;
-            return new(Mathf.Lerp(plan.Start, plan.End, Ease((t - .26f) / .40f)),
-                Mathf.Clamp((t - .17f) / .46f, 0, 1), Ease((t - .63f) / .20f), Ease((t - .66f) / .72f));
+            return new(Mathf.Lerp(plan.Start, plan.End, Ease((t - .20f) / .46f)),
+                Mathf.Clamp((t - .13f) / .54f, 0, 1), Ease((t - .67f) / .33f), Ease((t - .66f) / .94f));
         }
 
         // Each closed turn pulls on the remaining span. The near shoulder folds sharply,

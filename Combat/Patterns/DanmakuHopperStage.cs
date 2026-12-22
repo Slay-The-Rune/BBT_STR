@@ -38,12 +38,12 @@ internal sealed class DanmakuHopperStage : IDisposable
 
     internal Vector2 FromCanvas(Vector2 point) => Layer.GetGlobalTransformWithCanvas().AffineInverse() * point;
 
-    internal Vector2 AntennaRoot(Rect2 bounds)
+    internal Vector2 AntennaRoot(Rect2 bounds, string bone = "antenna_l")
     {
         if (Actor?.Visuals.GetCurrentBody() is { } body && GodotObject.IsInstanceValid(body))
         {
             // The hovering rig moves the head independently from the body.
-            if (Actor.Visuals.SpineBody?.GetGlobalBoneTransform("antenna_l") is { } socket)
+            if (Actor.Visuals.SpineBody?.GetGlobalBoneTransform(bone) is { } socket)
                 return FromCanvas(body.GetCanvasTransform() * socket.Origin);
             return FromCanvas(body.GetGlobalTransformWithCanvas() * new Vector2(-220f, -812f));
         }

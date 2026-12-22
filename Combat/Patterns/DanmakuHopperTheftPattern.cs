@@ -32,6 +32,7 @@ internal static class DanmakuHopperTheftPattern
         internal Vector2 Point;
         internal NCard? Card;
         internal float CardStart;
+        internal HopperCardFlight Flight;
     }
 
     internal static async Task RunAsync(MonsterModel enemy, int damage)
@@ -51,12 +52,9 @@ internal static class DanmakuHopperTheftPattern
         var localAction = Task.CompletedTask;
         using var stage = new DanmakuHopperStage(arena, enemy);
         using var view = new HopperCoilView(stage, arena);
-        var root = stage.AntennaRoot(bounds);
         float time = 0, releaseAt = float.PositiveInfinity;
         var lastTurn = -1;
         var showingCard = false;
-        var effect = new Node2D { Name = "HopperWhip" };
-        stage.Layer.AddChild(effect);
 
         void Catch(Target target)
         {
@@ -69,14 +67,6 @@ internal static class DanmakuHopperTheftPattern
             SfxCmd.Play(DanmakuHopperStage.StealSfx);
         }
 
-        void DrawWhips()
-        {
-            foreach (var t in targets)
-                if (t.Caught == true)
-                    HopperCoilView.Whip(effect, root, t.Point, time - t.Started, t.Fling);
-        }
-
-        effect.Draw += DrawWhips;
         void ClearPoses()
         {
             arena.FrameHidden -= ClearPoses;
@@ -101,7 +91,6 @@ internal static class DanmakuHopperTheftPattern
             while (enemy.Creature.IsAlive)
             {
                 DanmakuPhase.ThrowIfWorkCancelled();
-                root = stage.AntennaRoot(bounds);
                 var turnTime = Mathf.Min(Mathf.Min(time, releaseAt), HopperCoils.Duration);
                 var strain = Mathf.Max(0, time - HopperCoils.Duration);
                 var pressure = HopperCoils.Ease(strain / Struggle) * (.93f + .07f * Mathf.Sin(strain * 92));
@@ -165,7 +154,7 @@ internal static class DanmakuHopperTheftPattern
                         {
                             StopMovement(t);
                             Squeeze(free, pose.GapCenter, strain, pressure, release);
-                            t.Point = free.GetHitbox().GetCenter();
+                            if (time <= releaseAt) t.Point = free.GetHitbox().GetCenter();
                         }
                     }
                 }
@@ -191,18 +180,22 @@ internal static class DanmakuHopperTheftPattern
                 }
 
                 var ready = time >= releaseAt + .26f && settled;
+                HopperCoilView.Tug? tug = null;
+                HopperCardFlight.Pose? catcher = null;
                 foreach (var t in targets)
                 {
                     if (t.Caught == true || t.Caught == false && time >= releaseAt)
                     {
                         if (t.Fling && time < t.Started + .51f) ready = false;
-                        if (!PullCard(t, stage, enemy, root, time)) ready = false;
+                        if (t.Caught == true && time - t.Started < .22f + (t.Fling ? HopperCoilView.WaveSeconds : 0))
+                            tug ??= new(t.Point, time - t.Started, t.Fling);
+                        if (!MoveCard(t, stage, enemy, bounds, time, ref catcher)) ready = false;
                         else if (t == local && t.Card?.Model is { } model) ShowStolenCard(model);
                     }
                 }
 
-                view.Update(pose, root);
-                effect.QueueRedraw();
+                view.Update(pose, tug, catcher);
+                if (catcher.HasValue && time - releaseAt < HopperCardFlight.End) ready = false;
                 if (ready) break;
                 if (time > EjectAt + 10)
                     throw new TimeoutException("Timed out settling the Hopper's theft.");
@@ -224,7 +217,6 @@ internal static class DanmakuHopperTheftPattern
         }
         finally
         {
-            if (GodotObject.IsInstanceValid(effect)) effect.Draw -= DrawWhips;
             if (DanmakuPhase.CanAccessArena)
             {
                 ClearPoses();
@@ -272,7 +264,8 @@ internal static class DanmakuHopperTheftPattern
         soul.PlacePlayableClampCenter(center + new Vector2(2.6f * shiver, Mathf.Cos(85 * time) * force));
     }
 
-    private static bool PullCard(Target t, DanmakuHopperStage stage, MonsterModel enemy, Vector2 root, float time)
+    private static bool MoveCard(Target t, DanmakuHopperStage stage, MonsterModel enemy, Rect2 bounds, float time,
+        ref HopperCardFlight.Pose? catcher)
     {
         if (t.Card == null)
         {
@@ -282,14 +275,28 @@ internal static class DanmakuHopperTheftPattern
                 return true;
             t.Card = card;
             t.CardStart = Mathf.Max(time, t.Started + (t.Fling ? HopperCoilView.WaveSeconds : 0));
+            if (t.Caught == false)
+                t.Flight = new(t.Point, stage.AntennaRoot(bounds, "antenna_r") + new Vector2(138, -68));
         }
 
-        var p = Mathf.Clamp((time - t.CardStart) / .22f, 0, 1);
+        var marker = GodotObject.IsInstanceValid(stage.CardMarker)
+            ? stage.Layer.GetGlobalTransformWithCanvas().AffineInverse() * stage.CardMarker!.GetGlobalTransformWithCanvas()
+            : new Transform2D(0, new Vector2(.2f, .2f), 0, stage.AntennaRoot(bounds));
+        var age = time - t.CardStart;
+        if (t.Caught == false)
+        {
+            var pose = t.Flight.Sample(age, marker.Origin, marker.Scale, marker.Rotation);
+            catcher ??= pose;
+            t.Card.Position = pose.Center;
+            t.Card.Scale = pose.Scale;
+            t.Card.Rotation = pose.Angle;
+            t.Card.Visible = age < HopperCardFlight.HoldAt;
+            return !t.Card.Visible;
+        }
+
+        var p = Mathf.Clamp(age / .22f, 0, 1);
         t.Card.Visible = time >= t.CardStart && p < 1;
-        var destination = GodotObject.IsInstanceValid(stage.CardMarker)
-            ? stage.FromCanvas(stage.CardMarker!.GetGlobalTransformWithCanvas().Origin) : root;
-        var lift = t.Caught == true ? 0 : 70;
-        t.Card.Position = t.Point.Lerp(destination, p) + Vector2.Up * (4 * p * (1 - p) * lift);
+        t.Card.Position = t.Point.Lerp(marker.Origin, p);
         t.Card.Rotation = -.35f * (1 - p);
         return p >= 1;
     }

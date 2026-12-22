@@ -10,6 +10,8 @@ internal sealed class DanmakuHopperAntenna : IDisposable
     internal static readonly Color Ink = new("181914");
     internal static readonly Color Leaf = new("86c957");
     private static Shader? _tint;
+    internal static ShaderMaterial? Skin(MegaSprite? spine) =>
+        _tint != null && spine?.GetNormalMaterial() is ShaderMaterial skin && skin.Shader == _tint ? skin : null;
     private static Texture2D? _openPincer;
     private static Texture2D? _closedPincer;
     private readonly Line2D _edge;
@@ -44,6 +46,8 @@ internal sealed class DanmakuHopperAntenna : IDisposable
             return;
         _tint ??= new Shader { Code = """
             shader_type canvas_item;
+            uniform bool extend_left = false;
+            uniform bool extend_right = false;
             varying vec4 tint;
             void vertex() { tint = COLOR; }
             bool inside(vec2 p, vec4 r) {
@@ -51,7 +55,12 @@ internal sealed class DanmakuHopperAntenna : IDisposable
             }
             void fragment() {
                 vec2 p = UV * vec2(1269., 269.);
-                if (inside(p, vec4(1109.,177.,1209.,222.)) || inside(p, vec4(1163.,86.,1214.,175.))
+                // Native slots "antennae 1" and "antennae 2" belong to antenna_r and antenna_l.
+                bool right = inside(p, vec4(1109.,177.,1209.,222.));
+                bool left = inside(p, vec4(1163.,86.,1214.,175.));
+                if ((right && extend_right) || (left && extend_left)) {
+                    COLOR.a = 0.;
+                } else if (right || left
                     || inside(p, vec4(2.,259.,681.,267.)) || inside(p, vec4(1075.,177.,1091.,183.))
                     || inside(p, vec4(931.,2.,947.,13.))) {
                     float band = fract((p.x + p.y * 0.63) / 15.);
