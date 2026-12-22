@@ -49,6 +49,7 @@ internal sealed class DanmakuHopperKickActor : IDisposable
         _original = original;
         _copy = copy;
         _spine = new MegaSprite(copy);
+        DanmakuHopperAntenna.Tint(_spine);
         var transform = stage.Layer.GetGlobalTransformWithCanvas().AffineInverse() * original.GetGlobalTransformWithCanvas();
         Home = transform * HoverCenter;
         _wasVisible = original.Visible;

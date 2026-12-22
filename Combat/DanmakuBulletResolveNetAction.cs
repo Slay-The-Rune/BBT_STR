@@ -8,6 +8,7 @@ namespace BBT_STR.Combat;
 internal enum DanmakuHitEffect : byte
 {
     None, Infection, Slime, Vulnerable, Frail, Acid, Wound, RubyFist, WoundWithoutPreview, Weak, LouseWeb, Toxic, Tender,
+    HopperTheft,
 }
 
 /// <summary>玩家提交自己检测到的命中。结算不依赖接收端是否仍有弹体。</summary>

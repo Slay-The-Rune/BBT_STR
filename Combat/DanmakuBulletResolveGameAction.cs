@@ -26,7 +26,7 @@ internal sealed class DanmakuBulletResolveGameAction(Player owner, DanmakuBullet
         if (IsCurrent && _tracked == null)
         {
             _tracked = DanmakuBulletNetworkState.For(_combat!);
-            _tracked.Accept(hit.Bullet, hit.SafeConsume);
+            _tracked.Accept(hit, owner.NetId);
         }
     }
 

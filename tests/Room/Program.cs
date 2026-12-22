@@ -155,4 +155,5 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     "plow stars launch in staggered mirrored pairs");
 
 await BeastPlowSessionProbe.RunAsync(Check);
+HopperProbe.Run(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

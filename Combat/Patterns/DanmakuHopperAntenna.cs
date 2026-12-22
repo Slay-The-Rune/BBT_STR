@@ -1,12 +1,15 @@
 using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed class DanmakuHopperAntenna : IDisposable
 {
     private const string AtlasPath = "res://animations/monsters/thieving_hopper/thievinghopper.png";
-    private static readonly Color AntennaColor = new("161218");
-    private static readonly Color EdgeColor = new("cba879");
+    internal static readonly Color Gold = new("fff19b");
+    internal static readonly Color Ink = new("181914");
+    internal static readonly Color Leaf = new("86c957");
+    private static Shader? _tint;
     private static Texture2D? _openPincer;
     private static Texture2D? _closedPincer;
     private readonly Line2D _edge;
@@ -18,21 +21,56 @@ internal sealed class DanmakuHopperAntenna : IDisposable
         LoadPincers();
         _edge = new Line2D
         {
-            Width = 7f,
+            Width = 4.8f,
             JointMode = Line2D.LineJointMode.Round,
             BeginCapMode = Line2D.LineCapMode.Round,
             EndCapMode = Line2D.LineCapMode.Round,
-            DefaultColor = EdgeColor,
+            DefaultColor = Ink,
             Antialiased = true,
         };
-        _line = new Line2D { Width = 4f, DefaultColor = AntennaColor, Antialiased = true };
-        _pincer = new Sprite2D { Scale = Vector2.One * 1.65f };
+        _line = new Line2D { Width = 3f, DefaultColor = Gold, Antialiased = true };
+        _pincer = new Sprite2D { Scale = Vector2.One * 1.25f };
         layer.AddChild(_edge);
         _edge.AddChild(_line);
         _edge.AddChild(_pincer);
+        _line.Draw += DrawJoints;
     }
 
-    internal Vector2 Trace(Vector2 root, Vector2 tip, float time, float t)
+    // The native antennae are black. Multiplying the slot colour cannot lighten them.
+    // Limit the tint to the two feelers, extension and pincers on the native atlas.
+    internal static void Tint(MegaSprite spine)
+    {
+        if (spine.GetNormalMaterial() != null || GD.Load<Texture2D>(AtlasPath)?.GetSize() != new Vector2(1269, 269))
+            return;
+        _tint ??= new Shader { Code = """
+            shader_type canvas_item;
+            varying vec4 tint;
+            void vertex() { tint = COLOR; }
+            bool inside(vec2 p, vec4 r) {
+                return all(greaterThanEqual(p, r.xy)) && all(lessThan(p, r.zw));
+            }
+            void fragment() {
+                vec2 p = UV * vec2(1269., 269.);
+                if (inside(p, vec4(1109.,177.,1209.,222.)) || inside(p, vec4(1163.,86.,1214.,175.))
+                    || inside(p, vec4(2.,259.,681.,267.)) || inside(p, vec4(1075.,177.,1091.,183.))
+                    || inside(p, vec4(931.,2.,947.,13.))) {
+                    float band = fract((p.x + p.y * 0.63) / 15.);
+                    vec3 gold = vec3(1.,.945,.61);
+                    vec3 mark = band < .08 ? vec3(.09,.10,.08) : vec3(.52,.79,.34);
+                    COLOR.rgb = tint.rgb * mix(mark, gold, smoothstep(.19,.24,band));
+                }
+            }
+            """ };
+        spine.SetNormalMaterial(new ShaderMaterial { Shader = _tint });
+    }
+
+    private void DrawJoints()
+    {
+        for (var i = 3; i < _line.GetPointCount(); i += 4)
+            _line.DrawCircle(_line.GetPointPosition(i), 1.8f, Leaf);
+    }
+
+    private static Vector2 Trace(Vector2 root, Vector2 tip, float time, float t)
     {
         var chord = tip - root;
         var along = chord.Normalized();
@@ -70,8 +108,16 @@ internal sealed class DanmakuHopperAntenna : IDisposable
         using var closed = source.GetRegion(new Rect2I(931, 2, 16, 11));
         open.Rotate90(ClockDirection.Clockwise);
         closed.Rotate90(ClockDirection.Clockwise);
-        _openPincer = ImageTexture.CreateFromImage(open);
-        _closedPincer = ImageTexture.CreateFromImage(closed);
+        _openPincer = TintPincer(open);
+        _closedPincer = TintPincer(closed);
+    }
+
+    private static Texture2D TintPincer(Image image)
+    {
+        for (var y = 0; y < image.GetHeight(); ++y)
+        for (var x = 0; x < image.GetWidth(); ++x)
+            image.SetPixel(x, y, new Color(y < 2 ? Leaf : Gold, image.GetPixel(x, y).A));
+        return ImageTexture.CreateFromImage(image);
     }
 
     public void Dispose()

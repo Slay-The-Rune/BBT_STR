@@ -388,6 +388,31 @@ await glob.ToNetAction().ToGameAction(otherPlayer).ExecuteForTest();
 Check(powers.Count == oldPowerCount + 2 && powers[^1].Target == otherPlayer.Creature,
     "the same glob can contact another heart in the room");
 
+var hopperCount = queue.Count;
+var hopperDamage = DanmakuBulletHit.Damage.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 107, 0, 17, async (hopper, damage) =>
+{
+    await DanmakuBulletResolveAction.ResolveHopperAsync(otherPlayer, hopper, damage, true);
+    await DanmakuBulletResolveAction.ResolveHopperAsync(player, hopper, damage, true);
+    await DanmakuBulletResolveAction.ResolveHopperAsync(player, hopper, damage, false);
+});
+Check(queue.Count == hopperCount + 1, "only the local soul reports the first theft outcome");
+var coil = (DanmakuBulletResolveNetAction)queue[^1].ToNetAction();
+var gap = coil with { ApplyDamage = false, Damage = 0 };
+var safeAction = gap.ToGameAction(otherPlayer);
+run.ActionQueueSet.Enqueue(safeAction);
+Check(state.TryGetTheft(coil.Bullet, 20, out var caught) && caught
+    && state.TryGetTheft(coil.Bullet, 10, out var safeHit) && !safeHit && !state.HasSettled(coil.Bullet, coil.Round, 10),
+    "both pictures can react to accepted thefts before either card is removed");
+await queue[^1].ExecuteForTest();
+await queue[^2].ExecuteForTest();
+await gap.ToGameAction(player).ExecuteForTest();
+await coil.ToGameAction(otherPlayer).ExecuteForTest();
+Check(DanmakuHopperTheftPattern.Thefts.SequenceEqual([(10UL, hopperDamage), (20UL, hopperDamage)])
+    && DanmakuBulletHit.Damage.Count == hopperDamage + 1 && DanmakuBulletHit.Damage[^1] == (target, r1, 17)
+    && state.HasSettled(coil.Bullet, coil.Round, 10) && state.HasSettled(coil.Bullet, coil.Round, 20),
+    "theft precedes damage, each owner loses at most one card and the safe soul takes no hit");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

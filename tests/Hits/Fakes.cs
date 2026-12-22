@@ -113,6 +113,16 @@ namespace BBT_STR {
 }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifyBulletCollision(ulong player) { } } }
 namespace BBT_STR.Combat.Patterns {
+    internal static class DanmakuHopperTheftPattern {
+        internal const int PatternId = 107;
+        internal const string Site = "hopper.coil";
+        internal static readonly List<(ulong Owner, int DamageCount)> Thefts = [];
+        internal static Task StealAsync(MonsterModel enemy, Player owner)
+        {
+            Thefts.Add((owner.NetId, DanmakuBulletHit.Damage.Count));
+            return Task.CompletedTask;
+        }
+    }
     // The queue tests observe the grant boundary. Combat/MyteScenarios covers the real per-caster cooldown and cap.
     internal static class DanmakuMyteProjectiles {
         internal const string BubbleTypeId = "myte_bubble";

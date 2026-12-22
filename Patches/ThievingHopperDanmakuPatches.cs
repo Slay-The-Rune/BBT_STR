@@ -5,12 +5,21 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace BBT_STR.Patches;
 
 [HarmonyPatch]
 internal static class ThievingHopperDanmakuPatches
 {
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(NCreatureVisuals), nameof(NCreatureVisuals.SetUpSkin))]
+    private static void TintAntennae(NCreatureVisuals __instance, MegaCrit.Sts2.Core.Models.MonsterModel __0)
+    {
+        if (__0 is ThievingHopper && __instance.SpineBody is { } spine)
+            DanmakuHopperAntenna.Tint(spine);
+    }
+
     [HarmonyPrefix]
     [HarmonyPatch(typeof(ThievingHopper), "ThieveryMove")]
     private static bool ThieveryPrefix(ThievingHopper __instance, ref Task __result) =>
