@@ -199,7 +199,8 @@ public static partial class LiveCombatProbe
         GD.Print("BBT_SMOKE practice pre-GUI touch, reused finger, release outside and cancellation passed");
         Press("TestLayout");
         await Frames(2);
-        Check(heart.Position == origin, "practice did not reset");
+        GD.Print($"BBT_SMOKE practice reset: {origin} -> {heart.Position}, size={heart.Size}");
+        Check(heart.Position == origin, $"practice did not reset {origin} -> {heart.Position}");
         Press("AddMacro");
         await Frames(3);
         await Shot("macro");
