@@ -62,14 +62,10 @@ internal static class StrAchievementMainMenuPatch
     private static void ApplyLabel(NMainMenuTextButton button)
     {
         AccessTools.Field(typeof(NMainMenuTextButton), "_locString")?.SetValue(button, null);
-        if (button.label != null)
-        {
-            button.label.Text = StrAchievementLoc.Text("MENU.gallery");
-            return;
-        }
-
-        if (button.GetChildCount() > 0 && button.GetChild(0) is MegaCrit.Sts2.addons.mega_text.MegaLabel label)
-            label.Text = StrAchievementLoc.Text("MENU.gallery");
+        var label = button.label ?? button.GetNodeOrNull<MegaCrit.Sts2.addons.mega_text.MegaLabel>("Label");
+        if (label == null) return;
+        label.Text = StrAchievementLoc.Text("MENU.gallery");
+        StrAchievementVisuals.StyleEntry(button, label, pause: false);
     }
 
     private static void DisconnectReleased(NMainMenuTextButton button)

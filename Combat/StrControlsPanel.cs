@@ -6,13 +6,12 @@ namespace BBT_STR.Combat;
 /// <summary>Local-only settings. The keyboard and layout editor are modal children.</summary>
 internal sealed class StrControlsPanel
 {
-    private static readonly Vector2 PanelSize = new(1640, 932);
     internal static bool IsOpen => _active != null;
     private readonly Control _playKeys = new(), _debugKeys = new() { Visible = false };
     private readonly DanmakuSettingsDto _draft = DanmakuSettingsRegistration.Draft();
     private readonly Dictionary<ControlBinding, (HBoxContainer Keys, Button Add)> _rows = [];
     private readonly Dictionary<TouchControlMode, Button> _modes = [];
-    private readonly Panel _panel = new() { Size = PanelSize };
+    private readonly Panel _panel = StrControlsTheme.WindowPanel();
     private readonly Label _value = new(), _status = new();
     private static StrControlsPanel? _active;
     private readonly Button _opener;
@@ -82,8 +81,6 @@ internal sealed class StrControlsPanel
         opener.AddChild(_layer);
         _layer.AddChild(_shade);
         _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _panel.AddThemeStyleboxOverride("panel", StrControlsTheme.Box(8));
-        StrControlsTheme.Corners(_panel, 58);
         _shade.AddChild(_panel);
         Build();
         Arrange();
@@ -114,17 +111,7 @@ internal sealed class StrControlsPanel
             Close();
     }
 
-    private void Arrange()
-    {
-        var viewport = _viewport;
-        var bounds = viewport.GetVisibleRect();
-        var safe = viewport.GetScreenTransform().AffineInverse() * (Rect2)DisplayServer.GetDisplaySafeArea();
-        if (bounds.Intersects(safe))
-            bounds = bounds.Intersection(safe);
-        var scale = Math.Min(bounds.Size.X / PanelSize.X, bounds.Size.Y / PanelSize.Y) * 0.94f;
-        _panel.Scale = Vector2.One * scale;
-        _panel.Position = (bounds.GetCenter() - PanelSize * scale / 2).Round();
-    }
+    private void Arrange() => StrControlsTheme.FitWindow(_panel);
 
     private void Place(Control item, int x, int y, int width, int height, Control? parent = null)
     {
@@ -165,24 +152,9 @@ internal sealed class StrControlsPanel
         return button;
     }
 
-    private void Line(int x, int y, int w, int h) =>
-        Place(new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore }, x, y, w, h);
-
-    private void Star(int x, int y)
-    {
-        Line(x - 3, y - 15, 6, 30);
-        Line(x - 8, y - 8, 16, 16);
-        Line(x - 15, y - 3, 30, 6);
-    }
-
     private void Build()
     {
-        Place(StrControlsTheme.Logo(), 644, 18, 352, 62);
-        Line(48, 46, 496, 3);
-        Star(556, 47);
-        Star(1084, 47);
-        Line(1096, 46, 496, 3);
-        Line(1040, 100, 3, 706);
+        StrControlsTheme.Line(_panel, 1040, 100, 3, 706);
 
         // Both pages share one detached draft. Switching pages never discards edits.
         var heading = Caption(Text("bindings"), 52, 86, 560, 54, 36);
@@ -217,7 +189,7 @@ internal sealed class StrControlsPanel
         ActionButton("ExportTouchLog", Text("exportTouch"), 1084, 416, 248, () => ShareLog(false), 62, 26);
         ActionButton("CopyTouchLog", Text("copyTouch"), 1344, 416, 248, () => ShareLog(true), 62, 26);
 
-        Line(1084, 496, 508, 2);
+        StrControlsTheme.Line(_panel, 1084, 496, 508, 2);
         Caption(Text("display"), 1084, 528, 508, 54, 36);
         Caption(Text("soulOpacity"), 1084, 606, 404, 48);
         Caption("", 1502, 606, 90, 48, 28, _value).HorizontalAlignment = HorizontalAlignment.Right;
@@ -244,7 +216,6 @@ internal sealed class StrControlsPanel
         Place(slider, 1084, 660, 508, 64);
         Caption(Text("soulOpacityDescription"), 1084, 724, 508, 70, 25, wrap: true);
 
-        Line(48, 828, 1544, 3);
         Caption(Text("bindingHint"), 52, 839, 900, 74, 24, _status, wrap: true);
         ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
         ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
