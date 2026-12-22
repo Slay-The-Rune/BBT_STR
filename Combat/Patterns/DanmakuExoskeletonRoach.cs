@@ -62,6 +62,7 @@ internal static partial class DanmakuExoskeletonPattern
     {
         var pose = new Pose(layout.Map(b.At(t)), b.Facing);
         var push = 1 - Smooth(t, 0, 5);
+        var local = t - b.Shift;
         switch (b.Action)
         {
             case Move.Run:
@@ -73,25 +74,25 @@ internal static partial class DanmakuExoskeletonPattern
                 return pose with { Tilt = brake * .32f, Scramble = brake, Facing = flip ? -b.Facing : b.Facing,
                     Twist = twist, Brace = brake, Reach = push + Smooth(t, 16, 18) * (1 - Smooth(t, 18, 22)) };
             case Move.Drop:
-                var swing = Smooth(t, Beat.Hang - 4, Beat.Hang + 2) * (1 - Smooth(t, Beat.LetGo, Beat.Land));
-                var hold = t is >= Beat.Hang and < Beat.LetGo;
-                var pin = layout.Map(new(b.GripX, b.Lane)) + Vector2.Down * 5 * Smooth(t, Beat.Hang, Beat.Hang + 2);
-                return pose with { Tilt = 1.57f * swing + .87f * push, Feet = hold ? 2 : 0, Grip = pin,
-                    Look = 1 - Smooth(t, Beat.LetGo, Beat.Land), Reach = Mathf.Max(push, swing),
-                    Brace = Smooth(t, 18, 21) * (1 - Smooth(t, 21, 25)) };
+                var swing = Beat.Swing(local) * (1 - Smooth(local, Beat.LetGo, Beat.Land));
+                var hold = local is >= Beat.Catch and < Beat.LetGo;
+                var pin = layout.Map(new(b.GripX, b.Lane)) + Vector2.Down * HangBend(local);
+                return pose with { Tilt = swing + .87f * push, Feet = hold ? 2 : 0, Grip = pin,
+                    Look = 1 - Smooth(local, Beat.LetGo, Beat.Land), Reach = Mathf.Max(push, Mathf.Min(swing, 1)),
+                    Brace = Smooth(local, 18, 21) * (1 - Smooth(local, 21, 25)) };
             case Move.Fly:
-                var flying = 1 - Smooth(t, Beat.Land, Beat.Land + 4);
-                return pose with { Wings = flying, Look = -flying, Reach = Mathf.Max(push, Smooth(t, 14, 19) * flying),
-                    Tilt = -.63f * (1 - Smooth(t, 15, Beat.Land)), Brace = .6f * Smooth(t, 18, 21) * flying };
+                var flying = 1 - Smooth(local, Beat.Land, Beat.Land + 4);
+                return pose with { Wings = flying, Look = -flying, Reach = Mathf.Max(push, Smooth(local, 14, 19) * flying),
+                    Tilt = -.63f * (1 - Smooth(local, 15, Beat.Land)), Brace = .6f * Smooth(local, 18, 21) * flying };
             case Move.Snag:
-                var wings = 1 - Smooth(t, Beat.Settle, b.Active);
-                var stuck = t is >= Beat.Hook and < Beat.Escape;
+                var wings = 1 - Smooth(t, b.Landing, b.Active);
+                var stuck = local is >= Beat.Hook and < Beat.Escape;
                 return pose with
                 {
-                    Wings = wings * (.82f + .18f * Smooth(t, 3, 8)), Scramble = stuck ? 1 : 0, Feet = stuck ? 1 : 0,
-                    Tilt = wings * (-.32f + (stuck ? Mathf.Sin(2.4f * t) * .27f : 0)),
-                    Hook = 1 - Smooth(t, Beat.Escape, Beat.Escape + 2), Look = stuck ? .75f : -wings,
-                    Reach = Smooth(t, 14, 17) * (1 - Smooth(t, 17, 23)),
+                    Wings = wings * (.82f + .18f * Smooth(local, 3, 8)), Scramble = stuck ? 1 : 0, Feet = stuck ? 1 : 0,
+                    Tilt = wings * (-.32f + (stuck ? Mathf.Sin(2.4f * local) * .27f : 0)),
+                    Hook = 1 - Smooth(local, Beat.Escape, Beat.Escape + 2), Look = stuck ? .75f : -wings,
+                    Reach = Smooth(local, 14, 17) * (1 - Smooth(local, 17, 23)),
                     Grip = layout.Map(new(b.GripX, b.Lane)) + Vector2.Down * HookBend(b, t)
                 };
             default:

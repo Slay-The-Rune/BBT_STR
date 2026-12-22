@@ -29,6 +29,8 @@ internal static partial class DanmakuExoskeletonPattern
         private readonly Callable _before, _after;
         private readonly Dictionary<string, Joint> _joints = [];
         private MegaSkeleton? _skeleton;
+        private MegaAnimationState? _animation;
+        private float _nativeRate;
         private Pose _pose;
         private Transform2D _intoRig;
         private float _time;
@@ -76,6 +78,15 @@ internal static partial class DanmakuExoskeletonPattern
         {
             if (_bound || (_skeleton = _spine.GetSkeleton()) == null) return;
             _bound = true;
+            // Procedural joints use the score clock. Match the remaining native
+            // tracks to that clock without changing any other creature or the SOUL.
+            _animation = _spine.TryGetAnimationState();
+            if (_animation != null)
+            {
+                using var original = _animation.BoundObject.Call("get_time_scale");
+                _nativeRate = original.AsSingle();
+                _animation.SetTimeScale(_nativeRate * DanmakuExoskeletonScore.PlaybackRate);
+            }
             string[] names = ["shadow", "root_adjust", "cog_adjust", "cog", "body_lower", "body_upper", "hips",
                 "head", "hoodie", "leg_upper_l", "leg_upper_r", "leg_l_ik", "leg_r_ik", "arm_l_ik", "arm_ik_r",
                 "claw_l", "claw_r", "limp_arm_r", "limp_claw_r", "antenna_l_1", "antenna_l_2", "antenna_r_1",
@@ -291,6 +302,7 @@ internal static partial class DanmakuExoskeletonPattern
             if (GodotObject.IsInstanceValid(_layer)) _layer.VisibilityChanged -= Visibility;
             if (GodotObject.IsInstanceValid(_body))
             {
+                _animation?.SetTimeScale(_nativeRate);
                 if (_hooked)
                 {
                     _spine.DisconnectBeforeWorldTransformsChange(_before);
@@ -304,6 +316,7 @@ internal static partial class DanmakuExoskeletonPattern
                 if (_preview) _body.QueueFree();
             }
             foreach (var joint in _joints.Values) joint.Dispose();
+            _animation?.Dispose();
             _skeleton?.Dispose();
         }
     }

@@ -114,7 +114,7 @@ internal static partial class DanmakuExoskeletonPattern
                 stage.QueueRedraw();
                 var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
                 if (!DanmakuDeathPresentationGate.IsBlocking)
-                    frame += delta * 30f;
+                    frame += delta * Score.FramesPerSecond;
             }
         }
         finally
@@ -143,7 +143,7 @@ internal static partial class DanmakuExoskeletonPattern
             DanmakuCombatSounds.PlaySilkPluck(1.55f);
         foreach (var beat in score.Beats)
         {
-            if (beat.Action == Move.Snag && Crossed(beat.Fire + Score.Beat.Escape))
+            if (beat.Action == Move.Snag && Crossed(beat.Fire + beat.Shift + Score.Beat.Escape))
                 DanmakuCombatSounds.PlaySilkPluck(1.35f);
             if (beat.Action != Move.Sling) continue;
             for (var hit = Score.FirstBounce; hit <= Score.LastBounce; hit += Score.BounceInterval)

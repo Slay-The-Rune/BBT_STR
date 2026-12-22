@@ -37,7 +37,8 @@ internal static partial class DanmakuExoskeletonPattern
     // still slides and swaps on the unbent centre lines, even while a foot is caught.
     private static void DrawSilk(Node2D stage, Layout layout, Score score, float frame)
     {
-        Span<Pull> pulls = stackalloc Pull[score.Beats.Length];
+        // A snag can leave its first rail vibrating while landing on the next.
+        Span<Pull> pulls = stackalloc Pull[score.Beats.Length * 2];
         var count = 0;
         foreach (var b in score.Beats)
         {
@@ -48,18 +49,24 @@ internal static partial class DanmakuExoskeletonPattern
                 for (var hit = Score.FirstBounce; hit <= Score.LastBounce; hit += Score.BounceInterval)
                 {
                     var dt = t - hit;
-                    if (dt is < 0 or > 10) continue;
+                    if (dt is < -2 or > 10) continue;
                     var p = b.At(hit);
-                    var bend = Recoil(dt);
+                    var bend = dt < 0 ? Smooth(dt, -2, 0) : Recoil(dt);
                     pulls[count++] = new((int)p.Y, p.X, (p.Y == 2 ? 13 : -13) * bend);
                 }
             }
-            else if (b.Action == Move.Snag && t is >= Beat.Hook and < Beat.Escape + 10)
+            if (b.Action is not (Move.Drop or Move.Fly or Move.Snag)) continue;
+            var local = t - b.Shift;
+            if (b.Action == Move.Snag && local is >= Beat.Hook and < Beat.Escape + 10)
                 pulls[count++] = new(b.Lane, b.GripX, HookBend(b, t));
-            else if (b.Action == Move.Drop && t is >= Beat.Hang and < Beat.LetGo)
-                pulls[count++] = new(b.Lane, b.GripX, 5 * Smooth(t, Beat.Hang, Beat.Hang + 2));
-            else if (b.Action is Move.Drop or Move.Fly && t is >= Beat.Land and < Beat.Land + 10)
-                pulls[count++] = new(b.Destination, b.At(Beat.Land).X, (b.Action == Move.Drop ? 11 : 5) * Recoil(t - Beat.Land));
+            if (b.Action == Move.Drop && local is >= Beat.Catch and < Beat.LetGo + 10)
+                pulls[count++] = new(b.Lane, b.GripX, HangBend(local));
+            if (t >= b.Landing && t < b.Active)
+            {
+                var body = b.At(t);
+                var bend = layout.Map(body).Y - layout.Map(new(body.X, b.Destination)).Y;
+                pulls[count++] = new(b.Destination, body.X, bend);
+            }
         }
 
         var points = layout.Strand;
@@ -71,7 +78,7 @@ internal static partial class DanmakuExoskeletonPattern
                 var offset = 0f;
                 foreach (var pull in pulls[..count])
                 {
-                    if (pull.Lane != lane) continue;
+                    if (pull.Lane != lane || pull.X is <= 0 or >= 1) continue;
                     // Shorter support on the wall side keeps both ends pinned.
                     var span = Mathf.Min(.21f, x < pull.X ? pull.X : 1 - pull.X);
                     var d = Mathf.Abs(x - pull.X) / span;
@@ -84,8 +91,11 @@ internal static partial class DanmakuExoskeletonPattern
         }
     }
 
-    private static float HookBend(Beat b, float t) => t < Beat.Escape
-        ? (b.At(t).Y - b.Lane) * 54 : -21.6f * Recoil(t - Beat.Escape);
+    private static float HangBend(float local) => 5 * (local < Beat.LetGo
+        ? Smooth(local, Beat.Catch, Beat.Hang + 2) : Recoil(local - Beat.LetGo));
+
+    private static float HookBend(Beat b, float t) => t - b.Shift < Beat.Escape
+        ? (b.At(t).Y - b.Lane) * 54 : -21.6f * Recoil(t - b.Shift - Beat.Escape);
 
     private static float Recoil(float age) => Mathf.Cos(age * .98f) * (1 - Smooth(age, 0, 10));
 
