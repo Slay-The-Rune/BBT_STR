@@ -11,6 +11,7 @@ internal static class TouchPadView
     internal static string Label(TouchAction action) => action switch
     {
         TouchAction.Up => "↑", TouchAction.Down => "↓", TouchAction.Left => "←", TouchAction.Right => "→",
+        TouchAction.UpLeft => "↖", TouchAction.UpRight => "↗", TouchAction.DownLeft => "↙", TouchAction.DownRight => "↘",
         _ => Text(action.ToString()),
     };
 

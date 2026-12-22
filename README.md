@@ -24,6 +24,8 @@ Tap any action button, including the defaults, to rename it. Clear the name to r
 
 Choose **+ Macro** on the blue layout to start with **SuperDash**. It presses Dash for 50 ms, then presses Jump 80 ms after the start of Dash and holds Jump for 150 ms. Edit the name directly or with **ABC**. Tap a number for precise timing. Delay is measured between press starts (0–2000 ms), with zero for simultaneous actions. Hold is independent (10–2000 ms). A repeated action needs a release frame. Actual input timing is limited by the game frame rate. The normal rules for jump and dash availability still apply.
 
+When adding or editing a macro step, choose any of the eight directions. A diagonal (↖, ↗, ↙ or ↘) holds both axes for the same duration and uses one step. For an upward-right dash, choose ↗ followed by **Dash** with a delay of 0 ms.
+
 Each layout fits up to 10 buttons plus the stick. A macro runs up to 8 steps once per tap, even after lifting your finger. Sliding onto a macro never starts it. Pausing, losing focus, changing SOUL or closing the arena clears pending actions. All inputs stay local to the SOUL.
 
 ### Touch diagnostics (retouch)

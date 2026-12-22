@@ -165,7 +165,7 @@ internal sealed partial class DanmakuTouchEditor
         var pressed = _pad.Output & ~_lastOutput;
         _lastOutput = _pad.Output;
         if (pressed == TouchAction.None) return;
-        foreach (var action in TouchScheme.Actions(Scheme.Mode))
+        foreach (var action in TouchScheme.Actions(Scheme.Mode, includeDiagonals: true))
             if ((pressed & action) != 0) _history.Add(Label(action));
         if (_history.Count > 8) _history.RemoveRange(0, _history.Count - 8);
         _hint.Text = string.Join("  >  ", _history);

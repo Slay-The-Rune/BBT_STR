@@ -96,16 +96,34 @@ internal sealed partial class DanmakuTouchEditor
             () => { Dismiss(); _draft[_mode] = TouchScheme.Default(Scheme.Mode); Refresh(); }, Emphasis.Danger);
     }
 
-    private void PickAction(TouchAction current, Action<TouchAction> choose, Action cancel)
+    private void PickAction(TouchAction current, Action<TouchAction> choose, Action cancel, bool macro = false)
     {
-        var panel = Dialog(1220, 490, Text("choose"));
+        var panel = macro ? Dialog(1020, 644, Text("choose")) : Dialog(1220, 490, Text("choose"));
+        void Option(TouchAction action, int x, int y, int width, int height, int fontSize)
+        {
+            ButtonAt(panel, Label(action), x, y, width, height, () => choose(action),
+                action == current ? Emphasis.Confirm : Emphasis.Normal, fontSize).Name = "Choose_" + action;
+        }
+
+        if (macro)
+        {
+            var primary = TouchScheme.PrimaryActions(Scheme.Mode);
+            var left = primary.Length == 0 ? 252 : 48;
+            var directions = TouchScheme.Directions;
+            for (var i = 0; i < directions.Length; i++)
+            {
+                var cell = i < 4 ? i : i + 1; // Leave the center of the direction pad empty.
+                Option(directions[i], left + cell % 3 * 176, 108 + cell / 3 * 134, 164, 120, 52);
+            }
+            for (var i = 0; i < primary.Length; i++)
+                Option(primary[i], 606, 108 + (3 - primary.Length) * 67 + i * 134, 366, 120, 36);
+            ButtonAt(panel, Text("cancel"), 335, 518, 350, 92, cancel);
+            return;
+        }
+
         var options = TouchScheme.Actions(Scheme.Mode);
         for (var i = 0; i < options.Length; i++)
-        {
-            var action = options[i];
-            ButtonAt(panel, Label(action), 38 + i % 4 * 290, 104 + i / 4 * 116, 274, 100,
-                () => choose(action), action == current ? Emphasis.Confirm : Emphasis.Normal, 36).Name = "Choose_" + action;
-        }
+            Option(options[i], 38 + i % 4 * 290, 104 + i / 4 * 116, 274, 100, 36);
         ButtonAt(panel, Text("cancel"), 435, 359, 350, 92, cancel);
     }
 

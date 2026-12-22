@@ -27,10 +27,23 @@ internal sealed class DanmakuTouchPad
     }
     internal TouchAction Held { get; private set; }
     internal TouchAction Output => Held | _pressed | _framePress | _sequenceKeys;
-    internal bool IsDown(TouchAction action) => (Output & action) != 0;
+    internal bool IsDown(TouchAction action) => Active(Output, action);
     internal bool Lit(TouchButton key) => key.Macro
         ? _running.ContainsKey(key) || _fingers.ContainsValue(key)
-        : ((Held | _sequenceKeys) & key.Action) != 0;
+        : Active(Held | _sequenceKeys, key.Action);
+
+    private static bool Active(TouchAction output, TouchAction action)
+    {
+        var sources = action switch
+        {
+            TouchAction.Left => action | TouchAction.UpLeft | TouchAction.DownLeft,
+            TouchAction.Right => action | TouchAction.UpRight | TouchAction.DownRight,
+            TouchAction.Up => action | TouchAction.UpLeft | TouchAction.UpRight,
+            TouchAction.Down => action | TouchAction.DownLeft | TouchAction.DownRight,
+            _ => action,
+        };
+        return (output & sources) != 0;
+    }
 
     // The soul polls on SceneTree.ProcessFrame. Keep taps between polls for one game frame.
     internal bool BeginFrame(int deltaMs)

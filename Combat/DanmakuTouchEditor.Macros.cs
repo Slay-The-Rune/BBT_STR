@@ -44,7 +44,7 @@ internal sealed partial class DanmakuTouchEditor
                 var y = 280 + row * 106;
                 Caption(panel, (i + 1).ToString(), 30, y, 70, 88, 30, "ffffff");
                 ButtonAt(panel, Label(step.Action) + "  ›", 106, y, 284, 88,
-                    () => PickAction(step.Action, a => { step.Action = a; Render(); }, Render), Emphasis.Accent);
+                    () => PickAction(step.Action, a => { step.Action = a; Render(); }, Render, macro: true), Emphasis.Accent);
                 if (i == 0) Caption(panel, "0", 411, y, 406, 88, 32, "aaaaaa");
                 else Timing(panel, 411, y, false, step.DelayMs, value => step.DelayMs = value, Render);
                 Timing(panel, 833, y, true, step.HoldMs, value => step.HoldMs = value, Render);
@@ -65,7 +65,7 @@ internal sealed partial class DanmakuTouchEditor
                     steps.Add(new TouchStep { Action = a, DelayMs = 100 });
                     page = (steps.Count - 1) / perPage;
                     Render();
-                }, Render));
+                }, Render, macro: true));
             addStep.Name = "AddStep";
             addStep.Disabled = steps.Count == TouchScheme.MaxSteps;
             Caption(panel, Text("timing"), 352, 716, 935, 82, 26, "ffffff");
