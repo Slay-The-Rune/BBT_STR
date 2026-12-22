@@ -2,7 +2,6 @@ using BBT_STR.Combat;
 using Godot;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.PauseMenu;
@@ -17,8 +16,6 @@ internal static class StrAchievementGallery
 
     private static Control? _overlay;
 
-    private static NMainMenu? _menu;
-
     private static Action? _refresh;
 
     private static Action? _restoreHost;
@@ -29,43 +26,41 @@ internal static class StrAchievementGallery
 
     internal static bool IsOpen => _opened;
 
-    internal static void Open(NMainMenu menu)
-    {
-        OpenOn(menu, RestoreMainMenuChrome, hideMainMenuChrome: true);
-    }
+    internal static void Open(NMainMenu menu) =>
+        OpenOn(menu, null,
+            menu.GetNodeOrNull<Control>("MainMenuTextButtons"),
+            menu.GetNodeOrNull<Control>("%PatchNotesButton"),
+            menu.GetNodeOrNull<Control>("%ChangeProfileButton"));
 
-    internal static void OpenFromPause(NPauseMenu pause)
+    internal static void OpenFromPause(NPauseMenu pause) =>
+        OpenOn(pause, pause.GetNodeOrNull<NBackButton>("%BackButton"),
+            pause.GetNodeOrNull<Control>("PanelContainer"));
+
+    private static void OpenOn(Control host, NBackButton? back, params Control?[] buttons)
     {
         if (_opened) return;
-        var panel = pause.GetNodeOrNull<Control>("PanelContainer");
-        var pauseBack = pause.GetNodeOrNull<NBackButton>("%BackButton");
-        if (panel != null)
-            panel.Visible = false;
-        TryDisableBack(pauseBack);
 
-        OpenOn(pause, () =>
+        // The gallery owns its dimmer. Native submenus animate the shared backstop's
+        // shader without ever showing the node again, so leave that node untouched.
+        var hidden = buttons.OfType<Control>().Where(button => button.Visible).ToArray();
+        var restoreBack = back is { IsEnabled: true };
+        _restoreHost = () =>
         {
-            if (panel != null && GodotObject.IsInstanceValid(panel))
-                panel.Visible = true;
+            if (!GodotObject.IsInstanceValid(host) || !host.IsInsideTree() || host.IsQueuedForDeletion()) return;
+            if (host is NMainMenu menu && menu.SubmenuStack?.SubmenusOpen == true) return;
 
-            if (pause.Visible)
-                TryEnableBack(pauseBack);
-        }, hideMainMenuChrome: false);
-    }
+            foreach (var button in hidden)
+                if (GodotObject.IsInstanceValid(button) && !button.IsQueuedForDeletion())
+                    button.Show();
+            if (restoreBack && host.Visible) TryEnableBack(back);
+        };
 
-    private static void OpenOn(Control host, Action restoreHost, bool hideMainMenuChrome)
-    {
-        if (_opened)
-            return;
-
-        _menu = host as NMainMenu;
-        _restoreHost = restoreHost;
         _opened = true;
-        if (hideMainMenuChrome)
-            SetMenuChromeVisible(false);
-
         try
         {
+            foreach (var button in hidden) button.Hide();
+            if (restoreBack) TryDisableBack(back);
+
             var overlay = Build();
             _overlay = overlay;
             overlay.TreeExiting += () =>
@@ -91,45 +86,20 @@ internal static class StrAchievementGallery
         _refresh = null;
         _overlay = null;
         _opened = false;
-        _menu = null;
+        var restore = _restoreHost;
         _restoreHost = null;
+        restore?.Invoke();
     }
 
     internal static void Close()
     {
         if (!_opened) return;
-        var restore = _restoreHost;
         var overlay = _overlay;
         Disconnect();
         if (GodotObject.IsInstanceValid(overlay))
         {
             overlay!.Hide();
             overlay.QueueFree();
-        }
-        restore?.Invoke();
-    }
-
-    private static void RestoreMainMenuChrome()
-    {
-        var menu = NGame.Instance?.MainMenu;
-        if (menu == null || !GodotObject.IsInstanceValid(menu))
-            return;
-
-        var submenusOpen = false;
-        try
-        {
-            submenusOpen = menu.SubmenuStack.SubmenusOpen;
-        }
-        catch
-        {
-            // ignore
-        }
-
-        if (!submenusOpen)
-        {
-            _menu = menu;
-            SetMenuChromeVisible(true);
-            _menu = null;
         }
     }
 
@@ -164,28 +134,6 @@ internal static class StrAchievementGallery
         {
             MainFile.Logger.Warn($"BBT_STR achievements: pause back restore failed ({ex.Message})");
         }
-    }
-
-    private static void SetMenuChromeVisible(bool visible)
-    {
-        if (_menu == null || !GodotObject.IsInstanceValid(_menu))
-            return;
-
-        var buttons = _menu.GetNodeOrNull<Control>("MainMenuTextButtons");
-        if (buttons != null)
-            buttons.Visible = visible;
-
-        var blur = _menu.GetNodeOrNull<Control>("BlurBackstop");
-        if (blur != null)
-            blur.Visible = !visible;
-
-        var patch = _menu.GetNodeOrNull<Control>("%PatchNotesButton");
-        if (patch != null)
-            patch.Visible = visible;
-
-        var profile = _menu.GetNodeOrNull<Control>("%ChangeProfileButton");
-        if (profile != null)
-            profile.Visible = visible;
     }
 
     private static Control Build()

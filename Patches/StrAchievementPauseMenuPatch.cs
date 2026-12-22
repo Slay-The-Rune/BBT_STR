@@ -76,9 +76,14 @@ internal static class StrAchievementPauseMenuPatch
     {
         var text = StrAchievementLoc.Text("MENU.gallery");
         var label = button.GetNodeOrNull<MegaLabel>("Label");
-        if (label == null) return;
-        label.SetTextAutoSize(text);
-        StrAchievementVisuals.StyleEntry(button, label, pause: true);
+        if (label != null)
+        {
+            label.SetTextAutoSize(text);
+            return;
+        }
+
+        if (button.GetChildCount() > 0 && button.GetChild(0) is MegaLabel fallback)
+            fallback.SetTextAutoSize(text);
     }
 
     private static void GrowPanelForExtraButton(NPauseMenu menu, NPauseMenuButton gallery)

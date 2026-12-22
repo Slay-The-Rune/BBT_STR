@@ -1,6 +1,5 @@
 using BBT_STR.Combat;
 using Godot;
-using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
 namespace BBT_STR.Achievements;
 
@@ -27,47 +26,6 @@ internal static class StrAchievementVisuals
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", Colors.White);
         return label;
-    }
-
-    // Keep the native button as the input and controller focus target. Its original
-    // children are still needed by the game's animation and localization callbacks.
-    internal static void StyleEntry(NButton button, Label source, bool pause)
-    {
-        const string frameName = "GalleryFrame";
-        if (button.GetNodeOrNull<Label>(frameName + "/Title") is { } existing)
-        {
-            existing.Text = source.Text;
-            return;
-        }
-
-        var frame = new Panel
-        {
-            Name = frameName, MouseBehaviorRecursive = Control.MouseBehaviorRecursiveEnum.Disabled,
-        };
-        button.AddChild(frame);
-        frame.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        frame.OffsetLeft = pause ? 18 : 0;
-        frame.OffsetRight = -frame.OffsetLeft;
-        frame.OffsetTop = pause ? 8 : 4;
-        frame.OffsetBottom = -frame.OffsetTop;
-        var title = Caption(source.Text, pause ? 36 : 30, pause ? 284 : 164);
-        title.Name = "Title";
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        frame.AddChild(title);
-        title.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        StrControlsTheme.Corners(frame, pause ? 32 : 22, pause ? 7 : 6);
-        var normal = StrControlsTheme.Box(pause ? 4 : 3);
-        var active = StrControlsTheme.Box(pause ? 4 : 3, true);
-        void Highlight(bool focused)
-        {
-            frame.AddThemeStyleboxOverride("panel", focused ? active : normal);
-            title.AddThemeColorOverride("font_color", focused ? Colors.Black : Colors.White);
-        }
-        button.Connect(NClickableControl.SignalName.Focused, Callable.From<NClickableControl>(_ => Highlight(true)));
-        button.Connect(NClickableControl.SignalName.Unfocused, Callable.From<NClickableControl>(_ => Highlight(false)));
-        Highlight(button.HasFocus());
-        source.Hide();
-        button.GetNodeOrNull<TextureRect>("ButtonImage")?.Hide();
     }
 
     internal static Control CreateHolder(StrAchievementDef def)
