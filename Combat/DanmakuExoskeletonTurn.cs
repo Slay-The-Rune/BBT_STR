@@ -43,7 +43,7 @@ internal static class DanmakuExoskeletonTurn
         if (state.Turn is not { } turn || turn.Round != combat.RoundNumber)
         {
             // A direct move call outside the native turn loop has no parallel group.
-            return RunGroupAsync(combat, state, state.Difficulty, 1, [CreateAttack(monster, pattern)]);
+            return RunGroupAsync(combat, state, state.Difficulty, [monster], [CreateAttack(monster, pattern)]);
         }
 
         return turn.AttackTask ??= RunTurnAsync(combat, state, turn.Difficulty);
@@ -51,13 +51,14 @@ internal static class DanmakuExoskeletonTurn
 
     private static Task RunTurnAsync(ICombatState combat, EncounterState state, int difficulty)
     {
-        var living = combat.Enemies.Where(c => c.IsAlive && c.Monster is Exoskeleton).ToArray();
-        var attacks = living.OrderBy(c => SlotOrder(c.SlotName)).ThenBy(c => c.CombatId)
-            .Select(c => c.Monster)
-            .Where(m => m is { SpawnedThisTurn: false, NextMove.Id: SkitterMove or MandiblesMove })
-            .Select(m => CreateAttack(m!, m!.NextMove.Id == SkitterMove
+        // Every living body takes a part, even when its vanilla intent is Enrage.
+        var living = combat.Enemies.Where(c => c.IsAlive && c.Monster is Exoskeleton)
+            .OrderBy(c => SlotOrder(c.SlotName)).ThenBy(c => c.CombatId)
+            .Select(c => c.Monster!).ToArray();
+        var attacks = living.Where(m => m is { SpawnedThisTurn: false, NextMove.Id: SkitterMove or MandiblesMove })
+            .Select(m => CreateAttack(m, m.NextMove.Id == SkitterMove
                 ? DanmakuExoskeletonScore.SkitterId : DanmakuExoskeletonScore.MandiblesId)).ToArray();
-        return attacks.Length == 0 ? Task.CompletedTask : RunGroupAsync(combat, state, difficulty, living.Length, attacks);
+        return attacks.Length == 0 ? Task.CompletedTask : RunGroupAsync(combat, state, difficulty, living, attacks);
     }
 
     private static int SlotOrder(string? slot) => slot switch
@@ -68,7 +69,8 @@ internal static class DanmakuExoskeletonTurn
     private static DanmakuExoskeletonPattern.Attack CreateAttack(MonsterModel monster, int pattern) =>
         new(monster, pattern, pattern == DanmakuExoskeletonScore.SkitterId ? SkitterDamage : MandiblesDamage);
 
-    private static Task RunGroupAsync(ICombatState combat, EncounterState state, int difficulty, int survivors, DanmakuExoskeletonPattern.Attack[] attacks)
+    private static Task RunGroupAsync(ICombatState combat, EncounterState state, int difficulty, MonsterModel[] actors,
+        DanmakuExoskeletonPattern.Attack[] attacks)
     {
         var debug = DanmakuDebugOverride.TryPeekPending(out _, out _);
         var opening = debug ? DanmakuArenaOpenConfig.Default : DanmakuExoskeletonPattern.Opening;
@@ -82,8 +84,8 @@ internal static class DanmakuExoskeletonTurn
 
             // This callback runs once for the group. A buff-only turn never gets here.
             var seed = DanmakuExoskeletonPattern.Seed(combat);
-            var score = state.Sequence.Next(difficulty, survivors, attacks.Length, seed);
-            return DanmakuExoskeletonPattern.PlayAsync(score, difficulty, attacks);
+            var score = state.Sequence.Next(difficulty, actors.Length, attacks.Length, seed);
+            return DanmakuExoskeletonPattern.PlayAsync(score, difficulty, attacks, actors);
         }, opening);
     }
 

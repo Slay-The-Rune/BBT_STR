@@ -9,6 +9,15 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
     internal const int ChargeFrames = 24;
     internal const int FullCarry = 52;
     private const int QuickCarry = 20;
+    internal const int LeadFrames = 18;
+    internal const int FirstBounce = 12;
+    internal const int BounceInterval = 24;
+    internal const int LastBounce = 84;
+    internal const float RigY = -1.12f;
+    internal const float LaunchY = -1.45f;
+    internal const int Arrival = 16, Retreat = 16;
+    internal int ActorCount { get; } = Beats.Max(b => b.Actor) + 1;
+    internal int Carrier => CarryFrames == FullCarry ? ActorCount - 1 : 0;
 
     // Owned by one combat, never advanced by a buff-only turn or a console preview.
     internal sealed class Sequence
@@ -37,12 +46,18 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
     }
 
     internal enum Move { Run, Drop, Fly, Snag, Sling }
+    internal enum Gait { Dash, Brake, Reverse }
     internal readonly record struct Point(float X, float Y);
     internal readonly record struct Beat(int Actor, int Owner, Move Action, bool Mirror, int Lane,
-        int Start, int Warning, int Active)
+        int Start, int Warning, int Active, float Pivot = .5f, Gait RunStyle = Gait.Dash)
     {
         internal int Fire => Start + Warning;
         internal int End => Fire + Active;
+        internal int Facing => Mirror ? -1 : 1;
+        internal float GripX => Mirror ? 1f - Pivot : Pivot;
+        internal const float BrakeAt = 11, Restart = 16;
+        internal const float Hang = 10, LetGo = 15, Land = 21;
+        internal const float Hook = 9, Escape = 16, Settle = 23;
         internal int Destination => Action switch
         {
             Move.Drop => Lane + 1,
@@ -53,49 +68,68 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
         // Rendering, hazard and preview all sample the same continuous path.
         internal Point At(float elapsed)
         {
-            var u = Math.Clamp(elapsed / Active, 0f, 1f);
+            var t = Math.Clamp(elapsed, 0f, Active);
+            var u = t / Active;
             var (x, y) = Action switch
             {
-                Move.Run => (-0.08f + 1.16f * (u + 0.075f * MathF.Sin(2 * MathF.PI * u)), (float)Lane),
-                Move.Drop => (Traverse(u, .40f, .62f), Lane + Square(Unit(u, .40f, .67f))),
-                Move.Fly => (-.08f + 1.16f * u, Lane - Ease(Unit(u, .24f, .76f))),
-                Move.Snag => (Traverse(u, .34f, .61f), Lane - Snag(u)),
-                _ => Bounce(Math.Clamp(elapsed, 0f, SlingFrames))
+                Move.Run when RunStyle == Gait.Dash =>
+                    (-.08f + 1.16f * (u + .055f * MathF.Sin(2 * MathF.PI * u)), (float)Lane),
+                Move.Run => (Traverse(t, BrakeAt, Restart, RunStyle == Gait.Reverse), (float)Lane),
+                Move.Drop => (Traverse(t, Hang, LetGo + 2), Lane + Fall(t)),
+                Move.Fly => (-.08f + 1.16f * u, Lane - Ease(Unit(t, 6, Land))),
+                Move.Snag => (Traverse(t, Hook, Escape), Lane - BreakFree(t)),
+                _ => Bounce(t)
             };
             return new(Mirror ? 1f - x : x, y);
         }
 
-        private static float Traverse(float t, float a, float b) =>
-            t < a ? -.08f + .53f * t / a : t <= b ? .45f : .45f + .63f * (t - b) / (1 - b);
-
-        private static float Snag(float u)
+        private float Traverse(float t, float stop, float release, bool reverse = false)
         {
-            if (u < .34f) return 0f;
-            if (u < .61f) return .24f * Ease(Unit(u, .34f, .61f));
-            var v = Unit(u, .61f, .81f);
-            return .24f + .76f * (1f - Square(1f - v));
+            if (t < stop) return -.08f + (Pivot + .08f) * t / stop;
+            var exit = reverse ? -.08f : 1.08f;
+            return Pivot + (exit - Pivot) * Unit(t, release, Active);
         }
 
-        // Four rail contacts at frames 12, 36, 60 and 84. Fold X once at the side wall.
+        private static float Fall(float t)
+        {
+            // Swing below the thread, hang by the two hind legs, then accelerate down.
+            if (t <= LetGo) return .28f * Ease(Unit(t, Hang - 2, Hang + 2));
+            if (t <= Land) return .28f + .72f * Square(Unit(t, LetGo, Land));
+            return 1f + .06f * MathF.Sin(MathF.PI * Unit(t, Land, Land + 3));
+        }
+
+        private static float BreakFree(float t)
+        {
+            if (t <= Escape)
+            {
+                var pull = Unit(t, Hook, Escape);
+                return .4f * Ease(pull) + .028f * MathF.Sin(pull * MathF.Tau * 2);
+            }
+            return 1f - .6f * Square(1f - Unit(t, Escape, Settle));
+        }
+
+        // The seeded direction determines the return leg. Reach the wall
+        // exactly once, then leave diagonally through the last upper contact.
         private static (float X, float Y) Bounce(float f)
         {
-            if (f < 12f)
+            if (f < FirstBounce)
             {
-                var t = f / 12f;
-                return (.5f + .16f * t, -1.26f + 3.26f * t);
+                var t = f / FirstBounce;
+                return (.5f + .16f * t, LaunchY + (2f - LaunchY) * t);
             }
-            if (f >= 84f)
+            if (f >= LastBounce)
             {
-                var t = (f - 84f) / 12f;
-                return (.2f - .32f * t, -1.08f * t);
+                var t = (f - LastBounce) / (SlingFrames - LastBounce);
+                return (.2f - .32f * t, -1.08f * (.55f * t + .45f * t * t));
             }
 
-            var hops = (f - 12f) / 24f;
+            var hops = (f - FirstBounce) / BounceInterval;
             var hop = (int)hops;
             var p = hops - hop;
             var x = .66f + .34f * hops;
-            var curve = .55f * p * (1f - p);
-            return (.94f - MathF.Abs(.94f - x), 2f * ((hop & 1) == 0 ? 1f - p - curve : p - curve));
+            var height = (hop & 1) == 0 ? 1f - p : p;
+            // A little hang time near the upper strand, faster at the bottom.
+            return (.94f - MathF.Abs(.94f - x), 2f * (.48f * height + .52f * height * height));
         }
 
         private static float Unit(float t, float start, float end) => Math.Clamp((t - start) / (end - start), 0f, 1f);
@@ -121,20 +155,23 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
         Move[] deck = [Move.Run, Move.Drop, Move.Fly, Move.Snag];
         random.Shuffle(deck.AsSpan());
         // Show the snag when the prop first arrives.
-        if (carry == FullCarry && Array.IndexOf(deck, Move.Snag) >= ordinary)
-            deck[ordinary - 1] = Move.Snag;
+        if (carry == FullCarry)
+        {
+            var snag = Array.IndexOf(deck, Move.Snag);
+            (deck[1], deck[snag]) = (deck[snag], deck[1]);
+        }
 
         var beats = new List<Beat>(6);
         if (sling)
             beats.Add(new(0, 0, Move.Sling, random.Next(2) == 1, 0,
-                carry + (survivors >= 3 ? 20 : 2), ChargeFrames, SlingFrames));
+                carry == 0 ? 20 : carry + 2, ChargeFrames, SlingFrames));
 
         var count = survivors switch { 1 => 3, 2 => 4, _ => 6 };
-        var cadence = (survivors == 1 ? 27 : 29) - (difficulty > 0 ? 1 : 0);
+        var cadence = (survivors == 1 ? 36 : 29) - (difficulty > 0 ? 1 : 0);
         var warning = difficulty > 0 ? 14 : 16;
-        var active = survivors == 1 ? 22 : 24;
+        var active = survivors == 1 ? 26 : 28;
         var mirrored = random.Next(2) == 0;
-        var row = random.Next(3);
+        var previousLane = -1;
         for (var i = 0; i < count - (sling ? 1 : 0); i++)
         {
             var actor = i % ordinary + (sling ? 1 : 0);
@@ -142,19 +179,30 @@ internal sealed record DanmakuExoskeletonScore(int Scene, int CarryFrames, bool 
             // Save a solo snag for the payoff. The two approach runs do not add hit budgets.
             if (survivors == 1 && scene == MandiblesId)
                 action = i == count - 1 ? Move.Snag : Move.Run;
-            var lane = action switch
-            {
-                Move.Drop => row % 2,
-                Move.Fly or Move.Snag => 1 + row % 2,
-                _ => row
-            };
+            var minLane = action is Move.Fly or Move.Snag ? 1 : 0;
+            var laneCount = action == Move.Run ? 3 : 2;
+            var lane = minLane + random.Next(laneCount);
+            if (lane == previousLane)
+                lane = minLane + (lane - minLane + 1) % laneCount;
+            previousLane = lane;
+
+            var pivot = random.Next(42, 59) * .01f;
+            var gait = action == Move.Run ? (Gait)random.Next(3) : Gait.Dash;
+            if (survivors == 1 && scene == MandiblesId && action == Move.Run)
+                gait = i == 0 ? Gait.Dash : Gait.Brake;
             var start = sling
                 ? (survivors == 2 ? 8 + i * (cadence + 11) : 5 + i * (cadence + 4))
                 : 4 + i * cadence;
+            // A returning actor climbs the outside edge it just ran out of.
+            // A U-turn leaves it on its original side.
+            if (i >= ordinary)
+            {
+                var last = beats[^ordinary];
+                mirrored = last.RunStyle == Gait.Reverse ? last.Mirror : !last.Mirror;
+            }
             // Actors determine the choreography, attacks determine the independent hit budgets.
-            beats.Add(new(actor, actor % attacks, action, mirrored, lane, start, warning, active));
-            row = (row + 1 + random.Next(2)) % 3;
-            mirrored = !mirrored;
+            beats.Add(new(actor, actor % attacks, action, mirrored, lane, start, warning, active, pivot, gait));
+            if (gait != Gait.Reverse) mirrored = !mirrored;
         }
         return new(scene, carry, hasRig, beats.Max(b => b.End) + 6, beats.ToArray());
     }

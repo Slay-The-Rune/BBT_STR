@@ -236,6 +236,9 @@ internal static class DanmakuCombatSounds
 
     internal static void PlayShieldTurn() => PlaySound(ShieldTurnPath, volumeMultiplier: 0.8f);
 
+    internal static void PlaySilkPluck(float pitch) =>
+        PlaySound(Path.Combine(ModAudiosDir, "sounds", "spring.wav"), pitch, .32f);
+
     internal static void PlayFogmogHeartbeat() => PlaySound(InkletCueHitPath, pitch: 0.42f, volumeMultiplier: 0.62f);
 
     /// <summary>独立播放 <c>up/down/left/right/lead_in.wav</c> 之一并返回时长；方向可叠声，时长仅用于组尾收声。</summary>

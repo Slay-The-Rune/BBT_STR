@@ -1,0 +1,274 @@
+using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+
+namespace BBT_STR.Combat.Patterns;
+
+internal static partial class DanmakuExoskeletonPattern
+{
+    private readonly record struct Pose(Vector2 Center, int Facing, float Tilt = 0, float Wings = 0,
+        float Scramble = 0, float Carry = 0, float Curl = 0, Vector2? Grip = null, int Feet = 0,
+        bool Pluck = false, float Light = 1.85f, float Weight = 1);
+
+    internal const float BodyScale = .5f;
+    private const float PreviewScale = .12f;
+
+    // Keep the original node in NCreature's scene tree. Only the Spine body travels.
+    // The game continues to own its animation tracks, buffs, hit reactions and events.
+    private sealed class Rig : IDisposable
+    {
+        private static readonly Vector2 Pivot = new(-55, -540);
+        private readonly Node2D _layer;
+        private readonly Node2D _body;
+        private readonly MegaSprite _spine;
+        private readonly bool _preview, _visible, _relative;
+        private readonly Transform2D _home;
+        private readonly int _z;
+        private readonly Color _tint;
+        private readonly Callable _before, _after;
+        private readonly Dictionary<string, Joint> _joints = [];
+        private MegaSkeleton? _skeleton;
+        private Pose _pose;
+        private Transform2D _intoRig;
+        private float _time;
+        private bool _bound, _hooked;
+
+        internal static Rig? Bind(Node2D layer, MonsterModel? actor)
+        {
+            if (actor != null && NCombatRoom.Instance?.GetCreatureNode(actor.Creature) is { } creature
+                && creature.Visuals.SpineBody is { } spine && spine.BoundObject is Node2D body)
+                return new Rig(layer, body, spine, false);
+
+            // Console demonstrations have three roles even in an unrelated fight.
+            // Never duplicate a creature or clone the sprite's internal mesh nodes.
+            if (GD.Load<Resource>("res://animations/monsters/exoskeleton/exoskeleton_skel_data.tres") is not { } data
+                || ClassDB.Instantiate(MegaSprite.spineClassName).AsGodotObject() is not Node2D copy)
+                return null;
+            layer.AddChild(copy);
+            copy.Call("set_skeleton_data_res", data).Dispose();
+            return new Rig(layer, copy, new MegaSprite(copy), true);
+        }
+
+        private Rig(Node2D layer, Node2D body, MegaSprite spine, bool preview)
+        {
+            _layer = layer;
+            _body = body;
+            _spine = spine;
+            _preview = preview;
+            _home = body.Transform;
+            _visible = body.Visible;
+            _relative = body.ZAsRelative;
+            _z = body.ZIndex;
+            _tint = body.Modulate;
+            _before = Callable.From<GodotObject>(_ => Articulate());
+            _after = Callable.From<GodotObject>(_ => RestoreJoints());
+            _layer.VisibilityChanged += Visibility;
+            Visibility();
+        }
+
+        private void Visibility()
+        {
+            if (GodotObject.IsInstanceValid(_body))
+                _body.Visible = _visible && _layer.IsVisibleInTree();
+        }
+
+        private void BindJoints()
+        {
+            if (_bound || (_skeleton = _spine.GetSkeleton()) == null) return;
+            _bound = true;
+            string[] names = ["shadow", "root_adjust", "cog_adjust", "cog", "body_lower", "body_upper", "hips",
+                "head", "hoodie", "leg_upper_l", "leg_upper_r", "leg_l_ik", "leg_r_ik", "arm_l_ik", "arm_ik_r",
+                "claw_l", "claw_r", "limp_arm_r", "limp_claw_r", "antenna_l_1", "antenna_l_2", "antenna_r_1",
+                "antenna_r_2", "wing_1", "wing_2", "wing_3", "wing_4", "wing_3_cover", "wing_4_cover"];
+            foreach (var name in names)
+                if (_skeleton.FindBone(name) is { } bone) _joints.Add(name, new(bone));
+            if (_spine.ConnectBeforeWorldTransformsChange(_before) != Error.Ok) return;
+            _hooked = _spine.ConnectWorldTransformsChanged(_after) == Error.Ok;
+            if (!_hooked) _spine.DisconnectBeforeWorldTransformsChange(_before);
+        }
+
+        internal void Place(Pose pose, float frame, float blend, int actor)
+        {
+            if (!GodotObject.IsInstanceValid(_body) || !_body.IsInsideTree()) return;
+            BindJoints();
+            _time = frame + actor * 5;
+            var toArena = _layer.GetGlobalTransformWithCanvas();
+            var parent = _body.GetGlobalTransformWithCanvas() * _body.Transform.AffineInverse();
+            var home = toArena.AffineInverse() * parent * _home;
+            var start = _preview ? pose.Center + Vector2.Right * 320 : home * Pivot;
+            var center = start.Lerp(pose.Center, blend);
+            center.Y -= Mathf.Sin(blend * Mathf.Pi) * (80 + actor * 26);
+            var size = _preview ? Vector2.One * PreviewScale : new Vector2(home.X.Length(), home.Y.Length());
+            size *= Mathf.Lerp(1, BodyScale, Smooth(blend, 0, .82f));
+            var facing = blend < .45f && !_preview ? (home.Determinant() < 0 ? 1 : -1) : pose.Facing;
+            var tilt = pose.Tilt * blend * facing;
+            var basis = new Transform2D(tilt, Vector2.Zero).ScaledLocal(new(-facing * size.X, size.Y));
+            basis.Origin = center - basis.BasisXform(Pivot);
+            _intoRig = basis.AffineInverse();
+            _pose = pose with { Weight = blend };
+            _body.Transform = parent.AffineInverse() * toArena * basis;
+            _body.ZAsRelative = false;
+            _body.ZIndex = 1;
+            var light = Mathf.Lerp(1, pose.Light, blend);
+            _body.Modulate = _tint * new Color(light, light, light, 1);
+        }
+
+        private void Articulate()
+        {
+            var p = _pose;
+            if (p.Weight <= 0) return;
+            var beat = _time * (1.02f + .59f * p.Scramble);
+            var stride = Mathf.Sin(beat);
+            var flap = Mathf.Sin(_time * 2.26f);
+            var lift = p.Wings;
+            var carry = p.Carry;
+            var tuck = p.Curl;
+            var pull = p.Feet == 1 ? 1f : 0f;
+            var bow = p.Scramble * Mathf.Sin(_time * 2.7f);
+
+            void Aim(string name, float angle, Vector2? at = null)
+            {
+                if (_joints.TryGetValue(name, out var joint)) joint.Pose(angle, at, p.Weight);
+            }
+            if (_joints.TryGetValue("shadow", out var shadow)) shadow.Hide();
+            Aim("root_adjust", 0, Vector2.Zero);
+            Aim("cog_adjust", 0, new(0, -200));
+            Aim("cog", 3 * stride + 5 * bow, new(10, 720 + 24 * Mathf.Abs(stride) - 38 * tuck));
+            Aim("body_lower", 139 + 5 * stride - 27 * carry - 12 * lift + 13 * tuck);
+            Aim("body_upper", 15 - 4 * stride + 13 * bow + 14 * tuck);
+            Aim("hips", -59 - 8 * stride + 11 * pull);
+            Aim("head", 151 + 12 * bow + 21 * carry - 15 * lift);
+            Aim("hoodie", 150 + 8 * bow);
+            Aim("limp_arm_r", -150 + 42 * stride - 50 * carry);
+            Aim("limp_claw_r", -17 - 26 * stride);
+
+            // Fan the four membranes in counterphase and lift the two hinged covers.
+            Aim("wing_1", -194 + lift * (95 + 35 * flap));
+            Aim("wing_2", -191 + lift * (86 - 36 * flap));
+            Aim("wing_3", -215 + lift * (98 + 47 * flap));
+            Aim("wing_4", -201 + lift * (68 - 41 * flap));
+            Aim("wing_3_cover", -202 + 85 * lift);
+            Aim("wing_4_cover", -184 + 64 * lift);
+
+            for (var side = -1; side <= 1; side += 2)
+            {
+                var near = side == 1;
+                var step = stride * side;
+                var flick = Mathf.Sin(_time * (.5f + .78f * p.Scramble) + side);
+                Aim(near ? "antenna_r_1" : "antenna_l_1", 7 + (17 + 28 * p.Scramble) * flick - 30 * lift);
+                Aim(near ? "antenna_r_2" : "antenna_l_2", -36 - 26 * flick + 18 * side);
+                var toe = new Vector2(365 + 104 * side + 155 * step, 97 + 160 * Mathf.Max(0, Mathf.Cos(beat) * side));
+                toe = toe.Lerp(new Vector2(454 + 90 * side, 340 + 110 * step), Mathf.Max(lift, tuck));
+                var angle = -2 + 28 * step;
+                if (p.Grip is { } pin && (p.Feet == 2 || p.Feet == 1 && near))
+                {
+                    // Convert the silk contact back into root space for Spine's two-bone IK.
+                    toe = _intoRig * (pin + Vector2.Right * (p.Feet == 2 ? side * 6 : 0));
+                    toe.Y = -toe.Y;
+                    angle = p.Feet == 2 ? -86 : 5;
+                }
+                Aim(near ? "leg_upper_r" : "leg_upper_l", -3 + 26 * step + 32 * lift + (p.Feet == 2 ? 53 : 0));
+                Aim(near ? "leg_r_ik" : "leg_l_ik", angle, toe);
+
+                var hand = new Vector2(-391 + side * 150 - 140 * step, 405 + 125 * Mathf.Max(0, -step));
+                hand = hand.Lerp(new Vector2(-350 + side * 130, 577 + step * 155), Mathf.Max(lift, tuck));
+                var wrist = 24 * step - 13 + 51 * tuck;
+                if (carry > 0 && p.Grip is { } handle)
+                {
+                    // The two wrists meet the underside of the box. For the test pluck
+                    // only the near claw reaches across to the centre of the strand.
+                    var pluck = p.Pluck;
+                    var socket = _intoRig * (handle + Vector2.Right * (pluck ? 0 : side * 23));
+                    socket.Y = -socket.Y;
+                    var reach = pluck ? (near ? carry : 0) : carry;
+                    var direction = pluck ? new Vector2(-.94f, .34f) : Vector2.Down;
+                    hand = hand.Lerp(socket - direction * 345, reach);
+                    wrist = Mathf.Lerp(wrist, pluck ? -104 : -172, reach);
+                }
+                Aim(near ? "arm_ik_r" : "arm_l_ik", wrist, hand);
+                Aim(near ? "claw_r" : "claw_l", 26 + 21 * step * (1 - carry) - 13 * carry);
+            }
+        }
+
+        private void RestoreJoints()
+        {
+            foreach (var joint in _joints.Values) joint.Restore();
+        }
+
+        // Sample the game's keyed local pose before applying our IK targets. Undo
+        // only those locals after skinning so the next frame never compounds them.
+        private sealed class Joint(MegaBone bone) : IDisposable
+        {
+            private Vector2 _xy;
+            private float _angle;
+            private bool _moved, _rotated, _hidden;
+
+            private float Read(string key)
+            {
+                using var value = bone.BoundObject.Call(key);
+                return value.AsSingle();
+            }
+
+            private void Move(Vector2 at)
+            {
+                bone.BoundObject.Call("set_x", at.X).Dispose();
+                bone.BoundObject.Call("set_y", at.Y).Dispose();
+            }
+
+            internal void Pose(float angle, Vector2? at, float weight)
+            {
+                _angle = Read("get_rotation");
+                _rotated = true;
+                bone.SetRotation(Mathf.Lerp(_angle, angle, weight));
+                if (at is not { } point) return;
+                _xy = new(Read("get_x"), Read("get_y"));
+                _moved = true;
+                Move(_xy.Lerp(point, weight));
+            }
+
+            internal void Hide()
+            {
+                _xy = new(Read("get_scale_x"), Read("get_scale_y"));
+                _hidden = true;
+                bone.Hide();
+            }
+
+            internal void Restore()
+            {
+                if (_rotated) bone.SetRotation(_angle);
+                if (_moved) Move(_xy);
+                if (_hidden)
+                {
+                    bone.SetScaleX(_xy.X);
+                    bone.SetScaleY(_xy.Y);
+                }
+                _rotated = _moved = _hidden = false;
+            }
+
+            public void Dispose() => bone.Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (GodotObject.IsInstanceValid(_layer)) _layer.VisibilityChanged -= Visibility;
+            if (GodotObject.IsInstanceValid(_body))
+            {
+                if (_hooked)
+                {
+                    _spine.DisconnectBeforeWorldTransformsChange(_before);
+                    _spine.DisconnectWorldTransformsChanged(_after);
+                    RestoreJoints();
+                }
+                _body.Transform = _home;
+                _body.ZAsRelative = _relative;
+                _body.ZIndex = _z;
+                _body.Modulate = _tint;
+                _body.Visible = _visible;
+                if (_preview) _body.QueueFree();
+            }
+            foreach (var joint in _joints.Values) joint.Dispose();
+            _skeleton?.Dispose();
+        }
+    }
+}

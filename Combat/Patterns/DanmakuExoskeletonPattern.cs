@@ -36,7 +36,7 @@ internal static partial class DanmakuExoskeletonPattern
         return PlayAsync(score, difficulty, [new(enemy, pattern, damage)]);
     }
 
-    internal static async Task PlayAsync(Score score, int difficulty, Attack[] attacks)
+    internal static async Task PlayAsync(Score score, int difficulty, Attack[] attacks, MonsterModel[]? actors = null)
     {
         if (DanmakuArenaHost.Arena is not { } arena)
             return;
@@ -47,9 +47,11 @@ internal static partial class DanmakuExoskeletonPattern
                 ? DanmakuBulletNetworkState.BeginEmission(a.Monster, score.Scene, difficulty) : null)).ToArray();
         var hitPlayers = attacks.Select(_ => new HashSet<ulong>()).ToArray();
         var hazards = new DanmakuBullet?[score.Beats.Length];
-        var stage = new Node2D { Name = "ExoskeletonRails", ZIndex = 1 };
+        var stage = new Node2D { Name = "ExoskeletonRails" };
         var layout = new Layout(arena.PlayableBounds);
-        var frame = 0f;
+        var rigs = new Rig?[score.ActorCount];
+        float frame = -Score.Arrival;
+        var previous = frame;
         void Draw() => Paint(stage, layout, score, frame);
 
         field.ConfigureBounds(arena.BulletCoordinateBounds);
@@ -59,7 +61,10 @@ internal static partial class DanmakuExoskeletonPattern
         {
             arena.Interior.AddChild(stage);
             stage.Draw += Draw;
-            while (frame < score.Duration)
+            DanmakuPurpleSoulSurface.AttachRailOverlay(stage);
+            for (var i = 0; i < rigs.Length; i++)
+                rigs[i] = Rig.Bind(stage, actors?[i]);
+            while (frame < score.Duration + Score.Retreat)
             {
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
                 if (!DanmakuPhase.CanAccessArena || !field.IsSimulationLive(generation) || !GodotObject.IsInstanceValid(stage))
@@ -103,6 +108,9 @@ internal static partial class DanmakuExoskeletonPattern
                         live.Position = position;
                 }
 
+                PlaceActors(stage, layout, rigs, score, frame);
+                PlayCues(score, previous, frame);
+                previous = frame;
                 stage.QueueRedraw();
                 var delta = await DanmakuFrameWait.NextClampedDeltaAsync();
                 if (!DanmakuDeathPresentationGate.IsBlocking)
@@ -111,6 +119,8 @@ internal static partial class DanmakuExoskeletonPattern
         }
         finally
         {
+            foreach (var rig in rigs) rig?.Dispose();
+            DanmakuPurpleSoulSurface.DetachRailOverlay(stage);
             if (GodotObject.IsInstanceValid(stage))
             {
                 stage.Draw -= Draw;
@@ -125,10 +135,29 @@ internal static partial class DanmakuExoskeletonPattern
         }
     }
 
-    private readonly struct Layout(Rect2 bounds)
+    // Crossings, rather than equality, also work below 30 Hz and after a freeze.
+    private static void PlayCues(Score score, float previous, float now)
+    {
+        bool Crossed(float mark) => previous < mark && mark <= now;
+        if (score.CarryFrames == Score.FullCarry && Crossed(PluckFrame))
+            DanmakuCombatSounds.PlaySilkPluck(1.55f);
+        foreach (var beat in score.Beats)
+        {
+            if (beat.Action == Move.Snag && Crossed(beat.Fire + Score.Beat.Escape))
+                DanmakuCombatSounds.PlaySilkPluck(1.35f);
+            if (beat.Action != Move.Sling) continue;
+            for (var hit = Score.FirstBounce; hit <= Score.LastBounce; hit += Score.BounceInterval)
+                if (Crossed(beat.Fire + hit))
+                    DanmakuCombatSounds.PlaySilkPluck(hit % 48 == 12 ? .94f : 1.24f);
+        }
+    }
+
+    private sealed class Layout(Rect2 bounds)
     {
         private readonly Vector2 _top = DanmakuPurpleSoulGameplay.PointInBounds(bounds, DanmakuPurpleSoulMode.Rails, 0, 0);
         private readonly Vector2 _bottom = DanmakuPurpleSoulGameplay.PointInBounds(bounds, DanmakuPurpleSoulMode.Rails, 0, 2);
+        internal readonly Vector2[] Strand = new Vector2[57];
+        internal Prop? Launcher;
 
         internal Vector2 Map(Score.Point p) =>
             new(bounds.Position.X + p.X * bounds.Size.X, _top.Y + p.Y * (_bottom.Y - _top.Y) * .5f);

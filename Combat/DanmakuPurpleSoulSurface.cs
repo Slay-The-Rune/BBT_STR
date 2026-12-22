@@ -17,6 +17,7 @@ internal static class DanmakuPurpleSoulSurface
         internal readonly byte[] StripPixels = new byte[Width * StripHeight * 4];
         internal Image? BoxImage;
         internal ImageTexture? BoxTexture;
+        internal Node2D? RailOverlay;
     }
 
     internal const float Surface = 142f;
@@ -24,6 +25,16 @@ internal static class DanmakuPurpleSoulSurface
     internal static readonly Color Light = Color.Color8(0xAA, 0x00, 0xAA);
 
     internal static readonly Color Darker = Color.Color8(0x3B, 0x00, 0x3B);
+
+    // A pattern can draw moving strands over the normal scrolling background.
+    // Scope to this simulation so a paused settings preview keeps its own rails.
+    internal static void AttachRailOverlay(Node2D layer) => Data.RailOverlay = layer;
+
+    internal static void DetachRailOverlay(Node2D layer)
+    {
+        if (ReferenceEquals(Data.RailOverlay, layer))
+            Data.RailOverlay = null;
+    }
 
     private const int Width = 142;
 
@@ -99,6 +110,9 @@ internal static class DanmakuPurpleSoulSurface
         Stamp(Width, (center - StripHeight) + (9 * 2), true);
         Stamp(Width, center + StripHeight + 2, true);
         Stamp(0, ((center + StripHeight) - (9 * 2)) + 2, false);
+
+        if (Data.RailOverlay is { } layer && GodotObject.IsInstanceValid(layer) && layer.IsInsideTree())
+            return;
 
         var laneY = -56;
         for (var i = 0; i < 3; i++)
