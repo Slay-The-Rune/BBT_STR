@@ -68,7 +68,7 @@ CheckPacket("host rock interception with full-width player ID",
 
 var cast = Construct("DanmakuBulletCastKey", firstRoom, 3, 70_002u, 41, 1, 70_003u);
 var bolt = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u, (byte)5, 70_005u);
-var links = Array.CreateInstance(Find("CyanLink"), 8);
+var links = Array.CreateInstance(Find("CyanLink"), 20);
 for (var i = 0; i < links.Length; i++)
 {
     var id = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u + (uint)i, (byte)5, 70_005u);
@@ -76,7 +76,7 @@ for (var i = 0; i < links.Length; i++)
     links.SetValue(Construct("CyanLink", dot, Math.Max(0, i-1), i), i);
 }
 foreach (var kind in new[] { "Request", "Accept", "Refuse" })
-    CheckPacket("cyan route " + kind, Construct("CyanCutMessage", phase, 0xFEDCBA9876543210UL,
+    CheckPacket("20-target cyan route " + kind, Construct("CyanCutMessage", phase, 0xFEDCBA9876543210UL,
         uint.MaxValue, Enum.Parse(Find("CyanDecision"), kind), new Godot.Vector2(120.5f, 251.75f),
         Godot.Vector2.Up, kind == "Refuse" ? Array.CreateInstance(Find("CyanLink"), 0) : links));
 var effect = Enum.Parse(Find("DanmakuHitEffect"), "Wound");

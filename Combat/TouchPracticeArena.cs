@@ -7,6 +7,7 @@ internal sealed partial class SoulSimulation
     internal required DanmakuArena Arena { get; init; }
     internal required DanmakuSoul Soul { get; init; }
     internal required DanmakuTouchPad Pad { get; init; }
+    internal required TextureRect PracticeView { get; init; }
     internal required DanmakuSoulColor Color { get; init; }
     internal static DanmakuArena? CurrentArena => Practice?.Arena ?? DanmakuArenaHost.Arena;
 }
@@ -70,7 +71,7 @@ internal sealed class TouchPracticeArena : IDisposable
             _session = new SoulSimulation
             {
                 Arena = DanmakuArena.CreateFrame(), Soul = DanmakuSoul.Create(),
-                Pad = pad, Color = config.SoulColor!.Value,
+                Pad = pad, Color = config.SoulColor!.Value, PracticeView = Node,
             };
             _view.AddChild(_session.Arena.Node);
         }

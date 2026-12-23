@@ -8,7 +8,6 @@ internal sealed partial class CyanView : IDisposable
 {
     private static readonly Color Ice = new("62fff8"), Snow = new("e4ffff"), Sea = new("009aaf"),
         Night = new("04131e"), Alarm = new("ff9c61");
-    private static readonly Lazy<Font> Type = new(Events.ProphecyTypography.Create);
     private static readonly Lazy<GradientTexture2D> Light = new(() => new GradientTexture2D
     {
         Width = 96, Height = 96,
@@ -37,9 +36,10 @@ internal sealed partial class CyanView : IDisposable
     private CyanLink[] _path = [];
     private Vector2 _direction = Vector2.Up;
     private Vector2 _bladeOffset, _chargesAxis = Vector2.Down;
-    private float _age, _intro, _time, _angle = -Mathf.Pi / 2, _pop, _refused, _swing;
+    private float _age, _intro, _time, _angle = -Mathf.Pi / 2, _refused, _swing;
     private float _thaw = -1;
-    private int _knives, _lastChain;
+    private int _knives;
+    private readonly CyanCounter _counter = new();
     private readonly CyanHint _hint = new();
     private bool _disposed;
 
@@ -86,8 +86,7 @@ internal sealed partial class CyanView : IDisposable
         DanmakuTimeStopSounds.Cut();
         if (cut.Path.Length == 1) DanmakuTimeStopSounds.Hit(1, false);
         if (!local) return;
-        _lastChain = cut.Path.Length;
-        _pop = 0.65f;
+        _counter.Confirm(cut.Path);
         _swing = 0.21f;
     }
 
@@ -97,6 +96,7 @@ internal sealed partial class CyanView : IDisposable
     {
         _thaw = 0;
         _path = [];
+        _counter.Tick(0,0);
         _target = null;
         _hint.Set(null);
         _danger.Clear();
@@ -107,13 +107,13 @@ internal sealed partial class CyanView : IDisposable
     {
         if (_disposed || _thaw < 0) return;
         _thaw += dt;
-        if (_thaw >= 1.0f) Dispose();
+        if (_thaw >= (CyanChain.Limit - 1) * Beat + 0.75f) Dispose();
         else Advance(dt);
     }
 
     private void Advance(float dt)
     {
-        _pop = Mathf.Max(0, _pop - dt);
+        _counter.Tick(dt, _path.Length);
         _refused = Mathf.Max(0, _refused - dt);
         _swing = Mathf.Max(0, _swing - dt);
         _age += dt;
@@ -135,7 +135,6 @@ internal sealed partial class CyanView : IDisposable
     private void Draw()
     {
         if (_disposed) return;
-        if (!_practice && _thaw < 0.32f) DrawDial();
         if (_thaw < 0)
         {
             DrawFrame();
@@ -154,47 +153,7 @@ internal sealed partial class CyanView : IDisposable
             var u = _thaw / 0.26f;
             _art.DrawArc(pos, 26 + 51 * Ease(u), 0, Mathf.Tau, 40, new Color(Ice, 0.6f * (1 - u)), 2, true);
         }
-        if (_path.Length > 0 || _pop > 0) DrawCount(_path.Length > 0 ? _path.Length : _lastChain);
-    }
-
-    // Two quiet halves of a clock outside the frame. Leave the count, dialogue and
-    // anything in the reachable area unobstructed. Sweep backwards at the reveal.
-    private void DrawDial()
-    {
-        if (_size.X > 570 || _size.Y > 480) return;
-        var c = _size * 0.5f;
-        var scale = _thaw < 0 ? Ease(_intro) : 1 + Ease(_thaw / 0.32f) * 0.33f;
-        var r = (c.Length() + 30) * scale;
-        if (r < c.X + 16) return;
-        var fade = _thaw < 0 ? 0.85f + 0.15f * Mathf.Cos(_age * 3.2f) : 1 - _thaw / 0.32f;
-        var span = Mathf.Pi * 0.32f;
-        var light = _time < 0.20f ? Alarm : Ice;
-        var adjust = 1 - Mathf.Min(1,scale);
-        for (var i = 0; i < 2; i++)
-        {
-            var side = i * Mathf.Pi;
-            var spin = side - (i == 0 ? 1 : -1) * adjust * 0.8f;
-            _art.DrawArc(c, r, spin - span, spin + span, 72, new Color(Ice, 0.24f * fade), 1.5f, true);
-            _art.DrawArc(c, r + 18, spin - span, spin + span, 72, new Color(Sea, 0.21f * fade), 1, true);
-            var end = spin + span * (2 * _time - 1);
-            _art.DrawArc(c, r + 18, spin - span, end, 64, new Color(light, 0.40f * fade), 2, true);
-            var head = c + Vector2.FromAngle(end) * (r + 18);
-            Glow(head, 18, new Color(light, 0.32f * fade));
-            Star(head, 7, 0.85f * fade);
-            for (var j = 0; j <= 30; j++)
-            {
-                var v = Vector2.FromAngle(spin + span * (j / 15f - 1));
-                var bright = j % 5 == 0;
-                var ink = new Color(j / 30f <= _time ? light : Sea, (bright ? 0.55f : 0.30f) * fade);
-                _art.DrawLine(c + v * (r + 4), c + v * (r + (bright ? 15 : 9)), ink, bright ? 2 : 1, true);
-                if (j == 15)
-                {
-                    var p = c + v * (r + 32);
-                    _art.DrawPolyline([p - v*7, p + v.Orthogonal()*5, p + v*7, p - v.Orthogonal()*5, p - v*7], ink, 2, true);
-                    _art.DrawLine(p + v*12, p + v*44, new Color(Sea,fade*0.44f), 1);
-                }
-            }
-        }
+        DrawCount();
     }
 
     private void DrawFrame()

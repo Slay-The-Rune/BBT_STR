@@ -110,7 +110,7 @@ public static partial class LiveCombatProbe
         if (_saveMode == "receive")
             WatchRejoin();
         _suite = _gold ? [Cubex]
-            : _cyan ? [new("Cyan", "SEAPUNK_WEAK", "Seapunk", _cyanDrop ? 2 : 4, CheckReplicas: true)]
+            : _cyan ? [new("Cyan", "SEAPUNK_WEAK", "Seapunk", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite

@@ -9,7 +9,8 @@ internal readonly record struct CyanLink(CyanTarget Target, int Parent, int Leve
 /// over each frontier, is part of the multiplayer contract.</summary>
 internal static class CyanChain
 {
-    internal const int Limit = 8;
+    internal const int Limit = 20;
+    internal const int Spectrum = 12;
     internal const int Blades = 2;
     internal const float Reach = 60;
     internal const float Jump = 90;

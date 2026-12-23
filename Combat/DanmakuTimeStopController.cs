@@ -412,6 +412,7 @@ internal static class DanmakuTimeStopController
         {
             var blocked = !SoulSimulation.IsPractice && (StrControlsPanel.IsOpen ||
                 DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true);
+            if (blocked && _binding == null) delta = 0;
             DanmakuTimeStopFx.Tick((float)delta, blocked);
             var intro = Timer.Phase == Phase.Intro ? 1 - Timer.Remaining / DanmakuTimeStopFx.IntroSeconds : 1;
             var left = Timer.Phase == Phase.Intro ? 1 : Timer.Remaining / DefaultDurationSeconds;

@@ -77,7 +77,7 @@ public static partial class LiveCombatProbe
         Check(!Frozen && !_tree.Paused && Cuts == null && Chain == 0 && (int)Cyan("Charges")! == 1,
             "time stop leaked into card play");
         Check(Inventory(run) == _gear, "cyan changed collection");
-        if (_endedRound is 2 or 3) Check(_cyanSampled, "missing freeze or decision");
+        if (_endedRound is 2 or 3 or 5) Check(_cyanSampled, "missing freeze or decision");
         if (_endedRound == 4) Check(_phases == 2, "Bubble Burp opened an arena");
         _cyanSampled = _cyanStarted = _cyanPreview = false;
         _cyanPeak = 0;
@@ -89,7 +89,17 @@ public static partial class LiveCombatProbe
         Check(Cyan("IsActive") is true, "natural kicks did not select cyan");
         if (!_cyanStarted)
         {
-            if (PearlTime >= 48 && (_endedRound == 1 || !host)) CyanKeys(Key.Z);
+            if (_endedRound == 4 && !Frozen)
+            {
+                // Reach the inner ring from its safe centre. The guest sends the
+                // longest possible route through the real reliable transport.
+                var pos = SoulPoint();
+                if (pos.Y > 136) CyanKeys(Key.Up);
+                else if (pos.X < 167) CyanKeys(Key.Right);
+                else if (!host && PearlTime >= 46) CyanKeys(Key.Z);
+                else CyanKeys();
+            }
+            else if (_endedRound != 4 && PearlTime >= 48 && (_endedRound == 1 || !host)) CyanKeys(Key.Z);
             if (!Frozen) return;
             _cyanStarted = true;
             _cyanTp = LocalTp;
@@ -117,6 +127,24 @@ public static partial class LiveCombatProbe
         }
 
         if (left > 2.70f) CyanKeys();
+        else if (_endedRound == 4)
+        {
+            // Under jitter the ring can rotate into the next sector before the
+            // stop is acknowledged. Use the player's preview to pick the shot.
+            if (host || left <= 1.76f) CyanKeys();
+            else if (Chain == 20) CyanKeys(Key.Z);
+            else
+            {
+                var sector = (int)((2.70f - left) / 0.11f) % 8;
+                CyanKeys(sector switch
+                {
+                    0 => [Key.Z,Key.Up], 1 => [Key.Z,Key.Right], 2 => [Key.Z,Key.Down],
+                    3 => [Key.Z,Key.Left], 4 => [Key.Z,Key.Up,Key.Left],
+                    5 => [Key.Z,Key.Up,Key.Right], 6 => [Key.Z,Key.Down,Key.Right],
+                    _ => [Key.Z,Key.Down,Key.Left],
+                });
+            }
+        }
         else if (_endedRound == 1)
         {
             // Both clients lock the same four, then release on the same beat.
@@ -147,8 +175,11 @@ public static partial class LiveCombatProbe
         var replicas = (IDictionary)GetBulletField()!.GetType().GetField("_networkReplicas", Instance)!.GetValue(GetBulletField())!;
         var ordinals = replicas.Keys.Cast<object>().Select(k => (uint)ReadKin(k,"Ordinal")).Order().ToArray();
         GD.Print($"BBT_SMOKE Cyan frozen {_endedRound} host={Left(1)} guest={Left(1000)} alive={string.Join(",",ordinals)}");
-        Check(_cyanPeak == (_endedRound == 1 || !host ? 4 : 8), "missing predicted route " + _cyanPeak);
-        if (_endedRound == 1)
+        var expected = _endedRound == 4 ? (host ? 0 : 20) : (_endedRound == 1 || !host ? 4 : 8);
+        Check(_cyanPeak == expected, "missing predicted route " + _cyanPeak);
+        if (_endedRound == 4)
+            Check(Left(1) == 2 && Left(1000) == 1 && replicas.Count == 1, "20-hit guest cut did not settle");
+        else if (_endedRound == 1)
             Check(Left(1) + Left(1000) == 3 && replicas.Count == 0, "competing starters charged twice");
         else
             Check(Left(1) == 1 && Left(1000) == 0 && ordinals.SequenceEqual<uint>([2,3,4,5,6,7,12]),

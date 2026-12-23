@@ -229,6 +229,8 @@ public static partial class LiveCombatProbe
             var delay = _tree.CreateTimer(0.40);
             await _tree.ToSignal(delay, SceneTreeTimer.SignalName.Timeout);
             Check(!Frozen && !_tree.Paused && Cuts == null, "practice borrowed the combat timer");
+            Check(editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
+                "missing isolated pocket watch");
             TouchAt(9,stop,true);
             await Frames(5);
             await Shot("cyan-practice");
@@ -237,7 +239,8 @@ public static partial class LiveCombatProbe
             Check(Pearls() == 5 && !Frozen && !_tree.Paused, "practice failed to slice eight");
             Press("TestLayout");
             await Frames(3);
-            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !current.HasNode("CyanTimeStopWave"),
+            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !current.HasNode("CyanTimeStopWave")
+                && editor.FindChild("CyanPendulum",true,false) == null,
                 "practice did not clear active freeze");
             GD.Print("BBT_SMOKE Cyan practice stopped, cut eight and reset in isolation");
         }

@@ -54,10 +54,53 @@ internal static class CyanScenarios
             Dot(5,220,50),Dot(6,220,-50),Dot(7,270,0),Dot(8,300,0),Dot(9,320,0)];
         var full = CyanChain.Trace(loop, zero, Vector2.Right);
         loop.Reverse();
-        check(full.Length == 8 && full.Select(x => x.Target.Key).Distinct().Count() == 8
+        check(full.Length == 10 && full.Select(x => x.Target.Key).Distinct().Count() == 10
             && full[2].Target.Key.Ordinal == 2 && full[4].Target.Key.Ordinal == 4 && full[4].Parent == 2
             && CyanChain.Matches(full, CyanChain.Trace(loop, zero, Vector2.Right)),
-            "stable exact ties, shared child claimed once, closed loops, eight cap");
+            "stable exact ties, shared child claimed once, closed loops beyond eight");
+        var longLine = Enumerable.Range(0, 24).Select(i => Dot((uint)i, i * 85, 0)).ToList();
+        var twenty = CyanChain.Trace(longLine,zero,Vector2.Right);
+        check(twenty.Length == 20 && twenty[^1].Parent == 18 && twenty[^1].Level == 19
+            && twenty.Select(h => h.Target.Key).Distinct().Count() == 20
+            && CyanLedger.Verify(longLine,default,Vector2.Right,twenty) != null,
+            "twenty unique hits, stops before 21, deep parent indices survive verification");
+        var rings = Enumerable.Range(0,SeapunkScore.Count(false,true))
+            .Select(i => new CyanTarget(key with {Ordinal=(uint)i}, SeapunkScore.Position(false,true,i,46))).ToList();
+        var at = new Vector2(170,135);
+        var burst = CyanChain.Trace(rings,CyanChain.Pick(rings,at)!.Value,Vector2.Up);
+        check(burst.Length == 20 && CyanLedger.Verify(rings,at,Vector2.Up,burst) != null,
+            "reinforced rings can actually reach twenty from inside the arena");
+        var counter = new CyanCounter();
+        counter.Tick(0,20);
+        check(counter.Value==20 && counter.Rainbow && counter.IsPreview, "instant 20-hit preview");
+        counter.Tick(0,4);
+        check(!counter.Rainbow && counter.Value==4, "turning away removes rainbow");
+        foreach (var route in new[] {twenty,burst})
+        {
+            counter.Confirm(route);
+            var seen = new List<int>();
+            for (var i=0;i<120;i++)
+            {
+                if (counter.Value>0 && !seen.Contains(counter.Value)) seen.Add(counter.Value);
+                if ((counter.Value>=12)!=counter.Rainbow) throw new Exception("Wrong spectrum threshold");
+                if (counter.Value>0 && (counter.Value==12 || counter.Value==20) &&
+                    counter.SinceHit==0 && (counter.SinceRainbow==0)!=(counter.Value==12))
+                    throw new Exception("Rainbow should explode exactly once");
+                counter.Tick(1/60f,0);
+            }
+            check(seen.SequenceEqual(Enumerable.Range(1,20)), "individual accents and rainbow at twelve");
+        }
+        foreach (var size in new[] {new Vector2(1920,1080),new(1280,720),new(2560,1080),new(1024,768)})
+        {
+            var watch = CyanPendulum.Fit(size);
+            var left = watch.Center(0);
+            var farSide = watch.Center(0.5f);
+            check(left.X-watch.Radius<=0 && farSide.X+watch.Radius>=size.X &&
+                watch.Radius*2>=size.Y/2 && left.IsEqualApprox(watch.Center(1)) &&
+                Mathf.Abs(watch.Center(0.25f).X-size.X/2)<0.01f &&
+                Enumerable.Range(0,120).All(i=>Mathf.Abs(watch.Center(i/120f).DistanceTo(watch.Pivot)-watch.Length)<0.01f),
+                $"one second edge-to-edge pocket watch at {size.X} x {size.Y}");
+        }
         var random = new Random(9324);
         for (var n = 0; n < 500; n++)
         {
@@ -67,7 +110,7 @@ internal static class CyanScenarios
             var axis = Vector2.Right.Rotated(n % 8 * Mathf.Pi / 4).Round().Normalized();
             var route = CyanChain.Trace(cloud, zero, axis);
             cloud = [.. cloud.OrderBy(_ => random.Next())];
-            if (route.Length > 8 || route.Select(l => l.Target.Key).Distinct().Count() != route.Length
+            if (route.Length > 20 || route.Select(l => l.Target.Key).Distinct().Count() != route.Length
                 || CyanLedger.Verify(cloud, default, axis, route) == null)
                 throw new Exception("Unstable frozen field " + n);
         }

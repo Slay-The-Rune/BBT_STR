@@ -16,6 +16,7 @@ internal enum CyanDecision : byte { Request, Accept, Refuse }
 internal record struct CyanCutMessage(DanmakuNetworkPhaseId Phase, ulong Player, uint Sequence,
     CyanDecision Decision, Vector2 Origin, Vector2 Direction, CyanLink[] Path) : INetMessage, IPacketSerializable
 {
+    private const int IndexBits = 5; // 20 targets, with parent indices up to 18.
     public readonly bool ShouldBroadcast => false;
     public readonly bool ShouldBuffer => false;
     public readonly NetTransferMode Mode => NetTransferMode.Reliable;
@@ -32,11 +33,11 @@ internal record struct CyanCutMessage(DanmakuNetworkPhaseId Phase, ulong Player,
         writer.WriteFloat(Direction.X);
         writer.WriteFloat(Direction.Y);
         if (Path.Length > CyanChain.Limit) throw new ArgumentOutOfRangeException(nameof(Path));
-        writer.WriteUInt((uint)Path.Length, 4);
+        writer.WriteUInt((uint)Path.Length, IndexBits);
         foreach (var hit in Path)
         {
             writer.Write(hit.Target.Key);
-            writer.WriteUInt((uint)hit.Parent, 3);
+            writer.WriteUInt((uint)hit.Parent, IndexBits);
             writer.WriteFloat(hit.Target.Center.X);
             writer.WriteFloat(hit.Target.Center.Y);
         }
@@ -50,13 +51,13 @@ internal record struct CyanCutMessage(DanmakuNetworkPhaseId Phase, ulong Player,
         Decision = (CyanDecision)reader.ReadByte();
         Origin = new(reader.ReadFloat(), reader.ReadFloat());
         Direction = new(reader.ReadFloat(), reader.ReadFloat());
-        var count = reader.ReadUInt(4);
+        var count = reader.ReadUInt(IndexBits);
         if (count > CyanChain.Limit) throw new System.IO.InvalidDataException("Invalid cyan chain length.");
         Path = new CyanLink[count];
         for (var i = 0; i < count; i++)
         {
             var key = reader.Read<DanmakuBulletKey>();
-            var parent = (int)reader.ReadUInt(3);
+            var parent = (int)reader.ReadUInt(IndexBits);
             if (parent >= Math.Max(1, i)) throw new System.IO.InvalidDataException("Invalid cyan link.");
             var center = new Vector2(reader.ReadFloat(), reader.ReadFloat());
             Path[i] = new(new(key, center), parent, i == 0 ? 0 : Path[parent].Level + 1);

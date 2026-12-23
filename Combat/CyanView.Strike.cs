@@ -4,7 +4,7 @@ namespace BBT_STR.Combat;
 
 internal sealed partial class CyanView
 {
-    private const float Beat = 0.07f;
+    private const float Beat = CyanCounter.LayerSeconds;
 
     private sealed class StrikeFx(CyanCutMessage cut)
     {
@@ -18,7 +18,7 @@ internal sealed partial class CyanView
             while (_sounded < _last && _age >= (_sounded + 1) * Beat)
             {
                 _sounded++;
-                DanmakuTimeStopSounds.Hit(_sounded, _sounded == _last && cut.Path.Length == CyanChain.Limit);
+                DanmakuTimeStopSounds.Hit(_sounded, _sounded == _last && cut.Path.Length >= 8);
             }
         }
 
@@ -86,7 +86,7 @@ internal sealed partial class CyanView
             }
 
             var finish = (_age - _last * Beat) / 0.28f;
-            if (hits.Length == CyanChain.Limit && finish is >= 0 and < 1)
+            if (hits.Length >= 8 && finish is >= 0 and < 1)
             {
                 var fade = (1 - finish) * (1 - finish);
                 var margin = 10 + Ease(finish) * 15;
@@ -155,31 +155,6 @@ internal sealed partial class CyanView
             _art.DrawColoredPolygon([center + longSide, center - longSide + side, center - side],
                 new Color(i % 3 == 0 ? Snow : i % 2 == 0 ? Sea : Ice, alpha));
             if (n % 5 == 0) Star(center, 3.8f, alpha);
-        }
-    }
-
-    private void DrawCount(int count)
-    {
-        if (count <= 0) return;
-        var preview = _path.Length != 0;
-        var peak = count == CyanChain.Limit;
-        var fade = preview ? 1 : Mathf.Min(1, _pop * 7);
-        var snap = preview ? 0 : Mathf.Max(0, _pop - 0.46f) * 5;
-        var mid = new Vector2(_size.X / 2, -46 - 8 * snap);
-        var font = Type.Value;
-        var caption = "CHAIN × " + count;
-        const int size = 32;
-        var width = font.GetStringSize(caption, fontSize: size).X;
-        var anchor = (mid + new Vector2(-width / 2, (font.GetAscent(size) - font.GetDescent(size)) / 2)).Round();
-        var tint = new Color(peak ? Snow : Ice, fade);
-        _art.DrawStringOutline(font, anchor, caption, fontSize: size, size: 6, modulate: new Color(Night, fade));
-        _art.DrawString(font, anchor, caption, fontSize: size, modulate: tint);
-        for (var i = -1; i <= 1; i += 2)
-        {
-            var p = mid + new Vector2(i * (width / 2 + 17), 0);
-            _art.DrawLine(p, p + Vector2.Right * i * (peak ? 44 : 22), new Color(Ice, 0.8f * fade), 2);
-            if (peak) Star(p, 8 + Mathf.Sin(_age * 11) * 2, fade);
-            else _art.DrawCircle(p, 3, tint);
         }
     }
 }
