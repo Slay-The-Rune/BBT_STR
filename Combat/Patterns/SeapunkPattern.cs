@@ -50,7 +50,7 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
             field.Seapunk = this;
             field.Node.AddChild(_water);
             field.Node.AddChild(_prompt);
-            _water.Draw += () => DrawWater(bounds);
+            _water.Draw += DrawWater;
             _prompt.Draw += () => _hint.Draw(_prompt, bounds);
 
             if (monster is Seapunk)
@@ -68,12 +68,11 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
                     _pearls.Add((i, live));
             }
             DanmakuTimeStopController.OnPearlsReady(arena);
-            DanmakuTimeStopSounds.Pearl(0.83f);
             var duration = reinforced ? (spin ? 210 : 187) : spin ? 231 : 154;
             var clear = 0f;
             var cued = false;
-            var launched = false;
-            while (Frame < duration && field.IsSimulationLive(generation) && monster.Creature.IsAlive)
+            bool Finishing() => DanmakuCyanSoulGameplay.Cuts?.Finishing == true;
+            while ((Frame < duration || Finishing()) && field.IsSimulationLive(generation) && monster.Creature.IsAlive)
             {
                 var dt = await DanmakuFrameWait.NextClampedDeltaAsync();
                 await DanmakuDeathPresentationGate.WaitWhileBlockingAsync();
@@ -83,21 +82,15 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
                 var ready = Lesson && SeapunkScore.CanTeach(Frame) && DanmakuCyanSoulGameplay.Charges > 0;
                 if (ready && !cued)
                 {
-                    DanmakuTimeStopSounds.Pearl(1.30f);
                     _ripple = Frame;
                     cued = true;
-                }
-                if (!launched && Frame >= (spin ? 73 : 94))
-                {
-                    DanmakuTimeStopSounds.Pearl(0.70f);
-                    launched = true;
                 }
                 _hint.Set(ready ? "stop" : null);
                 _prompt.QueueRedraw();
                 if (!_pearls.Any(p => !p.Bullet.Consumed))
                 {
                     clear += dt;
-                    if (clear >= 0.65f) break;
+                    if (clear >= 0.65f && !Finishing()) break;
                 }
             }
         }
@@ -125,7 +118,7 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
         Frame = frame;
         foreach (var (index, shot) in _pearls)
         {
-            if (shot.Consumed) continue;
+            if (shot.Consumed || shot.CyanReserved) continue;
             var p = SeapunkScore.Position(spin, reinforced, index, frame);
             var next = SeapunkScore.Position(spin, reinforced, index, frame + 1);
             shot.Position = p - shot.HitboxSize / 2;
@@ -177,54 +170,15 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
         return node;
     }
 
-    private void DrawWater(Vector2 size)
+    private void DrawWater()
     {
-        var age = Frame / 30;
-        // Colour only this wave's glass. Its drawing leaves with the attack, including
-        // when a counterattack or transition takes the field away mid-animation.
-        var dial = Mathf.SmoothStep(0, 12, Frame);
-        var edge = new Color("157f91").Lerp(new Color("55efe2"), 0.52f + Mathf.Sin(age * 3) * 0.21f);
-        var box = new Rect2(Vector2.Zero,size);
-        _water.DrawRect(box.Grow(6), new Color(edge,dial), false, 12);
-        _water.DrawRect(box.Grow(9), new Color("85fff5") with { A = dial }, false, 2);
-        _water.DrawRect(box.Grow(1), new Color("063846") with { A = dial }, false, 2);
-        for (var side = 0; side < 2; side++)
-        {
-            var x = side == 0 ? -6 : size.X + 6;
-            for (var j = 0; j < 6; j++)
-            {
-                var u = (age * 0.44f + j / 6f) % 1;
-                var y = size.Y * (side == 0 ? 1 - u : u);
-                var a = Mathf.Sin(u * Mathf.Pi) * dial;
-                _water.DrawLine(new(x, y-9), new(x,y+9), new Color(0.82f,1,1,a), 2);
-            }
-        }
         if (_ripple >= 0 && Frame < _ripple + 14)
         {
             var u = (Frame - _ripple) / 14;
             foreach (var (_, b) in _pearls)
-                if (!b.Consumed)
+                if (!b.Consumed && !b.CyanReserved)
                     _water.DrawArc(b.GetHitbox().GetCenter(), 10 + 12 * u, 0, Mathf.Tau, 24,
                         new Color(0.52f, 1, 0.96f, Mathf.Max(0,1-u)), 2, true);
-        }
-        // Narrow bands of foam along the glass, separate from the brighter projectiles.
-        for (var band = 0; band < 3; band++)
-        {
-            var points = new Vector2[49];
-            for (var i = 0; i < points.Length; i++)
-            {
-                var y = 5 + band * 4 + 3 * Mathf.Sin(i * 0.31f + age * 2.2f + band)
-                    + 2 * Mathf.Sin(i * 0.64f - age * 3.4f);
-                points[i] = new Vector2(i * size.X / 48, size.Y - y).Round();
-            }
-            _water.DrawPolyline(points, new Color(0.14f, 0.58f, 0.77f, 0.50f - band * 0.13f), 2, true);
-        }
-        for (var i = 0; i < 22; i++)
-        {
-            var u = (i * 0.47f + age * 0.13f) % 1;
-            var x = 6 + (i * 41 + 3 * Mathf.Cos(u * 15)) % (size.X - 12);
-            var p = new Vector2(x, size.Y - u * size.Y);
-            _water.DrawLine(p, p + Vector2.Up * (2 + i % 4), new Color(0.3f,0.78f,1,0.2f*(1-u)), 1.5f);
         }
         _wake.Draw(_water,Frame);
     }

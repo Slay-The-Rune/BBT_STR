@@ -94,12 +94,41 @@ internal static class CyanScenarios
         {
             var watch = CyanPendulum.Fit(size);
             var left = watch.Center(0);
-            var farSide = watch.Center(0.5f);
+            var farSide = watch.Center(1);
             check(left.X-watch.Radius<=0 && farSide.X+watch.Radius>=size.X &&
-                watch.Radius*2>=size.Y/2 && left.IsEqualApprox(watch.Center(1)) &&
-                Mathf.Abs(watch.Center(0.25f).X-size.X/2)<0.01f &&
-                Enumerable.Range(0,120).All(i=>Mathf.Abs(watch.Center(i/120f).DistanceTo(watch.Pivot)-watch.Length)<0.01f),
-                $"one second edge-to-edge pocket watch at {size.X} x {size.Y}");
+                watch.Radius*2>=size.Y/2 && left.IsEqualApprox(watch.Center(2)) &&
+                Mathf.Abs(watch.Center(0.5f).X-size.X/2)<0.01f &&
+                Enumerable.Range(0,240).All(i=>Mathf.Abs(watch.Center(i/120f).DistanceTo(watch.Pivot)-watch.Length)<0.01f),
+                $"two-second edge-to-edge pocket watch at {size.X} x {size.Y}");
+            var energy = watch.Gravity * watch.Length * (1-Mathf.Cos(watch.Arc));
+            for (var i=1;i<240;i++)
+            {
+                var time = i/120f;
+                var speed = watch.Length * (watch.Angle(time+1/240f)-watch.Angle(time-1/240f))*120;
+                var total = 0.5f*speed*speed + watch.Gravity*watch.Length*(1-Mathf.Cos(watch.Angle(time)));
+                if (Mathf.Abs(total/energy-1)>0.002f) throw new Exception("Inconsistent pendulum energy");
+            }
+            check(watch.Center(0.5f).DistanceTo(watch.Center(0.45f)) >
+                8 * left.DistanceTo(watch.Center(0.05f)), "turning point slows and gravity accelerates the watch");
+        }
+        foreach (var route in new[] {up,right,burst,twenty,up[..1]})
+        {
+            var flight = new CyanRebound(route,soul,Vector2.Up,new Rect2(0,0,336,336));
+            flight.WindUp(0.2f);
+            var parked = flight.Position;
+            flight.WindUp(4);
+            flight.Advance(4);
+            check(flight.Position == parked && flight.Broken == 0 && !flight.Released &&
+                parked.DistanceTo(flight.Start) <= 18.01f && parked.DistanceTo(flight.Start)>0 &&
+                parked.DistanceTo(flight.Destination)>0, "locked intact until thaw " + route.Length);
+            flight.Release();
+            flight.Advance(flight.FlightSeconds*0.49f);
+            check(flight.Broken==0 && flight.Position!=parked,"real post-thaw travel " + route.Length);
+            flight.Advance(flight.FlightSeconds*0.51f+0.001f);
+            check(flight.Broken==Math.Min(2,route.Length), "first collision breaks the pair together");
+            flight.Advance(2);
+            check(flight.Broken==route.Length && flight.Life-flight.LastImpact>1.3f,
+                "all relays break once and shards persist");
         }
         var random = new Random(9324);
         for (var n = 0; n < 500; n++)

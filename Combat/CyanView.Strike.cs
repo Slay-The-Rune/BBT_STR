@@ -6,95 +6,82 @@ internal sealed partial class CyanView
 {
     private const float Beat = CyanCounter.LayerSeconds;
 
-    private sealed class StrikeFx(CyanCutMessage cut)
+    private sealed class StrikeFx(CyanRebound flight,CyanCounter? count)
     {
-        private float _age;
-        private int _sounded;
-        private readonly int _last = cut.Path[^1].Level;
+        internal CyanRebound Flight => flight;
+        internal CyanCounter? Count => count;
 
-        internal void Advance(float dt)
+        internal void Draw(CyanView view)
         {
-            _age += dt;
-            while (_sounded < _last && _age >= (_sounded + 1) * Beat)
-            {
-                _sounded++;
-                DanmakuTimeStopSounds.Hit(_sounded, _sounded == _last && cut.Path.Length >= 8);
-            }
-        }
-
-        internal void Draw(CyanView view, float thaw)
-        {
-            var hits = cut.Path;
             var art = view._art;
-            var root = hits[0].Target.Center;
-            var dir = hits.Length > 1 ? (hits[1].Target.Center - root).Normalized() : cut.Direction;
-            if (_age < 0.19f)
+            var hits = flight.Path;
+            var root = flight.Start;
+            var dir = flight.Direction;
+            var age = flight.StrikeAge;
+            var head = flight.Position;
+            if (!flight.Released && age < 0.19f)
             {
-                var t = _age / 0.19f;
-                view.Glow(root, 49, new Color(Ice, (1 - t) * 0.56f));
+                var t = age / 0.19f;
+                view.Glow(root, 38, new Color(Ice, (1 - t) * 0.48f));
                 var cross = dir.Rotated(0.47f);
-                var from = root - cross * (44 * (1 - t));
-                var to = root + cross * (18 + Ease(t) * 42);
-                view.Glint(from, to, 1 - t, 1.5f);
+                view.Glint(root - cross*(32*(1-t)),root + cross*(12 + Ease(t)*21),1-t,1);
                 var angle = dir.Angle() - 1.72f;
-                art.DrawArc(cut.Origin, root.DistanceTo(cut.Origin) + 7, angle + t * 2.6f, angle + 3.25f,
-                    28, new Color(Ice, 1 - t), 5 * (1 - t), true);
+                art.DrawArc(flight.Origin, root.DistanceTo(flight.Origin) + 7, angle + t * 2.6f, angle + 3.25f,
+                    28, new Color(Ice, 1-t), 5*(1-t),true);
             }
 
-            for (var i = 1; i < hits.Length; i++)
+            // The original sprites remain in the field. Only the starter moves.
+            // A short wake and a split ring show that its momentum is suspended.
+            if (flight.Broken == 0)
             {
-                var hit = hits[i];
-                var p = hit.Target.Center;
-                var from = hits[hit.Parent].Target.Center;
-                var elapsed = _age - Beat * hit.Level;
-                if (elapsed < 0)
+                var forward = head-root;
+                var normal = dir.Orthogonal();
+                var pulse = 0.5f + 0.5f*Mathf.Sin(age*6);
+                view.Glow(head,23 + 4*pulse,new Color(Ice,0.27f));
+                var tail = head-forward.LimitLength(flight.Released ? 72 : 18);
+                if (head.DistanceSquaredTo(tail)>1)
                 {
-                    art.DrawCircle(p, 7, new Color("a5fff6"));
-                    art.DrawCircle(p - Vector2.One, 4, Colors.White);
+                    view.Glint(tail,head,0.82f,flight.Released ? 1 : 0.65f);
+                    for (int i=-1;i<=1;i+=2)
+                        art.DrawLine(tail + normal*i*4,head + normal*i*7,Ice,1.3f,true);
                 }
-                if (elapsed < -Beat || elapsed > 0.28f) continue;
-                var u = Mathf.Clamp(1 + elapsed / Beat, 0, 1);
-                var end = from.Lerp(p, i == 1 ? u * u : Ease(u));
-                var intensity = 1 - Mathf.Max(0, elapsed) / 0.28f;
-                view.Glint(from, end, intensity, i == 1 ? 1.15f : 0.8f);
-                if (elapsed >= 0) continue;
-                if (i == 1)
+                if (!flight.Released)
                 {
-                    view.Glow(end, 29, new Color(Ice, 0.7f));
-                    for (var s = 1; s <= 5; s++)
+                    for (var i=0;i<2;i++)
                     {
-                        var head = end.Lerp(from, s * 0.15f);
-                        art.DrawCircle(head, 8 - s, new Color(Ice, 0.66f - 0.1f * s));
+                        var angle = dir.Angle()+i*Mathf.Pi;
+                        art.DrawArc(head,13,angle+0.48f,angle+2.66f,14,Ice,2,true);
                     }
-                    art.DrawCircle(end, 9, Ice);
-                    art.DrawCircle(end, 6, Colors.White);
+                    view.Arrow(head+dir*16,dir,6,Snow);
                 }
-                else art.DrawCircle(end, 3.4f, Snow);
             }
+            if (!flight.Released) return;
 
-            for (var i = 0; i < hits.Length; i++)
+            var now = flight.FlightAge;
+            for (var i=0;i<hits.Length;i++)
             {
-                var hit = hits[i];
-                var elapsed = _age - Beat * hit.Level;
-                if (i == 0 && hits.Length > 1) elapsed -= Beat;
-                if (elapsed < 0) continue;
-                var p = i == 0 && hits.Length > 1 ? hits[1].Target.Center : hit.Target.Center;
-                var v = i == 0 ? dir : (p - hits[hit.Parent].Target.Center).Normalized();
-                if (elapsed < 0.24f && (i > 0 || hits.Length == 1))
-                    view.Burst(p, v, elapsed / 0.24f, i == 1 || hits.Length == 1);
-                view.Shards(p, i, elapsed, Mathf.Min(elapsed, thaw));
+                var elapsed = now-flight.ImpactAt(i);
+                if (elapsed > CyanRebound.ShardSeconds) continue;
+                var p = flight.ImpactPoint(i);
+                var from = i==0 ? root : hits[hits[i].Parent].Target.Center;
+                if (i>=2 && elapsed>=-Beat && elapsed<0.28f)
+                {
+                    var end = from.Lerp(p,Ease(Mathf.Clamp(1+elapsed/Beat,0,1)));
+                    view.Glint(from,end,1-Mathf.Max(0,elapsed)/0.28f,0.82f);
+                    if (elapsed<0) art.DrawCircle(end,3.4f,Snow);
+                }
+                if (elapsed<0) continue;
+                if (elapsed<0.24f && (i!=0 || hits.Length==1))
+                    view.Burst(p,(p-from).Normalized(),elapsed/0.24f,i<=1);
+                view.Shards(p,i,elapsed);
             }
-
-            var finish = (_age - _last * Beat) / 0.28f;
-            if (hits.Length >= 8 && finish is >= 0 and < 1)
+            var finish = (now-flight.LastImpact)/0.28f;
+            if (hits.Length>=8 && finish is >=0 and <1)
             {
-                var fade = (1 - finish) * (1 - finish);
-                var margin = 10 + Ease(finish) * 15;
-                art.DrawRect(new Rect2(Vector2.Zero, view._size).Grow(margin),
-                    new Color(Ice, 0.8f * fade), false, 2 + 2 * fade);
+                var fade = (1-finish)*(1-finish);
                 var last = hits[^1].Target.Center;
-                view.Glow(last, 76, new Color(Ice, fade * 0.64f));
-                view.Star(last, 13 + 23 * fade, fade);
+                view.Glow(last,76,new Color(Ice,fade*0.64f));
+                view.Star(last,13+23*fade,fade);
             }
         }
     }
@@ -135,26 +122,26 @@ internal sealed partial class CyanView
         }
     }
 
-    // Each shard follows an outward impulse to a definite position in stopped time.
-    // Only gravity advances after release, including for hits still in flight.
-    private void Shards(Vector2 p, int index, float age, float thaw)
+    // A sharp outward kick, drag, then a slower fall. Keep fading fragments
+    // distinguishable from ordinary bright bullets even during a twenty-hit burst.
+    private void Shards(Vector2 p, int index, float age)
     {
-        var fall = Mathf.Max(0, thaw);
-        if (fall > 0.48f) return;
-        var scatter = Ease(Mathf.Min(age / 0.14f, 1));
-        var alpha = (0.78f + 0.22f * (1 - scatter)) * (1 - fall / 0.48f);
-        for (var i = 0; i < 6; i++)
+        var life = age / CyanRebound.ShardSeconds;
+        if (life >= 1) return;
+        var scatter = 1 - Mathf.Exp(-age*17);
+        var alpha = (1 - Mathf.SmoothStep(0.32f,1,life)) * (0.66f + 0.34f*(1-scatter));
+        for (var i=0;i<6;i++)
         {
-            var n = index * 103 + i * 37;
-            var dir = Vector2.FromAngle(i * Mathf.Tau / 6 + (n % 17) * 0.29f);
-            var center = p + dir * ((10 + n % 19) * scatter + 22 * fall)
-                + Vector2.Down * (440 * fall * fall + (n % 31) * fall);
-            if (center.Y > _size.Y + 12) continue;
-            var longSide = dir.Rotated((n % 7) * 0.5f + 6 * fall) * (3.0f + (n % 5) * 0.84f);
-            var side = longSide.Orthogonal() * 0.49f;
-            _art.DrawColoredPolygon([center + longSide, center - longSide + side, center - side],
-                new Color(i % 3 == 0 ? Snow : i % 2 == 0 ? Sea : Ice, alpha));
-            if (n % 5 == 0) Star(center, 3.8f, alpha);
+            var n = index*103 + i*37;
+            var dir = Vector2.FromAngle(i*Mathf.Tau/6 + (n%17)*0.29f);
+            var center = p + dir*((14+n%19)*scatter + 17*age)
+                + Vector2.Down*(72*age*age - (n%29)*age);
+            if (center.Y>_size.Y+42) continue;
+            var longSide = dir.Rotated((n%7)*0.5f + (2+n%6)*age) * (2.9f+(n%5)*0.82f);
+            var side = longSide.Orthogonal()*0.49f;
+            _art.DrawColoredPolygon([center+longSide,center-longSide+side,center-side],
+                new Color(i%3==0 ? Snow : i%2==0 ? Sea : Ice,alpha));
+            if (n%5==0) Star(center,3.8f,alpha);
         }
     }
 }

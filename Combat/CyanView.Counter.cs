@@ -51,27 +51,27 @@ internal sealed partial class CyanView
     private static Color Spectrum(float value, float alpha) =>
         Color.FromHsv(Mathf.PosMod(value,1),0.81f,1,alpha);
 
-    private void DrawCount()
+    private void DrawCount(CyanCounter counter,int slot = 0)
     {
-        var n = _counter.Value;
+        var n = counter.Value;
         if (n == 0) return;
-        var t = _counter.SinceHit;
-        var flash = _counter.SinceRainbow;
-        var rainbow = _counter.Rainbow;
+        var t = counter.SinceHit;
+        var flash = counter.SinceRainbow;
+        var rainbow = counter.Rainbow;
         var impact = Mathf.Pow(Mathf.Max(0,1 - t/0.095f),2);
         var nova = Mathf.Max(0,1 - flash/0.32f);
-        var fade = _counter.IsPreview ? 1 : Mathf.SmoothStep(0,0.22f,0.76f-t);
+        var fade = counter.IsPreview ? 1 : Mathf.SmoothStep(0,0.22f,0.76f-t);
         var hue = _age * 0.72f;
         var accent = rainbow ? Spectrum(hue,1) : n >= 8 ? new Color("ffbd44") : Ice;
         var intensity = 0.86f + n * 0.014f;
-        var scale = _practice ? 0.58f : 1f;
-        var center = new Vector2(_size.X/2, _practice ? -47 : -84 - 4 * impact);
-        var beat = (0.20f * impact + 0.21f * nova) * (_counter.IsPreview ? 0.72f : 1);
+        var scale = (_practice ? 0.54f : 1f) * (slot==0 ? 1f : 0.70f);
+        var center = new Vector2(_size.X/2 + slot * (_practice ? 90 : 143), _practice ? -47 : -84 - 4 * impact);
+        var beat = (0.20f * impact + 0.21f * nova) * (counter.IsPreview ? 0.72f : 1);
         var zoom = scale * (intensity + beat);
         var wide = n >= 10;
         var pivot = new Vector2(49,0);
         _art.DrawSetTransform(center, -0.055f, Vector2.One * zoom);
-        DrawIgnition(pivot, t, hue, accent, fade, impact, nova);
+        DrawIgnition(counter,pivot, t, hue, accent, fade, impact, nova);
 
         // A small slanted nameplate carries the word. The larger digits sit proud
         // of it, with a hard shadow and a contrasting bevel like an arcade score.
@@ -83,7 +83,7 @@ internal sealed partial class CyanView
             float x = -101;
             for (var i=0;i<Label.Length;i++)
             {
-                DrawGlyph(Label[i], new(x,-12),3.6f,layer,false,fade,impact,hue);
+                DrawGlyph(counter,Label[i], new(x,-12),3.6f,layer,false,fade,impact,hue);
                 x += (Letters[i][0].Length + 1.25f) * 3.6f;
             }
         }
@@ -100,7 +100,7 @@ internal sealed partial class CyanView
             {
                 var digit = wide && k==0 ? n/10 : n%10;
                 var at = new Vector2(25 + k*8.35f*digitZoom,-4.5f*digitZoom);
-                DrawGlyph(Digits[digit],at,digitZoom,layer,true,fade,impact,hue+k*0.21f);
+                DrawGlyph(counter,Digits[digit],at,digitZoom,layer,true,fade,impact,hue+k*0.21f);
             }
         }
         if (rainbow)
@@ -119,15 +119,15 @@ internal sealed partial class CyanView
         _art.DrawSetTransform(Vector2.Zero);
     }
 
-    private void DrawGlyph(Stroke[] runs, Vector2 pos, float px, int layer, bool number,
+    private void DrawGlyph(CyanCounter counter,Stroke[] runs, Vector2 pos, float px, int layer, bool number,
         float alpha, float impact, float hue)
     {
         foreach (var stroke in runs)
         {
             var box = new Rect2(pos + stroke.Bar.Position*px,stroke.Bar.Size*px);
             var y = stroke.Row;
-            var ink = _counter.Rainbow ? Spectrum(hue + y*0.67f,1) :
-                number && _counter.Value>=8 ? new Color("ff9c23") : number ? Ice : Snow;
+            var ink = counter.Rainbow ? Spectrum(hue + y*0.67f,1) :
+                number && counter.Value>=8 ? new Color("ff9c23") : number ? Ice : Snow;
             if (layer==0)
             {
                 box.Position += new Vector2(-1,px*0.43f);
@@ -137,7 +137,7 @@ internal sealed partial class CyanView
                 _art.DrawRect(box.Grow(px*0.26f),new Color(ink.Darkened(0.65f),alpha));
             else
             {
-                if (!number && !_counter.Rainbow) ink = Snow;
+                if (!number && !counter.Rainbow) ink = Snow;
                 if (y<0.47f) ink = ink.Lerp(Colors.White,0.62f-y);
                 else if (y>0.9f) ink = ink.Lightened(0.35f);
                 _art.DrawRect(box,new Color(ink.Lightened(impact*0.48f),alpha));
@@ -145,19 +145,19 @@ internal sealed partial class CyanView
         }
     }
 
-    private void DrawIgnition(Vector2 center,float t,float hue,Color accent,float fade,float impact,float nova)
+    private void DrawIgnition(CyanCounter counter,Vector2 center,float t,float hue,Color accent,float fade,float impact,float nova)
     {
-        var rainbow = _counter.Rainbow;
+        var rainbow = counter.Rainbow;
         var power = Mathf.Max(0,1-t/0.30f);
         var hot = Mathf.Max(nova,power);
-        var origin = center + Vector2.Right * (_counter.Value >= 10 ? 18 : 0);
+        var origin = center + Vector2.Right * (counter.Value >= 10 ? 18 : 0);
         Glow(origin,68 + 15*hot,new Color(accent,fade*(0.28f+0.40f*hot)));
         // Jagged, upward-leaning tongues behind the glyphs. The curls stay
         // anchored as the hue moves, leaving the foreground digits legible.
         for (var i=0; i<15; i++)
         {
             float u = i/14f;
-            var a = new Vector2(Mathf.Lerp(-92,_counter.Value >= 10 ? 106 : 70,u),u<0.5f ? 0 : -8);
+            var a = new Vector2(Mathf.Lerp(-92,counter.Value >= 10 ? 106 : 70,u),u<0.5f ? 0 : -8);
             var phase = _age*13 + i*2.44f;
             var length = (13 + i*23%17 + 5*Mathf.Sin(phase)) *
                 (0.56f + hot + 0.18f*impact + 0.24f*nova) + (rainbow ? 16 : 0);
@@ -179,7 +179,7 @@ internal sealed partial class CyanView
         if (hot<=0) return;
         for (var i=0;i<22;i++)
         {
-            var dir=Vector2.FromAngle(i*Mathf.Tau/22 + _counter.Value*0.63f);
+            var dir=Vector2.FromAngle(i*Mathf.Tau/22 + counter.Value*0.63f);
             var burst = new Vector2(dir.X * 1.55f,dir.Y * (dir.Y<0 ? 1 : 0.36f));
             var reach = (0.62f + (i*19%29)*0.013f)*(42+60*(1-hot)+25*nova);
             var color = rainbow ? Spectrum(hue + i/22f,fade*hot) : new Color(accent,fade*hot);

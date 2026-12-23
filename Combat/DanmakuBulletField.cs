@@ -80,7 +80,7 @@ internal sealed class DanmakuBulletField
     {
         foreach (var (data, _) in _entries)
         {
-            if (!data.Consumed && match(data))
+            if (!data.Consumed && !data.CyanReserved && match(data))
                 return true;
         }
 
@@ -91,7 +91,7 @@ internal sealed class DanmakuBulletField
     {
         foreach (var (data, _) in _entries)
         {
-            if (!data.Consumed)
+            if (!data.Consumed && !data.CyanReserved)
                 action(data);
         }
     }
@@ -100,7 +100,7 @@ internal sealed class DanmakuBulletField
     {
         foreach (var (data, _) in _entries)
         {
-            if (data.Consumed)
+            if (data.Consumed || data.CyanReserved)
                 continue;
 
             if (data.SpinyToadSpike is { } spike)
@@ -297,6 +297,18 @@ internal sealed class DanmakuBulletField
         _entries.Add((data, node));
     }
 
+    internal Control? ReserveCyanRoute(CyanLink[] path)
+    {
+        Control? starter = null;
+        foreach (var (data, node) in _entries)
+        {
+            if (data.Consumed || data.NetworkKey is not { } key || !CyanChain.Contains(path,key)) continue;
+            data.CyanReserved = true;
+            if (key == path[0].Target.Key) starter = node;
+        }
+        return starter;
+    }
+
     internal void ReadCutTargets(List<CyanTarget> targets, DanmakuBulletNetworkState? network)
     {
         targets.Clear();
@@ -349,7 +361,7 @@ internal sealed class DanmakuBulletField
             return;
 
         if (DanmakuCyanSoulGameplay.IsActive)
-            DanmakuCyanSoulGameplay.Cuts?.View.TickTail(deltaF);
+            DanmakuCyanSoulGameplay.Cuts?.TickTail(deltaF);
         DanmakuPhrogInfectionHost.Tick(this, deltaF);
         DanmakuPhrogUnderCoverHost.Tick(this);
 
@@ -376,6 +388,7 @@ internal sealed class DanmakuBulletField
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
+            if (data.CyanReserved) continue;
             if (data.Consumed || data.FogmogContact?.CanCollide == false)
             {
                 RemoveAt(i, bulletNode);

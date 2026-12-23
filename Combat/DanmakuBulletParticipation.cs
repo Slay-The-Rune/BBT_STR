@@ -22,7 +22,7 @@ internal static class DanmakuBulletParticipation
         };
 
     internal static bool CanDealDamage(DanmakuBullet bullet) =>
-        bullet.TypeId switch
+        !bullet.CyanReserved && bullet.TypeId switch
         {
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.CanDamage(bullet),
             DanmakuShrinkWaveBullet.TypeId => false,
@@ -52,7 +52,7 @@ internal static class DanmakuBulletParticipation
 
     internal static bool CanGraze(DanmakuBullet bullet)
     {
-        if (bullet.GrazePoints <= 0f || bullet.Consumed)
+        if (bullet.GrazePoints <= 0f || bullet.Consumed || bullet.CyanReserved)
             return false;
 
         return bullet.TypeId switch

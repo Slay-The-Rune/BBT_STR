@@ -132,7 +132,7 @@
   "UI.settings.shoot": "ショット（黄色のタマシイ）",
   "UI.settings.shootDescription": "初期設定にはZが含まれます。複数のキーを割り当てられます。",
   "UI.settings.timeStop": "時間停止（水色のタマシイ）",
-  "UI.settings.timeStopDescription": "3秒間時を止める。もう一度長押しで狙い、離すと斬る。低速移動でキャンセル。1人2回まで。",
+  "UI.settings.timeStopDescription": "4秒間時を止める。もう一度長押しで狙い、離すと斬る。低速移動でキャンセル。1人2回まで。",
   "UI.settings.slowMove": "低速移動",
   "UI.settings.yellowCharge": "チャージ（黄）",
   "UI.settings.orangeCharge": "チャージ（オレンジ）",

@@ -142,7 +142,7 @@ internal sealed class TouchPracticeArena : IDisposable
         {
             session.Soul.TickLocalControls(dt, Time.GetTicksMsec());
             if (session.Color == DanmakuSoulColor.Cyan)
-                DanmakuCyanSoulGameplay.Cuts?.View.TickTail(dt);
+                DanmakuCyanSoulGameplay.Cuts?.TickTail(dt);
         }
         if (session.Color == DanmakuSoulColor.Green)
             DanmakuGreenSoulGameplay.TickShield(session.Soul, dt);

@@ -219,15 +219,17 @@ public static partial class LiveCombatProbe
             Press("TestLayout");
             await Frames(3);
             var field = current.GetNode<Control>("Interior/BulletField");
-            int Pearls() => field.GetChildren().Count(n => n is Control);
+            // The thaw effect is a ColorRect attached to the same field.
+            int Pearls() => field.GetChildren().Count(n => n.GetType() == typeof(Control));
             Check(Pearls() == 13, "practice has the full free-choice field");
             var stop = bounds.Position + bounds.Size * new Vector2(1 - 296f / 1920, 1 - 150f / 1080);
             TouchAt(9,stop,true);
             await Frames(4);
             TouchAt(9,stop,false);
             await Until(() => field.HasNode("CyanKnife"), "missing practice blade");
-            var delay = _tree.CreateTimer(0.40);
-            await _tree.ToSignal(delay, SceneTreeTimer.SignalName.Timeout);
+            await Until(() => editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
+                "no watch after the original time stop reveal");
+            await Frames(8);
             Check(!Frozen && !_tree.Paused && Cuts == null, "practice borrowed the combat timer");
             Check(editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
                 "missing isolated pocket watch");
@@ -236,10 +238,14 @@ public static partial class LiveCombatProbe
             await Shot("cyan-practice");
             TouchAt(9,stop,false);
             await Frames(7);
-            Check(Pearls() == 5 && !Frozen && !_tree.Paused, "practice failed to slice eight");
+            Check(Pearls() == 13 && !Frozen && !_tree.Paused, "practice broke pearls before thaw");
+            await Until(() => Pearls()==5, "practice failed to slice eight after thaw");
+            Check(!current.HasNode("CyanTimeStopWave") && field.GetNodeOrNull<ColorRect>("CyanThawRim") is { Visible: true },
+                "missing practice thaw");
+            await Shot("cyan-thaw");
             Press("TestLayout");
             await Frames(3);
-            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !current.HasNode("CyanTimeStopWave")
+            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !field.HasNode("CyanThawRim") && !current.HasNode("CyanTimeStopWave")
                 && editor.FindChild("CyanPendulum",true,false) == null,
                 "practice did not clear active freeze");
             GD.Print("BBT_SMOKE Cyan practice stopped, cut eight and reset in isolation");

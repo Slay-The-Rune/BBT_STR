@@ -30,6 +30,10 @@ internal sealed partial class CyanView : IDisposable
     private readonly Vector2 _size;
     private readonly List<Rect2> _danger = [];
     private readonly List<StrikeFx> _cuts = [];
+    private readonly float _borderWidth;
+    private CyanTide? _tide;
+    private CyanCounter? _other;
+    private int _localShots;
     private Vector2? _soul;
     private float _scale = 1;
     private CyanTarget? _target;
@@ -46,6 +50,7 @@ internal sealed partial class CyanView : IDisposable
     internal CyanView(DanmakuArena arena)
     {
         _field = arena.BulletField;
+        _borderWidth = arena.CurrentFrameThickness;
         _size = _field.PlayableBounds.Size;
         _art.Draw += Draw;
         _field.Node.AddChild(_art);
@@ -73,21 +78,32 @@ internal sealed partial class CyanView : IDisposable
             PlaceKnives(position, cuts.Choices);
         }
         var teach = !_practice && _field.CyanLesson && _knives == CyanChain.Blades && center != null
-            && cuts.Choices.Count > 0 && intro > 0.65f;
+            && cuts.Choices.Count > 0 && intro >= 1;
         var release = blade.Aiming && (_direction.Y < -0.9f || _path.Length >= 4 || _time < 0.24f);
         _hint.Set(!teach ? null : _target == null ? "near" : release ? "release" : "aim");
         Advance(dt);
     }
 
-    internal void Strike(CyanCutMessage cut, bool local)
+    internal void Strike(CyanRebound flight, bool local)
     {
         if (_disposed) return;
-        _cuts.Add(new StrikeFx(cut));
-        DanmakuTimeStopSounds.Cut();
-        if (cut.Path.Length == 1) DanmakuTimeStopSounds.Hit(1, false);
-        if (!local) return;
-        _counter.Confirm(cut.Path);
-        _swing = 0.21f;
+        CyanCounter? counter = null;
+        if (local)
+        {
+            counter = _localShots++ == 0 ? _counter : _other = new CyanCounter();
+            if (_thaw < 0) _swing = 0.21f;
+        }
+        _cuts.Add(new StrikeFx(flight,counter));
+    }
+
+    internal void Impact(CyanRebound flight, int index)
+    {
+        if (_disposed) return;
+        _tide?.Hit(flight.ImpactPoint(index), flight.ImpactAt(index));
+        if (index != 0) return;
+        foreach (var shot in _cuts)
+            if (ReferenceEquals(shot.Flight,flight))
+                shot.Count?.Confirm(flight.Path);
     }
 
     internal void Refused() => _refused = 0.27f;
@@ -95,6 +111,8 @@ internal sealed partial class CyanView : IDisposable
     internal void Thaw()
     {
         _thaw = 0;
+        _art.Show();
+        _tide = new CyanTide(_field,_borderWidth);
         _path = [];
         _counter.Tick(0,0);
         _target = null;
@@ -107,17 +125,17 @@ internal sealed partial class CyanView : IDisposable
     {
         if (_disposed || _thaw < 0) return;
         _thaw += dt;
-        if (_thaw >= (CyanChain.Limit - 1) * Beat + 0.75f) Dispose();
-        else Advance(dt);
+        _tide?.Tick(_field.PlayableBounds,_thaw);
+        Advance(dt);
     }
 
     private void Advance(float dt)
     {
         _counter.Tick(dt, _path.Length);
+        _other?.Tick(dt,0);
         _refused = Mathf.Max(0, _refused - dt);
         _swing = Mathf.Max(0, _swing - dt);
         _age += dt;
-        foreach (var fx in _cuts) fx.Advance(dt);
         _art.QueueRedraw();
     }
 
@@ -125,6 +143,8 @@ internal sealed partial class CyanView : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _tide?.Dispose();
+        _tide = null;
         _cuts.Clear();
         if (!GodotObject.IsInstanceValid(_art)) return;
         _art.Hide();
@@ -138,14 +158,14 @@ internal sealed partial class CyanView : IDisposable
         if (_thaw < 0)
         {
             DrawFrame();
-            DrawPath();
+            if (_intro >= 1) DrawPath();
         }
-        foreach (var fx in _cuts) fx.Draw(this, _thaw);
+        foreach (var fx in _cuts) fx.Draw(this);
         if (_soul is not { } pos) return;
         if (_thaw < 0)
         {
             DrawClock(pos);
-            DrawDanger(pos);
+            if (_intro >= 1) DrawDanger(pos);
             _hint.Draw(_art, _size);
         }
         else if (_thaw < 0.26f)
@@ -153,12 +173,16 @@ internal sealed partial class CyanView : IDisposable
             var u = _thaw / 0.26f;
             _art.DrawArc(pos, 26 + 51 * Ease(u), 0, Mathf.Tau, 40, new Color(Ice, 0.6f * (1 - u)), 2, true);
         }
-        DrawCount();
+        if (_thaw >= 0 && _other != null)
+        {
+            DrawCount(_counter,-1);
+            DrawCount(_other,1);
+        }
+        else DrawCount(_counter);
     }
 
     private void DrawFrame()
     {
-        var lit = Mathf.SmoothStep(0.2f, 1, _intro);
         if (_soul is { } center)
         {
             Glow(center, 75, new Color(Sea, 0.15f));
@@ -172,18 +196,6 @@ internal sealed partial class CyanView : IDisposable
                     _art.DrawLine(center + axis * a, center + axis * b, new Color(Snow, 1 - _intro), i % 3 == 0 ? 3 : 1, true);
                 }
             }
-        }
-        // Corner cuts extend the regular arena border without masking the playable area.
-        var side = _size + Vector2.One * 14;
-        _art.DrawRect(new Rect2(-7, -7, side.X, side.Y), new Color(Sea, 0.6f * lit), false, 4);
-        for (var i = 0; i < 4; i++)
-        {
-            var dir = new Vector2(i % 2 == 0 ? 1 : -1, i < 2 ? 1 : -1);
-            var p = _size / 2 - dir * side / 2;
-            var span = 14 + 34 * lit;
-            _art.DrawPolyline([p + Vector2.Down * dir.Y * span, p, p + Vector2.Right * dir.X * span],
-                new Color(Ice, lit), 4);
-            _art.DrawRect(new Rect2(p - Vector2.One * 3, Vector2.One * 6), new Color(Snow, lit));
         }
     }
 
@@ -279,6 +291,22 @@ internal sealed partial class CyanView : IDisposable
 
     private void DrawClock(Vector2 p)
     {
+        // The slow reveal owns the screen. Bring in the knife only on the final beat.
+        var reveal = Mathf.Clamp((_intro - 0.84f)/0.16f,0,1);
+        if (reveal <= 0)
+        {
+            if (_heart != null)
+            {
+                var full = _heart.GetSize()*_scale;
+                for (var i = 0; i < 2; i++)
+                {
+                    var ghost = full*(1.12f+Mathf.Abs(Mathf.Sin(_age*(i==0 ? 6 : 4.3f))));
+                    _art.DrawTextureRect(_heart,new Rect2(p-ghost/2,ghost),false,new Color(Ice,0.28f));
+                }
+                _art.DrawTextureRect(_heart,new Rect2(p-full/2,full),false);
+            }
+            return;
+        }
         var lit = _time < 0.22f ? Alarm : Ice;
         var radius = 23 + 12 * (1 - Ease(_intro));
         var tip = -Mathf.Pi / 2;
@@ -312,14 +340,14 @@ internal sealed partial class CyanView : IDisposable
         }
         if (_knives == 0) return;
         // Orbit through a full flip, then rest with the point on the selected diamond.
-        var a = _angle - Mathf.Tau * (1 - Ease(_intro)) + _swing * 5;
+        var a = _angle - Mathf.Tau * (1 - Ease(reveal)) + _swing * 5;
         var blade = Vector2.FromAngle(a);
         var pivot = p + _bladeOffset;
-        if (_target != null && _path.Length == 0 && _intro > 0.88f)
+        if (_target != null && _path.Length == 0 && reveal > 0.88f)
             a = (_target.Value.Center - pivot).Angle();
         if (_intro < 1)
         {
-            var opacity = 1 - _intro;
+            var opacity = 1 - reveal;
             _art.DrawArc(p, 38, a - 1.8f, a, 24, new Color(Ice, opacity), 5, true);
             pivot = p + blade * (36 + opacity * 33);
         }

@@ -18,9 +18,9 @@ The lone **Seapunk** in the Underdocks teaches time stop. When the four pearls d
 
 The solid arrow shows the first hit. The dotted arrows show how it branches. In the second wave, try aiming up and then right from the same pearl before releasing. The counter changes from eight to four. A flashing orange marker warns you about an unsafe landing.
 
-After Bubble Burp, link the two rings or follow a spiral for up to **20 hits** in one cut. Aim to preview the total. On release each hit punches the counter up, switching to rainbow colours at **12**. The pocket watch makes one complete swing per second behind the arena.
+After Bubble Burp, link the two rings or follow a spiral for up to **20 hits** in one cut. Aim to preview the total. When you release, the first pearl moves a short distance and hangs in place. The chain starts when time resumes. Each impact sends a wave through the rim and punches the counter up, switching to rainbow colours at **12**. The rim returns to its usual colour after two seconds.
 
-The party shares one stop per phase. After the quarter-second reveal, each player has three seconds and two cuts. A teammate can invalidate a route by cutting through it first. Aim again with the unused knife. The temporary blade is available regardless of your Toy Knife collection. To practice, choose **Cyan** in the touch layout editor and press **Test**.
+The party shares one stop per phase. After the 1.9-second opening effect, each player has **four seconds** and two cuts. The pocket watch makes two complete swings during that time. A teammate can invalidate a route by cutting through it first. Aim again with the unused knife. The temporary blade is available regardless of your Toy Knife collection. To practice, choose **Cyan** in the touch layout editor and press **Test**.
 
 ## Touch controls
 
@@ -64,7 +64,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.2) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. The 20-hit route format requires this build on every peer.
+The aqua-redo preview (1.0.23-aqua.3) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. The 20-hit route format requires this build on every peer.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

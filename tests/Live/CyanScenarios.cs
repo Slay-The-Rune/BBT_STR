@@ -20,7 +20,7 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 public static partial class LiveCombatProbe
 {
-    private static bool _cyan, _cyanSolo, _cyanSampled, _cyanStarted, _cyanDrop, _cyanPreview;
+    private static bool _cyan, _cyanSolo, _cyanSampled, _thawSampled, _cyanStarted, _cyanDrop, _cyanPreview;
     private static int _cyanPeak;
     private static float _cyanTp;
     private static string _gear = "";
@@ -77,9 +77,9 @@ public static partial class LiveCombatProbe
         Check(!Frozen && !_tree.Paused && Cuts == null && Chain == 0 && (int)Cyan("Charges")! == 1,
             "time stop leaked into card play");
         Check(Inventory(run) == _gear, "cyan changed collection");
-        if (_endedRound is 2 or 3 or 5) Check(_cyanSampled, "missing freeze or decision");
+        if (_endedRound is 2 or 3 or 5) Check(_cyanSampled && _thawSampled, "missing freeze or post-thaw impacts");
         if (_endedRound == 4) Check(_phases == 2, "Bubble Burp opened an arena");
-        _cyanSampled = _cyanStarted = _cyanPreview = false;
+        _cyanSampled = _thawSampled = _cyanStarted = _cyanPreview = false;
         _cyanPeak = 0;
     }
 
@@ -105,7 +105,20 @@ public static partial class LiveCombatProbe
             _cyanTp = LocalTp;
             Check(Knives == 2 && Chain == 0 && (int)Cyan("Charges")! == 0, "initial stop state");
         }
-        if (!Frozen || _cyanSampled) return;
+        if (!Frozen)
+        {
+            if (!_thawSampled && Cuts is { } resolved && (int)ReadKin(resolved,"Reserved") == 0)
+            {
+                var hits = (int)ReadKin(resolved,"Broken");
+                Check(!_tree.Paused && hits == (_endedRound == 4 ? 20 : _endedRound == 1 ? 4 : 6),
+                    "post-thaw routes did not settle");
+                _thawSampled = true;
+                GD.Print($"BBT_SMOKE Cyan thawed {_endedRound} broken={hits}");
+                CyanShot("impact-" + _endedRound);
+            }
+            return;
+        }
+        if (_cyanSampled) return;
         Check(LocalTp == _cyanTp, "a frozen projectile or its shards granted TP");
         var left = TimeLeft;
         if (left <= 0) return;
@@ -173,14 +186,18 @@ public static partial class LiveCombatProbe
         var cuts = Cuts!;
         int Left(ulong id) => (int)cuts.GetType().GetMethod("Remaining", Instance)!.Invoke(cuts,[id])!;
         var replicas = (IDictionary)GetBulletField()!.GetType().GetField("_networkReplicas", Instance)!.GetValue(GetBulletField())!;
-        var ordinals = replicas.Keys.Cast<object>().Select(k => (uint)ReadKin(k,"Ordinal")).Order().ToArray();
+        var ordinals = replicas.Keys.Cast<object>().Where(k => ReadKin(replicas[k]!,"CyanReserved") is false)
+            .Select(k => (uint)ReadKin(k,"Ordinal")).Order().ToArray();
+        Check(replicas.Count == (_endedRound == 4 ? 21 : _endedRound == 1 ? 4 : 13)
+            && (int)ReadKin(cuts,"Reserved") == replicas.Count - ordinals.Length && (int)ReadKin(cuts,"Broken") == 0,
+            "frozen route lost a projectile before impact");
         GD.Print($"BBT_SMOKE Cyan frozen {_endedRound} host={Left(1)} guest={Left(1000)} alive={string.Join(",",ordinals)}");
         var expected = _endedRound == 4 ? (host ? 0 : 20) : (_endedRound == 1 || !host ? 4 : 8);
         Check(_cyanPeak == expected, "missing predicted route " + _cyanPeak);
         if (_endedRound == 4)
-            Check(Left(1) == 2 && Left(1000) == 1 && replicas.Count == 1, "20-hit guest cut did not settle");
+            Check(Left(1) == 2 && Left(1000) == 1 && ordinals.Length == 1, "20-hit guest cut did not settle");
         else if (_endedRound == 1)
-            Check(Left(1) + Left(1000) == 3 && replicas.Count == 0, "competing starters charged twice");
+            Check(Left(1) + Left(1000) == 3 && ordinals.Length == 0, "competing starters charged twice");
         else
             Check(Left(1) == 1 && Left(1000) == 0 && ordinals.SequenceEqual<uint>([2,3,4,5,6,7,12]),
                 "independent routes failed to converge");
@@ -258,6 +275,7 @@ public static partial class LiveCombatProbe
             }
             Button(true);
             await Until(() => TimeLeft > 0, "time stop did not open");
+            Check(TimeLeft is > 3.9f and <= 4.0f, "expected four seconds of control after the reveal");
             var when = PearlTime;
             var tp = LocalTp;
             Button(false);
@@ -285,12 +303,22 @@ public static partial class LiveCombatProbe
             Button(false);
             await CyanFrames(6);
             Check(Knives == 1 && Chain == 0 && PearlTime == when && LocalTp == tp
-                && ReadKin(GetBulletField()!, "HasActiveBullets") is false, "cut did not settle atomically");
+                && ReadKin(GetBulletField()!, "HasActiveBullets") is true
+                && (int)ReadKin(Cuts!,"Reserved") == 4 && (int)ReadKin(Cuts!,"Broken") == 0,
+                "cut did not reserve four intact pearls");
             Button(true);
             await CyanFrames(4);
             Button(false);
             await CyanFrames(4);
             Check(Knives == 1 && Chain == 0, "empty tap lost a knife");
+            CyanShot(variant + "-parked");
+            await Until(() => !Frozen, "time stop did not release");
+            Check(!_tree.Paused && (int)ReadKin(Cuts!,"Reserved") == 4 && (int)ReadKin(Cuts!,"Broken") == 0,
+                "no flight time after thaw");
+            await Until(() => (int)ReadKin(Cuts!,"Broken") == 4, "rebound did not propagate");
+            Check((int)ReadKin(Cuts!,"Reserved") == 0 && ReadKin(GetBulletField()!, "HasActiveBullets") is false,
+                "impact left reserved projectiles behind");
+            CyanShot(variant + "-impact");
             await Until(() => !Frozen && !combat.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
                 "could not leave Sea Kick");
             Check(Inventory(run) == prior && !_tree.Paused && Cuts == null, "equipment changed or freeze leaked");
@@ -321,6 +349,7 @@ public static partial class LiveCombatProbe
         }
         Check(Allows("seapunk_pearl") && Allows("knife_fan") && !Allows("knife_fan","GrayMasked")
             && !Allows("seapunk_pearl","Indestructible") && !Allows("seapunk_pearl","Consumed")
+            && !Allows("seapunk_pearl","CyanReserved")
             && !Allows("cubex_laser") && !Allows("shrinker_eater_hit") && !Allows("hopper_contact")
             && !Allows("unknown_terrain"), "cuttable bullet participation");
         GD.Print("BBT_SMOKE Cyan excluded beams, contact, warnings, terrain and indestructibles");
@@ -356,7 +385,10 @@ public static partial class LiveCombatProbe
             Check((int)ReadKin(frozen,"Knives") == 1 && Chain == 0, "lost final slash");
             Check(LocalTp == initialTp && player.Creature.CurrentHp == before, "last cut paid TP or damaged the player");
             var entries = (IList)GetBulletField()!.GetType().GetField("_entries",Instance)!.GetValue(GetBulletField())!;
-            Check(entries.Count == 5, "last slash did not remove eight");
+            Check(entries.Count == 13 && (int)ReadKin(frozen,"Reserved") == 8 && (int)ReadKin(frozen,"Broken") == 0,
+                "last slash bypassed the flight");
+            await Until(() => entries.Count == 5, "last slash did not remove eight after thaw");
+            Check((int)ReadKin(frozen,"Broken") == 8, "wrong final impact count");
             await CyanFrames(12);
             Check(PearlTime > frame && !_tree.Paused, "visual tail still owns timer");
             CyanShot("thaw");
@@ -383,7 +415,7 @@ public static partial class LiveCombatProbe
         await Until(() => !CombatManager.Instance.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
             "Spinning Kick did not settle");
         Check(Cuts == null && Chain == 0, "cuts survived phase change");
-        GD.Print(late ? "BBT_SMOKE Cyan late eight settled before thaw" :
+        GD.Print(late ? "BBT_SMOKE Cyan late eight settled after thaw" :
             "BBT_SMOKE Cyan timed out, warned overlap and dealt two on thaw");
     }
 

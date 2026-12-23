@@ -16,7 +16,7 @@ internal sealed class CyanPocketWatch
     private readonly Control _scene;
     private readonly Node2D _seconds;
     private readonly Node2D _chain;
-    private CyanPendulum _motion;
+    private CyanPendulum _motion = null!;
     private Vector2 _size;
 
     internal static CyanPocketWatch? Create()
@@ -98,7 +98,7 @@ internal sealed class CyanPocketWatch
         // Compensate the combat camera rather than inheriting an encounter's zoom.
         _hinge.Transform = _scene.GetGlobalTransformWithCanvas().AffineInverse()
             * new Transform2D(_motion.Angle(t),_motion.Pivot);
-        _seconds.Rotation = Mathf.Tau * (t/3 - 0.5f);
+        _seconds.Rotation = Mathf.Tau * (t/DanmakuTimeStopController.DefaultDurationSeconds - 0.5f);
         foreach (var (gear,speed) in _rotors) gear.Rotation = t * speed;
     }
 

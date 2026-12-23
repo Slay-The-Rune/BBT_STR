@@ -3,10 +3,10 @@ using MegaCrit.Sts2.Core.Nodes;
 
 namespace BBT_STR.Combat;
 
-/// <summary>Original suction, lens, negative and collapse, on the short cyan reveal clock.</summary>
+/// <summary>Original suction, lens, negative and collapse at the original rate.</summary>
 internal static class DanmakuTimeStopFx
 {
-    internal const float IntroSeconds = 0.25f;
+    internal const float IntroSeconds = 1.9f;
     private static Session Data => SoulSimulation.State<Session>();
     private static readonly Lazy<Shader> Wave = new(() => new Shader { Code = WaveShaderCode });
     private sealed class Session
@@ -250,6 +250,14 @@ internal static class DanmakuTimeStopFx
         Data.Material.SetShaderParameter("pinch", pinch);
         Data.Material.SetShaderParameter("fade_out", 0f);
         Data.Material.SetShaderParameter("resolution", size);
+        if (Data.HoldMode && SoulSimulation.CurrentArena is { } arena)
+        {
+            var field = arena.BulletField;
+            var transform = field.Node.GetGlobalTransformWithCanvas();
+            var bounds = transform * field.PlayableBounds;
+            Data.Material.SetShaderParameter("interior",new Vector4(bounds.Position.X,bounds.Position.Y,bounds.End.X,bounds.End.Y));
+            Data.Material.SetShaderParameter("border",arena.CurrentFrameThickness * transform.X.Length());
+        }
     }
 
     private static float EaseInOut(float u)
@@ -288,6 +296,8 @@ internal static class DanmakuTimeStopFx
         uniform float pinch = 0.0;
         uniform float fade_out = 0.0;
         uniform vec2 resolution = vec2(1920.0, 1080.0);
+        uniform vec4 interior;
+        uniform float border;
 
         vec2 to_uv(vec2 pixel) {
             return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
@@ -438,8 +448,11 @@ internal static class DanmakuTimeStopFx
         void fragment() {
             vec4 texel = texture(screen_texture, SCREEN_UV);
             if (hold >= 0.999) {
-                // No lens sampling or blur during the three-second hold.
-                COLOR = vec4(stopped(texel.rgb),texel.a);
+                // No lens sampling or blur during the hold.
+                vec2 p = SCREEN_UV * resolution;
+                vec2 outside = max(interior.xy-p,p-interior.zw);
+                float d = max(outside.x,outside.y);
+                COLOR = d>=0.0 && d<border ? texel : vec4(stopped(texel.rgb),texel.a);
             } else {
                 COLOR = vec4(wave(SCREEN_UV),texel.a);
             }

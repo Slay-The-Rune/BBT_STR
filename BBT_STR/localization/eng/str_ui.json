@@ -132,7 +132,7 @@
   "UI.settings.shoot": "Shoot (Yellow SOUL)",
   "UI.settings.shootDescription": "The default includes Z. Multiple bindings supported.",
   "UI.settings.timeStop": "Time Stop (Cyan SOUL)",
-  "UI.settings.timeStopDescription": "Freeze for 3s. Hold again to aim, release to cut. Slow Move cancels. Two cuts each.",
+  "UI.settings.timeStopDescription": "Freeze for 4s. Hold again to aim, release to cut. Slow Move cancels. Two cuts each.",
   "UI.settings.slowMove": "Slow Move",
   "UI.settings.yellowCharge": "Charge (Yellow SOUL)",
   "UI.settings.orangeCharge": "Charge (Orange SOUL)",

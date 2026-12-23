@@ -132,7 +132,7 @@
   "UI.settings.shoot": "射击（黄魂）",
   "UI.settings.shootDescription": "默认含 Z；可多绑",
   "UI.settings.timeStop": "时停（青魂）",
-  "UI.settings.timeStopDescription": "时停 3 秒。再按住瞄准，松开出刀，慢走键取消。每人两刀。",
+  "UI.settings.timeStopDescription": "时停 4 秒。再按住瞄准，松开出刀，慢走键取消。每人两刀。",
   "UI.settings.slowMove": "减速",
   "UI.settings.yellowCharge": "蓄力（黄魂）",
   "UI.settings.orangeCharge": "蓄力（橙魂）",

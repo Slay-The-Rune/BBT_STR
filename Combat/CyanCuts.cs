@@ -65,8 +65,8 @@ internal record struct CyanCutMessage(DanmakuNetworkPhaseId Phase, ulong Player,
     }
 }
 
-/// <summary>One frozen field. Lifetime is limited to the owning arena phase.
-/// Effects reference value copies, never the projectiles they replaced.</summary>
+/// <summary>One frozen field. Reservations are immediate, removal is driven by
+/// the same post-thaw flight clock that draws the impacts.</summary>
 internal sealed class CyanCuts
 {
     private readonly DanmakuArena _arena;
@@ -78,6 +78,12 @@ internal sealed class CyanCuts
     private readonly Dictionary<uint, CyanLink[]> _pending = [];
     private readonly List<CyanTarget> _unreserved = [];
     private readonly List<CyanTarget> _live = [];
+    private readonly List<(CyanRebound Flight, Control? Sprite, Vector2 Home)> _shots = [];
+    private float _tail = -1;
+    private float _finishAt = CyanTide.Duration;
+    internal bool Finishing => _tail >= 0 && _tail < _finishAt;
+    internal int Broken => _shots.Sum(s => s.Flight.Broken);
+    internal int Reserved => _shots.Sum(s => s.Flight.Path.Length - s.Flight.Broken);
     private uint _next;
     internal CyanView View { get; }
     internal List<CyanTarget> Choices => _pending.Count == 0 ? _live : _unreserved;
@@ -191,17 +197,71 @@ internal sealed class CyanCuts
     private void Apply(CyanCutMessage cut)
     {
         if (!_ledger.Spend(cut.Player)) return;
+        // The network tombstone also protects late replicas and queued hits.
         foreach (var hit in cut.Path) _network?.Cut(hit.Target.Key);
-        _arena.BulletField.RemoveBulletsWhere(b =>
-            b.NetworkKey is { } key && CyanChain.Contains(cut.Path, key));
-        View.Strike(cut, cut.Player == _local);
+        var field = _arena.BulletField;
+        var flight = new CyanRebound(cut.Path,cut.Origin,cut.Direction,field.PlayableBounds);
+        var sprite = field.ReserveCyanRoute(cut.Path);
+        _shots.Add((flight,sprite,sprite?.Position ?? Vector2.Zero));
+        View.Strike(flight,cut.Player == _local);
+        _finishAt = Mathf.Max(_finishAt,flight.Life);
+        if (_tail >= 0)
+        {
+            // A reliable confirmation may arrive after the local clock ran out.
+            flight.Release();
+            AdvanceFlight(flight,_tail);
+        }
+    }
+
+    internal void WindUp(float dt)
+    {
+        foreach (var (flight,sprite,home) in _shots)
+        {
+            flight.WindUp(dt);
+            if (GodotObject.IsInstanceValid(sprite)) sprite!.Position = home + (flight.Position - flight.Start);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Reserved > 0)
+            _arena.BulletField.RemoveBulletsWhere(b => b.CyanReserved);
+        _shots.Clear();
+        _pending.Clear();
+        View.Dispose();
     }
 
     internal void Thaw()
     {
+        _tail = 0;
+        foreach (var shot in _shots) shot.Flight.Release();
         _pending.Clear();
         _live.Clear();
         _unreserved.Clear();
         View.Thaw();
+    }
+
+    internal void TickTail(float dt)
+    {
+        if (!Finishing) return;
+        _tail += dt;
+        foreach (var (flight,sprite,home) in _shots)
+        {
+            AdvanceFlight(flight,dt);
+            if (flight.Broken == 0 && GodotObject.IsInstanceValid(sprite))
+                sprite!.Position = home + (flight.Position - flight.Start);
+        }
+        View.TickTail(dt);
+        if (!Finishing) View.Dispose();
+    }
+
+    private void AdvanceFlight(CyanRebound flight,float dt)
+    {
+        var first = flight.Broken;
+        flight.Advance(dt);
+        if (first == flight.Broken) return;
+        _arena.BulletField.RemoveBulletsWhere(b => b.CyanReserved && b.NetworkKey is { } key &&
+            CyanChain.Contains(flight.Path.AsSpan(first,flight.Broken-first),key));
+        for (var i=first;i<flight.Broken;i++) View.Impact(flight,i);
     }
 }

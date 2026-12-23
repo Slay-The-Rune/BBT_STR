@@ -30,7 +30,7 @@ internal static class DanmakuCyanSoulGameplay
 
     internal static void ClearEffects()
     {
-        Data.Cuts?.View.Dispose();
+        Data.Cuts?.Dispose();
         Data.Cuts = null;
         Data.Hazards.Clear();
     }
@@ -72,6 +72,7 @@ internal static class DanmakuCyanSoulGameplay
     internal static void TickFrozen(DanmakuArena arena, float dt, bool blocked, float intro, float remaining)
     {
         if (Cuts is not { } cuts) return;
+        cuts.WindUp(dt);
         var soul = SoulSimulation.Practice?.Soul ?? arena.LocalSoul;
         var field = arena.BulletField;
         var blade = Blade;

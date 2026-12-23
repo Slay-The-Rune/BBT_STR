@@ -52,7 +52,7 @@ internal struct DanmakuTimeStopBeginMessage : INetMessage, IPacketSerializable
 /// </summary>
 internal static class DanmakuTimeStopController
 {
-    internal const float DefaultDurationSeconds = 3f;
+    internal const float DefaultDurationSeconds = 4f;
 
     private enum Phase
     {
@@ -338,7 +338,7 @@ internal static class DanmakuTimeStopController
         Timer.Phase = Phase.None;
         Timer.Remaining = 0f;
         if (!SoulSimulation.IsPractice) RestoreBattle();
-        DanmakuTimeStopSounds.End(cancelled);
+        DanmakuTimeStopSounds.End();
         DanmakuCyanSoulGameplay.End(cancelled);
         DanmakuTimeStopFx.End();
     }

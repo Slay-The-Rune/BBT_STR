@@ -132,7 +132,7 @@
   "UI.settings.shoot": "射擊（黃色靈魂）",
   "UI.settings.shootDescription": "預設包含 Z，可綁定多個按鍵。",
   "UI.settings.timeStop": "時間暫停（青色靈魂）",
-  "UI.settings.timeStopDescription": "暫停時間 3 秒。再按住瞄準，放開出刀，慢走鍵取消。每人兩刀。",
+  "UI.settings.timeStopDescription": "暫停時間 4 秒。再按住瞄準，放開出刀，慢走鍵取消。每人兩刀。",
   "UI.settings.slowMove": "減速",
   "UI.settings.yellowCharge": "蓄力（黃魂）",
   "UI.settings.orangeCharge": "蓄力（橙魂）",

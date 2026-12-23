@@ -48,6 +48,9 @@ internal sealed class DanmakuBullet
 
     internal bool Consumed { get; set; }
 
+    // The host has reserved this bullet. Keep its sprite intact until impact.
+    internal bool CyanReserved { get; set; }
+
     /// <summary>仅雾菇冲撞使用的独立碰撞寿命；已接受命中由会话账本保留。</summary>
     internal DanmakuFogmogHitSession.Contact? FogmogContact { get; init; }
 
