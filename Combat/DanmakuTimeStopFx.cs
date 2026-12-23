@@ -99,7 +99,6 @@ internal static class DanmakuTimeStopFx
         float lensWidth;
         float impact;
         float invert;
-        float invert2;
         float colorize;
         float radialBlur;
         float ringBlur;
@@ -116,7 +115,6 @@ internal static class DanmakuTimeStopFx
             lensWidth = cover * 0.5f;
             impact = 0f;
             invert = 0f;
-            invert2 = 0f;
             colorize = 0f;
             radialBlur = 0f;
             ringBlur = 0f;
@@ -137,7 +135,6 @@ internal static class DanmakuTimeStopFx
             lensWidth = Mathf.Lerp(60f, 110f, u);
             impact = burst * 0.55f;
             invert = 0f;
-            invert2 = 0f;
             colorize = 0f;
             radialBlur = burst * 0.4f;
             ringBlur = burst * 0.9f;
@@ -156,9 +153,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.65f, 1.15f, ease);
             lensWidth = Mathf.Lerp(110f, 200f, ease); // 波前加宽，圈上模糊更明显
             impact = Mathf.Lerp(0.45f, 0.9f, ease);
-            invert = EaseInOut(u) * 0.85f;
-            invert2 = 0f;
-            colorize = EaseInOut(u) * 0.75f;
+            invert = ease * 0.72f;
+            colorize = ease * 0.54f;
             radialBlur = Mathf.Lerp(0.25f, 0.55f, ease);
             ringBlur = Mathf.Lerp(1.1f, 1.75f, ease);
             hold = 0f;
@@ -176,9 +172,10 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(1.15f, 0.95f, EaseOutCubic(u));
             lensWidth = Mathf.Lerp(200f, 210f, u);
             impact = Mathf.Lerp(0.9f, 0.5f, EaseOutCubic(u));
-            invert = Mathf.Lerp(0.85f, 1f, peak);
-            invert2 = 0f;
-            colorize = Mathf.Lerp(0.75f, 1f, peak);
+            // Approach the negative once. A sine pulse here used to dip and
+            // jump back to full inversion on the first frame of the collapse.
+            invert = Mathf.Lerp(0.72f, 0.88f, EaseInOut(u));
+            colorize = Mathf.Lerp(0.54f, 0.68f, EaseInOut(u));
             radialBlur = Mathf.Lerp(0.55f, 0.4f, EaseOutCubic(u));
             ringBlur = Mathf.Lerp(1.75f, 1.35f, EaseOutCubic(u));
             hold = 0f;
@@ -198,10 +195,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.95f, 0.4f, pull) + breath * 0.15f * (1f - pull);
             lensWidth = Mathf.Lerp(210f, 90f, pull);
             impact = Mathf.Lerp(0.5f, 0.18f, pull) + breath * 0.1f * (1f - pull);
-            invert = Mathf.Lerp(1f, 0.55f, pull);
-            invert2 = Mathf.Lerp(0f, 0.65f, EaseInOut(Mathf.Clamp((u - 0.2f) / 0.55f, 0f, 1f)))
-                      * (1f - pull * 0.35f);
-            colorize = Mathf.Lerp(1f, 0.4f, pull);
+            invert = Mathf.Lerp(0.88f, 0.22f, pull);
+            colorize = Mathf.Lerp(0.68f, 0.16f, pull);
             radialBlur = Mathf.Lerp(0.4f, 0.2f, pull);
             ringBlur = Mathf.Lerp(1.6f, 1.1f, pull) + breath * 0.25f * (1f - pull);
             hold = pull * pull * 0.3f;
@@ -219,9 +214,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.35f, 0f, ease);
             lensWidth = Mathf.Lerp(90f, 40f, ease);
             impact = Mathf.Lerp(0.15f, 0f, ease);
-            invert = Mathf.Lerp(0.4f, 0f, ease);
-            invert2 = Mathf.Lerp(0.25f, 0f, ease);
-            colorize = Mathf.Lerp(0.3f, 0f, ease);
+            invert = Mathf.Lerp(0.22f, 0f, ease);
+            colorize = Mathf.Lerp(0.16f, 0f, ease);
             radialBlur = Mathf.Lerp(0.15f, 0f, ease);
             ringBlur = Mathf.Lerp(0.8f, 0f, ease);
             hold = Mathf.Lerp(0.3f, 1f, ease);
@@ -241,7 +235,6 @@ internal static class DanmakuTimeStopFx
         Data.Material.SetShaderParameter("lens_width", lensWidth);
         Data.Material.SetShaderParameter("impact", impact);
         Data.Material.SetShaderParameter("invert_amount", invert);
-        Data.Material.SetShaderParameter("invert2_amount", invert2);
         Data.Material.SetShaderParameter("colorize", colorize);
         Data.Material.SetShaderParameter("radial_blur", radialBlur);
         Data.Material.SetShaderParameter("ring_blur", ringBlur);
@@ -287,7 +280,6 @@ internal static class DanmakuTimeStopFx
         uniform float lens_width = 160.0;
         uniform float impact = 0.0;
         uniform float invert_amount = 0.0;
-        uniform float invert2_amount = 0.0;
         uniform float colorize = 0.0;
         uniform float radial_blur = 0.0;
         uniform float ring_blur = 0.0;
@@ -347,38 +339,19 @@ internal static class DanmakuTimeStopFx
             return acc / max(wsum, 0.001);
         }
 
-        vec3 jojo_invert(vec3 c) {
-            vec3 inv = vec3(1.0) - c;
-            inv = mix(inv, inv.bgr * vec3(1.15, 0.82, 0.72), 0.42);
-            inv = (inv - 0.5) * 1.2 + 0.5;
-            return clamp(inv, 0.0, 1.0);
-        }
-
-        vec3 soft_invert(vec3 c) {
-            float lum = dot(c, vec3(0.299, 0.587, 0.114));
-            vec3 inv = vec3(1.0) - c;
-            inv = mix(inv, vec3(lum) * vec3(0.85, 1.05, 1.15), 0.28);
-            inv = mix(inv, inv.gbr * vec3(0.95, 1.05, 1.12), 0.22);
-            inv = (inv - 0.5) * 1.08 + 0.52;
-            return clamp(inv, 0.0, 1.0);
-        }
-
-        // 反色期彩色化：暖橙天空 / 冷青阴影 + 轻彩虹色散（对齐 time 负片帧）
-        vec3 apply_colorize(vec3 c, float amount) {
-            float a = clamp(amount, 0.0, 1.0);
-            if (a < 0.001) {
-                return c;
-            }
-            float lum = dot(c, vec3(0.299, 0.587, 0.114));
-            vec3 warm = vec3(1.12, 0.48, 0.1);
-            vec3 cold = vec3(0.18, 0.92, 1.12);
-            vec3 mid = vec3(0.95, 0.35, 0.85);
-            vec3 pal = mix(warm, cold, smoothstep(0.12, 0.78, lum));
-            pal = mix(pal, mid, smoothstep(0.35, 0.55, lum) * (1.0 - smoothstep(0.55, 0.75, lum)) * 0.35);
-            vec3 mixed = mix(c, mix(c, pal, 0.72), a);
-            // 饱和度上推
-            mixed = mix(vec3(lum), mixed, 1.0 + a * 0.55);
-            return clamp(mixed, 0.0, 1.0);
+        vec3 soft_negative(vec3 c, float rim) {
+            // Reflect chroma around each pixel's own luma. Full RGB inversion
+            // turned the dark room and the black arena into a field of light.
+            float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            vec3 negative = clamp(2.0 * vec3(luma) - c, 0.0, 1.0);
+            vec3 detail = mix(c, negative, invert_amount);
+            vec3 shadows = mix(vec3(0.23, 0.062, 0.05), vec3(0.034, 0.20, 0.255), invert_amount);
+            vec3 lights = mix(vec3(0.53, 0.84, 0.92), vec3(1.0, 0.66, 0.45), invert_amount);
+            vec3 tint = mix(shadows, lights, luma);
+            // Reserve stronger colour and a short luminance reversal for the
+            // moving wave front, even when the disc covers the whole screen.
+            vec3 graded = mix(detail, tint, 0.32 + 0.29 * colorize);
+            return mix(graded, mix(lights, shadows, luma), 0.28 * rim * impact);
         }
 
         vec3 stopped(vec3 pixel) {
@@ -412,35 +385,18 @@ internal static class DanmakuTimeStopFx
             vec3 blurred = sample_radial(sample_uv, dir, blur);
             float blurMix = clamp(cover * 0.35 + ringEnv * clamp(ring_blur, 0.0, 2.0) * 0.85 + abs(flo_amount) * 0.2, 0.0, 1.0);
             vec3 base = mix(raw, blurred, blurMix);
-            float lum = dot(base, vec3(0.299, 0.587, 0.114));
-
-            vec3 cold = vec3(0.22, 0.95, 1.05);
-            vec3 warm = vec3(1.05, 0.30, 0.10);
-            vec3 graded = mix(warm * (1.0 - lum), cold * (0.42 + lum), clamp(lum * 1.4, 0.0, 1.0));
-            graded = mix(base, graded, 0.8);
-            graded = (graded - 0.5) * (1.35 + impact) + 0.5;
 
             vec2 ch = dir * ((impact * 0.007 + abs(flo_amount) * 0.004 + ripple * env * 0.004) * cover);
             float cr = texture(screen_texture, clamp(sample_uv + ch, vec2(0.0), vec2(1.0))).r;
             float cb = texture(screen_texture, clamp(sample_uv - ch, vec2(0.0), vec2(1.0))).b;
-            graded.r = mix(graded.r, cr, impact * 0.6 * cover);
-            graded.b = mix(graded.b, cb, impact * 0.6 * cover);
-
-            // 反色 / 二次反色 / 彩色化：严格乘 cover，绝不泄漏到圈外
-            float invW = clamp(invert_amount, 0.0, 1.0) * cover;
-            float inv2W = clamp(invert2_amount, 0.0, 1.0) * cover;
-            graded = mix(graded, jojo_invert(graded), invW);
-            graded = mix(graded, soft_invert(graded), inv2W);
-
-            float colorW = clamp(colorize, 0.0, 1.0) * cover * max(invW, inv2W * 0.9);
-            colorW = max(colorW, clamp(colorize, 0.0, 1.0) * cover * 0.25);
-            graded = apply_colorize(graded, colorW);
+            base.rb = mix(base.rb, vec2(cr, cb), impact * 0.32 * cover);
+            vec3 graded = soft_negative(base, env);
 
             // 圈外 = 原画面；圈内 = 分级+反色
             vec3 introColor = mix(raw, graded, cover);
-            introColor += env * vec3(0.4, 0.92, 1.0) * ripple * 0.12 * cover * (1.0 - hold);
+            introColor += env * vec3(0.4, 0.92, 1.0) * ripple * 0.075 * cover * (1.0 - hold);
             float floFlash = abs(flo_amount) * exp(-dist / max(flo_scale, 1.0));
-            introColor += vec3(0.55, 1.0, 1.05) * floFlash * 0.2 * (1.0 - hold);
+            introColor += vec3(0.55, 1.0, 1.05) * floFlash * 0.10 * (1.0 - hold);
 
             return mix(introColor,stopped(raw),hold);
         }
