@@ -381,7 +381,7 @@ internal static class DanmakuCombatSounds
         _knifeSpawnHandle = null;
     }
 
-    internal static void PlaySound(string path, float pitch = 1f, float volumeMultiplier = 1f) =>
+    internal static StrAudio.Voice? PlaySound(string path, float pitch = 1f, float volumeMultiplier = 1f) =>
         StrAudio.Play(path, volumeMultiplier, pitch);
 
     internal static float GetEffectiveSfxVolume() => StrAudio.SfxVolume;

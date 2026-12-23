@@ -428,11 +428,10 @@ internal static class DanmakuTimeStopController
                 if (Timer.Remaining <= 0.00001f)
                     EnterFreedom();
             }
+            else if (Timer.Remaining <= 0.00001f)
+                EndInternal();
             else
-            {
-                if (Timer.Remaining <= 0.00001f)
-                    EndInternal();
-            }
+                DanmakuCyanSoulGameplay.Cuts?.Sounds.Countdown(Timer.Remaining);
         }
         catch (Exception ex)
         {

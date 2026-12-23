@@ -28,6 +28,8 @@ public static partial class LiveCombatProbe
     private static object? Cyan(string property, string model = "DanmakuCyanSoulGameplay") =>
         ModType(model).GetProperty(property, Static)!.GetValue(null);
     private static object? Cuts => Cyan("Cuts");
+    private static int CueCount(object cuts) =>
+        ((IList)cuts.GetType().GetField("_voices", Instance)!.GetValue(cuts)!).Count;
     private static float TimeLeft => (float)Cyan("SecondsLeft", "DanmakuTimeStopController")!;
     private static bool Frozen => (bool)Cyan("IsActive", "DanmakuTimeStopController")!;
     private static int Chain => ((Array)ReadKin(Cyan("Blade")!, "Preview")).Length;
@@ -205,6 +207,7 @@ public static partial class LiveCombatProbe
         var view = ReadKin(cuts,"View");
         Check(((IList)view.GetType().GetField("_cuts",Instance)!.GetValue(view)!).Count == 4 - Left(1) - Left(1000),
             "a peer missed a confirmed strike or animated a refused one");
+        Check(CueCount(cuts) == 4 - Left(1) - Left(1000) + 1, "wrong cut or intake count before thaw");
         if (_cyanDrop)
         {
             Check(host && RunManager.Instance.RunLobby?.PlayerIds.Contains(1000UL) == false, "missing disconnect");
@@ -299,6 +302,8 @@ public static partial class LiveCombatProbe
             Button(true);
             await CyanFrames(5);
             Check(Chain == 4 && Knives == 2, "expected four-hit preview for " + variant);
+            var audioOwner = Cuts!;
+            Check(CueCount(audioOwner) == 0, "preview or cancellation played a slash");
             CyanShot(variant + "-aim");
             Button(false);
             await CyanFrames(6);
@@ -311,8 +316,10 @@ public static partial class LiveCombatProbe
             Button(false);
             await CyanFrames(4);
             Check(Knives == 1 && Chain == 0, "empty tap lost a knife");
+            Check(CueCount(audioOwner) == 1, "missing slash or empty tap sounded");
             CyanShot(variant + "-parked");
             await Until(() => !Frozen, "time stop did not release");
+            Check(CueCount(audioOwner) == 3, "missing intake or release");
             Check(!_tree.Paused && (int)ReadKin(Cuts!,"Reserved") == 4 && (int)ReadKin(Cuts!,"Broken") == 0,
                 "no flight time after thaw");
             await Until(() => (int)ReadKin(Cuts!,"Broken") > 0, "missing first collision");
@@ -323,10 +330,12 @@ public static partial class LiveCombatProbe
                 "impact left reserved projectiles behind");
             CyanShot(variant + "-impact");
             await Until(() => ReadKin(freeze,"Active") is false, "impact did not release");
+            await Until(() => CueCount(audioOwner) == 6, "missing hit, finish or four-chain accent");
             Check(!_tree.Paused && !Frozen, "hitstop restarted time stop");
             await Until(() => !Frozen && !combat.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
                 "could not leave Sea Kick");
             Check(Inventory(run) == prior && !_tree.Paused && Cuts == null, "equipment changed or freeze leaked");
+            Check(CueCount(audioOwner) == 0, "cyan voices leaked into card play");
             GD.Print($"BBT_SMOKE Cyan solo {variant} 4/4 touch={touch} kit={prior}");
             if (variant == "skipped") await CheckCyanDeadline(player, key, late: true);
             if (variant == "unassigned")
@@ -414,6 +423,7 @@ public static partial class LiveCombatProbe
             await Until(() => !Frozen, "did not time out");
             CyanKeys();
             Check((int)ReadKin(frozen,"Knives") == 2 && Chain == 0 && !_tree.Paused, "timeout fired held attack");
+            Check(CueCount(frozen) == 0, "timeout played unearned cut effects");
             await Until(() => player.Creature.CurrentHp < before, "overlapping live pearl didn't resume");
             Check(player.Creature.CurrentHp == before - 2, "restored contact duplicated");
         }

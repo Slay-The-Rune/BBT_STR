@@ -44,6 +44,7 @@ internal sealed partial class CyanView : IDisposable
     private float _thaw = -1;
     private int _knives;
     private readonly CyanCounter _counter = new();
+    internal int ConfirmedCount => _thaw < 0 ? 0 : Math.Max(_counter.Value, _other?.Value ?? 0);
     private readonly CyanHint _hint = new();
     private bool _disposed;
 

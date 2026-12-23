@@ -6,6 +6,7 @@ internal static class CyanScenarios
 {
     internal static void Run(DanmakuBulletKey key, Action<bool, string> check)
     {
+        CheckSoundCues(check);
         var soul = new Vector2(150, 240);
         CyanTarget Dot(uint id, float x, float y) => new(key with { Ordinal = id }, new(x, y));
         List<CyanTarget> field = [
@@ -234,5 +235,67 @@ internal static class CyanScenarios
         check(!network.CanCut(key) && !network.TryRequest(key, 1, 2, true) &&
             !network.TryApply(key, 1, 1, true) && !network.WasApplied(key, 1, 1),
             "cut tombstone prevents late damage without awarding a hit");
+    }
+
+    private static void CheckSoundCues(Action<bool, string> check)
+    {
+        var heard = new List<string>();
+        void Play(string file, float gain)
+        {
+            if (gain is <= 0 or > 1 || !CyanSoundCues.Files.Contains(file))
+                throw new Exception("Invalid cyan sound " + file);
+            heard.Add(file);
+        }
+
+        var empty = new CyanSoundCues(Play);
+        empty.Tick(false, false, 20);
+        empty.Countdown(0.2f);
+        empty.Thaw();
+        empty.Accept(true);
+        check(heard.Count == 0, "preview, timeout and late confirmation do not replay a blade");
+
+        var late = new CyanSoundCues(Play);
+        late.Countdown(0.2f);
+        late.Accept(true);
+        late.Countdown(0.03f);
+        late.Thaw();
+        late.Tick(true, true, 1);
+        check(heard.SequenceEqual(["cyan_cut.wav", "cyan_thaw.wav", "cyan_finish.wav"]),
+            "last-frame single hit skips missed intake and has exactly one finish");
+
+        heard.Clear();
+        var two = new CyanSoundCues(Play);
+        two.Accept(true);
+        two.Accept(true);
+        two.Countdown(0.21f);
+        check(heard.SequenceEqual(["cyan_cut.wav","cyan_return.wav"]), "confirmed cuts use opposite stereo passes");
+        two.Countdown(0.200003f);
+        two.Countdown(0.15f);
+        two.Thaw();
+        two.Thaw();
+        for (var i = 0; i < 9; i++)
+        {
+            int shown = i < 4 ? i : i + 1;
+            two.Tick(true, i == 8, shown);
+            two.Tick(false, false, shown);
+        }
+        two.Tick(false, false, 12);
+        two.Tick(false, false, 16);
+        two.Tick(false, false, 20);
+        two.Tick(false, false, 4);
+        two.Tick(true, true, 20);
+        check(heard.Count == 18 && heard.Distinct().Count() == 18 &&
+            heard[2] == "cyan_draw.wav" && heard[3] == "cyan_thaw.wav" &&
+            heard.TakeLast(4).SequenceEqual(["cyan_finish.wav","cyan_twelve.wav","cyan_sixteen.wav","cyan_twenty.wav"]),
+            "shared intake, nine impact batches and five distinct counter accents with no repeated finisher");
+
+        heard.Clear();
+        var deep = new CyanSoundCues(Play);
+        deep.Accept(false);
+        deep.Accept(true);
+        deep.Thaw();
+        for (var i = 1; i < 20; i++) deep.Tick(true, i == 19, i);
+        check(heard[1] == "cyan_cut.wav" && heard.Count(x => x.StartsWith("cyan_link")) == 18 &&
+            heard.Count(x => x == "cyan_finish.wav") == 1, "long chains extend the heavy hits, remote shots keep the local stereo order");
     }
 }

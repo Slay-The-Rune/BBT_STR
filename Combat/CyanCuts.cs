@@ -76,6 +76,8 @@ internal sealed class CyanCuts
     private readonly ulong _local;
     private readonly CyanLedger _ledger = new();
     private readonly CyanHitstop _hitstop = new();
+    private readonly List<StrAudio.Voice> _voices = [];
+    internal CyanSoundCues Sounds { get; }
     private readonly Dictionary<uint, CyanLink[]> _pending = [];
     private readonly List<CyanTarget> _unreserved = [];
     private readonly List<CyanTarget> _live = [];
@@ -105,6 +107,7 @@ internal sealed class CyanCuts
     internal CyanCuts(DanmakuArena arena)
     {
         _arena = arena;
+        Sounds = new CyanSoundCues(PlayCue);
         if (!SoulSimulation.IsPractice)
         {
             _phase = DanmakuNetworkPhase.Current;
@@ -117,6 +120,11 @@ internal sealed class CyanCuts
         }
         View = new CyanView(arena);
         ReadField();
+    }
+
+    private void PlayCue(string file, float gain)
+    {
+        if (DanmakuTimeStopSounds.Play(file, gain) is { } voice) _voices.Add(voice);
     }
 
     internal void ReadField()
@@ -214,6 +222,7 @@ internal sealed class CyanCuts
         var sprite = field.ReserveCyanRoute(cut.Path);
         _shots.Add((flight,sprite,sprite?.Position ?? Vector2.Zero));
         View.Strike(flight,cut.Player == _local);
+        Sounds.Accept(cut.Player == _local);
         _finishAt = Mathf.Max(_finishAt,flight.Life);
         if (_tail >= 0)
         {
@@ -234,6 +243,8 @@ internal sealed class CyanCuts
 
     public void Dispose()
     {
+        foreach (var voice in _voices) voice.Stop();
+        _voices.Clear();
         if (Reserved > 0)
             _arena.BulletField.RemoveBulletsWhere(b => b.CyanReserved);
         _shots.Clear();
@@ -249,6 +260,7 @@ internal sealed class CyanCuts
         _live.Clear();
         _unreserved.Clear();
         View.Thaw();
+        Sounds.Thaw();
     }
 
     internal void TickTail(float dt)
@@ -263,6 +275,7 @@ internal sealed class CyanCuts
                 sprite!.Position = home + (flight.Position - flight.Start);
         }
         View.TickTail(dt);
+        Sounds.Tick(impact, impact && Reserved == 0, View.ConfirmedCount);
         if (impact) _hitstop.Strike(Engine.GetProcessFrames());
         if (!Finishing) View.Dispose();
     }
