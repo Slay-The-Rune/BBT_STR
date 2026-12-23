@@ -37,7 +37,7 @@ public static partial class LiveCombatProbe
         return false;
     }
 
-    private static void PrepareKin()
+    private static void PrepareKin(bool delayOnly = false)
     {
         _oneWay = int.Parse(CommandLineHelper.GetValue("bbt-kin-delay") ?? "0");
         _variation = int.Parse(CommandLineHelper.GetValue("bbt-kin-jitter") ?? "0");
@@ -51,6 +51,7 @@ public static partial class LiveCombatProbe
             _tree.ProcessFrame += DeliverKin;
         }
 
+        if (delayOnly) return;
         var stage = ModType("Patterns.KinStage");
         hooks.Patch(stage.GetMethod("Render", Instance)!, postfix: Probe(nameof(DriveKin)));
         hooks.Patch(stage.GetMethod("Impact", Instance)!, postfix: Probe(nameof(RecordKin)));

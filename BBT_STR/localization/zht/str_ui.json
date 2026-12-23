@@ -1,4 +1,8 @@
 {
+  "UI.cyan.stop": "按 {stop} 停住時間",
+  "UI.cyan.near": "靠近一顆水珠",
+  "UI.cyan.aim": "按住 {stop}，按 {up} 向上瞄準",
+  "UI.cyan.release": "放開 {stop}",
   "UI.byrdonis.jump": "按住跳上臺階",
   "UI.byrdonis.dash": "向右上衝刺",
   "UI.byrdonis.grab": "貼牆按住抓穩",
@@ -128,7 +132,7 @@
   "UI.settings.shoot": "射擊（黃色靈魂）",
   "UI.settings.shootDescription": "預設包含 Z，可綁定多個按鍵。",
   "UI.settings.timeStop": "時間暫停（青色靈魂）",
-  "UI.settings.timeStopDescription": "預設為 Z。發動後，彈幕、敵人與介面暫停1.8秒。",
+  "UI.settings.timeStopDescription": "暫停時間 3 秒。再按住瞄準，放開出刀，慢走鍵取消。每人兩刀。",
   "UI.settings.slowMove": "減速",
   "UI.settings.yellowCharge": "蓄力（黃魂）",
   "UI.settings.orangeCharge": "蓄力（橙魂）",

@@ -1,4 +1,8 @@
 {
+  "UI.cyan.stop": "按 {stop} 停住时间",
+  "UI.cyan.near": "靠近一颗水珠",
+  "UI.cyan.aim": "按住 {stop}，按 {up} 向上瞄准",
+  "UI.cyan.release": "松开 {stop}",
   "UI.byrdonis.jump": "按住跳上台阶",
   "UI.byrdonis.dash": "右上冲刺",
   "UI.byrdonis.grab": "贴墙按住抓稳",
@@ -128,7 +132,7 @@
   "UI.settings.shoot": "射击（黄魂）",
   "UI.settings.shootDescription": "默认含 Z；可多绑",
   "UI.settings.timeStop": "时停（青魂）",
-  "UI.settings.timeStopDescription": "默认 Z；发动后冻弹/敌/UI 1.8 秒",
+  "UI.settings.timeStopDescription": "时停 3 秒。再按住瞄准，松开出刀，慢走键取消。每人两刀。",
   "UI.settings.slowMove": "减速",
   "UI.settings.yellowCharge": "蓄力（黄魂）",
   "UI.settings.orangeCharge": "蓄力（橙魂）",

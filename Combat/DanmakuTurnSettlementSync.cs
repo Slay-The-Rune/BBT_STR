@@ -67,11 +67,21 @@ internal static class DanmakuTurnSettlementSync
         var message = new DanmakuTurnSettlementMessage(state.RunLocation, combat.RoundNumber, Released: false);
         var turn = binding.GetTurn(combat, message);
         var isHost = binding.Service.Type == NetGameType.Host;
+        var lobby = isHost ? manager.RunLobby : null;
 
         try
         {
             if (isHost)
             {
+                // Combat.Players retains disconnected players for saved lobbies. Only
+                // connected peers can finish a report. Cover drops on both sides of
+                // this snapshot and still drain all queued hits before releasing.
+                if (lobby != null)
+                {
+                    lobby.RemotePlayerDisconnected += turn.Submit;
+                    foreach (var player in combat.Players)
+                        if (!lobby.PlayerIds.Contains(player.NetId)) turn.Submit(player.NetId);
+                }
                 turn.Submit(binding.Service.NetId);
             }
             else if (!turn.Reported)
@@ -96,6 +106,10 @@ internal static class DanmakuTurnSettlementSync
         catch (OperationCanceledException)
         {
             return false;
+        }
+        finally
+        {
+            if (lobby != null) lobby.RemotePlayerDisconnected -= turn.Submit;
         }
     }
 

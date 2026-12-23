@@ -1,0 +1,130 @@
+using Godot;
+using BBT_STR.Combat;
+using BBT_STR.Combat.Patterns;
+
+internal static class CyanScenarios
+{
+    internal static void Run(DanmakuBulletKey key, Action<bool, string> check)
+    {
+        var soul = new Vector2(150, 240);
+        CyanTarget Dot(uint id, float x, float y) => new(key with { Ordinal = id }, new(x, y));
+        List<CyanTarget> field = [
+            Dot(0,150,196), Dot(1,150,124), Dot(2,91,96), Dot(3,211,94), Dot(4,31,128),
+            Dot(5,64,35), Dot(6,236,33), Dot(7,287,107), Dot(8,234,196), Dot(9,267,257),
+            Dot(10,194,291), Dot(11,46,232), Dot(12,50,303)
+        ];
+        var start = CyanChain.Pick(field, soul)!.Value;
+        List<CyanTarget> Sample(bool spin, float f) => Enumerable.Range(0, SeapunkScore.Count(spin,false))
+            .Select(i => new CyanTarget(key with { Ordinal = (uint)i }, SeapunkScore.Position(spin,false,i,f))).ToList();
+        check(Sample(true,46).SequenceEqual(field) && SeapunkScore.Arrival == soul,
+            "in-game free choice matches the reference coordinates exactly");
+        var window = 0;
+        for (var f = 0; f < 95; f++)
+        {
+            var lesson = Sample(false,f);
+            var root = CyanChain.Pick(lesson,soul);
+            var n = root.HasValue ? CyanChain.Trace(lesson,root.Value,Vector2.Up).Length : 0;
+            if (SeapunkScore.CanTeach(f) != (n == 4)) throw new Exception("Mistimed lesson at " + f);
+            if (n == 4) window++;
+            if (f is >= 34 and <= 73)
+            {
+                var choice = Sample(true,f);
+                var dot = CyanChain.Pick(choice,soul)!.Value;
+                if (CyanChain.Trace(choice,dot,Vector2.Up).Length != 8 ||
+                    CyanChain.Trace(choice,dot,Vector2.Right).Length != 4) throw new Exception("Lost the fork at " + f);
+            }
+        }
+        check(window >= 60, "two seconds of valid four-hit teaching and stable eight/four fork");
+        var up = CyanChain.Trace(field, start, Vector2.Up);
+        var right = CyanChain.Trace(field, start, Vector2.Right);
+        static bool Order(CyanLink[] path, params uint[] expected) =>
+            path.Select(x => x.Target.Key.Ordinal).SequenceEqual(expected);
+        check(Order(up, 0,1,2,3,5,6,4,7) && up.Select(l => l.Parent).SequenceEqual([0,0,1,1,2,3,2,3]),
+            "cyan up: breadth-first eight, one branch per parent before second branches");
+        check(Order(right, 0,8,9,10) && right[^1].Level == 3, "cyan right: four turning around a corner");
+        check(Order(CyanChain.Trace(field, start, Vector2.Down), 0), "empty 45 degree sector cuts only starter");
+        check(CyanChain.Pick([Dot(1, 0, 60)], default) != null &&
+              CyanChain.Pick([Dot(2, 0, 60.01f)], default) == null, "closed 60 px selection radius");
+        var zero = Dot(0,0,0);
+        var line = new List<CyanTarget>{ zero, Dot(1,130,0), Dot(2,220,0), Dot(3,310.01f,0) };
+        check(Order(CyanChain.Trace(line, zero, Vector2.Right), 0,1,2), "opening bridges space, then 90 px inclusive");
+        check(Order(CyanChain.Trace([zero,Dot(1,100,41),Dot(2,80,34)], zero, Vector2.Right),0,1,2),
+            "sector extends 22.5 degrees on each side");
+        List<CyanTarget> loop = [zero,Dot(1,140,0),Dot(3,140,50),Dot(2,140,-50),Dot(4,190,0),
+            Dot(5,220,50),Dot(6,220,-50),Dot(7,270,0),Dot(8,300,0),Dot(9,320,0)];
+        var full = CyanChain.Trace(loop, zero, Vector2.Right);
+        loop.Reverse();
+        check(full.Length == 8 && full.Select(x => x.Target.Key).Distinct().Count() == 8
+            && full[2].Target.Key.Ordinal == 2 && full[4].Target.Key.Ordinal == 4 && full[4].Parent == 2
+            && CyanChain.Matches(full, CyanChain.Trace(loop, zero, Vector2.Right)),
+            "stable exact ties, shared child claimed once, closed loops, eight cap");
+        var random = new Random(9324);
+        for (var n = 0; n < 500; n++)
+        {
+            List<CyanTarget> cloud = [zero];
+            for (uint i = 1; i <= n % 91; i++)
+                cloud.Add(Dot(i, random.Next(-7,8) * 24, random.Next(-7,8) * 24));
+            var axis = Vector2.Right.Rotated(n % 8 * Mathf.Pi / 4).Round().Normalized();
+            var route = CyanChain.Trace(cloud, zero, axis);
+            cloud = [.. cloud.OrderBy(_ => random.Next())];
+            if (route.Length > 8 || route.Select(l => l.Target.Key).Distinct().Count() != route.Length
+                || CyanLedger.Verify(cloud, default, axis, route) == null)
+                throw new Exception("Unstable frozen field " + n);
+        }
+        check(true, "500 permuted frozen fields preserve the host's decision");
+
+        var blade = new CyanBlade();
+        CyanLink[]? Step(bool z, bool x = false, Vector2 dir = default, bool ready = true) =>
+            blade.Step(field, soul, ready, z, x, dir);
+        check(blade.Travel(true, false, default) && Step(true) == null && !blade.Aiming && Step(false) == null,
+            "holding activation and releasing after the intro does not cut");
+        Step(false, true);
+        Step(true, true);
+        check(CyanChain.Matches(blade.Preview, up), "slow already held allows aim, fallback points from soul to bullet");
+        for (var i = 0; i < 8; i++)
+        {
+            var axis = Vector2.Right.Rotated(i * Mathf.Pi / 4);
+            Step(true, false, axis);
+            Step(true);
+            if (!blade.Aiming || !blade.Direction.IsEqualApprox(axis)) throw new Exception("Aim lost");
+        }
+        Step(true, false, Vector2.Right);
+        var preview = blade.Preview;
+        check(CyanChain.Matches(preview, right) && ReferenceEquals(Step(false), preview) && Step(false) == null,
+            "all eight directions, release returns displayed route exactly once");
+        Step(false, false, Vector2.Right);
+        Step(true);
+        check(Order(Step(false)!,0,8,9,10), "quick tap follows last travel");
+        Step(true);
+        Step(true, true);
+        check(!blade.Aiming && Step(true) == null && Step(false) == null, "slow edge cancels, rising edge required to rearm");
+        Step(true);
+        blade.Disarm(true, false);
+        check(Step(false) == null && Step(true, ready:false) == null && !blade.Aiming, "timeout and empty knives");
+        Step(false);
+        blade.Step([], soul, true, true, false, default);
+        check(Step(true) == null && !blade.Aiming && Step(false) == null, "empty press never auto-locks");
+        Step(true, false, Vector2.Up);
+        field.RemoveAt(2);
+        check(Step(false) == null && !blade.Aiming && CyanLedger.Verify(field, soul, Vector2.Up, up) == null
+              && CyanLedger.Verify(field, soul, Vector2.Right, right) != null, "crossed path refused, independent path still valid");
+        var forged = right.ToArray();
+        forged[2] = forged[2] with { Parent = 0 };
+        check(CyanLedger.Verify(field, soul, Vector2.Right, forged) == null &&
+              CyanLedger.Verify(field, Vector2.Zero, Vector2.Right, right) == null &&
+              CyanLedger.Verify(field, soul, new(float.NaN,0), right) == null, "no changed edges, distant locks or NaN aim");
+        var ledger = new CyanLedger();
+        check(ledger.Begin(1,1) && !ledger.Begin(1,1) && ledger.Remaining(1) == 2 &&
+            ledger.Begin(1,2) && ledger.Spend(1) && ledger.Begin(1,3) && ledger.Spend(1)
+            && !ledger.Spend(1) && ledger.Begin(2,1) && ledger.Remaining(2) == 2 && ledger.Spend(2),
+            "request numbers advance on refusal, two independent knives per player");
+        var network = DanmakuBulletNetworkState.For(new MegaCrit.Sts2.Core.Combat.State());
+        network.Accept(key, false);
+        check(!network.CanCut(key), "an accepted hit cannot be cut away");
+        network.Finish(key, false);
+        network.Cut(key);
+        check(!network.CanCut(key) && !network.TryRequest(key, 1, 2, true) &&
+            !network.TryApply(key, 1, 1, true) && !network.WasApplied(key, 1, 1),
+            "cut tombstone prevents late damage without awarding a hit");
+    }
+}

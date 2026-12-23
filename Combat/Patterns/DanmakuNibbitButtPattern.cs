@@ -74,7 +74,7 @@ internal static class DanmakuNibbitButtPattern
         field.ConfigureBounds(bounds);
         field.BeginSimulation(enemy, arena.LocalSoul);
 
-        var startMsec = Time.GetTicksMsec();
+        var startMsec = DanmakuTimeStopController.WorldMsec;
         var currentBand = -1;
         var solo = CountAliveNibbits(enemy) < 2;
         var rng = DanmakuPatternRandom.Create("nibbit.scratch");
@@ -381,7 +381,7 @@ internal static class DanmakuNibbitButtPattern
     }
 
     private static float ElapsedSeconds(ulong startMsec) =>
-        (Time.GetTicksMsec() - startMsec) / 1000f;
+        (DanmakuTimeStopController.WorldMsec - startMsec) / 1000f;
 
     private static bool IsFieldActive(DanmakuBulletField field) =>
         DanmakuArenaHost.Arena?.BulletField == field;

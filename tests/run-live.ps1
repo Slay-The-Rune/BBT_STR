@@ -5,9 +5,10 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect')][string] $Scenario = 'Combat',
-    [ValidateRange(0, 500)][int] $KinDelayMs = 0,
-    [ValidateRange(0, 200)][int] $KinJitterMs = 0,
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo')][string] $Scenario = 'Combat',
+    [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
+    [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
+    [switch] $CyanDrop,
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
@@ -66,6 +67,7 @@ $metadata = [ordered]@{
     KinDelayMs = $KinDelayMs
     KinJitterMs = $KinJitterMs
     KinReturn = [bool]$KinReturn
+    CyanDrop = [bool]$CyanDrop
     Windowed = [bool]$Windowed
     FileHashes = [ordered]@{}
 }
@@ -94,7 +96,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -eq 'Touch') {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
@@ -117,7 +119,13 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         $argsList += '--bbt-solo'
         if ($Windowed) { $argsList += @('--windowed', '--bbt-settings-shots') }
     }
+    elseif ($Scenario -eq 'CyanSolo') { $argsList += '--bbt-cyan-solo' }
     elseif ($fastMode) { $argsList += "--fastmp=$fastMode" }
+    if ($Scenario -eq 'Cyan') {
+        $argsList += @('--bbt-cyan', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($CyanDrop) { $argsList += '--bbt-cyan-drop' }
+    }
+    if ($Windowed -and $Scenario -in @('Cyan','CyanSolo')) { $argsList += @('--windowed', '--bbt-cyan-shots') }
     if (!$Windowed) { $argsList += '--headless' }
     if ($Scenario -eq 'Touch') {
         $argsList += '--bbt-touch'
@@ -144,7 +152,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -399,11 +407,22 @@ try {
     }
     $hostPlayer = Start-Player 'host' 'host_standard' 60
     Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostPlayer
-    if ($Scenario -eq 'Solo') {
+    if ($Scenario -in @('Solo','CyanSolo')) {
         Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
         New-Item -Path (Join-Path $game 'solo-ready') -ItemType File | Out-Null
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+        if ($Scenario -eq 'CyanSolo') {
+            if (!(Has-Line $hostLog '^BBT_SMOKE Cyan solo passed$') -or
+                @(Select-String -LiteralPath $hostLog -Pattern 'FuzzyWurm acid volley spawn=True').Count -ne 9 -or
+                (Has-Line $hostLog 'BBT_SMOKE failed|时停提前结束|时停演出启动失败|SHADER ERROR')) {
+                throw "Cyan solo failed in $hostLog"
+            }
+            Select-String -LiteralPath $hostLog -Pattern '^BBT_SMOKE ' | ForEach-Object Line
+            "PASS CyanSolo on $version. Logs and build hashes are in $work"
+            return
+        }
         if (!(Has-Line $hostLog '^BBT_SMOKE native card return, tooltip and end-of-turn exhaustion passed$') -or
+            !(Has-Line $hostLog '^BBT_SMOKE Cyan practice stopped, cut eight and reset in isolation$') -or
             !(Has-Line $hostLog '^BBT_SMOKE native shared events, egg and Flowery passed$') -or
             !(Has-Line $hostLog '^BBT_SMOKE native test enemy visuals passed$') -or
             !(Has-Line $hostLog '^BBT_SMOKE solo retry and give up passed$') -or
@@ -443,7 +462,12 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
         New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
     }
-    if ($Scenario -eq 'Pause') {
+    if ($Scenario -eq 'Cyan' -and $CyanDrop) {
+        Wait-ForLine $guestLog '^BBT_SMOKE Cyan guest released mid-aim$' $guestPlayer
+        Wait-ForLine $hostLog '^BBT_SMOKE Cyan host cleared wave after disconnect$' $hostPlayer
+        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+    }
+    elseif ($Scenario -eq 'Pause') {
         Wait-ForLine $hostLog '^BBT_SMOKE pause save and quit reached main menu$' $hostPlayer
         Wait-ForLine $guestLog '^BBT_SMOKE pause guest reached main menu$' $guestPlayer
     }
@@ -475,6 +499,7 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Cyan') { $patterns += '^BBT_SMOKE Cyan frozen ' }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')
             $expectedContacts = if ($KinReturn) { 135 } else { 132 }
@@ -500,6 +525,7 @@ try {
         }
     }
     $errors = @(
+        '时停提前结束|时停演出启动失败|SHADER ERROR'
         'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch'
         'Exception starting multiplayer run|Attempted to send message .*MapDrawing(ModeChanged)?Message .*not connected'
         'Local player not found in combat|OnEnded called twice|ERROR: Node not found: "%(Visuals|Bounds|IntentPos|CenterPos)"'

@@ -1,0 +1,206 @@
+using Godot;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace BBT_STR.Combat;
+
+internal enum CyanDecision : byte { Request, Accept, Refuse }
+
+/// <summary>The host recomputes every edge and supplies its own hit positions.
+/// Proposals are never rebroadcast to the other players.</summary>
+internal record struct CyanCutMessage(DanmakuNetworkPhaseId Phase, ulong Player, uint Sequence,
+    CyanDecision Decision, Vector2 Origin, Vector2 Direction, CyanLink[] Path) : INetMessage, IPacketSerializable
+{
+    public readonly bool ShouldBroadcast => false;
+    public readonly bool ShouldBuffer => false;
+    public readonly NetTransferMode Mode => NetTransferMode.Reliable;
+    public readonly LogLevel LogLevel => LogLevel.Debug;
+
+    public readonly void Serialize(PacketWriter writer)
+    {
+        writer.Write(Phase);
+        writer.WriteULong(Player, 64);
+        writer.WriteUInt(Sequence, 32);
+        writer.WriteByte((byte)Decision);
+        writer.WriteFloat(Origin.X);
+        writer.WriteFloat(Origin.Y);
+        writer.WriteFloat(Direction.X);
+        writer.WriteFloat(Direction.Y);
+        if (Path.Length > CyanChain.Limit) throw new ArgumentOutOfRangeException(nameof(Path));
+        writer.WriteUInt((uint)Path.Length, 4);
+        foreach (var hit in Path)
+        {
+            writer.Write(hit.Target.Key);
+            writer.WriteUInt((uint)hit.Parent, 3);
+            writer.WriteFloat(hit.Target.Center.X);
+            writer.WriteFloat(hit.Target.Center.Y);
+        }
+    }
+
+    public void Deserialize(PacketReader reader)
+    {
+        Phase = reader.Read<DanmakuNetworkPhaseId>();
+        Player = reader.ReadULong(64);
+        Sequence = reader.ReadUInt(32);
+        Decision = (CyanDecision)reader.ReadByte();
+        Origin = new(reader.ReadFloat(), reader.ReadFloat());
+        Direction = new(reader.ReadFloat(), reader.ReadFloat());
+        var count = reader.ReadUInt(4);
+        if (count > CyanChain.Limit) throw new System.IO.InvalidDataException("Invalid cyan chain length.");
+        Path = new CyanLink[count];
+        for (var i = 0; i < count; i++)
+        {
+            var key = reader.Read<DanmakuBulletKey>();
+            var parent = (int)reader.ReadUInt(3);
+            if (parent >= Math.Max(1, i)) throw new System.IO.InvalidDataException("Invalid cyan link.");
+            var center = new Vector2(reader.ReadFloat(), reader.ReadFloat());
+            Path[i] = new(new(key, center), parent, i == 0 ? 0 : Path[parent].Level + 1);
+        }
+    }
+}
+
+/// <summary>One frozen field. Lifetime is limited to the owning arena phase.
+/// Effects reference value copies, never the projectiles they replaced.</summary>
+internal sealed class CyanCuts
+{
+    private readonly DanmakuArena _arena;
+    private readonly DanmakuNetworkPhase? _phase;
+    private readonly DanmakuBulletNetworkState? _network;
+    private readonly INetGameService? _service;
+    private readonly ulong _local;
+    private readonly CyanLedger _ledger = new();
+    private readonly Dictionary<uint, CyanLink[]> _pending = [];
+    private readonly List<CyanTarget> _unreserved = [];
+    private readonly List<CyanTarget> _live = [];
+    private uint _next;
+    internal CyanView View { get; }
+    internal List<CyanTarget> Choices => _pending.Count == 0 ? _live : _unreserved;
+    internal int Knives => _ledger.Remaining(_local);
+    internal bool CanAim => Knives > _pending.Count;
+    internal int Pending => _pending.Count;
+    internal int Remaining(ulong id) => _ledger.Remaining(id);
+
+    internal CyanCuts(DanmakuArena arena)
+    {
+        _arena = arena;
+        if (!SoulSimulation.IsPractice)
+        {
+            _phase = DanmakuNetworkPhase.Current;
+            _local = arena.LocalSoul?.BoundPlayerNetId ?? 0;
+            if (DanmakuBulletResolveAction.UsesActionQueue && _phase != null)
+            {
+                _network = DanmakuBulletNetworkState.For(_phase.Combat);
+                _service = RunManager.Instance.NetService;
+            }
+        }
+        View = new CyanView(arena);
+        ReadField();
+    }
+
+    internal void ReadField()
+    {
+        _arena.BulletField.ReadCutTargets(_live, _network);
+        if (_pending.Count == 0) return;
+        _unreserved.Clear();
+        foreach (var target in _live)
+        {
+            var reserved = false;
+            foreach (var path in _pending.Values)
+                if (CyanChain.Contains(path, target.Key)) { reserved = true; break; }
+            if (!reserved) _unreserved.Add(target);
+        }
+    }
+
+    internal void Submit(Vector2 origin, Vector2 direction, CyanLink[] path)
+    {
+        if (!CanAim || !DanmakuTimeStopController.AllowsSoulMovement) return;
+        var request = new CyanCutMessage(_phase?.Id ?? default, _local, ++_next,
+            CyanDecision.Request, origin, direction, path);
+        if (_service == null || _service.Type == NetGameType.Host)
+            Decide(request);
+        else if (_service.IsConnected)
+        {
+            _pending[request.Sequence] = path;
+            _service.SendMessage(request);
+        }
+        ReadField();
+    }
+
+    internal void Receive(INetGameService service, CyanCutMessage message, ulong sender)
+    {
+        if (!ReferenceEquals(service, _service) || !service.IsConnected || _phase == null ||
+            !ReferenceEquals(_phase, DanmakuNetworkPhase.Current) || _phase.Id != message.Phase ||
+            !ReferenceEquals(_phase.Arena, _arena) || !_phase.TimeStopAccepted) return;
+
+        if (service.Type == NetGameType.Host)
+        {
+            if (message.Decision != CyanDecision.Request || message.Player != sender || sender == service.NetId
+                || RunManager.Instance.RunLobby is { } lobby && !lobby.PlayerIds.Contains(sender)) return;
+            Decide(message);
+            return;
+        }
+        if (service is not INetClientGameService { NetClient: { } client } || sender != client.HostNetId
+            || message.Decision is not (CyanDecision.Accept or CyanDecision.Refuse)
+            || !_ledger.Begin(message.Player, message.Sequence)) return;
+
+        if (message.Player == _local) _pending.Remove(message.Sequence);
+        if (message.Decision == CyanDecision.Accept && message.Path.Length > 0) Apply(message);
+        else if (message.Player == _local) View.Refused();
+    }
+
+    private void Decide(CyanCutMessage request)
+    {
+        if (!_ledger.Begin(request.Player, request.Sequence)) return;
+        ReadField();
+        var result = DanmakuTimeStopController.AllowsSoulMovement && _ledger.Remaining(request.Player) > 0
+            && Eligible(request)
+            ? CyanLedger.Verify(_live, request.Origin, request.Direction, request.Path)
+            : null;
+        if (result == null)
+        {
+            if (request.Player == _local) View.Refused();
+            else if (_service?.IsConnected == true)
+                _service.SendMessage(request with { Decision = CyanDecision.Refuse, Path = [] }, request.Player);
+            return;
+        }
+        var accepted = request with { Decision = CyanDecision.Accept, Path = result };
+        Apply(accepted);
+        if (_service?.IsConnected == true) _service.SendMessage(accepted);
+    }
+
+    private bool Eligible(CyanCutMessage request)
+    {
+        if (_service == null) return true;
+        if (!_service.IsConnected || !ReferenceEquals(_phase, DanmakuNetworkPhase.Current)
+            || _phase?.Combat.Players.FirstOrDefault(p => p.NetId == request.Player) is not { Creature.IsDead: false }
+            || _arena.TryGetSoulForNetId(request.Player) is not { ParticipatesInDanmaku: true } soul
+            || !GodotObject.IsInstanceValid(soul.Node)) return false;
+        // Remote display positions interpolate 50 ms samples. Check plausibility against
+        // that display, then apply the exact 60 px reach to the submitted lock position.
+        return _arena.BulletCoordinateBounds.Grow(1).HasPoint(request.Origin)
+            && _arena.BulletField.SoulRectInField(soul).GetCenter().DistanceTo(request.Origin)
+                <= DanmakuSoul.MoveSpeedPxPerSec * 0.35f;
+    }
+
+    private void Apply(CyanCutMessage cut)
+    {
+        if (!_ledger.Spend(cut.Player)) return;
+        foreach (var hit in cut.Path) _network?.Cut(hit.Target.Key);
+        _arena.BulletField.RemoveBulletsWhere(b =>
+            b.NetworkKey is { } key && CyanChain.Contains(cut.Path, key));
+        View.Strike(cut, cut.Player == _local);
+    }
+
+    internal void Thaw()
+    {
+        _pending.Clear();
+        _live.Clear();
+        _unreserved.Clear();
+        View.Thaw();
+    }
+}

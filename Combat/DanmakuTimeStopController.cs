@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
@@ -15,6 +16,7 @@ internal struct DanmakuTimeStopBeginMessage : INetMessage, IPacketSerializable
 {
     internal DanmakuNetworkPhaseId Phase;
     internal bool Confirmed;
+    internal float PearlFrame;
 
     public readonly bool ShouldBroadcast => false;
 
@@ -28,19 +30,21 @@ internal struct DanmakuTimeStopBeginMessage : INetMessage, IPacketSerializable
     {
         writer.Write(Phase);
         writer.WriteBool(Confirmed);
+        writer.WriteFloat(PearlFrame);
     }
 
     public void Deserialize(PacketReader reader)
     {
         Phase = reader.Read<DanmakuNetworkPhaseId>();
         Confirmed = reader.ReadBool();
+        PearlFrame = reader.ReadFloat();
     }
 }
 
 /// <summary>
 /// 时停两段：
 /// 1) Intro：播冲击特效，魂不可动，世界已冻；
-/// 2) Freedom：灰滤（挖洞除外）保留，魂可自由活动 <see cref="DefaultDurationSeconds"/>。
+/// 2) Freedom：可自由移动和斩击 <see cref="DefaultDurationSeconds"/> 秒。
 /// <para>
 /// 驱动用 <see cref="SceneTree.ProcessFrame"/>（暂停时仍会发），
 /// 避免自定义 Node 子类在 mod 程序集触发 Godot/MonoMod JIT 异常。
@@ -48,7 +52,7 @@ internal struct DanmakuTimeStopBeginMessage : INetMessage, IPacketSerializable
 /// </summary>
 internal static class DanmakuTimeStopController
 {
-    internal const float DefaultDurationSeconds = 1.8f;
+    internal const float DefaultDurationSeconds = 3f;
 
     private enum Phase
     {
@@ -72,12 +76,24 @@ internal static class DanmakuTimeStopController
     private static DanmakuArena? _frozenArena;
     private static SceneTree? _pausedTree;
     private static bool _changedTreePause;
+    private static ulong? _worldStoppedAt;
+    private static ulong _worldPausedMs;
     private static readonly List<(Control Node, Node.ProcessModeEnum Mode)> SoulModes = [];
 
     internal static bool IsActive => Timer.Phase != Phase.None;
 
+    // Absolute-time pattern schedules and invulnerability need the same pause as
+    // delta-based motion. Input, effects, the transport and the editor use real time.
+    internal static ulong WorldMsec => WorldTime(Time.GetTicksMsec());
+    internal static ulong WorldTime(ulong ticks)
+    {
+        var now = _worldStoppedAt ?? ticks;
+        return now - Math.Min(now, _worldPausedMs);
+    }
+
     /// <summary>仅 Freedom 阶段允许青魂移动。</summary>
     internal static bool AllowsSoulMovement => Timer.Phase == Phase.Freedom;
+    internal static float SecondsLeft => AllowsSoulMovement ? Timer.Remaining : 0;
 
     internal static void Register()
     {
@@ -103,6 +119,7 @@ internal static class DanmakuTimeStopController
         var binding = new Binding(service);
         _binding = binding;
         service.RegisterMessageHandler<DanmakuTimeStopBeginMessage>(binding.OnMessage);
+        service.RegisterMessageHandler<CyanCutMessage>(binding.OnCut);
         service.Disconnected += binding.OnDisconnected;
     }
 
@@ -112,6 +129,7 @@ internal static class DanmakuTimeStopController
         {
             _binding = null;
             binding.Service.UnregisterMessageHandler<DanmakuTimeStopBeginMessage>(binding.OnMessage);
+            binding.Service.UnregisterMessageHandler<CyanCutMessage>(binding.OnCut);
             binding.Service.Disconnected -= binding.OnDisconnected;
         }
 
@@ -135,6 +153,12 @@ internal static class DanmakuTimeStopController
             ForceEnd();
     }
 
+    internal static void OnPearlsReady(DanmakuArena arena)
+    {
+        if (DanmakuNetworkPhase.Current is { } phase && ReferenceEquals(phase.Arena, arena))
+            TryApplyPending(phase);
+    }
+
     internal static void OnPhaseEnded(DanmakuNetworkPhase phase)
     {
         if (_pending is { } pending && ReferenceEquals(phase.Combat, pending.Combat) && phase.Id == pending.Id)
@@ -149,8 +173,7 @@ internal static class DanmakuTimeStopController
         {
             // Local presentation only. Never change SceneTree.Paused, the network
             // phase or process modes of the players in the paused fight.
-            DanmakuCyanSoulGameplay.ApplyTimeStopCharge();
-            StartIntro(preview.Soul.GetGlobalHitboxCenter());
+            StartIntro(preview.Arena, preview.Soul.GetGlobalHitboxCenter());
             return;
         }
 
@@ -168,7 +191,8 @@ internal static class DanmakuTimeStopController
             if (connected.Type == NetGameType.Host)
                 ConfirmOnHost(phase, connected, connected.NetId);
             else
-                connected.SendMessage(new DanmakuTimeStopBeginMessage { Phase = phase.Id });
+                connected.SendMessage(new DanmakuTimeStopBeginMessage
+                    { Phase = phase.Id, PearlFrame = phase.Arena?.BulletField.Seapunk?.Frame ?? -1 });
         }
     }
 
@@ -203,7 +227,7 @@ internal static class DanmakuTimeStopController
 
         // 允许同一阶段的合法消息先于本机开框。只保留当前或紧接着的阶段。
         if (_pending is not { } pending || pending.Id != message.Phase || !ReferenceEquals(pending.Combat, combat))
-            _pending = new PendingActivation(combat, message.Phase, sender, message.Confirmed);
+            _pending = new PendingActivation(combat, message.Phase, sender, message.Confirmed, message.PearlFrame);
 
         if (matches)
             TryApplyPending(phase!);
@@ -215,12 +239,15 @@ internal static class DanmakuTimeStopController
             || phase.Arena == null || _binding?.Service is not { IsConnected: true } service)
             return;
 
+        // A fast peer can be in the attack while this arena is still playing its
+        // opening. Wait for all pearl IDs before freezing the authoritative frame.
+        if (pending.PearlFrame >= 0 && phase.Arena.BulletField.Seapunk == null) return;
         _pending = null;
         if (!CanStart(phase))
             return;
 
         if (pending.Confirmed)
-            StartConfirmed(phase);
+            StartConfirmed(phase, pending.PearlFrame);
         else
             ConfirmOnHost(phase, service, pending.Sender);
     }
@@ -237,21 +264,23 @@ internal static class DanmakuTimeStopController
             || !CanStart(phase))
             return;
 
-        StartConfirmed(phase);
-        service.SendMessage(new DanmakuTimeStopBeginMessage { Phase = phase.Id, Confirmed = true });
+        var frame = phase.Arena.BulletField.Seapunk?.Frame ?? -1;
+        StartConfirmed(phase, frame);
+        service.SendMessage(new DanmakuTimeStopBeginMessage { Phase = phase.Id, Confirmed = true, PearlFrame = frame });
     }
 
-    private static void StartConfirmed(DanmakuNetworkPhase phase)
+    private static void StartConfirmed(DanmakuNetworkPhase phase, float pearlFrame = -1)
     {
         if (Engine.GetMainLoop() is not SceneTree tree || phase.Arena is not { } arena)
             return;
 
         phase.TimeStopAccepted = true;
-        DanmakuCyanSoulGameplay.ApplyTimeStopCharge();
+        arena.BulletField.FreezePearls(pearlFrame);
         _owner = phase;
         _frozenArena = arena;
         _lastTickMsec = 0;
         _pausedTree = tree;
+        _worldStoppedAt = Time.GetTicksMsec();
         _changedTreePause = !tree.Paused;
         if (_changedTreePause)
             tree.Paused = true;
@@ -265,22 +294,25 @@ internal static class DanmakuTimeStopController
             soul.Node.ProcessMode = Node.ProcessModeEnum.Always;
         }
 
+        tree.Root.FocusExited += DanmakuCyanSoulGameplay.CancelAim;
         SetFrameSignalConnected(tree, true);
-        StartIntro(arena.LocalSoul?.GetGlobalHitboxCenter() ?? tree.Root.GetVisibleRect().Size * 0.5f);
+        StartIntro(arena, arena.LocalSoul?.GetGlobalHitboxCenter() ?? tree.Root.GetVisibleRect().Size * 0.5f);
     }
 
-    private static void StartIntro(Vector2 center)
+    private static void StartIntro(DanmakuArena arena, Vector2 center)
     {
         Timer.Phase = Phase.Intro;
         Timer.Remaining = DanmakuTimeStopFx.IntroSeconds;
         try
         {
-            DanmakuTimeStopSounds.PlayTimeStop();
+            DanmakuCyanSoulGameplay.Begin(arena);
+            DanmakuTimeStopSounds.Begin();
             DanmakuTimeStopFx.BeginIntro(center);
-            DanmakuCyanSoulGameplay.BeginTimeStopIntroGhosts();
+            DanmakuCyanSoulGameplay.TickFrozen(arena, 0, false, 0, 1);
         }
         catch (Exception ex)
         {
+            ForceEnd();
             MainFile.Logger.Error($"时停演出启动失败：{ex}");
         }
     }
@@ -288,7 +320,7 @@ internal static class DanmakuTimeStopController
     internal static void ForceEnd()
     {
         if (IsActive)
-            EndInternal();
+            EndInternal(cancelled: true);
     }
 
     private static void EnterFreedom()
@@ -298,27 +330,33 @@ internal static class DanmakuTimeStopController
 
         Timer.Phase = Phase.Freedom;
         Timer.Remaining = DefaultDurationSeconds;
-        DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
         DanmakuTimeStopFx.EnterHoldGray();
     }
 
-    private static void EndInternal()
+    private static void EndInternal(bool cancelled = false)
     {
         Timer.Phase = Phase.None;
         Timer.Remaining = 0f;
         if (!SoulSimulation.IsPractice) RestoreBattle();
-        DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
+        DanmakuTimeStopSounds.End(cancelled);
+        DanmakuCyanSoulGameplay.End(cancelled);
         DanmakuTimeStopFx.End();
     }
 
     private static void RestoreBattle()
     {
+        if (_worldStoppedAt is ulong start)
+        {
+            _worldPausedMs += Time.GetTicksMsec() - start;
+            _worldStoppedAt = null;
+        }
         var tree = _pausedTree;
         _pausedTree = null;
         _owner = null;
         _frozenArena = null;
         if (GodotObject.IsInstanceValid(tree))
         {
+            tree!.Root.FocusExited -= DanmakuCyanSoulGameplay.CancelAim;
             SetFrameSignalConnected(tree!, false);
             if (_changedTreePause)
                 tree!.Paused = false;
@@ -353,7 +391,18 @@ internal static class DanmakuTimeStopController
             ? 1.0 / 60.0
             : Math.Min(0.1, (now - _lastTickMsec) / 1000.0);
         _lastTickMsec = now;
-        if (StrControlsPanel.IsOpen && RunManager.Instance?.IsPaused == true) return;
+        // Pausing the scene can suspend NRun._Process, which normally pumps transport.
+        // Keep reliable cut requests, confirmations and disconnects flowing exactly once.
+        if (_binding?.Service is { IsConnected: true } service && NRun.Instance is { } run && !run.CanProcess())
+        {
+            try { service.Update(); }
+            catch
+            {
+                ForceEnd();
+                throw;
+            }
+        }
+        if (!IsActive) return;
         Advance(arena, delta);
     }
 
@@ -361,20 +410,22 @@ internal static class DanmakuTimeStopController
     {
         try
         {
-            DanmakuTimeStopFx.Tick((float)delta);
-            if (SoulSimulation.IsPractice || !StrControlsPanel.IsOpen)
-                TickSoulsDuringTimeStop(arena, delta);
+            var blocked = !SoulSimulation.IsPractice && (StrControlsPanel.IsOpen ||
+                DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true);
+            DanmakuTimeStopFx.Tick((float)delta, blocked);
+            var intro = Timer.Phase == Phase.Intro ? 1 - Timer.Remaining / DanmakuTimeStopFx.IntroSeconds : 1;
+            var left = Timer.Phase == Phase.Intro ? 1 : Timer.Remaining / DefaultDurationSeconds;
+            DanmakuCyanSoulGameplay.TickFrozen(arena, (float)delta, blocked, intro, left);
+            if (blocked && _binding == null) return;
             Timer.Remaining -= (float)delta;
             if (Timer.Phase == Phase.Intro)
             {
-                DanmakuCyanSoulGameplay.TickTimeStopIntroGhosts((float)delta);
-                if (Timer.Remaining <= 0f)
+                if (Timer.Remaining <= 0.00001f)
                     EnterFreedom();
             }
             else
             {
-                if (!SoulSimulation.IsPractice) DanmakuSoulPositionSync.TickWhileTimeStopped(delta);
-                if (Timer.Remaining <= 0f)
+                if (Timer.Remaining <= 0.00001f)
                     EndInternal();
             }
         }
@@ -382,26 +433,6 @@ internal static class DanmakuTimeStopController
         {
             ForceEnd();
             MainFile.Logger.Error($"时停提前结束：{ex}");
-        }
-    }
-
-    private static void TickSoulsDuringTimeStop(DanmakuArena arena, double delta)
-    {
-        foreach (var soul in arena.Souls)
-        {
-            if (!soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer())
-                continue;
-
-            if (DanmakuGreenSoulGameplay.IsActive)
-                soul.SnapToPlayableCenter();
-            else if (DanmakuBlueSoulGameplay.IsActive)
-                DanmakuBlueSoulGameplay.Tick(soul, delta);
-            else if (DanmakuCyanSoulGameplay.IsActive)
-                DanmakuCyanSoulGameplay.Tick(soul, delta);
-            else if (DanmakuOrangeSoulGameplay.IsActive)
-                DanmakuOrangeSoulGameplay.Tick(soul, delta);
-            else
-                soul.TickMovementDuringTimeStop(delta);
         }
     }
 
@@ -420,11 +451,19 @@ internal static class DanmakuTimeStopController
         }
     }
 
-    private readonly record struct PendingActivation(ICombatState Combat, DanmakuNetworkPhaseId Id, ulong Sender, bool Confirmed);
+    private readonly record struct PendingActivation(ICombatState Combat, DanmakuNetworkPhaseId Id, ulong Sender,
+        bool Confirmed, float PearlFrame);
 
     private sealed class Binding(INetGameService service)
     {
         internal INetGameService Service { get; } = service;
+
+        internal void OnCut(CyanCutMessage message, ulong sender)
+        {
+            if (ReferenceEquals(_binding, this) && ReferenceEquals(RunManager.Instance?.NetService, Service)
+                && !SoulSimulation.IsPractice)
+                DanmakuCyanSoulGameplay.Cuts?.Receive(Service, message, sender);
+        }
 
         internal void OnMessage(DanmakuTimeStopBeginMessage message, ulong sender)
         {

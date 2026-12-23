@@ -6,6 +6,9 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="GodotSharp" Version="4.5.1" />
+        <Compile Include="../../Combat/CyanChain.cs" />
+        <Compile Include="../../Combat/Patterns/SeapunkScore.cs" />
         <Compile Include="../../Combat/DanmakuBulletNetworkState.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveAction.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveGameAction.cs" />

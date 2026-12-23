@@ -1,270 +1,113 @@
 using Godot;
-using MegaCrit.Sts2.Core.Helpers;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 青色魂：红魂式移动 × 倍率；Z 发动共用时停（1 次 / 1.8s）。
-/// Intro 阶段展示黄魂满蓄式外圈残影；Hold 自由段不显示。
-/// </summary>
+/// <summary>Time stop is shared. The arm, aim, unspent knives and warnings belong to this player.</summary>
 internal static class DanmakuCyanSoulGameplay
 {
     private static Session Data => SoulSimulation.State<Session>();
-
     private sealed class Session
     {
         internal int Charges = 1;
-        internal bool TimeStopKeyWasDown;
-        internal int LastHeartCharges = int.MinValue;
-        internal Control? IntroGhostRoot;
-        internal TextureRect? IntroGhostA;
-        internal TextureRect? IntroGhostB;
-        internal float IntroGhostElapsed;
+        internal CyanBlade Blade = new();
+        internal CyanCuts? Cuts;
+        internal readonly List<Rect2> Hazards = [];
     }
-
-    internal const float SpeedWithCharge = 0.8f;
-    internal const float SpeedSpent = 1.1f;
-
-    private const float GhostAlpha = 0.3f;
 
     internal static bool IsActive =>
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Cyan;
-
     internal static int Charges => Data.Charges;
+    internal static CyanCuts? Cuts => Data.Cuts;
+    internal static CyanBlade Blade => Data.Blade;
 
     internal static void Reset()
     {
-        Data.Charges = 1;
-        Data.TimeStopKeyWasDown = false;
-        Data.LastHeartCharges = int.MinValue;
-        ClearTimeStopIntroGhosts();
         DanmakuTimeStopController.ForceEnd();
+        ClearEffects();
+        Data.Charges = 1;
+        Data.Blade = new CyanBlade();
     }
 
-    /// <summary>确认时停时同步耗尽本地次数与贴图。</summary>
-    internal static void ApplyTimeStopCharge()
+    internal static void ClearEffects()
     {
-        if (Data.Charges <= 0)
-            return;
+        Data.Cuts?.View.Dispose();
+        Data.Cuts = null;
+        Data.Hazards.Clear();
+    }
 
+    internal static void Begin(DanmakuArena arena)
+    {
         Data.Charges = 0;
-        RefreshAllCyanTextures();
+        if (DanmakuCyanSoulAssets.HeartForCharges(0) is { } texture)
+            foreach (var soul in arena.Souls)
+                if (GodotObject.IsInstanceValid(soul.Node))
+                {
+                    soul.GrazeAppear.Reset();
+                    soul.ApplyExternalSoulTexture(texture);
+                }
+        CancelAim();
+        Data.Cuts = new CyanCuts(arena);
     }
 
-    /// <summary>时停 Intro 开始：挂上黄魂满蓄同款双层外圈残影。</summary>
-    internal static void BeginTimeStopIntroGhosts()
+    internal static void CancelAim() =>
+        Blade.Disarm(DanmakuInput.IsTimeStopHeld(), DanmakuInput.IsSlowMoveHeld());
+
+    internal static void End(bool cancelled)
     {
-        ClearTimeStopIntroGhosts();
-        Data.IntroGhostElapsed = 0f;
-
-        var soul = FindLocalCyanSoul();
-        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
-            return;
-
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(1) // 用有充能外形（frame 0）
-                      ?? DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
-        if (texture == null)
-            return;
-
-        var root = new Control
-        {
-            Name = "CyanTimeStopIntroGhosts",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            ZIndex = -1,
-            ProcessMode = Node.ProcessModeEnum.Always,
-        };
-        soul.Node.AddChildSafely(root);
-        Data.IntroGhostRoot = root;
-        Data.IntroGhostA = CreateGhost(root, "IntroGhostA");
-        Data.IntroGhostB = CreateGhost(root, "IntroGhostB");
-        UpdateIntroGhostsVisual(texture);
-    }
-
-    internal static void TickTimeStopIntroGhosts(float delta)
-    {
-        if (Data.IntroGhostRoot == null || !GodotObject.IsInstanceValid(Data.IntroGhostRoot))
-            return;
-
-        Data.IntroGhostElapsed += delta;
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(1)
-                      ?? DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
-        if (texture == null)
-            return;
-
-        UpdateIntroGhostsVisual(texture);
-    }
-
-    internal static void ClearTimeStopIntroGhosts()
-    {
-        if (Data.IntroGhostRoot != null && GodotObject.IsInstanceValid(Data.IntroGhostRoot))
-            Data.IntroGhostRoot.QueueFree();
-
-        Data.IntroGhostRoot = null;
-        Data.IntroGhostA = null;
-        Data.IntroGhostB = null;
-        Data.IntroGhostElapsed = 0f;
+        CancelAim();
+        if (cancelled) ClearEffects();
+        else Cuts?.Thaw();
     }
 
     internal static void Tick(DanmakuSoul soul, double delta)
     {
-        if (!IsActive || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer())
-            return;
-
-        UpdateHeartTexture(soul);
-        TryActivateTimeStop();
-
-        if (!DanmakuTimeStopController.IsActive || DanmakuTimeStopController.AllowsSoulMovement)
-            TickMovement(soul, delta);
+        if (!IsActive || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer()) return;
+        if (Blade.Travel(DanmakuInput.IsTimeStopHeld(), DanmakuInput.IsSlowMoveHeld(), DanmakuInput.ReadMoveDirection())
+            && Charges > 0)
+            DanmakuTimeStopController.TryBeginFromLocal();
+        if (!DanmakuTimeStopController.IsActive)
+            soul.TickRedMovement(delta);
     }
 
-    private static void TryActivateTimeStop()
+    internal static void TickFrozen(DanmakuArena arena, float dt, bool blocked, float intro, float remaining)
     {
-        if (DanmakuTimeStopController.IsActive)
-            return;
-
-        var down = DanmakuInput.IsTimeStopHeld();
-        if (!down)
+        if (Cuts is not { } cuts) return;
+        var soul = SoulSimulation.Practice?.Soul ?? arena.LocalSoul;
+        var field = arena.BulletField;
+        var blade = Blade;
+        var hazards = Data.Hazards;
+        hazards.Clear();
+        if (blocked || soul is not { ParticipatesInDanmaku: true } || !GodotObject.IsInstanceValid(soul.Node))
         {
-            Data.TimeStopKeyWasDown = false;
+            CancelAim();
+            cuts.View.Tick(dt, blocked, intro, remaining, null, blade, cuts, hazards);
             return;
         }
 
-        if (Data.TimeStopKeyWasDown)
-            return;
-
-        Data.TimeStopKeyWasDown = true;
-        if (Data.Charges <= 0)
-            return;
-
-        DanmakuTimeStopController.TryBeginFromLocal();
-    }
-
-    private static void TickMovement(DanmakuSoul soul, double delta)
-    {
-        var speed = soul.GetColorScaledMoveSpeedPxPerSec(GetSpeedMultiplier());
-        if (!SoulSimulation.IsPractice && DanmakuInkletSlip.TryMove(soul, speed, (float)delta))
+        var hitbox = field.SoulRectInField(soul);
+        var z = DanmakuInput.IsTimeStopHeld();
+        var x = DanmakuInput.IsSlowMoveHeld();
+        cuts.ReadField();
+        if (!DanmakuTimeStopController.AllowsSoulMovement)
         {
-            ClampSoul(soul);
-            return;
+            // Release of the activation key, even after the reveal, must never fire.
+            blade.Disarm(z, x);
         }
-
-        var direction = DanmakuInput.ReadMoveDirection();
-        if (direction == Vector2.Zero)
-            return;
-
-        soul.Node.Position += direction.Normalized() * speed * (float)delta;
-        ClampSoul(soul);
-    }
-
-    private static float GetSpeedMultiplier() => Data.Charges > 0 ? SpeedWithCharge : SpeedSpent;
-
-    private static void ClampSoul(DanmakuSoul soul)
-    {
-        if (soul.HasPolygonPlayable)
+        else
         {
-            soul.ClampPolygonPlayable();
-            return;
+            var path = blade.Step(cuts.Choices, hitbox.GetCenter(), cuts.CanAim, z, x, DanmakuInput.ReadMoveDirection());
+            if (path != null) cuts.Submit(hitbox.GetCenter(), blade.Direction, path);
+            if (!blade.Aiming)
+            {
+                // Frozen surfaces must not pull or bounce a travelling SOUL.
+                soul.Node.Position += DanmakuInput.ReadMoveDirection().Normalized()
+                    * soul.GetColorScaledMoveSpeedPxPerSec(1) * dt;
+                soul.ClampIntoPlayable();
+                hitbox = field.SoulRectInField(soul);
+            }
         }
-
-        var allowed = soul.GetAllowedNodePositionRectFor(soul.GetPlayableClampBoundsInNode());
-        var pos = soul.Node.Position;
-        pos.X = Mathf.Clamp(pos.X, allowed.Position.X, allowed.End.X);
-        pos.Y = Mathf.Clamp(pos.Y, allowed.Position.Y, allowed.End.Y);
-        soul.Node.Position = pos;
-    }
-
-    private static void UpdateHeartTexture(DanmakuSoul soul)
-    {
-        if (Data.LastHeartCharges == Data.Charges)
-            return;
-
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
-        if (texture == null)
-            return;
-
-        soul.ApplyExternalSoulTexture(texture);
-        Data.LastHeartCharges = Data.Charges;
-    }
-
-    private static void RefreshAllCyanTextures()
-    {
-        Data.LastHeartCharges = int.MinValue;
-        var arena = SoulSimulation.CurrentArena;
-        if (arena == null)
-            return;
-
-        var texture = DanmakuCyanSoulAssets.HeartForCharges(Data.Charges);
-        if (texture == null)
-            return;
-
-        foreach (var soul in arena.Souls)
-        {
-            if (GodotObject.IsInstanceValid(soul.Node))
-                soul.ApplyExternalSoulTexture(texture);
-        }
-
-        Data.LastHeartCharges = Data.Charges;
-    }
-
-    private static DanmakuSoul? FindLocalCyanSoul()
-    {
-        var arena = SoulSimulation.CurrentArena;
-        if (arena == null)
-            return null;
-
-        foreach (var soul in arena.Souls)
-        {
-            if (soul.ParticipatesInDanmaku && soul.IsBoundToLocalPlayer())
-                return soul;
-        }
-
-        return null;
-    }
-
-    private static TextureRect CreateGhost(Control root, string name)
-    {
-        var ghost = new TextureRect
-        {
-            Name = name,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Keep,
-            Modulate = new Color(1f, 1f, 1f, GhostAlpha),
-            Visible = false,
-            ZIndex = 0,
-            ProcessMode = Node.ProcessModeEnum.Always,
-        };
-        root.AddChildSafely(ghost);
-        return ghost;
-    }
-
-    private static void UpdateIntroGhostsVisual(Texture2D texture)
-    {
-        // 对齐黄魂满蓄：nolimit/10、/14 的 sin 波；用秒×60 近似 DR 帧。
-        var nolimit = Data.IntroGhostElapsed * 60f;
-        var pivot = DanmakuSoul.HitboxSize * 0.5f;
-        var waveA = Mathf.Abs(Mathf.Sin(nolimit / 10f));
-        var waveB = Mathf.Abs(Mathf.Sin(nolimit / 14f));
-        PlaceGhostCentered(Data.IntroGhostA, texture, pivot, 1.05f + waveA);
-        PlaceGhostCentered(Data.IntroGhostB, texture, pivot, 1.25f + waveB);
-    }
-
-    private static void PlaceGhostCentered(
-        TextureRect? ghost,
-        Texture2D texture,
-        Vector2 pivot,
-        float scale)
-    {
-        if (ghost == null || !GodotObject.IsInstanceValid(ghost))
-            return;
-
-        var texSize = texture.GetSize();
-        ghost.Texture = texture;
-        ghost.Size = texSize;
-        ghost.PivotOffset = texSize * 0.5f;
-        ghost.Scale = Vector2.One * scale;
-        ghost.Position = pivot - texSize * 0.5f;
-        ghost.Modulate = new Color(1f, 1f, 1f, GhostAlpha);
-        ghost.Visible = true;
+        blade.Track(cuts.Choices, hitbox.GetCenter(), cuts.CanAim);
+        field.CollectLandingHazards(soul, hitbox, hazards);
+        cuts.View.Tick(dt, false, intro, remaining, hitbox.GetCenter(), blade, cuts, hazards);
     }
 }

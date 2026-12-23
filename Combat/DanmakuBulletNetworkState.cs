@@ -151,6 +151,13 @@ internal sealed class DanmakuBulletNetworkState
 
     internal bool IsConsumed(DanmakuBulletKey bullet) => _consumed.Contains(bullet);
 
+    // A host-confirmed cut has no owner hit, damage, graze or on-hit effects.
+    // A replica can spawn late, so the tombstone must outlive the visual node.
+    internal void Cut(DanmakuBulletKey bullet) => _consumed.Add(bullet);
+
+    internal bool CanCut(DanmakuBulletKey bullet) =>
+        !_consumed.Contains(bullet) && !_accepted.ContainsKey(bullet);
+
     internal bool WasApplied(DanmakuBulletKey bullet, int round, ulong player) =>
         _applied.Contains((bullet, round, player));
 

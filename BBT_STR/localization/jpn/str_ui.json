@@ -1,4 +1,8 @@
 {
+  "UI.cyan.stop": "{stop} で時間を止める",
+  "UI.cyan.near": "水の玉に近づく",
+  "UI.cyan.aim": "{stop} を押したまま {up} で上を狙う",
+  "UI.cyan.release": "{stop} を離す",
   "UI.byrdonis.jump": "長押しでジャンプ",
   "UI.byrdonis.dash": "右上にダッシュ",
   "UI.byrdonis.grab": "壁で長押ししてつかむ",
@@ -128,7 +132,7 @@
   "UI.settings.shoot": "ショット（黄色のタマシイ）",
   "UI.settings.shootDescription": "初期設定にはZが含まれます。複数のキーを割り当てられます。",
   "UI.settings.timeStop": "時間停止（水色のタマシイ）",
-  "UI.settings.timeStopDescription": "初期設定はZ。発動すると弾、敵、UIが1.8秒間止まります。",
+  "UI.settings.timeStopDescription": "3秒間時を止める。もう一度長押しで狙い、離すと斬る。低速移動でキャンセル。1人2回まで。",
   "UI.settings.slowMove": "低速移動",
   "UI.settings.yellowCharge": "チャージ（黄）",
   "UI.settings.orangeCharge": "チャージ（オレンジ）",

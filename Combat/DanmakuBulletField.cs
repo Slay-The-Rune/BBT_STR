@@ -40,6 +40,17 @@ internal sealed class DanmakuBulletField
     private ulong _lastSignalTickMsec;
 
     internal Control Node { get; }
+    internal Patterns.SeapunkPattern? Seapunk { get; set; }
+    internal bool CyanLesson => Seapunk?.Lesson == true;
+
+    internal void FreezePearls(float frame)
+    {
+        if (Seapunk == null) return;
+        Seapunk.Freeze(frame);
+        foreach (var (data, node) in _entries)
+            if (!data.Consumed && data.TypeId == Patterns.SeapunkPattern.Pearl)
+                DanmakuBulletVisual.SyncFromData(node, data);
+    }
 
     private DanmakuBulletField(Control node) => Node = node;
 
@@ -145,9 +156,10 @@ internal sealed class DanmakuBulletField
         }
 
         _attacker = attacker;
-        if (DanmakuBulletResolveAction.UsesActionQueue)
+        if (DanmakuBulletResolveAction.UsesActionQueue || DanmakuCyanSoulGameplay.IsActive)
         {
-            DanmakuBulletResolveAction.EnsureActionHook();
+            if (DanmakuBulletResolveAction.UsesActionQueue)
+                DanmakuBulletResolveAction.EnsureActionHook();
             if (DanmakuBulletNetworkState.PatternEmission == null
                 && DanmakuBulletNetworkState.BeginEmission(attacker, -1, 0) is { } fallback)
                 _fallbackEmissions[attacker] = fallback;
@@ -245,7 +257,7 @@ internal sealed class DanmakuBulletField
 
         var emission = DanmakuBulletNetworkState.PatternEmission;
         bullet.DamageSource ??= damageSource ?? emission?.Source ?? _attacker;
-        if (DanmakuBulletResolveAction.UsesActionQueue && bullet.FogmogContact == null
+        if ((DanmakuBulletResolveAction.UsesActionQueue || DanmakuCyanSoulGameplay.IsActive) && bullet.FogmogContact == null
             && bullet.DamageSource is { } source && source.Creature.CombatState is { } combat)
         {
             var network = DanmakuBulletNetworkState.For(combat);
@@ -275,6 +287,42 @@ internal sealed class DanmakuBulletField
 
     internal DanmakuBullet? TryGetReplica(DanmakuBulletKey key) => _networkReplicas.GetValueOrDefault(key);
 
+    // The practice viewport has its own field, no combat, collisions or frame subscription.
+    internal void AddPracticeTarget(DanmakuBullet data, uint ordinal)
+    {
+        if (!SoulSimulation.IsPractice) return;
+        data.NetworkKey = new DanmakuBulletKey(default, 0, ordinal);
+        var node = DanmakuBulletVisual.Create(data);
+        Node.AddChild(node);
+        _entries.Add((data, node));
+    }
+
+    internal void ReadCutTargets(List<CyanTarget> targets, DanmakuBulletNetworkState? network)
+    {
+        targets.Clear();
+        foreach (var (data, node) in _entries)
+        {
+            if (data.NetworkKey is not { } key || !DanmakuBulletParticipation.CanCut(data)
+                || network?.CanCut(key) == false || !node.Visible || node.Modulate.A <= 0) continue;
+            var center = data.GetHitbox().GetCenter();
+            if (PlayableBounds.HasPoint(center))
+                targets.Add(new CyanTarget(key, center));
+        }
+    }
+
+    internal void CollectLandingHazards(DanmakuSoul soul, Rect2 hitbox, List<Rect2> hazards)
+    {
+        hazards.Clear();
+        foreach (var (b, _) in _entries)
+        {
+            if (b.Consumed || (soul.BoundPlayerNetId is ulong id &&
+                (b.HitPlayerNetIds.Contains(id) || b.SharedHitPlayers?.Contains(id) == true))) continue;
+            if ((DanmakuBulletParticipation.CanDealDamage(b) && TouchesSoul(b, hitbox))
+                || (DanmakuBulletParticipation.CanShrinkSoul(b) && DanmakuShrinkWaveBullet.TouchesSoul(b, hitbox)))
+                hazards.Add(b.GetHitbox());
+        }
+    }
+
     private void OnProcessFrameSignal()
     {
         if (!GodotObject.IsInstanceValid(Node))
@@ -288,7 +336,7 @@ internal sealed class DanmakuBulletField
         _lastSignalTickMsec = now;
         var deltaF = (float)delta;
 
-        if (_simulationActive
+        if (_simulationActive && !DanmakuTimeStopController.IsActive
             && !DanmakuDeathPresentationGate.IsBlocking
             && !DanmakuBlueSoulGameplay.IsDashFreezeActive)
             DanmakuArenaShift.Tick(DanmakuArenaHost.Arena, deltaF);
@@ -300,6 +348,8 @@ internal sealed class DanmakuBulletField
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
             return;
 
+        if (DanmakuCyanSoulGameplay.IsActive)
+            DanmakuCyanSoulGameplay.Cuts?.View.TickTail(deltaF);
         DanmakuPhrogInfectionHost.Tick(this, deltaF);
         DanmakuPhrogUnderCoverHost.Tick(this);
 
@@ -329,6 +379,12 @@ internal sealed class DanmakuBulletField
             if (data.Consumed || data.FogmogContact?.CanCollide == false)
             {
                 RemoveAt(i, bulletNode);
+                continue;
+            }
+
+            if (data.TypeId == Patterns.SeapunkPattern.Pearl)
+            {
+                DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
             }
 
@@ -926,9 +982,10 @@ internal sealed class DanmakuBulletField
     /// can sit on another host; mapping through the canvas keeps graze and hits on the heart
     /// when FakeCam flips and the wide arena comes back.
     /// </summary>
-    private Rect2 SoulRectInField()
+    private Rect2 SoulRectInField() => SoulRectInField(_soul!.ActiveHalf);
+
+    internal Rect2 SoulRectInField(DanmakuSoul soul)
     {
-        var soul = _soul!.ActiveHalf;
         var local = soul.GetHitbox();
         var soulParent = soul.Node.GetParent() as CanvasItem;
         if (soulParent == null || !GodotObject.IsInstanceValid(soulParent) || !GodotObject.IsInstanceValid(Node))

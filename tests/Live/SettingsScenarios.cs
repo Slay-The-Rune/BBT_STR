@@ -200,7 +200,8 @@ public static partial class LiveCombatProbe
         Press("TestLayout");
         await Frames(2);
         GD.Print($"BBT_SMOKE practice reset: {origin} -> {heart.Position}, size={heart.Size}");
-        Check(heart.Position == origin, $"practice did not reset {origin} -> {heart.Position}");
+        // Control offsets can round by a few ULPs when a real viewport is resized.
+        Check(heart.Position.DistanceTo(origin) < 0.001f, $"practice did not reset {origin} -> {heart.Position}");
         Press("AddMacro");
         await Frames(3);
         await Shot("macro");
@@ -214,6 +215,31 @@ public static partial class LiveCombatProbe
             var current = editor.FindChild("NDanmakuArena", true, false) as Control;
             Check(current?.GetNodeOrNull<Control>("Interior/Soul")?.IsVisibleInTree() == true,
                 "switching layouts lost the SOUL");
+            if (current!.FindChild("SeaPearl", true, false) == null) continue;
+            Press("TestLayout");
+            await Frames(3);
+            var field = current.GetNode<Control>("Interior/BulletField");
+            int Pearls() => field.GetChildren().Count(n => n is Control);
+            Check(Pearls() == 13, "practice has the full free-choice field");
+            var stop = bounds.Position + bounds.Size * new Vector2(1 - 296f / 1920, 1 - 150f / 1080);
+            TouchAt(9,stop,true);
+            await Frames(4);
+            TouchAt(9,stop,false);
+            await Until(() => field.HasNode("CyanKnife"), "missing practice blade");
+            var delay = _tree.CreateTimer(0.40);
+            await _tree.ToSignal(delay, SceneTreeTimer.SignalName.Timeout);
+            Check(!Frozen && !_tree.Paused && Cuts == null, "practice borrowed the combat timer");
+            TouchAt(9,stop,true);
+            await Frames(5);
+            await Shot("cyan-practice");
+            TouchAt(9,stop,false);
+            await Frames(7);
+            Check(Pearls() == 5 && !Frozen && !_tree.Paused, "practice failed to slice eight");
+            Press("TestLayout");
+            await Frames(3);
+            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !current.HasNode("CyanTimeStopWave"),
+                "practice did not clear active freeze");
+            GD.Print("BBT_SMOKE Cyan practice stopped, cut eight and reset in isolation");
         }
         async Task EditAt(Vector2 point)
         {

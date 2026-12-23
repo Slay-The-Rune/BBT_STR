@@ -224,6 +224,15 @@ PhaseTestContext.Run(async () =>
         && turnHost.Sent.OfType<DanmakuTurnSettlementMessage>().Count() == 1,
         "post-attack effects and turn end share one host release");
 
+    var remaining = new FakeRunLobby(10,20);
+    Start(new FakeNetwork(NetGameType.Host, 10));
+    RunManager.Instance!.RunLobby = remaining;
+    var dropped = DanmakuTurnSettlementSync.WaitAsync(state, default);
+    Check(!dropped.IsCompleted && remaining.Listening, "host still waits for connected player after a peer drops");
+    remaining.Drop(20);
+    Check(await dropped.WaitAsync(deadline) && !remaining.Listening,
+        "disconnects before and during settlement release the host and unbind the listener");
+
     var turnGuest = new Client();
     Start(turnGuest);
     var waiting = DanmakuTurnSettlementSync.WaitAsync(state, default);

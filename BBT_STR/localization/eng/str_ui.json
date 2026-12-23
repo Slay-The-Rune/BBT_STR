@@ -1,4 +1,8 @@
 {
+  "UI.cyan.stop": "Press {stop} to stop time",
+  "UI.cyan.near": "Move closer to a pearl",
+  "UI.cyan.aim": "Hold {stop} and aim up with {up}",
+  "UI.cyan.release": "Release {stop}",
   "UI.byrdonis.jump": "Hold to jump",
   "UI.byrdonis.dash": "Dash up-right",
   "UI.byrdonis.grab": "Hold to grab",
@@ -128,7 +132,7 @@
   "UI.settings.shoot": "Shoot (Yellow SOUL)",
   "UI.settings.shootDescription": "The default includes Z. Multiple bindings supported.",
   "UI.settings.timeStop": "Time Stop (Cyan SOUL)",
-  "UI.settings.timeStopDescription": "Default key is Z. Freezes bullets, enemies, and the UI for 1.8 seconds.",
+  "UI.settings.timeStopDescription": "Freeze for 3s. Hold again to aim, release to cut. Slow Move cancels. Two cuts each.",
   "UI.settings.slowMove": "Slow Move",
   "UI.settings.yellowCharge": "Charge (Yellow SOUL)",
   "UI.settings.orangeCharge": "Charge (Orange SOUL)",

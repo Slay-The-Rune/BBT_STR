@@ -31,6 +31,11 @@ namespace BBT_STR.Combat.Patterns
     }
     internal static class DanmakuCeremonialBeastStompPattern { internal const int PatternId = 63; }
     internal static class DanmakuBlueSoulTestPattern { internal const int PatternId = 999; }
+    internal static class SeapunkScore { internal const int Kick = 93, Spin = 94; }
+    internal static class SeapunkPattern
+    {
+        internal static DanmakuArenaOpenConfig Opening() => new() { SoulColor = DanmakuSoulColor.Cyan };
+    }
     internal static class DanmakuVineShamblerSwipePattern { internal const int PatternId = 48; }
     internal static class DanmakuVantomInkBlotPattern { internal const int PatternId = 58; }
     internal static class DanmakuVantomDismemberPattern { internal const int PatternId = 60; }

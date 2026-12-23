@@ -18,15 +18,18 @@ internal static class DanmakuFrameWait
     internal static async Task<float> NextDeltaAsync()
     {
         DanmakuPhase.ThrowIfWorkCancelled();
-        while (DanmakuTimeStopController.IsActive || DanmakuBlueSoulGameplay.IsDashFreezeActive)
+        while (true)
         {
-            await WaitOneProcessFrameAsync();
+            while (DanmakuTimeStopController.IsActive || DanmakuBlueSoulGameplay.IsDashFreezeActive)
+            {
+                await WaitOneProcessFrameAsync();
+                DanmakuPhase.ThrowIfWorkCancelled();
+            }
+            var delta = await WaitOneProcessFrameAsync();
             DanmakuPhase.ThrowIfWorkCancelled();
+            // The SOUL may have stopped time earlier on this very signal.
+            if (!DanmakuTimeStopController.IsActive) return delta;
         }
-
-        var delta = await WaitOneProcessFrameAsync();
-        DanmakuPhase.ThrowIfWorkCancelled();
-        return delta;
     }
 
     internal static async Task<float> NextClampedDeltaAsync()

@@ -55,9 +55,9 @@ CheckPacket("distinct position axes beyond the old coordinate ceiling", WithFiel
 CheckPacket("parked split-soul selection", Construct("DanmakuParkedSoulSwitchMessage", nextRoom, true));
 CheckPacket("reliable room exit in map pixels", Construct("DanmakuRoomExitMessage", phase, 564.5f, 186.5f));
 CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
-    ("Phase", phase), ("Confirmed", false)));
+    ("Phase", phase), ("Confirmed", false), ("PearlFrame", -1f)));
 CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",
-    ("Phase", nextPhase), ("Confirmed", true)));
+    ("Phase", nextPhase), ("Confirmed", true), ("PearlFrame", 64.125f)));
 CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
 
 CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
@@ -68,6 +68,17 @@ CheckPacket("host rock interception with full-width player ID",
 
 var cast = Construct("DanmakuBulletCastKey", firstRoom, 3, 70_002u, 41, 1, 70_003u);
 var bolt = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u, (byte)5, 70_005u);
+var links = Array.CreateInstance(Find("CyanLink"), 8);
+for (var i = 0; i < links.Length; i++)
+{
+    var id = Construct("DanmakuBulletKey", cast, 0xDEADBEEF12345678UL, 70_004u + (uint)i, (byte)5, 70_005u);
+    var dot = Construct("CyanTarget", id, new Godot.Vector2(80.75f, 41.5f + i * 29));
+    links.SetValue(Construct("CyanLink", dot, Math.Max(0, i-1), i), i);
+}
+foreach (var kind in new[] { "Request", "Accept", "Refuse" })
+    CheckPacket("cyan route " + kind, Construct("CyanCutMessage", phase, 0xFEDCBA9876543210UL,
+        uint.MaxValue, Enum.Parse(Find("CyanDecision"), kind), new Godot.Vector2(120.5f, 251.75f),
+        Godot.Vector2.Up, kind == "Refuse" ? Array.CreateInstance(Find("CyanLink"), 0) : links));
 var effect = Enum.Parse(Find("DanmakuHitEffect"), "Wound");
 CheckPacket("late hit with full-width bullet identity and restoration count",
     Construct("DanmakuBulletResolveNetAction", bolt, 4, 70_002u, 11, 2, effect, true, false));

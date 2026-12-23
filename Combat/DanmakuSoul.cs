@@ -1820,8 +1820,8 @@ internal sealed class DanmakuSoul
             ClampToPlayable();
     }
 
-    /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
-    internal void TickMovementDuringTimeStop(double delta)
+    /// <summary>青魂在正常时间沿用红魂的移动、慢走和场地作用。</summary>
+    internal void TickRedMovement(double delta)
     {
         if (!ScriptedMotion)
             TickMovement(delta);
