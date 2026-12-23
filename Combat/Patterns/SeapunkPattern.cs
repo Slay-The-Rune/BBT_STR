@@ -14,7 +14,7 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
     internal const string Pearl = "seapunk_pearl";
     private readonly List<(int Index, DanmakuBullet Bullet)> _pearls = [];
     private readonly Node2D _water = new() { Name = "Undertow" };
-    private readonly Node2D _prompt = new() { Name = "CyanLesson", ZIndex = 10 };
+    private readonly Node2D _prompt = new() { Name = "CyanLesson", ZIndex = 10, Visible = false };
     private readonly CyanHint _hint = new();
     private readonly SeapunkWake _wake = new(spin);
     private float _ripple = -1;
@@ -51,7 +51,6 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
             field.Node.AddChild(_water);
             field.Node.AddChild(_prompt);
             _water.Draw += DrawWater;
-            _prompt.Draw += () => _hint.Draw(_prompt, bounds);
 
             if (monster is Seapunk)
             {
@@ -85,8 +84,8 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
                     _ripple = Frame;
                     cued = true;
                 }
-                _hint.Set(ready ? "stop" : null);
-                _prompt.QueueRedraw();
+                _prompt.Visible = ready;
+                if (ready) _hint.TickStop(_prompt, bounds, dt);
                 if (!_pearls.Any(p => !p.Bullet.Consumed))
                 {
                     clear += dt;

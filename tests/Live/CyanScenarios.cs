@@ -269,6 +269,15 @@ public static partial class LiveCombatProbe
             manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, round));
             await Until(() => PearlTime >= 45, "no natural Sea Kick");
             Check(Cyan("IsActive") is true && !Frozen && (int)Cyan("Charges")! == 1, "natural cyan missing");
+            var lesson = (Control)ReadKin(GetBulletField()!, "Node");
+            var tap = lesson.GetNode<Node2D>("CyanLesson/ZTapPrompt");
+            var legend = tap.GetNode<Node2D>("Keycap/Legend");
+            Check(tap.IsVisibleInTree() && tap.GetNode<Node2D>("ZArrow").IsVisibleInTree()
+                && !tap.GetChildren().OfType<ColorRect>().Any(r => r.Visible), "expected tap cue without charge ring");
+            await Until(() => legend.Position.Y > -10, "time-stop tutorial key did not depress");
+            CyanShot(variant + "-press");
+            await Until(() => legend.Position.Y < -14, "time-stop tutorial key did not rebound");
+            Check(PearlTime < 95 && !Frozen && (int)Cyan("Charges")! == 1, "tutorial fired a real action");
             CyanShot(variant + "-start");
             void Button(bool down)
             {
@@ -278,6 +287,8 @@ public static partial class LiveCombatProbe
             }
             Button(true);
             await Until(() => TimeLeft > 0, "time stop did not open");
+            Check(!tap.IsVisibleInTree(), "time-stop tap cue overlapped the aiming tutorial");
+            GD.Print($"BBT_SMOKE Cyan tap, rebound and dismissal passed {variant} key={key} touch={touch}");
             Check(TimeLeft is > 3.9f and <= 4.0f, "expected four seconds of control after the reveal");
             var when = PearlTime;
             var tp = LocalTp;
