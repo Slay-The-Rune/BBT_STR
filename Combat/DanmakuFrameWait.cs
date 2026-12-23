@@ -28,7 +28,9 @@ internal static class DanmakuFrameWait
             var delta = await WaitOneProcessFrameAsync();
             DanmakuPhase.ThrowIfWorkCancelled();
             // The SOUL may have stopped time earlier on this very signal.
-            if (!DanmakuTimeStopController.IsActive) return delta;
+            if (DanmakuTimeStopController.IsActive) continue;
+            var scale = DanmakuCyanSoulGameplay.ImpactScale();
+            if (scale > 0) return delta * scale;
         }
     }
 

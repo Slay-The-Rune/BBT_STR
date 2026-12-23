@@ -75,6 +75,7 @@ internal sealed class CyanCuts
     private readonly INetGameService? _service;
     private readonly ulong _local;
     private readonly CyanLedger _ledger = new();
+    private readonly CyanHitstop _hitstop = new();
     private readonly Dictionary<uint, CyanLink[]> _pending = [];
     private readonly List<CyanTarget> _unreserved = [];
     private readonly List<CyanTarget> _live = [];
@@ -91,6 +92,15 @@ internal sealed class CyanCuts
     internal bool CanAim => Knives > _pending.Count;
     internal int Pending => _pending.Count;
     internal int Remaining(ulong id) => _ledger.Remaining(id);
+
+    internal float ImpactScale()
+    {
+        if (!_hitstop.Active) return 1;
+        var dt = DanmakuTimingLock.ToUnscaledDelta((float)_arena.Node.GetProcessDeltaTime());
+        var scale = _hitstop.Sample(Engine.GetProcessFrames(), dt, out var held);
+        if (held > 0 && !SoulSimulation.IsPractice) DanmakuTimeStopController.HoldWorldTime(held);
+        return scale;
+    }
 
     internal CyanCuts(DanmakuArena arena)
     {
@@ -245,23 +255,26 @@ internal sealed class CyanCuts
     {
         if (!Finishing) return;
         _tail += dt;
+        var impact = false;
         foreach (var (flight,sprite,home) in _shots)
         {
-            AdvanceFlight(flight,dt);
+            impact |= AdvanceFlight(flight,dt);
             if (flight.Broken == 0 && GodotObject.IsInstanceValid(sprite))
                 sprite!.Position = home + (flight.Position - flight.Start);
         }
         View.TickTail(dt);
+        if (impact) _hitstop.Strike(Engine.GetProcessFrames());
         if (!Finishing) View.Dispose();
     }
 
-    private void AdvanceFlight(CyanRebound flight,float dt)
+    private bool AdvanceFlight(CyanRebound flight,float dt)
     {
         var first = flight.Broken;
         flight.Advance(dt);
-        if (first == flight.Broken) return;
+        if (first == flight.Broken) return false;
         _arena.BulletField.RemoveBulletsWhere(b => b.CyanReserved && b.NetworkKey is { } key &&
             CyanChain.Contains(flight.Path.AsSpan(first,flight.Broken-first),key));
         for (var i=first;i<flight.Broken;i++) View.Impact(flight,i);
+        return true;
     }
 }

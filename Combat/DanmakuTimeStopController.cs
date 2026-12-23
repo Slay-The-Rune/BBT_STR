@@ -77,7 +77,7 @@ internal static class DanmakuTimeStopController
     private static SceneTree? _pausedTree;
     private static bool _changedTreePause;
     private static ulong? _worldStoppedAt;
-    private static ulong _worldPausedMs;
+    private static double _worldPausedMs;
     private static readonly List<(Control Node, Node.ProcessModeEnum Mode)> SoulModes = [];
 
     internal static bool IsActive => Timer.Phase != Phase.None;
@@ -88,8 +88,12 @@ internal static class DanmakuTimeStopController
     internal static ulong WorldTime(ulong ticks)
     {
         var now = _worldStoppedAt ?? ticks;
-        return now - Math.Min(now, _worldPausedMs);
+        return now - Math.Min(now, (ulong)_worldPausedMs);
     }
+
+    // Keep absolute schedules and invulnerability aligned with the partial
+    // deltas consumed by cyan hitstop, without pausing the scene or transport.
+    internal static void HoldWorldTime(float seconds) => _worldPausedMs += seconds * 1000d;
 
     /// <summary>仅 Freedom 阶段允许青魂移动。</summary>
     internal static bool AllowsSoulMovement => Timer.Phase == Phase.Freedom;

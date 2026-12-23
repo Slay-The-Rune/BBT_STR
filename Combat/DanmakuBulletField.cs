@@ -346,6 +346,9 @@ internal sealed class DanmakuBulletField
         var now = Time.GetTicksMsec();
         var delta = _lastSignalTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastSignalTickMsec) / 1000.0);
         _lastSignalTickMsec = now;
+        var impactScale = DanmakuCyanSoulGameplay.ImpactScale();
+        if (impactScale == 0) return;
+        delta *= impactScale;
         var deltaF = (float)delta;
 
         if (_simulationActive && !DanmakuTimeStopController.IsActive

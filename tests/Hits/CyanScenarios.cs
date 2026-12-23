@@ -130,6 +130,42 @@ internal static class CyanScenarios
             check(flight.Broken==route.Length && flight.Life-flight.LastImpact>1.3f,
                 "all relays break once and shards persist");
         }
+        foreach (var hz in new[] {30, 60, 75, 120, 144, 240})
+        {
+            var dt = 1f / hz;
+            var stop = new CyanHitstop();
+            var shot = new CyanRebound(burst,at,Vector2.Up,new Rect2(0,0,336,336));
+            var other = new CyanRebound(right,soul,Vector2.Right,new Rect2(0,0,336,336));
+            var beats = Enumerable.Range(0,burst.Length).Select(shot.ImpactAt)
+                .Union(Enumerable.Range(0,right.Length).Select(other.ImpactAt)).Count();
+            shot.Release();
+            other.Release();
+            var paused = 0f;
+            var stillFrames = 0;
+            var batches = 0;
+            for (ulong f = 1; f <= (ulong)(hz * 3); f++)
+            {
+                var scale = stop.Sample(f,dt,out var held);
+                paused += held;
+                if (scale == 0) stillFrames++;
+                var first = shot.Broken + other.Broken;
+                shot.Advance(dt * scale);
+                other.Advance(dt * scale);
+                if (shot.Broken + other.Broken > first)
+                {
+                    batches++;
+                    // Even a second blade hitting on the same frame shares the stop.
+                    stop.Strike(f);
+                    stop.Strike(f);
+                }
+                if (stop.Sample(f,dt,out held) != scale || held != 0)
+                    throw new Exception("Hitstop changed on the same process frame");
+            }
+            check(shot.Broken == 20 && other.Broken == 4 && batches == beats && !stop.Active &&
+                Mathf.Abs(paused - batches / 30f) < 0.00001f && stillFrames == batches * (hz / 30) &&
+                Mathf.Abs(shot.FlightAge + paused - 3) < 0.00005f,
+                $"cyan hitstop at {hz} Hz: {batches}/{beats} batches, {stillFrames} held frames, {paused:F5}s");
+        }
         var random = new Random(9324);
         for (var n = 0; n < 500; n++)
         {

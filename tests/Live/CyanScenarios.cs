@@ -315,10 +315,15 @@ public static partial class LiveCombatProbe
             await Until(() => !Frozen, "time stop did not release");
             Check(!_tree.Paused && (int)ReadKin(Cuts!,"Reserved") == 4 && (int)ReadKin(Cuts!,"Broken") == 0,
                 "no flight time after thaw");
+            await Until(() => (int)ReadKin(Cuts!,"Broken") > 0, "missing first collision");
+            var freeze = Cuts!.GetType().GetField("_hitstop",Instance)!.GetValue(Cuts)!;
+            Check(ReadKin(freeze,"Active") is true && !_tree.Paused && !Frozen, "impact did not hold the arena");
             await Until(() => (int)ReadKin(Cuts!,"Broken") == 4, "rebound did not propagate");
             Check((int)ReadKin(Cuts!,"Reserved") == 0 && ReadKin(GetBulletField()!, "HasActiveBullets") is false,
                 "impact left reserved projectiles behind");
             CyanShot(variant + "-impact");
+            await Until(() => ReadKin(freeze,"Active") is false, "impact did not release");
+            Check(!_tree.Paused && !Frozen, "hitstop restarted time stop");
             await Until(() => !Frozen && !combat.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
                 "could not leave Sea Kick");
             Check(Inventory(run) == prior && !_tree.Paused && Cuts == null, "equipment changed or freeze leaked");

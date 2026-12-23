@@ -1666,6 +1666,9 @@ internal sealed class DanmakuSoul
         var delta = _lastSignalTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastSignalTickMsec) / 1000.0);
         _lastSignalTickMsec = now;
         if (StrControlsPanel.IsOpen) return;
+        var impactScale = DanmakuCyanSoulGameplay.ImpactScale();
+        if (impactScale == 0) return;
+        delta *= impactScale;
         TickInvulnerabilityFlash(now);
         TickLocalControls(delta, now);
         TryDebugSimulateBulletHit();
