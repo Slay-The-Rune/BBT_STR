@@ -88,6 +88,7 @@ internal sealed partial class CyanView : IDisposable
     internal void Strike(CyanRebound flight, bool local)
     {
         if (_disposed) return;
+        if (_thaw < 0) DanmakuTimeStopFx.Strike();
         CyanCounter? counter = null;
         if (local)
         {

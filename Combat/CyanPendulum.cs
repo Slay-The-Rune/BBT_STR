@@ -24,7 +24,8 @@ internal sealed class CyanPendulum
         var reach = size.X * 0.5f - Radius * 0.96f;
         var rise = Mathf.Min(0.224f * size.Y, reach * 0.41f);
         Length = (reach * reach + rise * rise) / (2 * rise);
-        Pivot = new(size.X * 0.5f, size.Y * 0.655f - Length);
+        // Leave room for the curved chain below the top HUD at both extremes.
+        Pivot = new(size.X * 0.5f, size.Y * 0.676f - Length);
         Arc = 2 * Mathf.Atan(rise / reach);
 
         // T = 4 sqrt(L/g) K(sin(thetaMax/2)). Compute K by the arithmetic-geometric mean.

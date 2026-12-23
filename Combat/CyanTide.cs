@@ -117,8 +117,16 @@ internal sealed class CyanTide
             col = mix(col,vec3(0.87,1.0,1.0),max(foam,1.0-smoothstep(0.3,1.8,d)));
             float cover = 1.0-smoothstep(width-0.5,width+0.5,d);
             float halo = exp(-0.4*max(0.0,d-width));
-            COLOR = vec4(mix(vec3(0.12,0.88,1.0),col,cover),
-                tint * max(cover,halo*(0.2+0.5*kick)));
+            // The pocket watch discharges at the left midpoint. Split the
+            // incoming light along both halves of the frame as time resumes.
+            float along = abs(edge.y-field_size.y*0.5) + edge.x;
+            if (edge.x >= field_size.x-0.01)
+                along = field_size.x + field_size.y - abs(edge.y-field_size.y*0.5);
+            float wave = along - clock * (field_size.x+field_size.y)/0.25;
+            float intake = exp(-abs(wave)/62.0) * (1.0-smoothstep(0.12,0.26,clock));
+            vec3 water = mix(vec3(0.12,0.88,1.0),col,cover);
+            water = mix(water,vec3(0.53,1.0,1.0),intake*0.66);
+            COLOR = vec4(water, max(tint*max(cover,halo*(0.2+0.5*kick)), intake*cover));
         }
         """;
 }

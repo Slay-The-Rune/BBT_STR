@@ -29,6 +29,7 @@ internal static class DanmakuTimeStopFx
         data.Elapsed = 0;
         data.Origin = center;
         data.Material = new ShaderMaterial { Shader = Wave.Value };
+        data.Material.SetShaderParameter("practice", SoulSimulation.IsPractice);
         data.Screen = new ColorRect
         {
             Name = "CyanTimeStopWave",
@@ -52,12 +53,25 @@ internal static class DanmakuTimeStopFx
         var size = screen.GetViewportRect().Size;
         if (size.X < 1 || size.Y < 1) return;
         data.Elapsed += dt;
-        data.Watch?.Tick(data.Elapsed,blocked);
+        if (data.Watch is { } watch)
+        {
+            float time = data.HoldMode
+                ? DanmakuTimeStopController.DefaultDurationSeconds - Mathf.Max(0, DanmakuTimeStopController.SecondsLeft - dt)
+                : Mathf.Min(0, data.Elapsed - IntroSeconds);
+            watch.Tick(time,dt,blocked);
+            if (!SoulSimulation.IsPractice && data.Material != null)
+            {
+                data.Material.SetShaderParameter("watch",watch.Mask);
+                data.Material.SetShaderParameter("intake",watch.Intake);
+            }
+        }
         if (blocked) return;
         var resized = screen.Size != size;
         if (resized) screen.Size = size;
         if (!data.HoldMode || resized) SyncShader();
     }
+
+    internal static void Strike() => Data.Watch?.Strike();
 
     internal static void EnterHoldGray()
     {
@@ -290,6 +304,9 @@ internal static class DanmakuTimeStopFx
         uniform vec2 resolution = vec2(1920.0, 1080.0);
         uniform vec4 interior;
         uniform float border;
+        uniform vec3 watch;
+        uniform float intake;
+        uniform bool practice;
 
         vec2 to_uv(vec2 pixel) {
             return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
@@ -408,7 +425,19 @@ internal static class DanmakuTimeStopFx
                 vec2 p = SCREEN_UV * resolution;
                 vec2 outside = max(interior.xy-p,p-interior.zw);
                 float d = max(outside.x,outside.y);
-                COLOR = d>=0.0 && d<border ? texel : vec4(stopped(texel.rgb),texel.a);
+                // The practice viewport has transparent gutters for counters
+                // and spray. Keep the much larger watch visible behind them.
+                if (practice && d >= border) discard;
+                vec3 silver = stopped(texel.rgb);
+                if (watch.z > 0.0 && d > border) {
+                    float mask = 1.0-smoothstep(1.03,1.18,distance(p,watch.xy)/watch.z);
+                    vec3 c = texel.rgb;
+                    float azure = smoothstep(0.13,0.38,min(c.g,c.b)-c.r);
+                    float warm = smoothstep(0.12,0.38,c.r-c.b);
+                    float transfer = smoothstep(0.0,0.25,intake) * step(p.x,interior.x);
+                    silver = mix(silver,c,0.085*warm*mask + 0.88*azure*max(mask,transfer));
+                }
+                COLOR = d>=0.0 && d<border ? texel : vec4(silver,texel.a);
             } else {
                 COLOR = vec4(wave(SCREEN_UV),texel.a);
             }

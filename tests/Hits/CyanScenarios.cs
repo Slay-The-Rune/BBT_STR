@@ -111,6 +111,7 @@ internal static class CyanScenarios
             }
             check(watch.Center(0.5f).DistanceTo(watch.Center(0.45f)) >
                 8 * left.DistanceTo(watch.Center(0.05f)), "turning point slows and gravity accelerates the watch");
+            CheckWatch(watch, size, check);
         }
         foreach (var route in new[] {up,right,burst,twenty,up[..1]})
         {
@@ -236,6 +237,38 @@ internal static class CyanScenarios
         check(!network.CanCut(key) && !network.TryRequest(key, 1, 2, true) &&
             !network.TryApply(key, 1, 1, true) && !network.WasApplied(key, 1, 1),
             "cut tombstone prevents late damage without awarding a hit");
+    }
+
+    private static void CheckWatch(CyanPendulum pendulum, Vector2 size, Action<bool,string> check)
+    {
+        const float duration = 4;
+        var blade = 0f;
+        var first = CyanWatchPose.At(pendulum,0);
+        var opposite = CyanWatchPose.At(pendulum,1);
+        var min = size.X;
+        var max = 0f;
+        for (var j=0; j<120; j++)
+        {
+            var edge = Vector2.FromAngle(j*Mathf.Tau/120)*250;
+            min = Math.Min(min,first.Project(edge).X);
+            max = Math.Max(max,opposite.Project(edge).X);
+        }
+        check(min <= 0 && max >= size.X && first == CyanWatchPose.At(pendulum,2),
+            $"projected metal case spans {size.X} x {size.Y} on a two-second pendulum");
+        for (var j=0; j<=480; j++)
+        {
+            var t = j/120f;
+            var pose = CyanWatchPose.At(pendulum,t);
+            var tip = pose.Project(new Vector2(0,-320));
+            var angle = CyanWatchPose.KnifeAngle(t,duration);
+            var q = CyanWatchPose.Quarters(t,duration);
+            if (!tip.IsFinite() || tip.Y >= pose.Center.Y || pose.Slope.Length() >= 0.5f ||
+                angle > blade || angle < -Mathf.Tau || (j%120 == 0 && q.X+q.Y+q.Z+q.W != 4-j/120))
+                throw new Exception($"Watch attachment, blade or countdown at {t} on {size}");
+            blade = angle;
+        }
+        check(blade == -Mathf.Tau && CyanWatchPose.KnifeAngle(3.90f,duration) == blade,
+            "reverse knife locks at twelve before the last arc goes dark");
     }
 
     private static void CheckThaw(Action<bool, string> check, int hz, CyanLink[] route, Vector2 origin)

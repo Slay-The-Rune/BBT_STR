@@ -26,6 +26,8 @@ Listen for the blade as the cut locks in. A short inward rush signals that time 
 
 The party shares one stop per phase. After the 1.9-second opening effect, each player has **four seconds** and two cuts. The pocket watch makes two complete swings during that time. A teammate can invalidate a route by cutting through it first. Aim again with the unused knife. The temporary blade is available regardless of your Toy Knife collection. To practice, choose **Cyan** in the touch layout editor and press **Test**.
 
+The knife on the watch runs backwards from XII. One of the four cyan arcs goes dark each second, so you can read the remaining time even when the arena covers the centre. Each confirmed cut advances the gears by a tooth. When the blade returns to XII, the last light flows into the arena rim.
+
 ## Touch controls
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
@@ -68,7 +70,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.7) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
+The aqua-redo preview (1.0.23-aqua.8) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

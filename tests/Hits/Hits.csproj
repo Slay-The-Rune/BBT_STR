@@ -10,6 +10,7 @@
         <Compile Include="../../Combat/CyanChain.cs" />
         <Compile Include="../../Combat/CyanCounter.cs" />
         <Compile Include="../../Combat/CyanPendulum.cs" />
+        <Compile Include="../../Combat/CyanWatchPose.cs" />
         <Compile Include="../../Combat/CyanRebound.cs" />
         <Compile Include="../../Combat/CyanHitstop.cs" />
         <Compile Include="../../Combat/CyanSoundCues.cs" />

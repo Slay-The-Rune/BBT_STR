@@ -227,8 +227,10 @@ public static partial class LiveCombatProbe
             await Frames(4);
             TouchAt(9,stop,false);
             await Until(() => field.HasNode("CyanKnife"), "missing practice blade");
-            await Until(() => editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
-                "no watch after the original time stop reveal");
+            // The watch assembles before movement unlocks. Wait until the
+            // actual practice blade starts its reverse sweep from XII.
+            await Until(() => editor.FindChild("CounterclockwiseBlade",true,false) is Node2D { Rotation: < -0.08f },
+                "practice did not reach the watch countdown");
             await Frames(8);
             Check(!Frozen && !_tree.Paused && Cuts == null, "practice borrowed the combat timer");
             Check(editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
