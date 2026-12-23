@@ -81,7 +81,8 @@ internal sealed class CyanCuts
     private readonly Dictionary<uint, CyanLink[]> _pending = [];
     private readonly List<CyanTarget> _unreserved = [];
     private readonly List<CyanTarget> _live = [];
-    private readonly List<(CyanRebound Flight, Control? Sprite, Vector2 Home)> _shots = [];
+    private readonly List<(CyanRebound Flight, CyanProjectile?[] Targets)> _shots = [];
+    private float _releaseFrame;
     private float _tail = -1;
     private float _finishAt = CyanTide.Duration;
     internal bool Finishing => _tail >= 0 && _tail < _finishAt;
@@ -95,13 +96,13 @@ internal sealed class CyanCuts
     internal int Pending => _pending.Count;
     internal int Remaining(ulong id) => _ledger.Remaining(id);
 
-    internal float ImpactScale()
+    internal float ImpactScale(bool forSoul)
     {
-        if (!_hitstop.Active) return 1;
+        if (!_hitstop.NeedsSample) return 1;
         var dt = DanmakuTimingLock.ToUnscaledDelta((float)_arena.Node.GetProcessDeltaTime());
         var scale = _hitstop.Sample(Engine.GetProcessFrames(), dt, out var held);
         if (held > 0 && !SoulSimulation.IsPractice) DanmakuTimeStopController.HoldWorldTime(held);
-        return scale;
+        return forSoul ? _hitstop.InputScale : scale;
     }
 
     internal CyanCuts(DanmakuArena arena)
@@ -219,8 +220,8 @@ internal sealed class CyanCuts
         foreach (var hit in cut.Path) _network?.Cut(hit.Target.Key);
         var field = _arena.BulletField;
         var flight = new CyanRebound(cut.Path,cut.Origin,cut.Direction,field.PlayableBounds);
-        var sprite = field.ReserveCyanRoute(cut.Path);
-        _shots.Add((flight,sprite,sprite?.Position ?? Vector2.Zero));
+        var targets = field.ReserveCyanRoute(cut.Path);
+        _shots.Add((flight,targets));
         View.Strike(flight,cut.Player == _local);
         Sounds.Accept(cut.Player == _local);
         _finishAt = Mathf.Max(_finishAt,flight.Life);
@@ -228,16 +229,16 @@ internal sealed class CyanCuts
         {
             // A reliable confirmation may arrive after the local clock ran out.
             flight.Release();
-            AdvanceFlight(flight,_tail);
+            AdvanceFlight(flight,targets,_tail);
         }
     }
 
     internal void WindUp(float dt)
     {
-        foreach (var (flight,sprite,home) in _shots)
+        foreach (var (flight,targets) in _shots)
         {
             flight.WindUp(dt);
-            if (GodotObject.IsInstanceValid(sprite)) sprite!.Position = home + (flight.Position - flight.Start);
+            targets[0]?.Launch(flight.Position);
         }
     }
 
@@ -254,6 +255,8 @@ internal sealed class CyanCuts
 
     internal void Thaw()
     {
+        _hitstop.Thaw(Engine.GetProcessFrames());
+        _releaseFrame = _arena.BulletField.Seapunk?.Frame ?? 46;
         _tail = 0;
         foreach (var shot in _shots) shot.Flight.Release();
         _pending.Clear();
@@ -268,22 +271,28 @@ internal sealed class CyanCuts
         if (!Finishing) return;
         _tail += dt;
         var impact = false;
-        foreach (var (flight,sprite,home) in _shots)
-        {
-            impact |= AdvanceFlight(flight,dt);
-            if (flight.Broken == 0 && GodotObject.IsInstanceValid(sprite))
-                sprite!.Position = home + (flight.Position - flight.Start);
-        }
+        foreach (var (flight,targets) in _shots)
+            impact |= AdvanceFlight(flight,targets,dt);
         View.TickTail(dt);
         Sounds.Tick(impact, impact && Reserved == 0, View.ConfirmedCount);
         if (impact) _hitstop.Strike(Engine.GetProcessFrames());
         if (!Finishing) View.Dispose();
     }
 
-    private bool AdvanceFlight(CyanRebound flight,float dt)
+    private bool AdvanceFlight(CyanRebound flight, CyanProjectile?[] targets, float dt)
     {
         var first = flight.Broken;
+        var stage = _arena.BulletField.Seapunk;
+        for (var i = Math.Max(1, first); i < targets.Length; i++)
+        {
+            if (targets[i] is not { } target) continue;
+            // Evaluate contact at its actual beat even on a long frame. Past
+            // impacts keep their positions, while the next links continue to move.
+            var age = Mathf.Min(flight.FlightAge + dt, flight.ImpactAt(i));
+            flight.Track(i, target.Follow(stage, _releaseFrame + age * 30, age, age - flight.FlightAge));
+        }
         flight.Advance(dt);
+        if (first == 0) targets[0]?.Launch(flight.Position);
         if (first == flight.Broken) return false;
         _arena.BulletField.RemoveBulletsWhere(b => b.CyanReserved && b.NetworkKey is { } key &&
             CyanChain.Contains(flight.Path.AsSpan(first,flight.Broken-first),key));

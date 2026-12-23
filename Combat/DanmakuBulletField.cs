@@ -297,16 +297,21 @@ internal sealed class DanmakuBulletField
         _entries.Add((data, node));
     }
 
-    internal Control? ReserveCyanRoute(CyanLink[] path)
+    internal CyanProjectile?[] ReserveCyanRoute(CyanLink[] path)
     {
-        Control? starter = null;
+        var targets = new CyanProjectile?[path.Length];
         foreach (var (data, node) in _entries)
         {
-            if (data.Consumed || data.NetworkKey is not { } key || !CyanChain.Contains(path,key)) continue;
-            data.CyanReserved = true;
-            if (key == path[0].Target.Key) starter = node;
+            if (data.Consumed || data.NetworkKey is not { } key) continue;
+            for (var i = 0; i < path.Length; i++)
+            {
+                if (key != path[i].Target.Key) continue;
+                data.CyanReserved = true;
+                targets[i] = new CyanProjectile(data, node, (int)key.Ordinal);
+                break;
+            }
         }
-        return starter;
+        return targets;
     }
 
     internal void ReadCutTargets(List<CyanTarget> targets, DanmakuBulletNetworkState? network)
@@ -349,6 +354,11 @@ internal sealed class DanmakuBulletField
         var impactScale = DanmakuCyanSoulGameplay.ImpactScale();
         if (impactScale == 0) return;
         delta *= impactScale;
+        // Match NextClampedDeltaAsync while the chain owns part of the wave.
+        // Quantised millisecond deltas would slowly separate the two sets of pearls.
+        if (Seapunk != null && DanmakuCyanSoulGameplay.Cuts is { Finishing: true })
+            delta = Math.Min(DanmakuFrameWait.MaxDeltaSeconds,
+                DanmakuTimingLock.ToUnscaledDelta((float)Node.GetProcessDeltaTime()) * impactScale);
         var deltaF = (float)delta;
 
         if (_simulationActive && !DanmakuTimeStopController.IsActive
@@ -792,6 +802,15 @@ internal sealed class DanmakuBulletField
             if (IsOffScreen(data))
                 RemoveAt(i, bulletNode);
         }
+
+        if (deltaF <= 0 || Seapunk != null || !DanmakuCyanSoulGameplay.IsActive || DanmakuCyanSoulGameplay.Charges == 0)
+            return;
+        foreach (var (data, _) in _entries)
+        {
+            if (data.Velocity == Vector2.Zero && data.CyanPreviousPosition is { } previous)
+                data.CyanTangent = (data.Position - previous) / deltaF;
+            data.CyanPreviousPosition = data.Position;
+        }
     }
 
     private void TickCollisions()
@@ -1114,7 +1133,7 @@ internal sealed class DanmakuBulletField
         for (var i = _entries.Count - 1; i >= 0; i--)
         {
             var (data, bulletNode) = _entries[i];
-            if (data.Consumed)
+            if (data.Consumed || data.CyanReserved)
                 continue;
 
             if (!match(data))

@@ -48,8 +48,12 @@ internal sealed class DanmakuBullet
 
     internal bool Consumed { get; set; }
 
-    // The host has reserved this bullet. Keep its sprite intact until impact.
+    // The chain owns motion and removal until impact. No more contact or graze.
     internal bool CyanReserved { get; set; }
+
+    // Some scripted shots move their anchor without updating Velocity.
+    internal Vector2 CyanTangent { get; set; }
+    internal Vector2? CyanPreviousPosition { get; set; }
 
     /// <summary>仅雾菇冲撞使用的独立碰撞寿命；已接受命中由会话账本保留。</summary>
     internal DanmakuFogmogHitSession.Contact? FogmogContact { get; init; }

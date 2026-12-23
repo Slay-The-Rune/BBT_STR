@@ -113,14 +113,18 @@ internal sealed class SeapunkPattern(bool spin, bool reinforced)
         if (frame is >= 0 and <= 231) Sample(frame);
     }
 
+    internal Vector2 PositionAt(int index, float frame) => SeapunkScore.Position(spin, reinforced, index, frame);
+
     private void Sample(float frame)
     {
         Frame = frame;
         foreach (var (index, shot) in _pearls)
         {
             if (shot.Consumed || shot.CyanReserved) continue;
-            var p = SeapunkScore.Position(spin, reinforced, index, frame);
-            var next = SeapunkScore.Position(spin, reinforced, index, frame + 1);
+            // Reserved pearls sample this same curve in CyanCuts, before their
+            // collision is resolved. Never overwrite a launched starter here.
+            var p = PositionAt(index, frame);
+            var next = PositionAt(index, frame + 1);
             shot.Position = p - shot.HitboxSize / 2;
             shot.Velocity = (next - p) * 30;
         }

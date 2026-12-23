@@ -12,7 +12,7 @@ internal sealed class CyanRebound
     internal Vector2 Origin { get; }
     internal Vector2 Direction { get; }
     internal Vector2 Start => Path[0].Target.Center;
-    internal Vector2 Destination { get; }
+    internal Vector2 Destination => Path.Length > 1 ? _centers[1] : _soloEnd;
     internal Vector2 Position { get; private set; }
     internal float StrikeAge { get; private set; }
     internal float FlightAge => (float)_elapsed;
@@ -22,6 +22,8 @@ internal sealed class CyanRebound
     internal float LastImpact => ImpactAt(Path.Length-1);
     internal float Life => LastImpact + ShardSeconds;
     private readonly Vector2 _nudge;
+    private readonly Vector2 _soloEnd;
+    private readonly Vector2[] _centers;
     private readonly float _travel;
     private double _elapsed;
     private Vector2 _releasePoint;
@@ -31,8 +33,8 @@ internal sealed class CyanRebound
         Path = path;
         Origin = origin;
         Position = Start;
-        Destination = path.Length > 1 ? path[1].Target.Center :
-            (Start + aim*32).Clamp(bounds.Position,bounds.End);
+        _centers = Array.ConvertAll(path, link => link.Target.Center);
+        _soloEnd = (Start + aim*32).Clamp(bounds.Position,bounds.End);
         var delta = Destination-Start;
         var gap = delta.Length();
         Direction = gap > 0.001f ? delta/gap : aim;
@@ -63,7 +65,14 @@ internal sealed class CyanRebound
         var time = _travel + Math.Max(0, Path[index].Level - 1) * CyanCounter.LayerSeconds;
         return Mathf.Round(time / CyanHitstop.Seconds) * CyanHitstop.Seconds;
     }
-    internal Vector2 ImpactPoint(int index) => index == 0 ? Destination : Path[index].Target.Center;
+    // The host's route and beats never change. A live end point moves with its
+    // bullet, then stays at the actual collision for the wave, shards and children.
+    internal void Track(int index, Vector2 center)
+    {
+        if (index > 0 && index >= Broken) _centers[index] = center;
+    }
+
+    internal Vector2 ImpactPoint(int index) => index == 0 ? Destination : _centers[index];
 
     internal void Advance(float dt)
     {

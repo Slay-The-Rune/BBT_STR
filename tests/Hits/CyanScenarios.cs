@@ -134,6 +134,7 @@ internal static class CyanScenarios
         foreach (var hz in new[] {30, 60, 75, 120, 144, 240})
         {
             var dt = 1f / hz;
+            CheckThaw(check, hz, burst, at);
             var stop = new CyanHitstop();
             var shot = new CyanRebound(burst,at,Vector2.Up,new Rect2(0,0,336,336));
             var other = new CyanRebound(right,soul,Vector2.Right,new Rect2(0,0,336,336));
@@ -235,6 +236,71 @@ internal static class CyanScenarios
         check(!network.CanCut(key) && !network.TryRequest(key, 1, 2, true) &&
             !network.TryApply(key, 1, 1, true) && !network.WasApplied(key, 1, 1),
             "cut tombstone prevents late damage without awarding a hit");
+    }
+
+    private static void CheckThaw(Action<bool, string> check, int hz, CyanLink[] route, Vector2 origin)
+    {
+        var clock = new CyanHitstop();
+        clock.Thaw(0);
+        var dt = 1f / hz;
+        var elapsed = 0f;
+        var lastRate = 0f;
+        for (ulong frame = 1; frame <= (ulong)hz; frame++)
+        {
+            var scale = clock.Sample(frame, dt, out var held);
+            if (scale < lastRate - 1e-5f || scale > 1.00001f || scale <= 0 ||
+                frame == 1 && scale > 0.15f || clock.InputScale != 1 ||
+                Math.Abs(dt - held - dt * scale) > 1e-6f ||
+                clock.Sample(frame,dt,out held) != scale || held != 0)
+                throw new Exception("Incorrect ramp or duplicate step at " + hz);
+            elapsed += dt * scale;
+            lastRate = scale;
+        }
+        check(!clock.NeedsSample && Math.Abs(elapsed - (1 - CyanHitstop.ThawSeconds * 0.44f)) < 1e-5f,
+            $"cyan thaw at {hz} Hz: immediate movement, smooth acceleration and full SOUL input");
+
+        clock = new CyanHitstop();
+        clock.Thaw(0);
+        var shot = new CyanRebound(route, origin, Vector2.Up, new Rect2(0,0,336,336));
+        shot.WindUp(0.2f);
+        var parked = shot.Position;
+        shot.Release();
+        var pause = 0f;
+        var beats = 0;
+        Vector2? firstHit = null;
+        for (ulong frame = 1; frame <= (ulong)(hz * 2); frame++)
+        {
+            var step = dt * clock.Sample(frame,dt,out _);
+            pause += dt * (1 - clock.InputScale);
+            var before = shot.Broken;
+            for (var i = 1; i < route.Length; i++)
+            {
+                var age = Math.Min(shot.FlightAge + step, shot.ImpactAt(i));
+                var point = SeapunkScore.Position(false,true,(int)route[i].Target.Key.Ordinal,46 + age*30);
+                shot.Track(i,point);
+            }
+            shot.Advance(step);
+            if (frame == 1 && (shot.Position == parked || shot.Destination == route[1].Target.Center))
+                throw new Exception("Starter or incoming target did not resume");
+            if (shot.Broken > before)
+            {
+                for (var i = before; i < shot.Broken; i++)
+                {
+                    var ordinal = route[Math.Max(i,1)].Target.Key.Ordinal;
+                    var expected = SeapunkScore.Position(false,true,(int)ordinal,46 + shot.ImpactAt(i)*30);
+                    if (shot.ImpactPoint(i).DistanceTo(expected) > 0.001f)
+                        throw new Exception("Impact missed its moving target");
+                }
+                firstHit ??= shot.ImpactPoint(0);
+                clock.Strike(frame);
+                beats++;
+            }
+        }
+        shot.Track(1, new Vector2(-1,-1));
+        check(shot.Broken == route.Length && shot.ImpactPoint(1) == firstHit && shot.Position == firstHit &&
+              firstHit != route[1].Target.Center && Math.Abs(pause - beats / 30f) < 1e-5f &&
+              Math.Abs(shot.FlightAge + pause + 0.44f * CyanHitstop.ThawSeconds - 2) < 0.00005f,
+            $"cyan pursuit at {hz} Hz: moving relays, fixed impact positions and independent one-frame pauses");
     }
 
     private static void CheckSoundCues(Action<bool, string> check)

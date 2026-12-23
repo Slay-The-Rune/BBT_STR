@@ -318,10 +318,20 @@ public static partial class LiveCombatProbe
             Check(Knives == 1 && Chain == 0, "empty tap lost a knife");
             Check(CueCount(audioOwner) == 1, "missing slash or empty tap sounded");
             CyanShot(variant + "-parked");
+            var field = GetBulletField()!;
+            var pending = ((IList)field.GetType().GetField("_entries",Instance)!.GetValue(field)!)
+                .Cast<System.Runtime.CompilerServices.ITuple>()
+                .Select(p => (Bullet: p[0]!, Sprite: (Control)p[1]!, Home: ((Control)p[1]!).Position)).ToArray();
             await Until(() => !Frozen, "time stop did not release");
             Check(CueCount(audioOwner) == 3, "missing intake or release");
             Check(!_tree.Paused && (int)ReadKin(Cuts!,"Reserved") == 4 && (int)ReadKin(Cuts!,"Broken") == 0,
                 "no flight time after thaw");
+            await Until(() => PearlTime > when + 1, "pearl clock did not restart");
+            Check(pending.Length == 4 && (int)ReadKin(Cuts!,"Broken") == 0 && pending.All(p =>
+                p.Sprite.Position.DistanceTo(p.Home) > 0.01f &&
+                p.Sprite.Position.IsEqualApprox((Vector2)ReadKin(p.Bullet,"Position"))),
+                "starter or pending pearl pinned before collision");
+            GD.Print($"BBT_SMOKE Cyan thaw moving {pending.Length} before first impact");
             await Until(() => (int)ReadKin(Cuts!,"Broken") > 0, "missing first collision");
             var freeze = Cuts!.GetType().GetField("_hitstop",Instance)!.GetValue(Cuts)!;
             Check(ReadKin(freeze,"Active") is true && !_tree.Paused && !Frozen, "impact did not hold the arena");

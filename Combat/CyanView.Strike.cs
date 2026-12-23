@@ -30,12 +30,12 @@ internal sealed partial class CyanView
                     28, new Color(Ice, 1-t), 5*(1-t),true);
             }
 
-            // The original sprites remain in the field. Only the starter moves.
-            // A short wake and a split ring show that its momentum is suspended.
+            // A split ring shows suspended momentum. After release the wake
+            // follows the starter as it closes on a moving target.
             if (flight.Broken == 0)
             {
                 var forward = head-root;
-                var normal = dir.Orthogonal();
+                var normal = flight.Released ? forward.Normalized().Orthogonal() : dir.Orthogonal();
                 var pulse = 0.5f + 0.5f*Mathf.Sin(age*6);
                 view.Glow(head,23 + 4*pulse,new Color(Ice,0.27f));
                 var tail = head-forward.LimitLength(flight.Released ? 72 : 18);
@@ -63,7 +63,7 @@ internal sealed partial class CyanView
                 var elapsed = now-flight.ImpactAt(i);
                 if (elapsed > CyanRebound.ShardSeconds) continue;
                 var p = flight.ImpactPoint(i);
-                var from = i==0 ? root : hits[hits[i].Parent].Target.Center;
+                var from = i<=1 ? root : flight.ImpactPoint(hits[i].Parent);
                 if (i>=2 && elapsed>=-Beat && elapsed<0.28f)
                 {
                     var end = from.Lerp(p,Ease(Mathf.Clamp(1+elapsed/Beat,0,1)));
@@ -79,7 +79,7 @@ internal sealed partial class CyanView
             if (hits.Length>=8 && finish is >=0 and <1)
             {
                 var fade = (1-finish)*(1-finish);
-                var last = hits[^1].Target.Center;
+                var last = flight.ImpactPoint(hits.Length-1);
                 view.Glow(last,76,new Color(Ice,fade*0.64f));
                 view.Star(last,13+23*fade,fade);
             }

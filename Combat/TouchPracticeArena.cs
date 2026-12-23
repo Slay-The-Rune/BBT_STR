@@ -140,15 +140,12 @@ internal sealed class TouchPracticeArena : IDisposable
             DanmakuTimeStopController.Advance(session.Arena, dt);
         else
         {
-            if (session.Color == DanmakuSoulColor.Cyan)
-            {
-                var scale = DanmakuCyanSoulGameplay.ImpactScale();
-                if (scale == 0) return;
-                dt *= scale;
-            }
-            session.Soul.TickLocalControls(dt, Time.GetTicksMsec());
-            if (session.Color == DanmakuSoulColor.Cyan)
-                DanmakuCyanSoulGameplay.Cuts?.TickTail(dt);
+            var cyan = session.Color == DanmakuSoulColor.Cyan;
+            var input = cyan ? DanmakuCyanSoulGameplay.ImpactScale(forSoul: true) : 1;
+            if (input == 0) return;
+            session.Soul.TickLocalControls(dt * input, Time.GetTicksMsec());
+            if (cyan && DanmakuCyanSoulGameplay.Cuts is { } cuts)
+                cuts.TickTail(dt * cuts.ImpactScale(forSoul: false));
         }
         if (session.Color == DanmakuSoulColor.Green)
             DanmakuGreenSoulGameplay.TickShield(session.Soul, dt);

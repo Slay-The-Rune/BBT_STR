@@ -18,7 +18,7 @@ internal static class DanmakuCyanSoulGameplay
         DanmakuSoulColorOverride.TryGetActive(out var color) && color == DanmakuSoulColor.Cyan;
     internal static int Charges => Data.Charges;
     internal static CyanCuts? Cuts => Data.Cuts;
-    internal static float ImpactScale() => Cuts?.ImpactScale() ?? 1;
+    internal static float ImpactScale(bool forSoul = false) => Cuts?.ImpactScale(forSoul) ?? 1;
     internal static CyanBlade Blade => Data.Blade;
 
     internal static void Reset()
