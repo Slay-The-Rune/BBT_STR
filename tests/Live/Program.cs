@@ -105,12 +105,13 @@ public static partial class LiveCombatProbe
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
         _cyanDrop = CommandLineHelper.HasArg("bbt-cyan-drop");
         _cyanSolo = CommandLineHelper.HasArg("bbt-cyan-solo");
+        if (_cyan || _cyanSolo) InstallCyanDummy();
         _solo = CommandLineHelper.HasArg("bbt-solo");
         _saveMode = CommandLineHelper.GetValue("bbt-save-mode");
         if (_saveMode == "receive")
             WatchRejoin();
         _suite = _gold ? [Cubex]
-            : _cyan ? [new("Cyan", "SEAPUNK_WEAK", "Seapunk", _cyanDrop ? 2 : 5, CheckReplicas: true)]
+            : _cyan ? [new("Cyan", "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER", "TestDanmakuEnemy", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite

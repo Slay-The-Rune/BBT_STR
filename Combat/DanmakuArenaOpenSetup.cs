@@ -21,7 +21,6 @@ internal static class DanmakuArenaOpenSetup
                     DanmakuCeremonialBeastCryPattern.BellOpeningConfig(),
                 DanmakuCeremonialBeastCryPattern.PatternId or DanmakuCeremonialBeastStompPattern.PatternId => Orange(),
                 >= 65 and <= 69 or >= 81 and <= 92 => DanmakuKinTurn.PreviewOpening(id),
-                SeapunkScore.Kick or SeapunkScore.Spin => SeapunkPattern.Opening(),
                 DanmakuBlueSoulTestPattern.PatternId => new() { Layout = DanmakuArenaLayout.BlueTest },
                 DanmakuMawlerClawPattern.PatternId or DanmakuMawlerRipPattern.PatternId
                     or DanmakuVineShamblerSwipePattern.PatternId =>

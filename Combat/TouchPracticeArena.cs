@@ -127,7 +127,7 @@ internal sealed class TouchPracticeArena : IDisposable
         }
         soul.ResetToCenter();
         soul.StampActiveSoulColor();
-        if (mode == TouchMode.Cyan) Patterns.SeapunkPattern.Practice(arena, soul);
+        if (mode == TouchMode.Cyan) CyanTargets.Practice(arena, soul);
         if (mode == TouchMode.Orange) DanmakuOrangeSoulGameplay.PlaceLogicPosition(soul);
         soul.TickLocalControls(0, Time.GetTicksMsec());
     }

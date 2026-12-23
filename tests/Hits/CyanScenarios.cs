@@ -1,6 +1,5 @@
 using Godot;
 using BBT_STR.Combat;
-using BBT_STR.Combat.Patterns;
 
 internal static class CyanScenarios
 {
@@ -15,27 +14,18 @@ internal static class CyanScenarios
             Dot(10,194,291), Dot(11,46,232), Dot(12,50,303)
         ];
         var start = CyanChain.Pick(field, soul)!.Value;
-        List<CyanTarget> Sample(bool spin, float f) => Enumerable.Range(0, SeapunkScore.Count(spin,false))
-            .Select(i => new CyanTarget(key with { Ordinal = (uint)i }, SeapunkScore.Position(spin,false,i,f))).ToList();
-        check(Sample(true,46).SequenceEqual(field) && SeapunkScore.Arrival == soul,
-            "in-game free choice matches the reference coordinates exactly");
-        var window = 0;
-        for (var f = 0; f < 95; f++)
+        List<CyanTarget> Sample(float f) => Enumerable.Range(0, CyanPracticeLayout.Count)
+            .Select(i => new CyanTarget(key with { Ordinal = (uint)i }, CyanFixture.Fork(i,f))).ToList();
+        check(Sample(46).SequenceEqual(field) && CyanPracticeLayout.Arrival == soul,
+            "practice fork matches the reference coordinates exactly");
+        for (var f = 0; f < 60; f++)
         {
-            var lesson = Sample(false,f);
-            var root = CyanChain.Pick(lesson,soul);
-            var n = root.HasValue ? CyanChain.Trace(lesson,root.Value,Vector2.Up).Length : 0;
-            if (SeapunkScore.CanTeach(f) != (n == 4)) throw new Exception("Mistimed lesson at " + f);
-            if (n == 4) window++;
-            if (f is >= 34 and <= 73)
-            {
-                var choice = Sample(true,f);
-                var dot = CyanChain.Pick(choice,soul)!.Value;
-                if (CyanChain.Trace(choice,dot,Vector2.Up).Length != 8 ||
-                    CyanChain.Trace(choice,dot,Vector2.Right).Length != 4) throw new Exception("Lost the fork at " + f);
-            }
+            var choice = Sample(f);
+            var dot = CyanChain.Pick(choice,soul)!.Value;
+            if (CyanChain.Trace(choice.GetRange(0,4),dot,Vector2.Up).Length != 4 ||
+                CyanChain.Trace(choice,dot,Vector2.Up).Length != 8 ||
+                CyanChain.Trace(choice,dot,Vector2.Right).Length != 4) throw new Exception("Lost the fork at " + f);
         }
-        check(window >= 60, "two seconds of valid four-hit teaching and stable eight/four fork");
         var up = CyanChain.Trace(field, start, Vector2.Up);
         var right = CyanChain.Trace(field, start, Vector2.Right);
         static bool Order(CyanLink[] path, params uint[] expected) =>
@@ -65,8 +55,8 @@ internal static class CyanScenarios
             && twenty.Select(h => h.Target.Key).Distinct().Count() == 20
             && CyanLedger.Verify(longLine,default,Vector2.Right,twenty) != null,
             "twenty unique hits, stops before 21, deep parent indices survive verification");
-        var rings = Enumerable.Range(0,SeapunkScore.Count(false,true))
-            .Select(i => new CyanTarget(key with {Ordinal=(uint)i}, SeapunkScore.Position(false,true,i,46))).ToList();
+        var rings = Enumerable.Range(0,21)
+            .Select(i => new CyanTarget(key with {Ordinal=(uint)i}, CyanFixture.Rings(i,46))).ToList();
         var at = new Vector2(170,135);
         var burst = CyanChain.Trace(rings,CyanChain.Pick(rings,at)!.Value,Vector2.Up);
         check(burst.Length == 20 && CyanLedger.Verify(rings,at,Vector2.Up,burst) != null,
@@ -309,7 +299,7 @@ internal static class CyanScenarios
             for (var i = 1; i < route.Length; i++)
             {
                 var age = Math.Min(shot.FlightAge + step, shot.ImpactAt(i));
-                var point = SeapunkScore.Position(false,true,(int)route[i].Target.Key.Ordinal,46 + age*30);
+                var point = CyanFixture.Rings((int)route[i].Target.Key.Ordinal,46 + age*30);
                 shot.Track(i,point);
             }
             shot.Advance(step);
@@ -320,7 +310,7 @@ internal static class CyanScenarios
                 for (var i = before; i < shot.Broken; i++)
                 {
                     var ordinal = route[Math.Max(i,1)].Target.Key.Ordinal;
-                    var expected = SeapunkScore.Position(false,true,(int)ordinal,46 + shot.ImpactAt(i)*30);
+                    var expected = CyanFixture.Rings((int)ordinal,46 + shot.ImpactAt(i)*30);
                     if (shot.ImpactPoint(i).DistanceTo(expected) > 0.001f)
                         throw new Exception("Impact missed its moving target");
                 }

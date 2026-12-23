@@ -14,7 +14,8 @@
         <Compile Include="../../Combat/CyanRebound.cs" />
         <Compile Include="../../Combat/CyanHitstop.cs" />
         <Compile Include="../../Combat/CyanSoundCues.cs" />
-        <Compile Include="../../Combat/Patterns/SeapunkScore.cs" />
+        <Compile Include="../../Combat/CyanPracticeLayout.cs" />
+        <Compile Include="../CyanFixture.cs" />
         <Compile Include="../../Combat/DanmakuBulletNetworkState.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveAction.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveGameAction.cs" />

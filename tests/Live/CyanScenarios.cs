@@ -35,7 +35,7 @@ public static partial class LiveCombatProbe
     private static int Chain => ((Array)ReadKin(Cyan("Blade")!, "Preview")).Length;
     private static int Knives => (int)ReadKin(Cuts!, "Knives");
     private static float LocalTp => (float)Cyan("Internal", "DanmakuTensionPoints")!;
-    private static float PearlTime => GetBulletField() is { } field && ReadKin(field, "Seapunk") is { } stage
+    private static float PearlTime => GetBulletField() is { } field && ReadKin(field, "PracticeTargets") is { } stage
         ? (float)ReadKin(stage, "Frame") : -1;
     private static Vector2 SoulPoint()
     {
@@ -80,7 +80,7 @@ public static partial class LiveCombatProbe
             "time stop leaked into card play");
         Check(Inventory(run) == _gear, "cyan changed collection");
         if (_endedRound is 2 or 3 or 5) Check(_cyanSampled && _thawSampled, "missing freeze or post-thaw impacts");
-        if (_endedRound == 4) Check(_phases == 2, "Bubble Burp opened an arena");
+        if (_endedRound == 4) Check(_phases == 2, "rest turn opened an arena");
         _cyanSampled = _thawSampled = _cyanStarted = _cyanPreview = false;
         _cyanPeak = 0;
     }
@@ -88,7 +88,7 @@ public static partial class LiveCombatProbe
     private static void ObserveCyan(bool host)
     {
         if (PearlTime < 0) return;
-        Check(Cyan("IsActive") is true, "natural kicks did not select cyan");
+        Check(Cyan("IsActive") is true, "Cyan dummy failed to select cyan");
         if (!_cyanStarted)
         {
             if (_endedRound == 4 && !Frozen)
@@ -244,6 +244,7 @@ public static partial class LiveCombatProbe
         game.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
         var run = await game.StartNewSingleplayerRun(player, true, acts, [], "AQUALAB", GameMode.Standard, false);
         var combat = CombatManager.Instance!;
+        await CheckVanillaSeapunk(player);
         CheckCyanFilters();
         var gear = DataOf(Equipment,run);
         var settings = Poll("GetSettings");
@@ -261,14 +262,14 @@ public static partial class LiveCombatProbe
             if (touch) await RelicCmd.Obtain(Model<RelicModel>("ToyKnife").ToMutable(), player);
             var prior = Inventory(run);
             NMapScreen.Instance?.Close(false);
-            var enemy = ModelDb.Encounter<SeapunkWeak>().ToMutable();
+            var enemy = Model<EncounterModel>("TestDanmakuEncounter").ToMutable();
             enemy.DebugSetRng(20261222);
             await manager.EnterRoomDebug(RoomType.Monster, model: enemy);
             await Until(() => combat.IsInProgress && !combat.PlayerActionsDisabled && player.PlayerCombatState != null, "no first turn");
             var round = player.PlayerCombatState!.TurnNumber;
             manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, round));
-            await Until(() => PearlTime >= 45, "no natural Sea Kick");
-            Check(Cyan("IsActive") is true && !Frozen && (int)Cyan("Charges")! == 1, "natural cyan missing");
+            await Until(() => PearlTime >= 45, "missing four-target lesson");
+            Check(Cyan("IsActive") is true && !Frozen && (int)Cyan("Charges")! == 1, "cyan trial missing");
             var lesson = (Control)ReadKin(GetBulletField()!, "Node");
             var tap = lesson.GetNode<Node2D>("CyanLesson/ZTapPrompt");
             var legend = tap.GetNode<Node2D>("Keycap/Legend");
@@ -354,7 +355,7 @@ public static partial class LiveCombatProbe
             await Until(() => CueCount(audioOwner) == 6, "missing hit, finish or four-chain accent");
             Check(!_tree.Paused && !Frozen, "hitstop restarted time stop");
             await Until(() => !Frozen && !combat.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
-                "could not leave Sea Kick");
+                "could not leave four-target lesson");
             Check(Inventory(run) == prior && !_tree.Paused && Cuts == null, "equipment changed or freeze leaked");
             Check(CueCount(audioOwner) == 0, "cyan voices leaked into card play");
             GD.Print($"BBT_SMOKE Cyan solo {variant} 4/4 touch={touch} kit={prior}");
@@ -370,6 +371,44 @@ public static partial class LiveCombatProbe
         GD.Print("BBT_SMOKE Cyan solo passed");
     }
 
+    private static async Task CheckVanillaSeapunk(Player player)
+    {
+        var manager = RunManager.Instance;
+        var combat = CombatManager.Instance!;
+        var registered = ModType("DanmakuPatternRegistry").GetMethod("IsIdRegistered", Static)!;
+        foreach (var id in new[] { 93, 94 })
+            Check(registered.Invoke(null, [id]) is false, $"obsolete pattern {id} still registered");
+
+        NMapScreen.Instance?.Close(false);
+        var encounter = ModelDb.Encounter<SeapunkWeak>().ToMutable();
+        encounter.DebugSetRng(20261222);
+        await manager.EnterRoomDebug(RoomType.Monster, model: encounter);
+        await Until(() => combat.IsInProgress && !combat.PlayerActionsDisabled && player.PlayerCombatState != null,
+            "missing Seapunk encounter");
+        var state = combat.DebugOnlyGetState()!;
+        var enemy = state.Enemies.Single();
+        Check(ModType("DanmakuCombatGate").GetMethod("IsDanmakuCombat", Static)!.Invoke(null, [state]) is false,
+            "Seapunk still activates the danmaku combat gate");
+        var strength = (int)Cyan("Count", "DanmakuStrengthenCounter")!;
+        foreach (var (move, damage) in new[] { ("SEA_KICK_MOVE", 11), ("SPINNING_KICK_MOVE", 8), ("BUBBLE_BURP_MOVE", 0) })
+        {
+            Check(enemy.Monster!.NextMove.Id == move, "wrong Seapunk move");
+            var hp = player.Creature.CurrentHp;
+            var turn = player.PlayerCombatState!.TurnNumber;
+            manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, turn));
+            await Until(() =>
+            {
+                Check(_active.GetValue(null) is false && !Frozen && Cuts == null, "unexpected Seapunk arena");
+                return !combat.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > turn;
+            }, "Seapunk turn did not end");
+            Check(hp - player.Creature.CurrentHp == damage, "wrong vanilla damage for " + move);
+            GD.Print($"BBT_SMOKE vanilla Seapunk {move} damage={damage}");
+        }
+        Check(enemy.Block == 7 && enemy.GetPowerAmount<MegaCrit.Sts2.Core.Models.Powers.StrengthPower>() == 1 &&
+            (int)Cyan("Count", "DanmakuStrengthenCounter")! == strength, "Bubble Burp modified the wrong counters");
+        GD.Print("BBT_SMOKE vanilla Seapunk block=7 strength=1 no arena or mod scaling");
+    }
+
     private static void CheckCyanFilters()
     {
         var type = ModType("DanmakuBullet");
@@ -382,9 +421,9 @@ public static partial class LiveCombatProbe
             if (flag != null) type.GetProperty(flag, Instance)!.SetValue(bullet, true);
             return (bool)canCut.Invoke(null,[bullet])!;
         }
-        Check(Allows("seapunk_pearl") && Allows("knife_fan") && !Allows("knife_fan","GrayMasked")
-            && !Allows("seapunk_pearl","Indestructible") && !Allows("seapunk_pearl","Consumed")
-            && !Allows("seapunk_pearl","CyanReserved")
+        Check(Allows("cyan_practice_pearl") && Allows("knife_fan") && !Allows("knife_fan","GrayMasked")
+            && !Allows("cyan_practice_pearl","Indestructible") && !Allows("cyan_practice_pearl","Consumed")
+            && !Allows("cyan_practice_pearl","CyanReserved")
             && !Allows("cubex_laser") && !Allows("shrinker_eater_hit") && !Allows("hopper_contact")
             && !Allows("unknown_terrain"), "cuttable bullet participation");
         GD.Print("BBT_SMOKE Cyan excluded beams, contact, warnings, terrain and indestructibles");
@@ -394,7 +433,7 @@ public static partial class LiveCombatProbe
     {
         var round = player.PlayerCombatState!.TurnNumber;
         RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, round));
-        await Until(() => PearlTime >= 46, "no natural Spinning Kick");
+        await Until(() => PearlTime >= 46, "missing fork");
         CyanKeys(key);
         await Until(() => TimeLeft > 0, "second charge missing");
         CyanKeys();
@@ -449,7 +488,7 @@ public static partial class LiveCombatProbe
             Check(player.Creature.CurrentHp == before - 2, "restored contact duplicated");
         }
         await Until(() => !CombatManager.Instance.PlayerActionsDisabled && player.PlayerCombatState!.TurnNumber > round,
-            "Spinning Kick did not settle");
+            "fork did not settle");
         Check(Cuts == null && Chain == 0, "cuts survived phase change");
         GD.Print(late ? "BBT_SMOKE Cyan late eight settled after thaw" :
             "BBT_SMOKE Cyan timed out, warned overlap and dealt two on thaw");
@@ -459,7 +498,7 @@ public static partial class LiveCombatProbe
     {
         var round = player.PlayerCombatState!.TurnNumber;
         RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, round));
-        await Until(() => PearlTime >= 42, "no final kick");
+        await Until(() => PearlTime >= 42, "no final trial");
         CyanKeys(Key.J);
         await Until(() => TimeLeft > 0, "no final freeze");
         CyanKeys();

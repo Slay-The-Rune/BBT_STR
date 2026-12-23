@@ -215,7 +215,7 @@ public static partial class LiveCombatProbe
             var current = editor.FindChild("NDanmakuArena", true, false) as Control;
             Check(current?.GetNodeOrNull<Control>("Interior/Soul")?.IsVisibleInTree() == true,
                 "switching layouts lost the SOUL");
-            if (current!.FindChild("SeaPearl", true, false) == null) continue;
+            if (current!.FindChild("CyanPracticePearl", true, false) == null) continue;
             Press("TestLayout");
             await Frames(3);
             var field = current.GetNode<Control>("Interior/BulletField");

@@ -9,7 +9,7 @@ internal static class DanmakuBulletParticipation
         !b.Consumed && !b.Indestructible && !b.GrayMasked && b.FogmogContact == null &&
         b.FadeOutElapsed == null && CanDealDamage(b) && b.TypeId switch
         {
-            Patterns.SeapunkPattern.Pearl or DanmakuKnifeFanBullet.TypeId or DanmakuAcidGoopBullet.TypeId
+            CyanTargets.Pearl or DanmakuKnifeFanBullet.TypeId or DanmakuAcidGoopBullet.TypeId
                 or DanmakuFlyconidSporeBullet.TypeId or DanmakuMaggotBullet.TypeId
                 or DanmakuVantomInkDotBullet.TypeId or DanmakuInkletBallBullet.TypeId
                 or DanmakuCeremonialBeastDeathStarBullet.TypeId or DanmakuCeremonialBeastCryStarBullet.TypeId

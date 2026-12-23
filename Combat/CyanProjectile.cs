@@ -1,4 +1,3 @@
-using BBT_STR.Combat.Patterns;
 using Godot;
 
 namespace BBT_STR.Combat;
@@ -16,7 +15,7 @@ internal sealed class CyanProjectile(DanmakuBullet data, Control node, int ordin
     internal void Launch(Vector2 center)
     {
         Place(center);
-        if (data.TypeId != SeapunkPattern.Pearl || data.Velocity == Vector2.Zero ||
+        if (data.TypeId != CyanTargets.Pearl || data.Velocity == Vector2.Zero ||
             data.Consumed || !GodotObject.IsInstanceValid(node)) return;
         // The knife draws its own wake. Drop the old orbital trail on launch.
         data.Velocity = Vector2.Zero;
@@ -31,17 +30,14 @@ internal sealed class CyanProjectile(DanmakuBullet data, Control node, int ordin
         node.Position = _visual + offset;
     }
 
-    internal Vector2 Follow(SeapunkPattern? stage, float frame, float age, float dt)
+    internal Vector2 Follow(CyanTargets? stage, float frame, float age, float dt)
     {
         if (data.Consumed || !GodotObject.IsInstanceValid(node)) return data.GetHitbox().GetCenter();
-        if (data.TypeId == SeapunkPattern.Pearl)
+        if (data.TypeId == CyanTargets.Pearl && stage != null)
         {
-            // The layout editor uses the stationary fork at frame 46 and has no runner.
-            Vector2 Sample(float f) => stage?.PositionAt(ordinal, f) ??
-                SeapunkScore.Position(true, false, ordinal, f);
-            var center = Sample(frame);
+            var center = stage.PositionAt(ordinal, frame);
             Place(center);
-            data.Velocity = (Sample(frame + 1) - center) * 30;
+            data.Velocity = (stage.PositionAt(ordinal, frame + 1) - center) * 30;
             node.QueueRedraw();
             return center;
         }

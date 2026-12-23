@@ -256,7 +256,7 @@ internal sealed class CyanCuts
     internal void Thaw()
     {
         _hitstop.Thaw(Engine.GetProcessFrames());
-        _releaseFrame = _arena.BulletField.Seapunk?.Frame ?? 46;
+        _releaseFrame = _arena.BulletField.PracticeTargets?.Frame ?? 0;
         _tail = 0;
         foreach (var shot in _shots) shot.Flight.Release();
         _pending.Clear();
@@ -282,7 +282,7 @@ internal sealed class CyanCuts
     private bool AdvanceFlight(CyanRebound flight, CyanProjectile?[] targets, float dt)
     {
         var first = flight.Broken;
-        var stage = _arena.BulletField.Seapunk;
+        var stage = _arena.BulletField.PracticeTargets;
         for (var i = Math.Max(1, first); i < targets.Length; i++)
         {
             if (targets[i] is not { } target) continue;

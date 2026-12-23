@@ -9,7 +9,7 @@ internal static class DanmakuBulletVisual
     internal static Control Create(DanmakuBullet data) =>
         data.TypeId switch
         {
-            Patterns.SeapunkPattern.Pearl => Patterns.SeapunkPattern.CreateVisual(data),
+            CyanTargets.Pearl => CyanTargets.CreateVisual(data),
             Patterns.DanmakuFogmogChargePattern.ChargeTypeId
                 or DanmakuLouseWebHit.TypeId
                 or Patterns.DanmakuLousePouncePattern.ContactTypeId => CreateInvisible(data),
@@ -244,7 +244,7 @@ internal static class DanmakuBulletVisual
         }
 
         if (data.TypeId is Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuBowlbugHoneyPattern.BulletType
-            or Patterns.SeapunkPattern.Pearl)
+            or CyanTargets.Pearl)
         {
             node.Position = data.Position;
             node.QueueRedraw();

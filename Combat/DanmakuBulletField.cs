@@ -40,16 +40,19 @@ internal sealed class DanmakuBulletField
     private ulong _lastSignalTickMsec;
 
     internal Control Node { get; }
-    internal Patterns.SeapunkPattern? Seapunk { get; set; }
-    internal bool CyanLesson => Seapunk?.Lesson == true;
+    internal CyanTargets? PracticeTargets { get; set; }
+    internal bool CyanLesson => PracticeTargets?.Lesson == true;
 
-    internal void FreezePearls(float frame)
+    internal void SamplePracticeTargets(float frame, bool freeze)
     {
-        if (Seapunk == null) return;
-        Seapunk.Freeze(frame);
+        if (PracticeTargets is not { } targets) return;
+        targets.SetFrame(frame, freeze);
         foreach (var (data, node) in _entries)
-            if (!data.Consumed && data.TypeId == Patterns.SeapunkPattern.Pearl)
-                DanmakuBulletVisual.SyncFromData(node, data);
+        {
+            if (data.Consumed || data.CyanReserved || data.TypeId != CyanTargets.Pearl) continue;
+            targets.Sample(data);
+            if (freeze) DanmakuBulletVisual.SyncFromData(node, data);
+        }
     }
 
     private DanmakuBulletField(Control node) => Node = node;
@@ -356,7 +359,7 @@ internal sealed class DanmakuBulletField
         delta *= impactScale;
         // Match NextClampedDeltaAsync while the chain owns part of the wave.
         // Quantised millisecond deltas would slowly separate the two sets of pearls.
-        if (Seapunk != null && DanmakuCyanSoulGameplay.Cuts is { Finishing: true })
+        if (PracticeTargets != null && DanmakuCyanSoulGameplay.Cuts is { Finishing: true })
             delta = Math.Min(DanmakuFrameWait.MaxDeltaSeconds,
                 DanmakuTimingLock.ToUnscaledDelta((float)Node.GetProcessDeltaTime()) * impactScale);
         var deltaF = (float)delta;
@@ -408,7 +411,7 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
-            if (data.TypeId == Patterns.SeapunkPattern.Pearl)
+            if (data.TypeId == CyanTargets.Pearl)
             {
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
@@ -803,7 +806,7 @@ internal sealed class DanmakuBulletField
                 RemoveAt(i, bulletNode);
         }
 
-        if (deltaF <= 0 || Seapunk != null || !DanmakuCyanSoulGameplay.IsActive || DanmakuCyanSoulGameplay.Charges == 0)
+        if (deltaF <= 0 || PracticeTargets != null || !DanmakuCyanSoulGameplay.IsActive || DanmakuCyanSoulGameplay.Charges == 0)
             return;
         foreach (var (data, _) in _entries)
         {

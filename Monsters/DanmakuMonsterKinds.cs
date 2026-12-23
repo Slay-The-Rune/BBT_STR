@@ -24,7 +24,6 @@ internal static class DanmakuMonsterKinds
         {
             null => false,
             IDanmakuMonster => true,
-            Seapunk { CombatState.Encounter: SeapunkWeak } => true,
             ShrinkerBeetle => true,
             SkulkingColony => true,
             FuzzyWurmCrawler => true,

@@ -157,7 +157,7 @@ internal static class DanmakuTimeStopController
             ForceEnd();
     }
 
-    internal static void OnPearlsReady(DanmakuArena arena)
+    internal static void OnPracticeTargetsReady(DanmakuArena arena)
     {
         if (DanmakuNetworkPhase.Current is { } phase && ReferenceEquals(phase.Arena, arena))
             TryApplyPending(phase);
@@ -196,7 +196,7 @@ internal static class DanmakuTimeStopController
                 ConfirmOnHost(phase, connected, connected.NetId);
             else
                 connected.SendMessage(new DanmakuTimeStopBeginMessage
-                    { Phase = phase.Id, PearlFrame = phase.Arena?.BulletField.Seapunk?.Frame ?? -1 });
+                    { Phase = phase.Id, PearlFrame = phase.Arena?.BulletField.PracticeTargets?.Frame ?? -1 });
         }
     }
 
@@ -245,7 +245,7 @@ internal static class DanmakuTimeStopController
 
         // A fast peer can be in the attack while this arena is still playing its
         // opening. Wait for all pearl IDs before freezing the authoritative frame.
-        if (pending.PearlFrame >= 0 && phase.Arena.BulletField.Seapunk == null) return;
+        if (pending.PearlFrame >= 0 && phase.Arena.BulletField.PracticeTargets == null) return;
         _pending = null;
         if (!CanStart(phase))
             return;
@@ -268,7 +268,7 @@ internal static class DanmakuTimeStopController
             || !CanStart(phase))
             return;
 
-        var frame = phase.Arena.BulletField.Seapunk?.Frame ?? -1;
+        var frame = phase.Arena.BulletField.PracticeTargets?.Frame ?? -1;
         StartConfirmed(phase, frame);
         service.SendMessage(new DanmakuTimeStopBeginMessage { Phase = phase.Id, Confirmed = true, PearlFrame = frame });
     }
@@ -279,7 +279,7 @@ internal static class DanmakuTimeStopController
             return;
 
         phase.TimeStopAccepted = true;
-        arena.BulletField.FreezePearls(pearlFrame);
+        arena.BulletField.SamplePracticeTargets(pearlFrame, freeze: true);
         _owner = phase;
         _frozenArena = arena;
         _lastTickMsec = 0;
