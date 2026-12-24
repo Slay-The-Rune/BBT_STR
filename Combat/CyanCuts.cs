@@ -223,7 +223,7 @@ internal sealed class CyanCuts
         var targets = field.ReserveCyanRoute(cut.Path);
         _shots.Add((flight,targets));
         View.Strike(flight,cut.Player == _local);
-        Sounds.Accept(cut.Player == _local);
+        Sounds.Accept(cut.Player == _local, DanmakuTimeStopController.SecondsLeft);
         _finishAt = Mathf.Max(_finishAt,flight.Life);
         if (_tail >= 0)
         {

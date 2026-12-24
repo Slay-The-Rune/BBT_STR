@@ -19,16 +19,28 @@ internal sealed class CyanSoundCues(Action<string, float> play)
 
     private int _cuts, _localCuts, _batch, _tier;
     private bool _intakePassed, _released, _finished;
+    private float _lastLocal = float.PositiveInfinity, _lastRemote = float.PositiveInfinity;
 
-    internal void Accept(bool local)
+    // Reliable confirmations can arrive together. Leave room for the overlapping
+    // transients and the intake without muting any confirmed blade. The two
+    // envelopes are independent so a remote burst cannot duck the local attack.
+    private static float CutGain(ref float previous, float remaining, float quiet, float full)
+    {
+        var gap = previous - remaining;
+        previous = remaining;
+        var recovery = Math.Clamp((gap - 0.085f) / 0.080f, 0, 1);
+        return quiet + (full - quiet) * recovery;
+    }
+
+    internal void Accept(bool local, float remaining)
     {
         // A late network confirmation may need simulation catch-up, never a replay.
         if (_released) return;
         _cuts++;
         if (local)
-            play(++_localCuts == 1 ? Cut : ReturnCut, 1);
+            play(++_localCuts == 1 ? Cut : ReturnCut, CutGain(ref _lastLocal, remaining, 0.67f, 1));
         else
-            play(Cut, 0.28f);
+            play(Cut, CutGain(ref _lastRemote, remaining, 0.035f, 0.28f));
     }
 
     internal void Countdown(float remaining)

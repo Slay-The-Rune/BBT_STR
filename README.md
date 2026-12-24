@@ -22,7 +22,7 @@ A cut can chain up to **20 hits** when enough targets are in range. Aim to previ
 
 Each impact holds the arena for one combat frame (1/30 second). Pearls that break together share one pause. Each hit sends a wave through the rim and punches the counter up, switching to rainbow colours at **12**. The rim returns to its usual colour after two seconds of play.
 
-Listen for the blade as the cut locks in. A short inward rush signals that time is about to resume. The sound gets rougher with each impact, with accents every four hits. The final crash lands when the last pearl breaks, even if the counter is still catching up.
+Listen for the escapement click as the cut locks in. A short inward rush signals that time is about to resume. The sound gets rougher with each impact, with accents every four hits. The final crash lands when the last pearl breaks, even if the counter is still catching up. Rapid cuts share the available volume, with priority given to your own blade.
 
 The party shares one stop per phase. After the 1.9-second opening effect, each player has **four seconds** and two cuts. The pocket watch makes two complete swings during that time. A teammate can invalidate a route by cutting through it first. Aim again with the unused knife. The temporary blade is available regardless of your Toy Knife collection.
 
@@ -70,7 +70,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.10) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
+The aqua-redo preview (1.0.23-aqua.11) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

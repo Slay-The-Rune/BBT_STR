@@ -340,12 +340,12 @@ internal static class CyanScenarios
         empty.Tick(false, false, 20);
         empty.Countdown(0.2f);
         empty.Thaw();
-        empty.Accept(true);
+        empty.Accept(true, 0);
         check(heard.Count == 0, "preview, timeout and late confirmation do not replay a blade");
 
         var late = new CyanSoundCues(Play);
         late.Countdown(0.2f);
-        late.Accept(true);
+        late.Accept(true, 0.05f);
         late.Countdown(0.03f);
         late.Thaw();
         late.Tick(true, true, 1);
@@ -354,8 +354,8 @@ internal static class CyanScenarios
 
         heard.Clear();
         var two = new CyanSoundCues(Play);
-        two.Accept(true);
-        two.Accept(true);
+        two.Accept(true, 2);
+        two.Accept(true, 1);
         two.Countdown(0.21f);
         check(heard.SequenceEqual(["cyan_cut.wav","cyan_return.wav"]), "confirmed cuts use opposite stereo passes");
         two.Countdown(0.200003f);
@@ -380,11 +380,22 @@ internal static class CyanScenarios
 
         heard.Clear();
         var deep = new CyanSoundCues(Play);
-        deep.Accept(false);
-        deep.Accept(true);
+        deep.Accept(false, 2);
+        deep.Accept(true, 2);
         deep.Thaw();
         for (var i = 1; i < 20; i++) deep.Tick(true, i == 19, i);
         check(heard[1] == "cyan_cut.wav" && heard.Count(x => x.StartsWith("cyan_link")) == 18 &&
             heard.Count(x => x == "cyan_finish.wav") == 1, "long chains extend the heavy hits, remote shots keep the local stereo order");
+
+        var gains = new List<float>();
+        var burst = new CyanSoundCues((_, gain) => gains.Add(gain));
+        for (int i = 0; i < 6; i++) burst.Accept(false, 2);
+        burst.Accept(true, 2);
+        burst.Accept(true, 1.95f);
+        check(gains.Count == 8 && gains[0] == 0.28f && gains.Take(6).Sum() < 0.46f &&
+            gains[6] == 1 && gains[7] == 0.67f, "coincident blade confirmations preserve first local cut and limit overlap");
+        burst.Accept(false, 1.88f);
+        burst.Accept(false, 1.68f);
+        check(gains[8] is > 0.035f and < 0.28f && gains[9] == 0.28f, "remote blade gain recovers gradually");
     }
 }
