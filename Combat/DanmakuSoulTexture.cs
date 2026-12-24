@@ -118,7 +118,7 @@ internal static class DanmakuSoulTexture
         return texture;
     }
 
-    private static Texture2D GetTinted(string texturePath, Color fillColor)
+    internal static Texture2D GetTinted(string texturePath, Color fillColor)
     {
         var key = $"{texturePath}|{fillColor.ToHtml(false)}";
         if (TintCache.TryGetValue(key, out var cached) && GodotObject.IsInstanceValid(cached))

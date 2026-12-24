@@ -2,167 +2,126 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
-using Godot;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
-using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
-using MegaCrit.Sts2.Core.Nodes.Audio;
 
 namespace BBT_STR.Patches;
 
-/// <summary>The opening belongs to one move machine, never a global turn number.
-/// Leave the original curse move in charge of speech, its counter and branching.</summary>
+/// <summary>Only the first three moves of the live boss. Ponder and the next
+/// curse sets always run on the original move machine.</summary>
 [HarmonyPatch(typeof(KnowledgeDemon))]
 internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<AbstractIntent> vanillaIntents)
 {
     private static readonly ConditionalWeakTable<MonsterMoveStateMachine, KnowledgeOpening> Openings = new();
-    private static readonly MethodInfo? SetIntents =
-        typeof(MoveState).GetProperty(nameof(MoveState.Intents))?.GetSetMethod(true);
-    internal static readonly bool Supported = SetIntents != null &&
-        HasMove("ChooseCurse", typeof(Creature)) && HasMove("SlapMove", typeof(IReadOnlyList<Creature>)) &&
-        HasMove("KnowledgeOverwhelmingMove", typeof(IReadOnlyList<Creature>)) &&
-        HasMove("PonderMove", typeof(IReadOnlyList<Creature>)) &&
-        AccessTools.DeclaredMethod(typeof(KnowledgeDemon), "GenerateMoveStateMachine", Type.EmptyTypes)
-            ?.ReturnType == typeof(MonsterMoveStateMachine);
+    private static readonly MethodInfo? SetIntents = typeof(MoveState).GetProperty(nameof(MoveState.Intents))?.GetSetMethod(true);
+    private static readonly PropertyInfo? Counter = AccessTools.DeclaredProperty(typeof(KnowledgeDemon), "CurseOfKnowledgeCounter");
+    internal static readonly bool Supported = SetIntents != null && Counter is { CanRead: true, CanWrite: true }
+        && Counter.PropertyType == typeof(int) && HasMove("CurseOfKnowledgeMove") && HasMove("SlapMove")
+        && HasMove("KnowledgeOverwhelmingMove") && AccessTools.DeclaredMethod(typeof(KnowledgeDemon),
+            "GenerateMoveStateMachine", Type.EmptyTypes)?.ReturnType == typeof(MonsterMoveStateMachine);
 
-    private static bool HasMove(string name, Type argument) =>
-        AccessTools.DeclaredMethod(typeof(KnowledgeDemon), name, [argument])?.ReturnType == typeof(Task);
-
+    private static bool HasMove(string name) =>
+        AccessTools.DeclaredMethod(typeof(KnowledgeDemon), name, [typeof(IReadOnlyList<Creature>)])?.ReturnType == typeof(Task);
     private static bool Prepare() => Supported;
-    internal readonly KnowledgeMemory Memory = new();
-    private Task? _gifts;
-
-    private static int Hard(int normal, int deadly) =>
-        AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, deadly, normal);
+    internal KnowledgeStage? Current;
+    internal List<KnowledgePage> Pages { get; } = [];
 
     internal static KnowledgeOpening? For(MonsterModel enemy) =>
         enemy is KnowledgeDemon { MoveStateMachine: { } machine, CombatState.Encounter: KnowledgeDemonBoss }
-            && Openings.TryGetValue(machine, out var cycle) ? cycle : null;
+        && Openings.TryGetValue(machine, out var opening) ? opening : null;
 
     [HarmonyPatch("GenerateMoveStateMachine"), HarmonyPostfix]
     private static void Configure(MonsterMoveStateMachine __result)
     {
-        // Also invoked for intent preloading before the monster owns a Creature.
-        if (SetIntents == null ||
-            !__result.States.TryGetValue("KNOWLEDGE_OVERWHELMING_MOVE", out var state) ||
-            state is not MoveState move || move.Intents is not [MultiAttackIntent]) return;
-        Openings.Add(__result, new KnowledgeOpening(move, move.Intents));
+        if (__result.States.TryGetValue("KNOWLEDGE_OVERWHELMING_MOVE", out var state)
+            && state is MoveState { Intents: [MultiAttackIntent] } move)
+            Openings.Add(__result, new KnowledgeOpening(move, move.Intents));
     }
 
-    [HarmonyPatch("ChooseCurse"), HarmonyPrefix]
-    private static bool Receive(KnowledgeDemon __instance, Creature __0, ref Task __result)
+    [HarmonyPatch("CurseOfKnowledgeMove"), HarmonyPrefix]
+    private static bool Receive(KnowledgeDemon __instance, IReadOnlyList<Creature> __0, ref Task __result)
     {
-        if (__0.IsDead || !DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance)
-            || For(__instance) is not { } cycle) return true;
-        // The game awaits every player's choice concurrently. They share a single
-        // arena, including the case where a late reader needs the standard picker.
-        __result = cycle._gifts ??= cycle.ChooseAsync(__instance);
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } opening ||
+            Counter!.GetValue(__instance) is not 0) return true;
+        __result = opening.Choose(__instance, __0);
         return false;
     }
 
-    private async Task ChooseAsync(KnowledgeDemon enemy)
+    private async Task Choose(KnowledgeDemon enemy, IReadOnlyList<Creature> targets)
     {
         var combat = enemy.CombatState!;
-        Memory.Power = Hard(18, 24);
-        SetIntents!.Invoke(overload, [new AbstractIntent[] { new SingleAttackIntent(Memory.Power) }]);
-        foreach (var player in combat.Players.Where(p => p.Creature.IsAlive))
+        // This move is now a harmless lesson. Never advertise three damage rolls.
+        SetIntents!.Invoke(overload, [new AbstractIntent[] { new UnknownIntent() }]);
+        foreach (var target in targets)
         {
+            if (target.IsDead || target.Player is not { } player) continue;
             var left = combat.CreateCard(ModelDb.Card<Disintegration>(), player);
             left.DynamicVars["DisintegrationPower"].BaseValue = 6;
-            Memory.Pages.Add(new KnowledgePage(player, left, combat.CreateCard(ModelDb.Card<MindRot>(), player)));
+            Pages.Add(new KnowledgePage(player, left, combat.CreateCard(ModelDb.Card<MindRot>(), player)));
         }
-        await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(enemy,
-            KnowledgeStage.GiftId, 0), DanmakuArenaOpenConfig.Custom(new Vector2(702, 414), layoutOffset: new Vector2(0, 83)));
-        if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) return;
-
-        var resume = false;
-        foreach (var page in Memory.Pages)
+        await Run(enemy, KnowledgeStage.GiftId, 0);
+        foreach (var page in Pages)
         {
-            if (page.Index != null || page.Owner.Creature.IsDead || !KnowledgeExchange.Connected(page.Owner)) continue;
-            var picked = await CardSelectCmd.FromChooseACardScreen(new BlockingPlayerChoiceContext(),
-                [page.Left, page.Right], page.Owner);
             if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) return;
-            if (picked == null) continue;
-            page.Index = picked == page.Left ? 0 : 1;
-            resume = true;
+            if (page.Owner.Creature.IsAlive && page.Chosen is KnowledgeDemon.IChoosable gift) await gift.OnChosen();
         }
-        if (resume && DanmakuPhase.IsCurrentCombat(combat))
-        {
-            Memory.Resuming = true;
-            await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunBoundAsync(enemy,
-                KnowledgeStage.GiftId, 0), DanmakuArenaOpenConfig.Custom(new Vector2(702, 414), layoutOffset: new Vector2(0, 83)));
-        }
-
-        foreach (var page in Memory.Pages)
-        {
-            if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) break;
-            if (page.Owner.Creature.IsAlive && page.Card is KnowledgeDemon.IChoosable choice)
-                await choice.OnChosen();
-        }
+        if (DanmakuPhase.IsCurrentCombat(combat) && enemy.Creature.IsAlive)
+            Counter!.SetValue(enemy, 1);
     }
 
     [HarmonyPatch("SlapMove"), HarmonyPrefix]
-    private static bool Slap(KnowledgeDemon __instance, ref Task __result)
+    private static bool Lash(KnowledgeDemon __instance, ref Task __result)
     {
-        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) == null)
-            return true;
-        __result = DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(__instance,
-            KnowledgeStage.WhipId, Hard(17, 18)), DanmakuArenaOpenConfig.Custom(new Vector2(532, 392)));
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } opening
+            || Counter!.GetValue(__instance) is not 1) return true;
+        __result = opening.Run(__instance, KnowledgeStage.WhipId,
+            AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 17));
         return false;
     }
 
     [HarmonyPatch("KnowledgeOverwhelmingMove"), HarmonyPrefix]
     private static bool Read(KnowledgeDemon __instance, ref Task __result)
     {
-        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } cycle
-            || cycle.Memory.Power <= 0)
-            return true;
-        __result = DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(__instance,
-            KnowledgeStage.OverloadId, cycle.Memory.Power));
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } opening
+            || Counter!.GetValue(__instance) is not 1) return true;
+        __result = opening.Last(__instance);
         return false;
     }
 
-    [HarmonyPatch("PonderMove"), HarmonyPrefix]
-    private static bool Ponder(KnowledgeDemon __instance, ref Task __result)
-    {
-        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } cycle)
-            return true;
-        __result = cycle.PonderAsync(__instance);
-        return false;
-    }
-
-    private async Task PonderAsync(KnowledgeDemon enemy)
+    private async Task Last(KnowledgeDemon enemy)
     {
         var machine = enemy.MoveStateMachine!;
-        var combat = enemy.CombatState!;
-        try
-        {
-            await CreatureCmd.TriggerAnim(enemy.Creature, "HealTrigger", 1.8f);
-            if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) return;
-            NRunMusicController.Instance?.UpdateMusicParameter("knowledge_demon_progress", 2f);
-            enemy.IsBurnt = false;
-            await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunForMoveAsync(enemy,
-                KnowledgeStage.PonderId, Hard(11, 13)), DanmakuArenaOpenConfig.Custom(new Vector2(500, 372), layoutOffset: new Vector2(0, 99)));
-            if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) return;
-            await CreatureCmd.Heal(enemy.Creature, 30 * combat.Players.Count);
-            if (DanmakuPhase.IsCurrentCombat(combat) && enemy.Creature.IsAlive)
-                await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), enemy.Creature,
-                    Hard(2, 3), enemy.Creature, null);
-        }
+        try { await Run(enemy, KnowledgeStage.OverloadId, 0); }
         finally
         {
             SetIntents!.Invoke(overload, [vanillaIntents]);
             Openings.Remove(machine);
         }
+    }
+
+    private async Task Run(KnowledgeDemon enemy, int id, int damage)
+    {
+        using var stage = new KnowledgeStage(this, enemy, id, damage);
+        Current = stage;
+        try
+        {
+            await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunBoundAsync(enemy, id, damage),
+                new DanmakuArenaOpenConfig
+                {
+                    SoulColor = DanmakuSoulColor.Red,
+                    Unfold = stage.Open,
+                    Fold = stage.Close,
+                    WaitingForPlayers = () => stage.WaitingOrPaused
+                });
+        }
+        finally { Current = null; }
     }
 }

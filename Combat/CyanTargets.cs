@@ -2,10 +2,10 @@ using Godot;
 
 namespace BBT_STR.Combat;
 
-/// <summary>A frame of scripted targets shared at the instant time stops.</summary>
+/// <summary>Target geometry for the Cyan SOUL trainer. No move, encounter or
+/// pattern ID is registered by the trainer.</summary>
 internal sealed class CyanTargets(Func<int, float, Vector2> position, Node2D? prompt)
 {
-    internal bool Knowledge { get; init; }
     internal const string Pearl = "cyan_practice_pearl";
     internal bool Lesson => prompt != null;
     internal float Frame { get; private set; }

@@ -1,266 +1,181 @@
 using Godot;
-using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Nodes.Audio;
-using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
 
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class KnowledgeStage
 {
-    private enum Vision { Entry, Chase, Stop, Blank, Carry, Prophecy, Prayers, Ash }
-    private Vision _scene;
-    private KnowledgePalms _plan;
-    private float _stopped, _density, _carry, _flash, _palmsTime = -10, _last, _ash;
-    private bool _knot, _full, _teaching;
-    private int _contacts;
-    private readonly Vector2[] _actual = new Vector2[3];
-    private Vector2 _past;
-    private const float Accent = KnowledgePalms.Interval;
-    private const float Beat = KnowledgePalms.Beat;
+    private enum Vision { Pull, Cloud, Void, Seal, Stop, Ash }
 
-    private void DuringStop()
-    {
-        if (_move != OverloadId || !Live || !Field.Reading || !DanmakuTimeStopController.IsActive ||
-            SoulSimulation.IsPractice || Paused) return;
-        _scene = Vision.Stop;
-        _hint = null;
-        _stopped += Mathf.Min(.06f, (float)_arena.Node.GetProcessDeltaTime());
-        Paint();
-    }
+    private Vision _vision;
+    private Node2D? _sky, _strikes;
+    private ColorRect? _lens;
+    private KnowledgeIaido? _lesson;
+    private float _galaxy, _night, _ash;
+    private const float PalmDistance = 244;
 
-    private void ReturnToRed()
+    private async Task EnterBrain()
     {
-        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Red);
-        foreach (var soul in _arena.Souls)
-            if (GodotObject.IsInstanceValid(soul.Node)) soul.StampActiveSoulColor();
+        Words();
+        LoadEchoes();
+        _vision = Vision.Pull;
+        _brain = _rig?.Brain ?? Screen * new Vector2(.75f, .64f);
+        var pull = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Pull } };
+        _lens = new ColorRect
+        {
+            Name = "Convergence",
+            Size = Screen,
+            Material = pull,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ZAsRelative = false,
+            ZIndex = 20
+        };
+        _room.AddChild(_lens);
+        _sky = new Node2D { Name = "InteriorSky", ZAsRelative = false, ZIndex = 21, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+        _room.AddChild(_sky);
+        _sky.Draw += Dream;
+        Fx("arise", .49f, .57f);
+        Fx("rumble", .22f, .82f);
+        await Act(1.66f, () =>
+        {
+            _brain = _rig?.Brain ?? _brain;
+            pull.SetShaderParameter("eye", _brain / Screen);
+            pull.SetShaderParameter("ratio", Screen.X / Screen.Y);
+            pull.SetShaderParameter("time", _t);
+        });
+        if (!Live) return;
+        _lens.Hide();
+        _vision = Vision.Cloud;
+        Fx("paper_rise", .42f, .62f);
+        var collapse = false;
+        await Act(2.63f, () =>
+        {
+            _galaxy = Ease((_t - .23f) / .42f);
+            if (!collapse && _t > .68f)
+            {
+                collapse = true;
+                Fx("snd_smallswing", .24f, .58f);
+            }
+        });
+        if (!Live) return;
+        _vision = Vision.Void;
+        _sky.ZIndex = 1;
+        _arena.Node.ZIndex = 5;
+        SetCenter(Screen / 2);
+        await Act(.68f, () =>
+        {
+            var u = Ease((_t - .38f) / .62f);
+            _arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
+            _arena.Node.Modulate = new Color(1, 1, 1, Sat(u * 3));
+        });
+        if (Live) _arena.ResetFrameVisualState();
     }
 
     private async Task Overload()
     {
-        var snap = new KnowledgeExchange(_enemy);
-        var original = CenterOnScreen;
-        var brain = _rig?.Brain ?? Mid + new Vector2(414, 148);
-        var approach = (brain - Mid).LimitLength(285);
-        var view = Screen;
-        var held = new Vector2(view.X * .52f, view.Y * .62f);
-        GatherWords();
-        _ = DanmakuCyanSoulAssets.HeartForCharges(1);
-        _scene = Vision.Entry;
-        _alpha = 0;
-        Fx("arise", .37f, .52f);
-        await Act(1.45f, Torrent, () =>
+        var broken = 0;
+        await Act(4.28f, () =>
         {
-            var advance = Ease(_t);
-            _density = Ease((_t - .31f) / .69f);
-            _alpha = Ease(_t * 1.7f);
-            SetCenter(original.Lerp(view / 2, advance) + approach * Mathf.Sin(_t * Mathf.Pi));
-            _rig?.Dive(advance);
-        });
-        if (!Live) return;
-
-        _scene = Vision.Chase;
-        _draw = Torrent;
-        _near = 0;
-        _elapsed = 0;
-        _hint = T("patience").Replace("{slow}", SlowKey());
-        Fx("paper_rise", .52f, .69f);
-        // Keep the frame-zero crystal positions fixed while the world fills up.
-        // On slower peers a confirmed stop waits until the final seal is available.
-        var request = false;
-        while (Live)
-        {
-            await Step();
-            if (!Live) return;
-            if (DanmakuNetworkPhase.Current?.TimeStopAccepted == true) break;
-            if (_elapsed < .65f || _past == Vector2.Zero) _past = P;
-            _density = 1 + .85f * Ease(_elapsed / 2);
-            _rig?.PointToLine(LinePointer());
-            if (_elapsed >= 1.2f)
+            _night = _elapsed;
+            if (broken < 3 && _elapsed >= 1.04f + broken * 1.23f)
             {
-                if (!Field.Reading)
-                {
-                    KnowledgeSeal.Open(_arena, _enemy);
-                    if (DanmakuNetworkPhase.Current?.TimeStopAccepted == true)
-                    {
-                        await Step();
-                        break;
-                    }
-                    Fx("bell_left", .36f, 1.15f);
-                }
-                _near = Mathf.MoveToward(_near, Patient ? 1 : 0, _dt * (Patient ? 1 / .64f : 2.8f));
-                _teaching = _elapsed >= 3.4f;
-                if (!request && (_near >= .999f || _elapsed >= 3.85f))
-                {
-                    request = true;
-                    DanmakuTimeStopController.TryBeginFromLocal();
-                }
-                // A disconnected or unsupported transport must not strand the move.
-                if (_elapsed > 6 && !DanmakuTimeStopController.IsActive) break;
+                Fx(broken == 2 ? "soulapart" : "soulbreak", .30f + broken * .09f, 1.2f - broken * .18f);
+                broken++;
             }
-            Paint();
-        }
-        if (!Live) return;
-        _hint = null;
-        ReturnToRed();
-        var cuts = DanmakuCyanSoulGameplay.Cuts;
-        _scene = Vision.Blank;
-        _last = 0;
-        Fx("scratch", .38f, .51f);
-        await Act(.82f, Torrent, () =>
-        {
-            _last = _t;
-            _density = Mathf.Lerp(1.85f, 1, Ease(_t));
-            _rig?.PointToLine(LinePointer());
         });
         if (!Live) return;
-        while (Live && cuts != null && (!cuts.FinishReading() || cuts.Reserved > 0))
+        _vision = Vision.Seal;
+        Fx("snd_heavyswing", .48f, .6f);
+        await Act(1.13f, () =>
         {
-            await Step();
-            Paint();
-        }
-        if (!Live) return;
-        _knot = cuts?.CutOrdinal(KnowledgeSeal.Knot) == true;
-        _full = cuts?.FullChain == true;
-        // Settle all contacts before collecting the final preview. A late cut
-        // accepted on the host counts even if its echo is still in flight.
-        Field.RemoveByTypeId(KnowledgeSeal.Kind);
-        var direction = DanmakuInput.ReadMoveDirection();
-        var stamp = KnowledgeStamp.Encode(_past, P, direction, Mid, _knot, _full);
-        var words = await snap.Collect(_me, stamp, WaitForReaders);
-        if (!Live) return;
-        var first = _enemy.CombatState!.Players.FirstOrDefault(p => p.Creature.IsAlive && words.ContainsKey(p.NetId));
-        var lead = first == null ? stamp : words[first.NetId];
-        _knot = words.Values.Any(KnowledgeStamp.Edited);
-        _full = words.Values.Any(KnowledgeStamp.Full);
-        _plan = KnowledgeStamp.Decode(lead, Size, _knot);
-        _memory.Palms = _plan;
-
-        _scene = Vision.Carry;
-        var transport = CenterOnScreen;
-        Fx("rumble", .36f, .65f);
-        await Act(1.94f, InArms, () =>
-        {
-            _carry = Ease(_t);
-            _density = 1 - Ease(_t * 1.2f);
-            var arc = new Vector2(.093f * view.X, -.075f * view.Y) * Mathf.Sin(Mathf.Pi * _t);
-            SetCenter(transport.Lerp(held, _carry) + arc);
-            _rig?.Inspect(_carry, P, -2);
+            _night = 4.28f + _elapsed;
+            var distance = Mathf.Lerp(Screen.X * .49f, PalmDistance, Ease(_t * .975f + .025f));
+            _rig?.Enclose(Center, distance, Ease(_t * 4));
         });
         if (!Live) return;
-        _scene = Vision.Prophecy;
-        var duration = _plan.LeadIn(Size);
-        var cue = -1;
-        var music = new KnowledgeMusic();
-        var wait = music.Approach(duration);
-        await Act(.46f + wait, InArms, () => _rig?.Inspect(1, P, -2));
-        if (!Live) return;
-        var musicSent = false;
-        await Act(duration, InArms, () =>
-        {
-            _palmsTime = _elapsed - duration;
-            var count = Math.Min(2, (int)(_elapsed / Beat));
-            if (count != cue)
-            {
-                cue = count;
-                Fx("paper_rise", .225f, .76f + cue * .14f);
-            }
-            if (!musicSent && _palmsTime >= -.29f)
-            {
-                musicSent = true;
-                music.SubLayer();
-            }
-            _rig?.Inspect(1, P, _palmsTime);
-        });
-        if (!Live) return;
-        _scene = Vision.Prayers;
-        var next = 0;
-        var previous = P;
-        var before = 0f;
-        var damage = Task.CompletedTask;
-        await Act(2 * Accent + .39f, InArms, () =>
-        {
-            _palmsTime = _elapsed;
-            var current = P;
-            while (next < 3 && _palmsTime + .00001f >= next * Accent)
-            {
-                var progress = _palmsTime <= before ? 1 : Sat((next * Accent - before) / (_palmsTime - before));
-                var point = previous.Lerp(current, progress);
-                _actual[next] = point;
-                if (Vulnerable && _plan.Touches(next, point, Box.Size / 2)) _contacts |= 1 << next;
-                Crash(next);
-                next++;
-                if (next == 3)
-                {
-                    if (_enemy is KnowledgeDemon demon) demon.IsBurnt = true;
-                    if (_contacts != 0) damage = Resolve("knowledge.three-palms");
-                }
-            }
-            previous = current;
-            before = _palmsTime;
-            _flash = Mathf.Max(0, _flash - _dt * 6.8f);
-            _rig?.Inspect(1, P, _palmsTime);
-        });
-        await damage;
-        if (!Live) return;
-        _memory.Answers = _actual.Select(x => x - Mid + new Vector2(168, 168)).ToArray();
-        _scene = Vision.Ash;
-        _flash = 0;
-        var burnt = false;
-        await Act(2.6f, Cinders, () =>
-        {
-            _ash = _t;
-            _carry = 1 - Ease((_t - .47f) / .53f);
-            _alpha = 1 - Ease((_t - .65f) / .35f);
-            if (!burnt && _carry < .8f && _enemy is KnowledgeDemon demon)
-            {
-                burnt = true;
-                // The original heavy clip performs its own clap a second
-                // later. Enter its actual resting pose without replaying it.
-                NCombatRoom.Instance?.GetCreatureNode(demon.Creature)?.SpineAnimation
-                    .GetAnimationState()?.SetAnimation("burnt_loop", true);
-            }
-            SetCenter(original.Lerp(held, _carry));
-            _rig?.Release(_carry);
-        });
-        if (Live) Field.PracticeTargets = null;
-    }
-
-    private void Crash(int hand)
-    {
-        _flash = 1;
-        switch (hand)
-        {
-            case 0: Fx("impact", .36f, 1.18f); break;
-            case 1:
-                Fx("snd_punchmed", .83f, .93f);
-                Fx("kin_highfive", .37f, .89f);
-                break;
-            case 2:
-                Fx("heavier_impact", .86f, .89f);
-                break;
-        }
-    }
-}
-
-/// <summary>We may hold the look before the tell, never stretch an accent after
-/// the forecast is public. Read the game's live event, not an external music file.</summary>
-internal sealed class KnowledgeMusic
-{
-    internal float Approach(float duration)
-    {
-        if (DanmakuBulletResolveAction.UsesActionQueue) return 0;
+        _vision = Vision.Stop;
+        _lesson = new KnowledgeIaido(_enemy, _arena, P, Mid - Right * PalmDistance, Mid + Right * PalmDistance);
+        Waiting = true;
         try
         {
-            if (NRunMusicController.Instance is not { } music ||
-                HarmonyLib.AccessTools.Field(music.GetType(), "_proxy")?.GetValue(music) is not GodotObject proxy ||
-                proxy.Get("_musicEv").AsGodotObject() is not { } ev || !ev.HasMethod("get_timeline_position"))
-                return 0;
-            var timeline = ev.Call("get_timeline_position").AsInt32() / 1000f;
-            if (timeline <= 0) return 0;
-            return Mathf.PosMod(-timeline - .46f - duration, KnowledgePalms.Beat);
+            if (!DanmakuTimeStopController.BeginLesson(_arena, _lesson)) return;
+            while (Live && DanmakuTimeStopController.IsActive) await Step();
         }
-        catch (Exception) { return 0; }
+        finally { Waiting = false; }
+        if (!Live || !_lesson.Completed) return;
+
+        _vision = Vision.Ash;
+        var cinders = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Burn } };
+        cinders.SetShaderParameter("center", Center / Screen);
+        cinders.SetShaderParameter("size", Screen);
+        _lens!.Material = cinders;
+        _lens.ZIndex = 66;
+        _lens.Show();
+        _strikes = new Node2D { Name = "Cinders", ZAsRelative = false, ZIndex = 74 };
+        _arena.Interior.AddChild(_strikes);
+        _strikes.Draw += Cinders;
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/knowledge_demon/knowledge_demon_flame");
+        Fx("cyan_thaw", .51f, .93f);
+        foreach (var side in new[] { -1, 1 })
+        {
+            var seat = Mid + new Vector2(side * PalmDistance, 166);
+            if (NFireBurningVfx.Create(seat, .76f, side > 0) is { } fire)
+                _strikes.AddChild(fire);
+        }
+        await Act(1.49f, () =>
+        {
+            _ash = _t;
+            // As the lower flames consume the wrists, expose the original
+            // rim ahead of the eroding silhouette. Never paint a fake border.
+            if (_ash >= .20f) _arena.Node.ZIndex = 67;
+            _night = 5.41f + _elapsed;
+            var w = Ease(_t * 1.43f);
+            cinders.SetShaderParameter("burn", w);
+            _rig?.Enclose(Center, PalmDistance, 1 - Ease((_t - .58f) * 8));
+            _strikes.QueueRedraw();
+        });
+        if (!Live) return;
+        _lens.Hide();
+        _arena.Node.ZIndex = 5;
+        _rig?.Dispose();
+        _rig = null;
+        _enemy.IsBurnt = true;
+        NRunMusicController.Instance?.UpdateMusicParameter("knowledge_demon_progress", 1f);
+        _room.GetCreatureNode(_enemy.Creature)?.SpineAnimation.GetAnimationState()?.SetAnimation("burnt_loop", loop: true);
+        await Act(.58f, () =>
+        {
+            _sky!.Modulate = new Color(1, 1, 1, 1 - Ease(_t));
+            _strikes.Modulate = _sky.Modulate;
+        });
     }
 
-    internal void SubLayer() => NRunMusicController.Instance?.UpdateMusicParameter("knowledge_demon_progress", 1f);
+    private void Cinders()
+    {
+        var canvas = _strikes!;
+        var ignition = 1 - Ease((_ash - .09f) / .28f);
+        foreach (var side in new[] { -1, 1 })
+        {
+            var at = Mid + new Vector2(side * PalmDistance, 142);
+            Light(canvas, at, 151, A(new Color("ff6723"), ignition * .65f));
+            Light(canvas, at, 85, A(Gold, ignition * .85f));
+        }
+        for (int i = 0; i < 490; i++)
+        {
+            var side = i % 2 == 0 ? 1 : -1;
+            var h = Hash(i, 36);
+            var u = Sat((_ash - .12f - .37f * h - .075f * Hash(i, 8)) * 2.20f);
+            if (u <= 0 || u >= 1) continue;
+            var v = Hash(i, 16);
+            var start = Mid + new Vector2(side * (PalmDistance + (v - .5f) * 132), 138 - 276 * h);
+            var dir = new Vector2(side * (95 + 181 * v), -100 - 234 * Hash(i, 53));
+            var p = start + dir * (u * u) + Dir(4 * u + i) * u * 53;
+            var radius = (1 - u) * (.9f + 3 * Hash(i, 64));
+            var tint = Ivory.Lerp(Gold, Sat(u * 6)).Lerp(new Color("ff481a"), Sat(u * 3))
+                .Lerp(new Color("766363"), Sat(2 * u - .43f));
+            Line(canvas, p, p + dir.Normalized() * radius * 1.9f, A(tint, 1 - u * u), radius);
+            if (i % 11 == 0) Light(canvas, p, 8 * radius, A(tint, 1 - u));
+        }
+    }
 }

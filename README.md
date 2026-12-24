@@ -14,11 +14,11 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 ### Knowledge Demon
 
-The first four moves of the Hive boss use the SOUL arena. Approach either page to read it. Hold your SOUL in the seal for 0.6 seconds to accept the curse. The other page returns during Knowledge Overwhelming. A clean reading reveals an extra clue. Neither browsing nor the reading test deals damage.
+The first three moves of the Hive boss use the SOUL arena. On **Curse of Knowledge**, move your red SOUL into one of the two cards. Contact makes your choice immediately. You can also touch a card to move toward it. In co-op the hands wait until all living, connected players have chosen. Each player receives their own curse.
 
-The lash follows your earlier positions. Watch what happens to the distant Cyan SOUL when you slow down. During Knowledge Overwhelming, standing still or walking slowly brings it to you. One player can stop time for the whole party. Each player gets four seconds, **one cut and up to five links**. Hold the time-stop button to aim and release to cut. A route through the gold ring changes the final opening.
+During **Slap**, a long arm lifts the arena three times. Each lift sends words straight up from the brain. Find a gap in each wave. Each player takes at most one hit per wave.
 
-Watch all three gaps before the hands close. The three contacts count as a single attack for 18 base damage (24 at Deadly Enemies). Ponder keeps its heal and Strength. The next cycle returns to the game's moves and intents.
+On the first **Knowledge Overwhelming**, the hands close and time stops automatically. Hold your time-stop key (default **Z**) for one second, then release to cut both hands. The keycap above the SOUL also accepts a long press. A short press lets you retry. The lesson has no time limit and deals no damage. The game takes over again on **Ponder**.
 
 ### Cyan SOUL practice
 

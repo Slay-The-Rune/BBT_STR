@@ -66,7 +66,6 @@ internal sealed partial class CyanView
         var intensity = 0.86f + n * 0.014f;
         var scale = (_practice ? 0.54f : 1f) * (slot==0 ? 1f : 0.70f);
         var center = new Vector2(_size.X/2 + slot * (_practice ? 90 : 143), _practice ? -47 : -84 - 4 * impact);
-        if (_field.Reading) center.X -= 268;
         var beat = (0.20f * impact + 0.21f * nova) * (counter.IsPreview ? 0.72f : 1);
         var zoom = scale * (intensity + beat);
         var wide = n >= 10;

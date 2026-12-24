@@ -9,7 +9,7 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
-internal enum CyanDecision : byte { Request, Accept, Refuse, Finished }
+internal enum CyanDecision : byte { Request, Accept, Refuse }
 
 /// <summary>The host recomputes every edge and supplies its own hit positions.
 /// Proposals are never rebroadcast to the other players.</summary>
@@ -74,14 +74,7 @@ internal sealed class CyanCuts
     private readonly DanmakuBulletNetworkState? _network;
     private readonly INetGameService? _service;
     private readonly ulong _local;
-    private readonly CyanLedger _ledger;
-    private readonly HashSet<ulong> _finished = [];
-    private bool _confirmedEnd;
-    internal int BladeCount { get; }
-    internal int ChainLimit { get; }
-    internal bool CutOrdinal(uint ordinal) =>
-        _shots.Any(s => s.Flight.Path.Any(h => h.Target.Key.Ordinal == ordinal));
-    internal bool FullChain => _shots.Any(s => s.Flight.Path.Length == ChainLimit);
+    private readonly CyanLedger _ledger = new();
     private readonly CyanHitstop _hitstop = new();
     private readonly List<StrAudio.Voice> _voices = [];
     internal CyanSoundCues Sounds { get; }
@@ -115,9 +108,6 @@ internal sealed class CyanCuts
     internal CyanCuts(DanmakuArena arena)
     {
         _arena = arena;
-        BladeCount = arena.BulletField.Reading ? 1 : CyanChain.Blades;
-        ChainLimit = arena.BulletField.Reading ? 5 : CyanChain.Limit;
-        _ledger = new CyanLedger(BladeCount);
         Sounds = new CyanSoundCues(PlayCue);
         if (!SoulSimulation.IsPractice)
         {
@@ -175,24 +165,13 @@ internal sealed class CyanCuts
 
         if (service.Type == NetGameType.Host)
         {
-            if (message.Player != sender || sender == service.NetId
+            if (message.Decision != CyanDecision.Request || message.Player != sender || sender == service.NetId
                 || RunManager.Instance.RunLobby is { } lobby && !lobby.PlayerIds.Contains(sender)) return;
-            if (message.Decision == CyanDecision.Finished && message.Path.Length == 0 && _arena.BulletField.Reading)
-            {
-                _finished.Add(sender);
-                return;
-            }
-            if (message.Decision == CyanDecision.Request && !_finished.Contains(sender)) Decide(message);
+            Decide(message);
             return;
         }
-        if (service is not INetClientGameService { NetClient: { } client } || sender != client.HostNetId) return;
-        if (message.Decision == CyanDecision.Finished && message.Player == sender &&
-            message.Path.Length == 0 && _arena.BulletField.Reading)
-        {
-            _confirmedEnd = true;
-            return;
-        }
-        if (message.Decision is not (CyanDecision.Accept or CyanDecision.Refuse)
+        if (service is not INetClientGameService { NetClient: { } client } || sender != client.HostNetId
+            || message.Decision is not (CyanDecision.Accept or CyanDecision.Refuse)
             || !_ledger.Begin(message.Player, message.Sequence)) return;
 
         if (message.Player == _local) _pending.Remove(message.Sequence);
@@ -204,14 +183,9 @@ internal sealed class CyanCuts
     {
         if (!_ledger.Begin(request.Player, request.Sequence)) return;
         ReadField();
-        // A late request precedes that peer's Finished on this reliable stream.
-        // No extension to local controls, no grace period for moving hazards.
-        var inTransit = _arena.BulletField.Reading && request.Player != _local &&
-            _tail >= 0 && !_confirmedEnd && !DanmakuTimeStopController.IsActive;
-        var eligible = Eligible(request);
-        var result = (DanmakuTimeStopController.AllowsSoulMovement || inTransit) && _ledger.Remaining(request.Player) > 0
-            && eligible
-            ? CyanLedger.Verify(_live, request.Origin, request.Direction, request.Path, ChainLimit)
+        var result = DanmakuTimeStopController.AllowsSoulMovement && _ledger.Remaining(request.Player) > 0
+            && Eligible(request)
+            ? CyanLedger.Verify(_live, request.Origin, request.Direction, request.Path)
             : null;
         if (result == null)
         {
@@ -290,28 +264,6 @@ internal sealed class CyanCuts
         _unreserved.Clear();
         View.Thaw();
         Sounds.Thaw();
-        if (_arena.BulletField.Reading && _service is { IsConnected: true, Type: not NetGameType.Host })
-            SendFinished(_service);
-    }
-
-    private void SendFinished(INetGameService service)
-    {
-        if (_phase == null || !ReferenceEquals(_phase, DanmakuNetworkPhase.Current)) return;
-        service.SendMessage(new CyanCutMessage(_phase.Id, service.NetId, 0,
-            CyanDecision.Finished, Vector2.Zero, Vector2.Zero, []));
-    }
-
-    // Confirmation follows all host decisions. A disconnected reader need not
-    // close its book. The single-player and practice paths never send packets.
-    internal bool FinishReading()
-    {
-        if (_confirmedEnd || _service is not { IsConnected: true } service || _phase == null) return true;
-        if (service.Type != NetGameType.Host) return false;
-        if (_phase.Combat.Players.Any(p => p.NetId != service.NetId && p.Creature.IsAlive &&
-            !_finished.Contains(p.NetId) && Patterns.KnowledgeExchange.Connected(p))) return false;
-        _confirmedEnd = true;
-        SendFinished(service);
-        return true;
     }
 
     internal void TickTail(float dt)

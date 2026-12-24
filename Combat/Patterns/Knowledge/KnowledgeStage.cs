@@ -3,97 +3,159 @@ using BBT_STR.Patches;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
 
-/// <summary>One opening owns all its drawing and input state. None of the
-/// particles, text, ghost deaths or camera motion consume the run's RNG.</summary>
+/// <summary>The camera owns the room transform. No attack changes the monster's
+/// position, the SOUL hitbox, frame size, border or interior fill.</summary>
 internal sealed partial class KnowledgeStage : IDisposable
 {
-    internal const int GiftId = 154, WhipId = 155, OverloadId = 156, PonderId = 157;
+    internal const int GiftId = 154, WhipId = 155, OverloadId = 156;
     private static readonly string Sounds = Path.Combine(
         Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");
     internal static void Register()
     {
-        DanmakuPatternRegistry.Register(GiftId, 0, (m, d) => Play(m, GiftId, d));
-        DanmakuPatternRegistry.Register(WhipId, 0, (m, d) => Play(m, WhipId, d));
-        DanmakuPatternRegistry.Register(OverloadId, 0, (m, d) => Play(m, OverloadId, d));
-        DanmakuPatternRegistry.Register(PonderId, 0, (m, d) => Play(m, PonderId, d));
+        foreach (var id in new[] { GiftId, WhipId, OverloadId })
+            DanmakuPatternRegistry.Register(id, 0, (monster, _) =>
+                KnowledgeOpening.For(monster)?.Current is { } stage && stage._move == id
+                ? stage.Perform() : Task.CompletedTask);
     }
 
-    private static async Task Play(MonsterModel enemy, int id, int damage)
-    {
-        if (DanmakuArenaHost.Arena is not { } arena || enemy.CombatState == null) return;
-        using var stage = new KnowledgeStage(arena, enemy, id, damage);
-        stage.Open();
-        switch (id)
-        {
-            case GiftId: await stage.Gift(); break;
-            case WhipId: await stage.Whip(); break;
-            case OverloadId: await stage.Overload(); break;
-            case PonderId: await stage.Ponder(); break;
-        }
-    }
-
-    private readonly DanmakuArena _arena;
-    private readonly MonsterModel _enemy;
-    private readonly KnowledgeMemory _memory;
+    private readonly KnowledgeOpening _cycle;
+    private readonly KnowledgeDemon _enemy;
     private readonly Player? _me;
-    private readonly int _move, _damage, _generation, _oldZ;
-    private readonly Vector2 _home;
-    private readonly Node2D _sky = new() { Name = "CodexSky", ZAsRelative = false, ZIndex = 26 };
-    private readonly Node2D _ink = new() { Name = "CodexInk" };
-    private readonly Node2D _rim = new() { Name = "CodexEdge", ZAsRelative = false, ZIndex = 71 };
-    private readonly Node2D _type = new() { Name = "CodexType", ZAsRelative = false, ZIndex = 92 };
-    private readonly SceneTree _tree;
+    private readonly int _move, _damage;
+    private DanmakuArena _arena = null!;
+    private NCombatRoom _room = null!;
+    private SceneTree? _tree;
+    private Control _scene = null!;
+    private Vector2 _cameraOrigin, _cameraScale, _focus, _default, _held;
+    private int _oldZ;
+    private bool _disposed, _opened, _simulation;
+    private int _generation;
     private KnowledgeRig? _rig;
-    private Action? _draw;
-    private float _clock, _t, _elapsed, _dt, _alpha;
-    private string? _hint;
-    private bool _spent, _disposed;
+    private readonly Node2D _ink = new() { Name = "Reading", ZAsRelative = false, ZIndex = 6 };
+    private readonly Node2D _front = new() { Name = "InFrontOfSoul", ZAsRelative = false, ZIndex = 75 };
+    private float _clock, _dt, _t, _elapsed;
     private DanmakuBulletField Field => _arena.BulletField;
-    private Vector2 Size => Field.PlayableBounds.Size;
+    private Vector2 Size => _arena.PlayableBounds.Size;
     private Vector2 Mid => Size / 2;
+    private Vector2 Screen => _room.Size;
+    private Vector2 Center => _arena.Node.Position + _arena.OuterSize / 2;
+    private Vector2 Corner => Center - Mid;
     private DanmakuSoul? Soul => _arena.LocalSoul is { ParticipatesInDanmaku: true } s &&
         GodotObject.IsInstanceValid(s.Node) ? s : null;
     private Rect2 Box => Soul is { } s ? Field.SoulRectInField(s) : new Rect2(Mid - Vector2.One * 8, Vector2.One * 16);
     private Vector2 P => Box.GetCenter();
-    private bool Live => !_disposed && Field.IsSimulationLive(_generation) && _enemy.Creature.IsAlive &&
-        DanmakuPhase.IsCurrentCombat(_enemy.CombatState) && DanmakuArenaHost.Arena == _arena;
-    private static bool Paused => DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true ||
+    internal bool Waiting { get; private set; }
+    internal bool WaitingOrPaused => Waiting || Paused;
+    private bool Live => _opened && !_disposed && _enemy.Creature.IsAlive &&
+        DanmakuPhase.IsCurrentCombat(_enemy.CombatState) && DanmakuArenaHost.IsCurrentArena(_arena)
+        && GodotObject.IsInstanceValid(_scene) && ReferenceEquals(_room, NCombatRoom.Instance);
+    internal static bool Paused => DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true ||
         StrControlsPanel.IsOpen || DanmakuDeathPresentationGate.IsBlocking;
 
-    private KnowledgeStage(DanmakuArena arena, MonsterModel enemy, int move, int damage)
+    internal KnowledgeStage(KnowledgeOpening cycle, KnowledgeDemon enemy, int move, int damage)
     {
-        _arena = arena;
+        _cycle = cycle;
         _enemy = enemy;
-        _memory = KnowledgeOpening.For(enemy)?.Memory ?? new KnowledgeMemory();
         _move = move;
         _damage = damage;
         _me = LocalContext.GetMe(enemy.CombatState!);
-        _home = arena.LayoutOffset;
-        _oldZ = arena.Node.ZIndex;
-        _tree = arena.Node.GetTree();
-        Field.BeginSimulation(enemy, arena.LocalSoul);
-        _generation = Field.SimulationGeneration;
     }
 
-    private void Open()
+    internal async Task Open(DanmakuArena arena)
     {
-        _arena.Node.ZIndex = 50;
-        _arena.SetDefaultChromeVisible(false);
-        foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(true);
-        foreach (var node in new[] { _sky, _ink, _rim, _type }) _arena.Interior.AddChild(node);
-        _arena.Interior.MoveChild(_ink, 0);
-        _ink.Draw += Render;
-        _sky.Draw += Background;
-        _rim.Draw += Edge;
-        _type.Draw += Captions;
-        _rig = KnowledgeRig.Bind(NCombatRoom.Instance?.GetCreatureNode(_enemy.Creature)?.Visuals.GetCurrentBody(),
-            _arena.Interior);
-        _tree.ProcessFrame += DuringStop;
+        if (NCombatRoom.Instance is not { } room) return;
+        _arena = arena;
+        _room = room;
+        _scene = room.SceneContainer;
+        _cameraOrigin = _scene.Position;
+        _cameraScale = _scene.Scale;
+        _oldZ = arena.Node.ZIndex;
+        _default = Center;
+        _opened = true;
+        _tree = _room.GetTree();
+        _tree.ProcessFrame += WatchOverlays;
+        _rig = KnowledgeRig.Bind(room.GetCreatureNode(_enemy.Creature)?.Visuals.GetCurrentBody(), room);
+        _focus = _rig?.Chest ?? new Vector2(Screen.X * .75f, Screen.Y * .48f);
+        _held = Screen * new Vector2(.55f, .523f);
+        _arena.Interior.AddChild(_ink);
+        _arena.Interior.AddChild(_front);
+        _ink.Draw += DrawInk;
+        _front.Draw += DrawFront;
+        _arena.Node.PivotOffset = _arena.OuterSize / 2;
+        _arena.Node.Rotation = 0;
+        _arena.Node.Scale = Vector2.One * .001f;
+        _arena.Node.Modulate = Colors.Transparent;
+        if (_move == OverloadId)
+        {
+            await EnterBrain();
+            return;
+        }
+        Fx("paper_rise", .34f, .76f);
+        await Act(1.28f, () =>
+        {
+            var pan = Ease(_t / .85f);
+            var gather = Ease(_t / .36f);
+            var spread = Ease((_t - .34f) / .58f);
+            var at = Camera(pan);
+            SetCenter(at);
+            _arena.Node.Modulate = new Color(1, 1, 1, Sat(spread * 7));
+            _arena.Node.Scale = new Vector2(Mathf.Max(.001f, spread), Mathf.Max(.001f, Ease((spread - .06f) / .94f)));
+            _rig?.Cradle(at, gather, spread, 0);
+        });
+        if (!Live) return;
+        _arena.ResetFrameVisualState();
+        _rig?.Cradle(Center, 1, 1, 0);
+    }
+
+    private async Task Perform()
+    {
+        if (!Live) return;
+        Field.BeginSimulation(_enemy, _arena.LocalSoul);
+        _simulation = true;
+        Field.BlockSimulation = static () => Paused;
+        _generation = Field.SimulationGeneration;
+        try
+        {
+            switch (_move)
+            {
+                case GiftId: await Gift(); break;
+                case WhipId: await Whip(); break;
+                case OverloadId: await Overload(); break;
+            }
+        }
+        finally
+        {
+            Waiting = false;
+            if (_generation == Field.SimulationGeneration) Field.EndSimulation();
+            _simulation = false;
+        }
+    }
+
+    internal async Task Close(DanmakuArena arena)
+    {
+        if (!Live || _arena != arena) return;
+        var origin = Center;
+        arena.Node.PivotOffset = arena.OuterSize / 2;
+        await Act(.68f, () =>
+        {
+            var spread = 1 - Ease(_t * 1.55f);
+            var gather = 1 - Ease((_t - .51f) / .49f);
+            var at = _move == OverloadId ? origin : Camera(1 - Ease(_t));
+            SetCenter(at);
+            arena.Node.Scale = Vector2.One * Mathf.Max(.001f, spread);
+            arena.Node.Modulate = new Color(1, 1, 1, Sat(spread * 5));
+            if (_move != OverloadId) _rig?.Cradle(at, gather, spread, 0);
+        });
+        if (!Live) return;
+        arena.Node.Hide();
+        arena.ResetFrameVisualState();
     }
 
     private async Task Step()
@@ -107,81 +169,93 @@ internal sealed partial class KnowledgeStage : IDisposable
         _elapsed += _dt;
     }
 
-    private void Paint()
+    private bool _covered;
+    private void WatchOverlays()
     {
-        if (!Live) return;
-        _sky.QueueRedraw();
-        _ink.QueueRedraw();
-        _rim.QueueRedraw();
-        _type.QueueRedraw();
+        if (_disposed || !Live || Paused == _covered) return;
+        _covered = Paused;
+        _rig?.Cover(_covered);
+        if (_sky != null && GodotObject.IsInstanceValid(_sky))
+        {
+            _sky.Visible = !_covered;
+            _lens!.Visible = !_covered && (_vision == Vision.Pull || (_vision == Vision.Ash && _ash < 1));
+        }
     }
 
-    private async Task Act(float duration, Action? draw, Action? update = null)
+    private async Task Act(float time, Action update)
     {
-        if (!Live) return;
-        _draw = draw;
         _elapsed = 0;
         _dt = 0;
         while (Live)
         {
-            _t = Mathf.Clamp(_elapsed / duration, 0, 1);
-            update?.Invoke();
+            _t = Sat(_elapsed / time);
+            update();
             Paint();
             if (_t >= 1) return;
             await Step();
         }
     }
 
-    private void SetCenter(Vector2 canvasCenter)
+    private Vector2 Camera(float t)
     {
-        var offset = DanmakuArena.ComputeLayoutOffsetForCenter(_arena.Node.GetViewportRect().Size, _arena.OuterSize, canvasCenter);
-        _arena.ApplyLayoutOffset(offset);
+        // Zoom/pan the common combat scene, not the boss. Work in the room's
+        // logical coordinates even if the viewport is letterboxed.
+        var zoom = Mathf.Lerp(1, 1.49f, t);
+        var focus = _focus.Lerp(_held, t);
+        var pivot = _cameraOrigin + _scene.PivotOffset;
+        _scene.Scale = _cameraScale * zoom;
+        _scene.Position = _cameraOrigin + focus - (pivot + (_focus - pivot) * zoom);
+        RefreshCamera();
+        return focus;
     }
 
-    private Vector2 CenterOnScreen => _arena.Interior.GetGlobalTransformWithCanvas() * Mid;
-    private Vector2 Screen => _arena.Node.GetViewportRect().Size;
-    private Vector2 Sight => _arena.Interior.GetGlobalTransformWithCanvas().AffineInverse() * (Screen / 2);
-
-    private bool Vulnerable => Soul != null && _me != null && _me.Creature.IsAlive &&
-        !DanmakuInvulnerability.IsInvulnerable(_me.Creature);
-
-    private async Task Resolve(string site)
+    // NScreenShake restores its target position every process tick. Give it
+    // the new baseline so impulses still apply on top of the camera.
+    private void RefreshCamera()
     {
-        if (_spent || !Live || _me is not { Creature.IsAlive: true } player || Soul == null || _damage <= 0) return;
-        _spent = true;
-        await DanmakuBulletResolveAction.ResolveContactAsync(player.Creature, _enemy, _damage, site, 0);
+        if (NGame.Instance is { } game && game.ScreenshakeTarget == _scene)
+            game.SetScreenShakeTarget(_scene);
     }
 
-    private static void Fx(string name, float level = .65f, float pitch = 1) =>
+    private void SetCenter(Vector2 p) => _arena.ApplyLayoutOffset(p - _default);
+    internal static void Fx(string name, float level = .65f, float pitch = 1) =>
         DanmakuCombatSounds.PlaySound(Path.Combine(Sounds, name + ".wav"), pitch, level);
 
-    private static string T(string key) => StrLocalization.Ui("UI.knowledge." + key, key);
+    private void Paint()
+    {
+        if (!Live) return;
+        _ink.QueueRedraw();
+        _front.QueueRedraw();
+        _sky?.QueueRedraw();
+    }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (GodotObject.IsInstanceValid(_tree)) _tree.ProcessFrame -= DuringStop;
+        _lesson?.Dispose();
         _rig?.Dispose();
-        if (Field.SimulationGeneration == _generation && GodotObject.IsInstanceValid(_arena.Node))
+        if (!_opened) return;
+        if (GodotObject.IsInstanceValid(_tree)) _tree!.ProcessFrame -= WatchOverlays;
+        if (_simulation && Field.SimulationGeneration == _generation) Field.EndSimulation();
+        if (GodotObject.IsInstanceValid(_scene))
         {
-            if (_move == OverloadId && Field.Reading)
-            {
-                if (DanmakuTimeStopController.IsActive) DanmakuTimeStopController.ForceEnd();
-                ReturnToRed();
-                Field.PracticeTargets = null;
-            }
-            _arena.ApplyLayoutOffset(_home);
-            _arena.Node.ZIndex = _oldZ;
-            _arena.SetDefaultChromeVisible(true);
-            foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
-            Field.EndSimulation();
+            _scene.Scale = _cameraScale;
+            _scene.Position = _cameraOrigin;
+            RefreshCamera();
         }
-        foreach (var node in new[] { _sky, _ink, _rim, _type })
+        if (GodotObject.IsInstanceValid(_arena.Node) && DanmakuArenaHost.Arena == _arena)
         {
-            if (!GodotObject.IsInstanceValid(node)) continue;
-            node.Hide();
-            node.QueueFree();
+            _arena.Node.ZIndex = _oldZ;
+            _arena.ResetFrameVisualState();
+            _arena.ResetLayoutOffset();
+            foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
+        }
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes })
+        {
+            if (!GodotObject.IsInstanceValid(layer)) continue;
+            layer!.Hide();
+            layer.QueueFree();
         }
     }
 }

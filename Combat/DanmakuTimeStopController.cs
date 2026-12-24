@@ -65,6 +65,7 @@ internal static class DanmakuTimeStopController
     {
         internal Phase Phase;
         internal float Remaining;
+        internal Patterns.KnowledgeIaido? Lesson;
     }
 
     private static Clock Timer => SoulSimulation.State<Clock>();
@@ -96,7 +97,7 @@ internal static class DanmakuTimeStopController
     internal static void HoldWorldTime(float seconds) => _worldPausedMs += seconds * 1000d;
 
     /// <summary>仅 Freedom 阶段允许青魂移动。</summary>
-    internal static bool AllowsSoulMovement => Timer.Phase == Phase.Freedom;
+    internal static bool AllowsSoulMovement => Timer.Phase == Phase.Freedom && Timer.Lesson == null;
     internal static float SecondsLeft => AllowsSoulMovement ? Timer.Remaining : 0;
 
     internal static void Register()
@@ -201,8 +202,7 @@ internal static class DanmakuTimeStopController
     }
 
     private static bool CanStart(DanmakuNetworkPhase phase) =>
-        !IsActive && !phase.TimeStopAccepted &&
-        (DanmakuCyanSoulGameplay.IsActive || phase.Arena?.BulletField.Reading == true)
+        !IsActive && !phase.TimeStopAccepted && DanmakuCyanSoulGameplay.IsActive
         && !DanmakuDeathPresentationGate.IsBlocking && !DanmakuDeathHandler.IsAwaitingAllDeathDecision
         && phase.Arena is { } arena && DanmakuArenaHost.IsArenaOpen(arena)
         && Engine.GetMainLoop() is SceneTree;
@@ -274,19 +274,29 @@ internal static class DanmakuTimeStopController
         service.SendMessage(new DanmakuTimeStopBeginMessage { Phase = phase.Id, Confirmed = true, PearlFrame = frame });
     }
 
+    internal static bool BeginLesson(DanmakuArena arena, Patterns.KnowledgeIaido lesson)
+    {
+        if (IsActive || SoulSimulation.IsPractice || DanmakuNetworkPhase.Current is not { } phase ||
+            phase.TimeStopAccepted || !ReferenceEquals(phase.Arena, arena) || !DanmakuArenaHost.IsArenaOpen(arena))
+            return false;
+        Timer.Lesson = lesson;
+        DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Cyan);
+        BBT_STR.Achievements.StrAchievementTracker.NotifySoulColorInUse();
+        StartConfirmed(phase);
+        return IsActive;
+    }
+
+    internal static void CancelLesson(Patterns.KnowledgeIaido lesson)
+    {
+        if (ReferenceEquals(Timer.Lesson,lesson)) ForceEnd();
+    }
+
     private static void StartConfirmed(DanmakuNetworkPhase phase, float pearlFrame = -1)
     {
         if (Engine.GetMainLoop() is not SceneTree tree || phase.Arena is not { } arena)
             return;
 
         phase.TimeStopAccepted = true;
-        // Changing the active color rebuilds the touch layout and releases held
-        // fingers. Do that only once we know the entire party has stopped.
-        if (arena.BulletField.Reading)
-        {
-            DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Cyan);
-            BBT_STR.Achievements.StrAchievementTracker.NotifySoulColorInUse();
-        }
         arena.BulletField.SamplePracticeTargets(pearlFrame, freeze: true);
         _owner = phase;
         _frozenArena = arena;
@@ -317,6 +327,13 @@ internal static class DanmakuTimeStopController
         Timer.Remaining = DanmakuTimeStopFx.IntroSeconds;
         try
         {
+            if (Timer.Lesson is { } lesson)
+            {
+                lesson.Begin();
+                DanmakuTimeStopSounds.Begin();
+                DanmakuTimeStopFx.BeginIntro(center, timed:false);
+                return;
+            }
             DanmakuCyanSoulGameplay.Begin(arena);
             DanmakuTimeStopSounds.Begin();
             DanmakuTimeStopFx.BeginIntro(center);
@@ -351,7 +368,12 @@ internal static class DanmakuTimeStopController
         Timer.Remaining = 0f;
         if (!SoulSimulation.IsPractice) RestoreBattle();
         DanmakuTimeStopSounds.End();
-        DanmakuCyanSoulGameplay.End(cancelled);
+        if (Timer.Lesson is { } lesson)
+        {
+            Timer.Lesson = null;
+            lesson.End(cancelled);
+        }
+        else DanmakuCyanSoulGameplay.End(cancelled);
         DanmakuTimeStopFx.End();
     }
 
@@ -424,9 +446,26 @@ internal static class DanmakuTimeStopController
         {
             var blocked = !SoulSimulation.IsPractice && (StrControlsPanel.IsOpen ||
                 DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true);
-            if (blocked && _binding == null) delta = 0;
+            if (blocked && (_binding == null || Timer.Lesson != null)) delta = 0;
             DanmakuTimeStopFx.Tick((float)delta, blocked);
             var intro = Timer.Phase == Phase.Intro ? 1 - Timer.Remaining / DanmakuTimeStopFx.IntroSeconds : 1;
+            if (Timer.Lesson is { } lesson)
+            {
+                if (Timer.Phase == Phase.Intro)
+                {
+                    Timer.Remaining -= (float)delta;
+                    if (Timer.Remaining <= 0)
+                    {
+                        Timer.Phase = Phase.Freedom;
+                        Timer.Remaining = 0;
+                        DanmakuTimeStopFx.EnterHoldGray();
+                    }
+                }
+                // An unanswered tutorial has no deadline. Pause the charge with
+                // the menu, but keep pumping reliable messages from the party.
+                if (lesson.Tick((float)delta,blocked,intro)) EndInternal();
+                return;
+            }
             var left = Timer.Phase == Phase.Intro ? 1 : Timer.Remaining / DefaultDurationSeconds;
             DanmakuCyanSoulGameplay.TickFrozen(arena, (float)delta, blocked, intro, left);
             if (blocked && _binding == null) return;

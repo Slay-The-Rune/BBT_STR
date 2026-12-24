@@ -31,10 +31,10 @@ internal static class DanmakuYellowSoulGameplay
 
     private const int MaxShots = 3;
 
-    private const float ChargeStartHold = 50f;
+    private const float ChargeStartHold = SoulCharge.Start;
 
     /// <summary>满蓄力阈值（DR 单位）；约 1 秒按住。</summary>
-    private const float ChargeFullHold = 120f;
+    private const float ChargeFullHold = SoulCharge.Full;
 
     private const float EarlyReleaseMinHold = 25f;
 
@@ -458,11 +458,7 @@ internal static class DanmakuYellowSoulGameplay
     /// <summary>满蓄后若一直按着，底噪继续循环，直到松开或打出大招。</summary>
     private static void TickChargeLoopAudio(float delta)
     {
-        var span = Mathf.Max(ChargeFullHold - ChargeStartHold, 1f);
-        var pitch = Data.ZHold >= ChargeFullHold
-            ? 1f
-            : Mathf.Clamp(0.1f + ((Data.ZHold - ChargeStartHold) / span) * 0.9f, 0.1f, 1f);
-        DanmakuYellowSoulSounds.TickChargeBed(delta, pitch);
+        DanmakuYellowSoulSounds.TickChargeBed(delta, SoulCharge.Pitch(Data.ZHold));
     }
 
     private static void StopChargeLoop() => DanmakuYellowSoulSounds.StopChargeBed();

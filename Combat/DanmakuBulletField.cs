@@ -26,6 +26,7 @@ internal sealed class DanmakuBulletField
     private bool _simulationActive;
 
     private bool _simulationPaused;
+    internal Func<bool>? BlockSimulation { get; set; }
 
     /// <summary>并行 pattern 共用一场 simulation；仅首启/末关做全量清场。</summary>
     private int _simulationLeaseCount;
@@ -42,7 +43,6 @@ internal sealed class DanmakuBulletField
     internal Control Node { get; }
     internal CyanTargets? PracticeTargets { get; set; }
     internal bool CyanLesson => PracticeTargets?.Lesson == true;
-    internal bool Reading => PracticeTargets?.Knowledge == true;
 
     internal void SamplePracticeTargets(float frame, bool freeze)
     {
@@ -200,11 +200,11 @@ internal sealed class DanmakuBulletField
     /// <summary>强制清场（开框重置 / 战斗结束）；忽略租约。</summary>
     internal void ForceEndSimulation()
     {
-        if (Reading) PracticeTargets = null;
         SimulationGeneration++;
         _simulationLeaseCount = 0;
         _simulationActive = false;
         _simulationPaused = false;
+        BlockSimulation = null;
 
         if (_soul != null && GodotObject.IsInstanceValid(_soul.Node))
             _soul.GrazeAppear.Reset();
@@ -372,15 +372,13 @@ internal sealed class DanmakuBulletField
             DanmakuArenaShift.Tick(DanmakuArenaHost.Arena, deltaF);
 
         if (!_simulationActive
-            || _simulationPaused
+            || _simulationPaused || BlockSimulation?.Invoke() == true
             || DanmakuTimeStopController.IsActive
             || DanmakuDeathPresentationGate.IsBlocking
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
             return;
 
-        // The red SOUL regains control as soon as the watch closes.
-        // Its confirmed cut still has to fly, break the seals and release replicas.
-        if (DanmakuCyanSoulGameplay.IsActive || Reading)
+        if (DanmakuCyanSoulGameplay.IsActive)
             DanmakuCyanSoulGameplay.Cuts?.TickTail(deltaF);
         DanmakuPhrogInfectionHost.Tick(this, deltaF);
         DanmakuPhrogUnderCoverHost.Tick(this);
@@ -415,7 +413,8 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
-            if (data.TypeId is CyanTargets.Pearl or Patterns.KnowledgeSeal.Kind)
+            if (data.Knowledge != null) continue; // the room-space path compensates for the moving frame
+            if (data.TypeId == CyanTargets.Pearl)
             {
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;
@@ -958,7 +957,8 @@ internal sealed class DanmakuBulletField
                 data.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(data.GrazePoints);
                 anyFirstGraze = true;
-                DanmakuCombatSounds.PlayGraze();
+                if (data.Knowledge is { } word) word.GrazeCue();
+                else DanmakuCombatSounds.PlayGraze();
             }
             else
             {

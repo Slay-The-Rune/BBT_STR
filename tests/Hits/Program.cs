@@ -39,7 +39,7 @@ var lbullet = new DanmakuBullet { DamageSource = l1, Damage = 8 };
 var rbullet = new DanmakuBullet { DamageSource = r1, Damage = 8 };
 var key = lScope1.Next("test.stream", lbullet);
 CyanScenarios.Run(key, Check);
-KnowledgeScenarios.Run(key, Check);
+KnowledgeScenarios.Run(Check);
 var otherKey = lScope2.Next("test.stream", new() { DamageSource = l2 });
 var remoteOther = rScope2.Next("test.stream", new() { DamageSource = r2 });
 var remoteKey = rScope1.Next("test.stream", rbullet);

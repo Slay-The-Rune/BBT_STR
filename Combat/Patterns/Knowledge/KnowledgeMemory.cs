@@ -1,4 +1,3 @@
-using Godot;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
@@ -13,64 +12,52 @@ internal sealed class KnowledgePage(Player owner, CardModel left, CardModel righ
     internal CardModel Left { get; } = left;
     internal CardModel Right { get; } = right;
     internal int? Index;
-    internal bool Insight;
-    internal bool Practised;
-    internal CardModel? Card => Index switch { 0 => Left, 1 => Right, _ => null };
+    internal CardModel? Chosen => Index switch { 0 => Left, 1 => Right, _ => null };
 }
 
-internal sealed class KnowledgeMemory
-{
-    internal int Power;
-    internal List<KnowledgePage> Pages { get; } = [];
-    internal bool Resuming;
-    internal KnowledgePage? Local => Pages.FirstOrDefault(p => LocalContext.IsMe(p.Owner));
-    internal Vector2[] Footsteps = [];
-    internal KnowledgePalms? Palms;
-    internal Vector2[] Answers = [];
-}
-
-/// <summary>All readers reserve in player order *before* the first local input.
-/// Both decisions travel through the game's recorded player-choice stream.</summary>
+/// <summary>One decision per living reader. The choice ids must be reserved
+/// in the same order on every peer before any local input is sampled.</summary>
 internal sealed class KnowledgeExchange
 {
-    private readonly List<(Player Player, uint Id, Task<PlayerChoiceResult>? Reply)> _slots = [];
+    private readonly List<(Player Player, uint Id, Task<PlayerChoiceResult>? Reply)> _readers = [];
+    private readonly Dictionary<ulong, int> _results = [];
+    internal IReadOnlyDictionary<ulong, int> Results => _results;
+    internal bool LocalDone => !_readers.Any(slot => slot.Player.Creature.IsAlive && slot.Reply == null && !_results.ContainsKey(slot.Player.NetId));
 
     internal KnowledgeExchange(MonsterModel enemy)
     {
-        if (!DanmakuBulletResolveAction.UsesActionQueue) return;
         var sync = RunManager.Instance.PlayerChoiceSynchronizer;
         foreach (var player in enemy.CombatState!.Players)
         {
             if (player.Creature.IsDead) continue;
-            var id = sync.ReserveChoiceId(player);
-            _slots.Add((player, id, LocalContext.IsMe(player) ? null : sync.WaitForRemoteChoice(player, id)));
+            var multi = DanmakuBulletResolveAction.UsesActionQueue;
+            var id = multi ? sync.ReserveChoiceId(player) : 0;
+            _readers.Add((player, id, LocalContext.IsMe(player) || !multi ? null : sync.WaitForRemoteChoice(player, id)));
         }
     }
 
-    internal async Task<Dictionary<ulong, int>> Collect(Player? me, int value, Func<Task> wait)
+    internal void Submit(int chosen)
     {
-        var answers = new Dictionary<ulong, int>();
-        if (me != null && !DanmakuBulletResolveAction.UsesActionQueue && me.Creature.IsAlive)
-            answers[me.NetId] = value;
-        // A spectator can still be LocalContext.GetMe. Never let a dead reader
-        // insert a private, unreserved result into only one copy of the plan.
-        foreach (var slot in _slots)
+        foreach (var (player, id, reply) in _readers)
         {
-            if (slot.Player != me || slot.Reply != null) continue;
-            answers[slot.Player.NetId] = value;
-            RunManager.Instance.PlayerChoiceSynchronizer.SyncLocalChoice(slot.Player, slot.Id, PlayerChoiceResult.FromIndex(value));
+            if (reply != null || player.Creature.IsDead || !_results.TryAdd(player.NetId, chosen)) continue;
+            if (DanmakuBulletResolveAction.UsesActionQueue)
+                RunManager.Instance.PlayerChoiceSynchronizer.SyncLocalChoice(player, id, PlayerChoiceResult.FromIndex(chosen));
         }
-        foreach (var (player, _, reply) in _slots)
-        {
-            if (reply == null) continue;
-            while (!reply.IsCompleted && Connected(player))
-                await wait();
-            if (reply.IsCompletedSuccessfully && (await reply).AsIndexOrNull() is { } choice)
-                answers[player.NetId] = choice;
-        }
-        return answers;
     }
 
-    internal static bool Connected(Player player) => !DanmakuBulletResolveAction.UsesActionQueue ||
-        RunManager.Instance.RunLobby is not { } lobby || lobby.PlayerIds.Contains(player.NetId);
+    internal bool Complete()
+    {
+        var ready = true;
+        foreach (var (player, _, reply) in _readers)
+        {
+            if (player.Creature.IsDead || _results.ContainsKey(player.NetId)) continue;
+            if (reply == null) { ready = false; continue; }
+            if (reply.IsCompletedSuccessfully && reply.Result.AsIndexOrNull() is 0 or 1)
+                _results[player.NetId] = reply.Result.AsIndex();
+            else if (RunManager.Instance.RunLobby is not { } lobby || lobby.PlayerIds.Contains(player.NetId))
+                ready = false;
+        }
+        return ready;
+    }
 }

@@ -19,7 +19,7 @@ internal static class DanmakuTimeStopFx
         internal CyanPocketWatch? Watch;
     }
 
-    internal static void BeginIntro(Vector2 center)
+    internal static void BeginIntro(Vector2 center, bool timed = true)
     {
         End();
         var parent = SoulSimulation.Practice?.Arena.Node ?? NGame.Instance as Control ?? SoulSimulation.CurrentArena?.Node;
@@ -41,7 +41,7 @@ internal static class DanmakuTimeStopFx
             ZIndex = 180,
         };
         parent!.AddChild(data.Screen);
-        data.Watch = CyanPocketWatch.Create();
+        data.Watch = timed ? CyanPocketWatch.Create() : null;
         Tick(0, false);
     }
 

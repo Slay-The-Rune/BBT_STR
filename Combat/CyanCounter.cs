@@ -2,7 +2,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>The preview is immediate. During a confirmed cut each pearl gets a
 /// separate accent, even on the same branch level. This clock has no gameplay effects.</summary>
-internal sealed class CyanCounter(int spectrum = CyanChain.Spectrum)
+internal sealed class CyanCounter
 {
     internal const float LayerSeconds = 0.07f;
     private const float HitSpacing = 0.042f;
@@ -13,7 +13,7 @@ internal sealed class CyanCounter(int spectrum = CyanChain.Spectrum)
     internal float SinceHit { get; private set; } = 1;
     internal float SinceRainbow { get; private set; } = 1;
     internal bool IsPreview => _preview > 0;
-    internal bool Rainbow => Value >= spectrum;
+    internal bool Rainbow => Value >= CyanChain.Spectrum;
 
     internal void Confirm(CyanLink[] path)
     {
@@ -48,8 +48,8 @@ internal sealed class CyanCounter(int spectrum = CyanChain.Spectrum)
 
     private void SetValue(int value)
     {
-        if (value >= spectrum && !Rainbow) SinceRainbow = 0;
-        if (value < spectrum) SinceRainbow = 1;
+        if (value >= CyanChain.Spectrum && !Rainbow) SinceRainbow = 0;
+        if (value < CyanChain.Spectrum) SinceRainbow = 1;
         SinceHit = value > Value ? 0 : 1;
         Value = value;
         if (value < _path.Length)

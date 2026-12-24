@@ -17,8 +17,10 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 public static partial class LiveCombatProbe
 {
-    private static bool _knowledge, _reading, _sawSeal, _sentCut;
-    private static int _maxBroken, _bookHealth;
+    private static bool _knowledge, _sawHint, _shortHold, _fullHold, _sentCut;
+    private static int _bookHealth, _cutsSeen;
+    private static ulong _startedVote, _startedLesson;
+    private static object? _lesson;
     private static int _idleFrames;
 
     // Optional entry for a manual playtest in the standalone, isolated test
@@ -62,50 +64,66 @@ public static partial class LiveCombatProbe
             CyanKeys();
             return;
         }
+        ulong now = Time.GetTicksMsec();
         if (_endedRound == 1)
         {
+            if (_startedVote == 0) _startedVote = now;
             float x = SoulPoint().X;
-            if (host && x < 516) CyanKeys(Key.Right);
-            else if (!host && x > 162) CyanKeys(Key.Left);
+            if (host && x < 317) CyanKeys(Key.Right);
+            else if (!host && now - _startedVote > 1700 && x > 19) CyanKeys(Key.Left);
             else CyanKeys();
             return;
         }
-        if (_endedRound != 3 || Cuts is not { } cuts)
+        if (_endedRound != 3 || !Frozen)
         {
-            // The host keeps running. Only the guest stands still and wakes the party.
-            if (host && _endedRound == 3 && !Frozen) CyanKeys(Key.Right);
-            else CyanKeys();
+            CyanKeys();
             return;
         }
-        if (Frozen && !_reading)
+        if (_lesson == null)
         {
-            _reading = true;
-            Check((int)ReadKin(cuts, "BladeCount") == 1 && (int)ReadKin(cuts, "ChainLimit") == 5,
-                "unexpected cyan limits");
+            var clock = Cyan("Timer", "DanmakuTimeStopController")!;
+            _lesson = clock.GetType().GetField("Lesson", Instance)!.GetValue(clock)!;
+            _startedLesson = now;
+            GD.Print("BBT_SMOKE Knowledge automatic stop");
         }
-        if (Frozen && !host && !_sentCut && TimeLeft is > 0 and < 3.65f)
+        var age = now - _startedLesson;
+        _sawHint |= (bool)ReadKin(_lesson, "Prompt");
+        _cutsSeen = Math.Max(_cutsSeen, (int)ReadKin(_lesson, "CutCount"));
+        var fraction = (float)ReadKin(_lesson, "Charge");
+        if (_cyanDrop && !host && fraction > .69f)
         {
-            if (_cyanDrop && Chain == 5)
-            {
-                RunManager.Instance.NetService.Disconnect(NetError.Quit, now: true);
-                CyanKeys();
-                Check(!Frozen && !_tree.Paused && Chain == 0 && Cuts == null, "dropped reader still frozen");
-                GD.Print("BBT_SMOKE Knowledge guest released mid-aim");
-                Finish();
-                return;
-            }
-            if (Chain == 5 && TimeLeft < .095f)
-            {
-                _sentCut = true;
-                GD.Print(FormattableString.Invariant($"BBT_SMOKE Knowledge release {TimeLeft:F5}"));
-                CyanKeys();
-            }
-            else CyanKeys(Key.Z, Key.Up);
+            RunManager.Instance.NetService.Disconnect(NetError.Quit, now: true);
+            CyanKeys();
+            Check(!Frozen && !_tree.Paused && _cutsSeen == 0, "dropped reader still frozen");
+            GD.Print("BBT_SMOKE Knowledge guest released mid-aim");
+            Finish();
+            return;
         }
-        else CyanKeys();
-        _maxBroken = Math.Max(_maxBroken, (int)ReadKin(cuts, "Broken"));
-        if (!Frozen && _maxBroken == 5)
-            _sawSeal = (bool)cuts.GetType().GetMethod("CutOrdinal", Instance)!.Invoke(cuts, [1u])!;
+        if (!_sawHint || _sentCut)
+        {
+            CyanKeys();
+            return;
+        }
+        if (!_shortHold && fraction < .33f)
+        {
+            CyanKeys(Key.Z);
+            return;
+        }
+        _shortHold = true;
+        if (!_fullHold && age < (host ? 3100u : 5600u))
+        {
+            Check(_cutsSeen == 0, "a short tap cut the hands");
+            CyanKeys();
+            return;
+        }
+        _fullHold = true;
+        if (fraction < 1) CyanKeys(Key.Z);
+        else
+        {
+            _sentCut = true;
+            CyanKeys();
+            GD.Print($"BBT_SMOKE Knowledge release after {age} ms");
+        }
     }
 
     private static void CheckKnowledgeTurn(ICombatState state)
@@ -115,7 +133,7 @@ public static partial class LiveCombatProbe
         var demon = (KnowledgeDemon)boss.Monster!;
         var first = state.Players.Single(p => p.NetId == 1).Creature;
         var second = state.Players.Single(p => p.NetId == 1000).Creature;
-        Check(_phases == _endedRound - 1 && !Frozen && !_tree.Paused && Cuts == null, "phase or timer leaked");
+        Check(_phases == Math.Min(3, _endedRound - 1) && !Frozen && !_tree.Paused && Cuts == null, "phase or timer leaked");
         switch (_endedRound)
         {
             case 2:
@@ -124,21 +142,16 @@ public static partial class LiveCombatProbe
                       "the readers did not keep separate, one-time choices");
                 break;
             case 3:
-                Check(demon.NextMove.Intents is [SingleAttackIntent { Repeats: 1 } attack] &&
-                    attack.DamageCalc?.Invoke() == 18, "expected one 18 damage overload");
+                Check(demon.NextMove.Intents is [UnknownIntent], "the lesson advertised a damaging attack");
                 _bookHealth = first.CurrentHp;
                 break;
             case 4:
-                if (_cyanDrop)
-                {
-                    Check(_reading && demon.IsBurnt && !_sawSeal && _maxBroken == 0, "disconnected aim fired");
-                    GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
-                    break;
-                }
-                Check(RunManager.Instance.NetService.NetId != 1000 || _sentCut, "missed late release window");
-                Check(_reading && _sawSeal && _maxBroken == 5 && demon.IsBurnt, "no shared five link seal and burnt stance");
-                Check(_bookHealth - first.CurrentHp == 18, "multiple palm contacts must deal exactly one hit");
-                GD.Print($"BBT_SMOKE Knowledge result sealed={_sawSeal} chain={_maxBroken} damage={_bookHealth - first.CurrentHp}");
+                Check(_sawHint && _shortHold && _fullHold && _sentCut && _cutsSeen == 2 && _lesson != null &&
+                    (bool)ReadKin(_lesson, "Completed"), "no hint, retry or double cut");
+                Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth == first.CurrentHp,
+                    "lesson hurt the host or did not return to Ponder");
+                if (_cyanDrop) GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
+                GD.Print($"BBT_SMOKE Knowledge result cuts={_cutsSeen} damage={_bookHealth - first.CurrentHp}");
                 break;
             case 5:
                 Check(!demon.IsBurnt && boss.GetPowerAmount<StrengthPower>() == 2 &&
