@@ -43,7 +43,9 @@ internal sealed partial class CyanView : IDisposable
     private float _age, _intro, _time, _angle = -Mathf.Pi / 2, _refused, _swing;
     private float _thaw = -1;
     private int _knives;
-    private readonly CyanCounter _counter = new();
+    private int _bladeCount = CyanChain.Blades;
+    private Vector2? _knot;
+    private readonly CyanCounter _counter;
     internal int ConfirmedCount => _thaw < 0 ? 0 : Math.Max(_counter.Value, _other?.Value ?? 0);
     private readonly CyanHint _hint = new();
     private bool _disposed;
@@ -51,6 +53,7 @@ internal sealed partial class CyanView : IDisposable
     internal CyanView(DanmakuArena arena)
     {
         _field = arena.BulletField;
+        _counter = new CyanCounter(_field.Reading ? 5 : CyanChain.Spectrum);
         _borderWidth = arena.CurrentFrameThickness;
         _size = _field.PlayableBounds.Size;
         _art.Draw += Draw;
@@ -66,6 +69,13 @@ internal sealed partial class CyanView : IDisposable
         _intro = intro;
         _time = remaining;
         _knives = cuts.Knives;
+        _bladeCount = cuts.BladeCount;
+        if (_field.Reading)
+        {
+            _knot = null;
+            foreach (var target in cuts.Choices)
+                if (target.Key.Ordinal == Patterns.KnowledgeSeal.Knot) _knot = target.Center;
+        }
         _target = blade.Target;
         _path = blade.Preview;
         _direction = blade.Direction;
@@ -81,7 +91,10 @@ internal sealed partial class CyanView : IDisposable
         var teach = !_practice && _field.CyanLesson && _knives == CyanChain.Blades && center != null
             && cuts.Choices.Count > 0 && intro >= 1;
         var release = blade.Aiming && (_direction.Y < -0.9f || _path.Length >= 4 || _time < 0.24f);
-        _hint.Set(!teach ? null : _target == null ? "near" : release ? "release" : "aim");
+        if (_field.Reading && center != null && intro >= 1 && _knives != 0)
+            _hint.Set(_target == null ? "seal" : blade.Aiming ? "release" : "cut");
+        else
+            _hint.Set(!teach ? null : _target == null ? "near" : release ? "release" : "aim");
         Advance(dt);
     }
 
@@ -160,6 +173,12 @@ internal sealed partial class CyanView : IDisposable
         if (_thaw < 0)
         {
             DrawFrame();
+            if (_knot is { } knot)
+            {
+                var gold = new Color("ffcb58");
+                _art.DrawArc(knot,17,0,Mathf.Tau,32,gold,2.4f,true);
+                _art.DrawArc(knot,21,0,Mathf.Tau,32,gold,1.3f,true);
+            }
             if (_intro >= 1) DrawPath();
         }
         foreach (var fx in _cuts) fx.Draw(this);
@@ -334,9 +353,9 @@ internal sealed partial class CyanView : IDisposable
             }
             _art.DrawTextureRect(_heart, new Rect2(p - size/2, size), false);
         }
-        for (var i = 0; i < CyanChain.Blades; i++)
+        for (var i = 0; i < _bladeCount; i++)
         {
-            var side = i == 0 ? -1 : 1;
+            var side = _bladeCount == 1 ? 0 : i == 0 ? -1 : 1;
             var origin = p + _chargesAxis * 36 + new Vector2(13 * side, 0);
             Knife(origin, _chargesAxis.Y * (-Mathf.Pi/2 + side*0.64f), 0.63f, i < _knives ? 1f : 0.14f);
         }

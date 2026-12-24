@@ -201,7 +201,8 @@ internal static class DanmakuTimeStopController
     }
 
     private static bool CanStart(DanmakuNetworkPhase phase) =>
-        !IsActive && !phase.TimeStopAccepted && DanmakuCyanSoulGameplay.IsActive
+        !IsActive && !phase.TimeStopAccepted &&
+        (DanmakuCyanSoulGameplay.IsActive || phase.Arena?.BulletField.Reading == true)
         && !DanmakuDeathPresentationGate.IsBlocking && !DanmakuDeathHandler.IsAwaitingAllDeathDecision
         && phase.Arena is { } arena && DanmakuArenaHost.IsArenaOpen(arena)
         && Engine.GetMainLoop() is SceneTree;
@@ -279,6 +280,13 @@ internal static class DanmakuTimeStopController
             return;
 
         phase.TimeStopAccepted = true;
+        // Changing the active color rebuilds the touch layout and releases held
+        // fingers. Do that only once we know the entire party has stopped.
+        if (arena.BulletField.Reading)
+        {
+            DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Cyan);
+            BBT_STR.Achievements.StrAchievementTracker.NotifySoulColorInUse();
+        }
         arena.BulletField.SamplePracticeTargets(pearlFrame, freeze: true);
         _owner = phase;
         _frozenArena = arena;

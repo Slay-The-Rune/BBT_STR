@@ -46,8 +46,10 @@ internal static class DanmakuCyanSoulGameplay
                     soul.GrazeAppear.Reset();
                     soul.ApplyExternalSoulTexture(texture);
                 }
-        CancelAim();
         Data.Cuts = new CyanCuts(arena);
+        if (arena.BulletField.Reading)
+            Data.Blade = new CyanBlade(Data.Cuts.ChainLimit);
+        CancelAim();
     }
 
     internal static void CancelAim() =>
@@ -63,7 +65,8 @@ internal static class DanmakuCyanSoulGameplay
     internal static void Tick(DanmakuSoul soul, double delta)
     {
         if (!IsActive || !soul.ParticipatesInDanmaku || !soul.IsBoundToLocalPlayer()) return;
-        if (Blade.Travel(DanmakuInput.IsTimeStopHeld(), DanmakuInput.IsSlowMoveHeld(), DanmakuInput.ReadMoveDirection())
+        if (SoulSimulation.CurrentArena?.BulletField.Reading != true &&
+            Blade.Travel(DanmakuInput.IsTimeStopHeld(), DanmakuInput.IsSlowMoveHeld(), DanmakuInput.ReadMoveDirection())
             && Charges > 0)
             DanmakuTimeStopController.TryBeginFromLocal();
         if (!DanmakuTimeStopController.IsActive)

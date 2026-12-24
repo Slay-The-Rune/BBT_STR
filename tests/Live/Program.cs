@@ -93,6 +93,11 @@ public static partial class LiveCombatProbe
     public static void Initialize()
     {
         _tree = (SceneTree)Engine.GetMainLoop();
+        if (CommandLineHelper.HasArg("bbt-read"))
+        {
+            _tree.ProcessFrame += WaitForReading;
+            return;
+        }
         _mod = AppDomain.CurrentDomain.GetAssemblies().Single(assembly => assembly.GetName().Name == "BBT_STR");
         _active = ModType("DanmakuPhase").GetProperty("IsActive", Static)!;
         _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;
@@ -103,6 +108,7 @@ public static partial class LiveCombatProbe
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
+        _knowledge = CommandLineHelper.HasArg("bbt-knowledge");
         _cyanDrop = CommandLineHelper.HasArg("bbt-cyan-drop");
         _cyanSolo = CommandLineHelper.HasArg("bbt-cyan-solo");
         if (_cyan || _cyanSolo) InstallCyanDummy();
@@ -111,13 +117,14 @@ public static partial class LiveCombatProbe
         if (_saveMode == "receive")
             WatchRejoin();
         _suite = _gold ? [Cubex]
+            : _knowledge ? [new("Knowledge", "KNOWLEDGE_DEMON_BOSS", "KnowledgeDemon", _cyanDrop ? 4 : 5, CheckReplicas: true)]
             : _cyan ? [new("Cyan", "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER", "TestDanmakuEnemy", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
-        if (_cyan) PrepareKin(delayOnly: true);
+        if (_cyan || _knowledge) PrepareKin(delayOnly: true);
         _tree.ProcessFrame += Tick;
     }
 
@@ -290,7 +297,7 @@ public static partial class LiveCombatProbe
             if (state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled)
                 return;
             _observed = state;
-            _prepareHealth = _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
+            _prepareHealth = _knowledge ? Task.CompletedTask : _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
         }
         if (!_prepareHealth!.IsCompleted)
             return;
@@ -317,6 +324,7 @@ public static partial class LiveCombatProbe
         _wasActive = active;
         if (_touch && active) ObserveTouch(manager.NetService.Type == NetGameType.Host);
         if (_cyan && active) ObserveCyan(manager.NetService.Type == NetGameType.Host);
+        if (_knowledge && active) ObserveKnowledge(manager.NetService.Type == NetGameType.Host);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
         {
@@ -346,6 +354,7 @@ public static partial class LiveCombatProbe
         _endedRound = local.PlayerCombatState.TurnNumber;
         if (_touch) CheckTouchTurn(manager.NetService.Type == NetGameType.Host);
         if (_cyan) CheckCyanTurn(run);
+        if (_knowledge) CheckKnowledgeTurn(state);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));

@@ -10,6 +10,7 @@ internal static class DanmakuBulletVisual
         data.TypeId switch
         {
             CyanTargets.Pearl => CyanTargets.CreateVisual(data),
+            Patterns.KnowledgeSeal.Kind => Patterns.KnowledgeSeal.DrawCrystal(data),
             Patterns.DanmakuFogmogChargePattern.ChargeTypeId
                 or DanmakuLouseWebHit.TypeId
                 or Patterns.DanmakuLousePouncePattern.ContactTypeId => CreateInvisible(data),
@@ -244,7 +245,7 @@ internal static class DanmakuBulletVisual
         }
 
         if (data.TypeId is Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuBowlbugHoneyPattern.BulletType
-            or CyanTargets.Pearl)
+            or CyanTargets.Pearl or Patterns.KnowledgeSeal.Kind)
         {
             node.Position = data.Position;
             node.QueueRedraw();

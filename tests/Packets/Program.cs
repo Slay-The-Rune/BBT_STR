@@ -75,6 +75,10 @@ for (var i = 0; i < links.Length; i++)
     var dot = Construct("CyanTarget", id, new Godot.Vector2(80.75f, 41.5f + i * 29));
     links.SetValue(Construct("CyanLink", dot, Math.Max(0, i-1), i), i);
 }
+CheckPacket("knowledge reader closes the reliable cut stream",
+    Construct("CyanCutMessage", phase, 0xFEDCBA9876543210UL, 0u,
+        Enum.Parse(Find("CyanDecision"), "Finished"), Godot.Vector2.Zero, Godot.Vector2.Zero,
+        Array.CreateInstance(Find("CyanLink"), 0)));
 foreach (var kind in new[] { "Request", "Accept", "Refuse" })
     CheckPacket("20-target cyan route " + kind, Construct("CyanCutMessage", phase, 0xFEDCBA9876543210UL,
         uint.MaxValue, Enum.Parse(Find("CyanDecision"), kind), new Godot.Vector2(120.5f, 251.75f),

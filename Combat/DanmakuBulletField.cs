@@ -42,6 +42,7 @@ internal sealed class DanmakuBulletField
     internal Control Node { get; }
     internal CyanTargets? PracticeTargets { get; set; }
     internal bool CyanLesson => PracticeTargets?.Lesson == true;
+    internal bool Reading => PracticeTargets?.Knowledge == true;
 
     internal void SamplePracticeTargets(float frame, bool freeze)
     {
@@ -199,6 +200,7 @@ internal sealed class DanmakuBulletField
     /// <summary>强制清场（开框重置 / 战斗结束）；忽略租约。</summary>
     internal void ForceEndSimulation()
     {
+        if (Reading) PracticeTargets = null;
         SimulationGeneration++;
         _simulationLeaseCount = 0;
         _simulationActive = false;
@@ -376,7 +378,9 @@ internal sealed class DanmakuBulletField
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
             return;
 
-        if (DanmakuCyanSoulGameplay.IsActive)
+        // The red SOUL regains control as soon as the watch closes.
+        // Its confirmed cut still has to fly, break the seals and release replicas.
+        if (DanmakuCyanSoulGameplay.IsActive || Reading)
             DanmakuCyanSoulGameplay.Cuts?.TickTail(deltaF);
         DanmakuPhrogInfectionHost.Tick(this, deltaF);
         DanmakuPhrogUnderCoverHost.Tick(this);
@@ -411,7 +415,7 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
-            if (data.TypeId == CyanTargets.Pearl)
+            if (data.TypeId is CyanTargets.Pearl or Patterns.KnowledgeSeal.Kind)
             {
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
                 continue;

@@ -19,8 +19,9 @@ internal static class CyanChain
     internal static CyanTarget? Pick(List<CyanTarget> field, Vector2 soul) =>
         Closest(field, soul, Reach, Vector2.Zero, []);
 
-    internal static CyanLink[] Trace(List<CyanTarget> field, CyanTarget start, Vector2 direction)
+    internal static CyanLink[] Trace(List<CyanTarget> field, CyanTarget start, Vector2 direction, int limit = Limit)
     {
+        if (limit is < 2 or > Limit) throw new ArgumentOutOfRangeException(nameof(limit));
         Span<CyanLink> path = stackalloc CyanLink[Limit];
         path[0] = new(start, 0, 0);
         var count = 1;
@@ -28,11 +29,11 @@ internal static class CyanChain
             Closest(field, start.Center, float.PositiveInfinity, direction.Normalized(), path[..1]) is { } second)
         {
             path[count++] = new(second, 0, 1);
-            for (var first = 1; first < count && count < Limit;)
+            for (var first = 1; first < count && count < limit;)
             {
                 var end = count;
                 for (var pass = 0; pass < 2; pass++)
-                for (var parent = first; parent < end && count < Limit; parent++)
+                for (var parent = first; parent < end && count < limit; parent++)
                 {
                     var from = path[parent];
                     if (Closest(field, from.Target.Center, Jump, Vector2.Zero, path[..count]) is { } next)
@@ -97,7 +98,7 @@ internal static class CyanChain
 }
 
 /// <summary>Edge-triggered input shared by keyboard, the touch pad and its isolated practice arena.</summary>
-internal sealed class CyanBlade
+internal sealed class CyanBlade(int limit = CyanChain.Limit)
 {
     private bool _stop, _slow;
     private Vector2 _lastMove;
@@ -142,7 +143,7 @@ internal sealed class CyanBlade
         {
             Direction = _lastMove != Vector2.Zero ? _lastMove : (start.Center - soul).Normalized();
             if (Direction == Vector2.Zero) Direction = Vector2.Up;
-            Preview = CyanChain.Trace(field, start, Direction);
+            Preview = CyanChain.Trace(field, start, Direction, limit);
             // An X press must occur *after* locking. Holding slow while selecting is fine.
             cancel = false;
         }
@@ -154,7 +155,7 @@ internal sealed class CyanBlade
         }
 
         if (cancel || !hasKnife || !field.Contains(locked)
-            || !CyanChain.Matches(Preview, CyanChain.Trace(field, locked, Direction)))
+            || !CyanChain.Matches(Preview, CyanChain.Trace(field, locked, Direction, limit)))
         {
             Disarm(stop, slow);
             Track(field, soul, hasKnife);
@@ -165,7 +166,7 @@ internal sealed class CyanBlade
             if (movement != Vector2.Zero && movement.Normalized() != Direction)
             {
                 Direction = movement.Normalized();
-                Preview = CyanChain.Trace(field, locked, Direction);
+                Preview = CyanChain.Trace(field, locked, Direction, limit);
             }
             return null;
         }
@@ -179,12 +180,12 @@ internal sealed class CyanBlade
 
 /// <summary>A short-lived record of attempts and decisions. Both successful cuts and
 /// refusals advance the request number. Only a successful cut costs a knife.</summary>
-internal sealed class CyanLedger
+internal sealed class CyanLedger(int blades = CyanChain.Blades)
 {
     private readonly Dictionary<ulong, uint> _last = [];
     private readonly Dictionary<ulong, int> _spent = [];
 
-    internal int Remaining(ulong player) => CyanChain.Blades - _spent.GetValueOrDefault(player);
+    internal int Remaining(ulong player) => blades - _spent.GetValueOrDefault(player);
 
     internal bool Begin(ulong player, uint sequence)
     {
@@ -200,7 +201,8 @@ internal sealed class CyanLedger
         return true;
     }
 
-    internal static CyanLink[]? Verify(List<CyanTarget> field, Vector2 origin, Vector2 direction, CyanLink[] proposed)
+    internal static CyanLink[]? Verify(List<CyanTarget> field, Vector2 origin, Vector2 direction,
+        CyanLink[] proposed, int limit = CyanChain.Limit)
     {
         if (!origin.IsFinite() || !direction.IsFinite() || !direction.IsNormalized()
             || proposed.Length is 0 or > CyanChain.Limit
@@ -209,7 +211,7 @@ internal sealed class CyanLedger
         var axis = direction.Sign().Normalized();
         if (!direction.IsEqualApprox(axis) && !direction.IsEqualApprox((start.Center - origin).Normalized()))
             return null;
-        var expected = CyanChain.Trace(field, start, direction);
+        var expected = CyanChain.Trace(field, start, direction, limit);
         return CyanChain.Matches(proposed, expected) ? expected : null;
     }
 }

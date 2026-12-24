@@ -39,6 +39,14 @@ internal sealed partial class CyanPocketWatch
             return null;
 
         var watch = new CyanPocketWatch(scene,front.GetIndex());
+        if (SoulSimulation.CurrentArena?.BulletField.Reading == true)
+        {
+            // The archive is an opaque backdrop in front of the room. Keep
+            // the complete clock and its transfer between the page and frame.
+            watch._hinge.ZAsRelative = false;
+            watch._hinge.ZIndex = 42;
+            return watch;
+        }
         if (DanmakuTpBarHost.TpBar?.Node is { } tp) watch._figures.Add(tp);
         if (CombatManager.Instance?.DebugOnlyGetState() is { } state)
         {

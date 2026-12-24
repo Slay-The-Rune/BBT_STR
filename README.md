@@ -12,7 +12,15 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
-### Cyan SOUL
+### Knowledge Demon
+
+The first four moves of the Hive boss use the SOUL arena. Approach either page to read it. Hold your SOUL in the seal for 0.6 seconds to accept the curse. The other page returns during Knowledge Overwhelming. A clean reading reveals an extra clue. Neither browsing nor the reading test deals damage.
+
+The lash follows your earlier positions. Watch what happens to the distant Cyan SOUL when you slow down. During Knowledge Overwhelming, standing still or walking slowly brings it to you. One player can stop time for the whole party. Each player gets four seconds, **one cut and up to five links**. Hold the time-stop button to aim and release to cut. A route through the gold ring changes the final opening.
+
+Watch all three gaps before the hands close. The three contacts count as a single attack for 18 base damage (24 at Deadly Enemies). Ponder keeps its heal and Strength. The next cycle returns to the game's moves and intents.
+
+### Cyan SOUL practice
 
 To practice, choose **Cyan** in the touch layout editor and press **Test**. Tap **Z** to freeze the field. The first release is safe. Move within 60 px of a pearl to mark it with a diamond. Hold **Z** again and steer in eight directions. Release to cut, or press **X** while aiming to cancel. Holding X before aiming lets you approach slowly. A quick tap uses your last movement direction.
 
@@ -70,7 +78,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.11) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
+The aqua-redo preview (1.0.23-aqua.12) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

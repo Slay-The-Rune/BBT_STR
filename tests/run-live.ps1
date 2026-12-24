@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
@@ -96,7 +96,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
@@ -133,6 +133,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
+    if ($Scenario -eq 'Knowledge') {
+        $argsList += @('--bbt-knowledge', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($CyanDrop) { $argsList += '--bbt-cyan-drop' }
+    }
     if ($Scenario -eq 'Kin') {
         $argsList += @('--bbt-kin', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($KinReturn) { $argsList += '--bbt-kin-return' }
@@ -462,9 +466,9 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
         New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
     }
-    if ($Scenario -eq 'Cyan' -and $CyanDrop) {
-        Wait-ForLine $guestLog '^BBT_SMOKE Cyan guest released mid-aim$' $guestPlayer
-        Wait-ForLine $hostLog '^BBT_SMOKE Cyan host cleared wave after disconnect$' $hostPlayer
+    if ($Scenario -in @('Cyan','Knowledge') -and $CyanDrop) {
+        Wait-ForLine $guestLog "^BBT_SMOKE $Scenario guest released mid-aim$" $guestPlayer
+        Wait-ForLine $hostLog "^BBT_SMOKE $Scenario host cleared wave after disconnect$" $hostPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
     }
     elseif ($Scenario -eq 'Pause') {
@@ -499,6 +503,7 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Knowledge') { $patterns += '^BBT_SMOKE Knowledge result ' }
         if ($Scenario -eq 'Cyan') { $patterns += @('^BBT_SMOKE Cyan frozen ', '^BBT_SMOKE Cyan thawed ') }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')

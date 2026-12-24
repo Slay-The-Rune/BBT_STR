@@ -7,7 +7,8 @@ internal static class DanmakuBulletParticipation
     // never become a relay just because its implementation uses a destructible hitbox.
     internal static bool CanCut(DanmakuBullet b) =>
         !b.Consumed && !b.Indestructible && !b.GrayMasked && b.FogmogContact == null &&
-        b.FadeOutElapsed == null && CanDealDamage(b) && b.TypeId switch
+        b.FadeOutElapsed == null && !b.CyanReserved && (b.TypeId == Patterns.KnowledgeSeal.Kind ||
+        CanDealDamage(b) && b.TypeId switch
         {
             CyanTargets.Pearl or DanmakuKnifeFanBullet.TypeId or DanmakuAcidGoopBullet.TypeId
                 or DanmakuFlyconidSporeBullet.TypeId or DanmakuMaggotBullet.TypeId
@@ -19,7 +20,7 @@ internal static class DanmakuBulletParticipation
                 or Patterns.DanmakuMyteProjectiles.DropTypeId or "purple_track_shot" => true,
             DanmakuSlimeGoopBullet.TypeId => b.SlimeGoopRuntime is { Landed: false },
             _ => false,
-        };
+        });
 
     internal static bool CanDealDamage(DanmakuBullet bullet) =>
         !bullet.CyanReserved && bullet.TypeId switch
