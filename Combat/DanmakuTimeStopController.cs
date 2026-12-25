@@ -330,8 +330,7 @@ internal static class DanmakuTimeStopController
             if (Timer.Lesson is { } lesson)
             {
                 lesson.Begin();
-                DanmakuTimeStopSounds.Begin();
-                DanmakuTimeStopFx.BeginIntro(center, timed:false);
+                Timer.Remaining -= lesson.IntroElapsed;
                 return;
             }
             DanmakuCyanSoulGameplay.Begin(arena);
@@ -461,7 +460,7 @@ internal static class DanmakuTimeStopController
                         DanmakuTimeStopFx.EnterHoldGray();
                     }
                 }
-                // An unanswered tutorial has no deadline. Pause the charge with
+                // An unanswered tutorial has no deadline. Pause the aim with
                 // the menu, but keep pumping reliable messages from the party.
                 if (lesson.Tick((float)delta,blocked,intro)) EndInternal();
                 return;

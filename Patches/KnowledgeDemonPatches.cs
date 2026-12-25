@@ -58,8 +58,7 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
     private async Task Choose(KnowledgeDemon enemy, IReadOnlyList<Creature> targets)
     {
         var combat = enemy.CombatState!;
-        // This move is now a harmless lesson. Never advertise three damage rolls.
-        SetIntents!.Invoke(overload, [new AbstractIntent[] { new UnknownIntent() }]);
+        SetIntents!.Invoke(overload, [new AbstractIntent[] { new MultiAttackIntent(PressureDamage, 2) }]);
         foreach (var target in targets)
         {
             if (target.IsDead || target.Player is not { } player) continue;
@@ -96,10 +95,12 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
         return false;
     }
 
+    private static int PressureDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 9);
+
     private async Task Last(KnowledgeDemon enemy)
     {
         var machine = enemy.MoveStateMachine!;
-        try { await Run(enemy, KnowledgeStage.OverloadId, 0); }
+        try { await Run(enemy, KnowledgeStage.OverloadId, PressureDamage); }
         finally
         {
             SetIntents!.Invoke(overload, [vanillaIntents]);
@@ -114,7 +115,9 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
         try
         {
             await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunBoundAsync(enemy, id, damage),
-                new DanmakuArenaOpenConfig
+                (id == KnowledgeStage.GiftId
+                    ? DanmakuArenaOpenConfig.Custom(KnowledgeRules.GiftFrame)
+                    : DanmakuArenaOpenConfig.Default) with
                 {
                     SoulColor = DanmakuSoulColor.Red,
                     Unfold = stage.Open,

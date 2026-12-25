@@ -3,7 +3,7 @@ namespace BBT_STR.Combat.Patterns;
 internal static class KnowledgeFire
 {
     // Sample the current room in polar coordinates around the live gel socket.
-    // The narrow bands slip at different speeds; the brain falls in last.
+    // The stationary creature is composited separately above this screen pass.
     internal const string Pull = """
         shader_type canvas_item;
         render_mode unshaded;
@@ -29,7 +29,7 @@ internal static class KnowledgeFire
             float a=atan(p.y,p.x);
             float q=smoothstep(.0,.95,time);
             float at=smoothstep(.051,.097,r+smoothstep(.78,1.,time)*.13);
-            float twist=q*(1.5+2.8*exp(-2.38*r));
+            float twist=q*(1.03+3.1*exp(-2.65*r));
             float spiral=a+twist;
             float phase=sin(spiral*3.+.21)*2.5+sin(spiral*9.-.18)*.38;
             float wind=(spiral+phase*.08)*37.0;
@@ -56,6 +56,40 @@ internal static class KnowledgeFire
 
     // Spine owns its mesh materials and refreshes them during drawing. Read
     // the live silhouettes against the black sky before the native flame pass.
+    internal const string Palm = """
+        shader_type canvas_item;
+        render_mode unshaded;
+        uniform sampler2D hand_screen : hint_screen_texture, repeat_disable, filter_linear;
+        uniform vec2 center;
+        uniform vec2 size;
+        uniform float spread;
+        uniform float clasp;
+
+        float silhouette(vec2 uv) {
+            vec3 c=texture(hand_screen,uv).rgb;
+            float peak=max(max(c.r,c.g),c.b);
+            float dark=min(min(c.r,c.g),c.b);
+            return smoothstep(.024,.12,dark)*(1.-smoothstep(.085,.18,peak-dark));
+        }
+
+        void fragment() {
+            vec2 p=(UV-center)*size;
+            float m=silhouette(SCREEN_UV);
+            vec3 base=texture(hand_screen,SCREEN_UV).rgb;
+            float local=1.-smoothstep(220.,342.,length(p*vec2(1.,.79)));
+            float back=1.-smoothstep(-230.,100.,p.y);
+            float shadow=exp(-length((p-vec2(4.,-7.))*vec2(.86,1.08))*.0175);
+            float finger=(1.-smoothstep(2.,108.,-p.y))*clasp;
+            float rim=1.-silhouette(SCREEN_UV-vec2(3.2,4.2)/size);
+            float depth=clamp(.65+.57*back+.17*sin(p.x*.026)-.30*finger,.36,1.36);
+            vec3 shade=base*vec3(.98,.96,1.03)*depth;
+            shade+=vec3(.36,.43,.42)*rim*(.28+back*.67);
+            shade=mix(shade,shade*vec3(.55,.38,.48),shadow*clasp);
+            shade+=vec3(.32,.048,.05)*exp(-length(p+vec2(0.,15.))*.032);
+            COLOR=vec4(shade,m*local*spread);
+        }
+        """;
+
     internal const string Burn = """
         shader_type canvas_item;
         render_mode unshaded;
@@ -80,13 +114,13 @@ internal static class KnowledgeFire
             vec3 pixel=texture(room_tex,SCREEN_UV).rgb;
             float hi=max(max(pixel.r,pixel.g),pixel.b);
             float lo=min(min(pixel.r,pixel.g),pixel.b);
-            bool hand=abs(abs(p.x)-243.)<145. && abs(p.y)<273.
+            bool hand=abs(p.x)<310. && abs(p.y)<370.
                 && hi>.018 && hi-lo<.18;
             if(!hand || burn<.001) {
                 COLOR=vec4(0.);
             } else {
                 float rough=noise2(p/3.)*.06+smoke(p/9.)*.12+smoke(p/27.)*.19;
-                float front=(189.-p.y)/497.+rough-burn*1.35;
+                float front=(136.-p.y)/529.+rough-burn*1.35;
                 float rim=1.-smoothstep(.07,.205,front);
                 float heat=1.-smoothstep(.012,.108,front);
                 vec3 gold=mix(vec3(.78,.08,.015),vec3(1.,.66,.16),heat);

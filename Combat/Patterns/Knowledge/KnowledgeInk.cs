@@ -44,6 +44,7 @@ internal sealed partial class KnowledgeStage
 
     private static void Star(CanvasItem n, Vector2 p, float r, Color c)
     {
+        if (r < .25f || c.A < .003f) return;
         Diamond(n, p, r * .44f, c);
         Line(n, p - Down * r, p + Down * r, c, 1.3f);
         Line(n, p - Right * r * .72f, p + Right * r * .72f, c, 1.3f);
@@ -63,6 +64,7 @@ internal sealed partial class KnowledgeStage
     {
         if (_disposed) return;
         if (_move == WhipId) Coil(_ink, false);
+        if (_move == OverloadId) PressureShape();
     }
 
     private void DrawFront()

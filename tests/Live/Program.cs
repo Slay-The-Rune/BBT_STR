@@ -109,6 +109,7 @@ public static partial class LiveCombatProbe
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
         _knowledge = CommandLineHelper.HasArg("bbt-knowledge");
+        _fatalPress = _knowledge && CommandLineHelper.HasArg("bbt-pressure-death");
         _cyanDrop = CommandLineHelper.HasArg("bbt-cyan-drop");
         _cyanSolo = CommandLineHelper.HasArg("bbt-cyan-solo");
         if (_cyan || _cyanSolo) InstallCyanDummy();
@@ -117,7 +118,7 @@ public static partial class LiveCombatProbe
         if (_saveMode == "receive")
             WatchRejoin();
         _suite = _gold ? [Cubex]
-            : _knowledge ? [new("Knowledge", "KNOWLEDGE_DEMON_BOSS", "KnowledgeDemon", _cyanDrop ? 4 : 5, CheckReplicas: true)]
+            : _knowledge ? [new("Knowledge", "KNOWLEDGE_DEMON_BOSS", "KnowledgeDemon", _cyanDrop || _fatalPress ? 4 : 5, CheckReplicas: true)]
             : _cyan ? [new("Cyan", "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER", "TestDanmakuEnemy", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
@@ -297,7 +298,7 @@ public static partial class LiveCombatProbe
             if (state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled)
                 return;
             _observed = state;
-            _prepareHealth = _knowledge ? Task.CompletedTask : _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
+            _prepareHealth = _knowledge ? PreparePressure(state) : _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
         }
         if (!_prepareHealth!.IsCompleted)
             return;

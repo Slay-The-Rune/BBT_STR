@@ -34,6 +34,7 @@ internal sealed partial class CyanView : IDisposable
     private CyanTide? _tide;
     private CyanCounter? _other;
     private int _localShots;
+    private bool _palm;
     private Vector2? _soul;
     private float _scale = 1;
     private CyanTarget? _target;
@@ -82,6 +83,27 @@ internal sealed partial class CyanView : IDisposable
             && cuts.Choices.Count > 0 && intro >= 1;
         var release = blade.Aiming && (_direction.Y < -0.9f || _path.Length >= 4 || _time < 0.24f);
         _hint.Set(!teach ? null : _target == null ? "near" : release ? "release" : "aim");
+        Advance(dt);
+    }
+
+    // A single, stationary target uses the ordinary knife, aiming path, stroke
+    // and thaw effects without the two reserve icons or a running clock.
+    internal void Palm(float dt, bool blocked, float intro, Vector2 center, CyanBlade blade,
+        List<CyanTarget> targets, bool fired)
+    {
+        if (_disposed) return;
+        _palm = true;
+        _art.Visible = !blocked;
+        _soul = center;
+        _intro = intro;
+        _time = 1;
+        _knives = fired ? 0 : 1;
+        _target = fired ? null : blade.Target;
+        _path = blade.Preview;
+        _direction = blade.Direction;
+        var aim = blade.Aiming ? _direction.Angle() : (targets[0].Center - center).Angle();
+        _angle = Mathf.LerpAngle(_angle, aim, 1 - Mathf.Exp(-dt * 38));
+        PlaceKnives(center, targets);
         Advance(dt);
     }
 
@@ -162,7 +184,18 @@ internal sealed partial class CyanView : IDisposable
             DrawFrame();
             if (_intro >= 1) DrawPath();
         }
-        foreach (var fx in _cuts) fx.Draw(this);
+        foreach (var fx in _cuts)
+        {
+            fx.Draw(this);
+            if (_palm && _thaw < 0 && fx.Flight.StrikeAge < .34f)
+            {
+                var swing = fx.Flight;
+                var dir = swing.Direction.Rotated(.47f);
+                var from = swing.Start - dir * 172;
+                var to = from + dir * (352 * Ease(Mathf.Min(1, swing.StrikeAge / .11f)));
+                Glint(from, to, 1 - swing.StrikeAge / .34f, 1.24f);
+            }
+        }
         if (_soul is not { } pos) return;
         if (_thaw < 0)
         {
@@ -175,6 +208,7 @@ internal sealed partial class CyanView : IDisposable
             var u = _thaw / 0.26f;
             _art.DrawArc(pos, 26 + 51 * Ease(u), 0, Mathf.Tau, 40, new Color(Ice, 0.6f * (1 - u)), 2, true);
         }
+        if (_palm) return;
         if (_thaw >= 0 && _other != null)
         {
             DrawCount(_counter,-1);
@@ -309,20 +343,23 @@ internal sealed partial class CyanView : IDisposable
             }
             return;
         }
-        var lit = _time < 0.22f ? Alarm : Ice;
-        var radius = 23 + 12 * (1 - Ease(_intro));
-        var tip = -Mathf.Pi / 2;
-        _art.DrawArc(p, radius, 0, Mathf.Tau, 64, new Color(Night, 0.9f), 4, true);
-        _art.DrawArc(p, radius, tip, tip + Mathf.Tau * _time, 64, lit, 2.4f, true);
-        for (var i = 0; i < 12; i++)
+        if (!_palm)
         {
-            var v = Vector2.FromAngle(tip + i * Mathf.Tau / 12);
-            var size = i % 4 == 0 ? 4 : 2;
-            _art.DrawLine(p + v * (radius + 1), p + v * (radius + 1 + size),
-                i / 12f < _time ? lit : Sea, 1.4f);
+            var lit = _time < 0.22f ? Alarm : Ice;
+            var radius = 23 + 12 * (1 - Ease(_intro));
+            var tip = -Mathf.Pi / 2;
+            _art.DrawArc(p, radius, 0, Mathf.Tau, 64, new Color(Night, 0.9f), 4, true);
+            _art.DrawArc(p, radius, tip, tip + Mathf.Tau * _time, 64, lit, 2.4f, true);
+            for (var i = 0; i < 12; i++)
+            {
+                var v = Vector2.FromAngle(tip + i * Mathf.Tau / 12);
+                var size = i % 4 == 0 ? 4 : 2;
+                _art.DrawLine(p + v * (radius + 1), p + v * (radius + 1 + size),
+                    i / 12f < _time ? lit : Sea, 1.4f);
+            }
+            var mark = p + Vector2.FromAngle(tip + _time * Mathf.Tau) * radius;
+            _art.DrawCircle(mark, 3, Snow);
         }
-        var mark = p + Vector2.FromAngle(tip + _time * Mathf.Tau) * radius;
-        _art.DrawCircle(mark, 3, Snow);
 
         if (_heart != null)
         {
@@ -334,7 +371,7 @@ internal sealed partial class CyanView : IDisposable
             }
             _art.DrawTextureRect(_heart, new Rect2(p - size/2, size), false);
         }
-        for (var i = 0; i < CyanChain.Blades; i++)
+        for (var i = 0; !_palm && i < CyanChain.Blades; i++)
         {
             var side = i == 0 ? -1 : 1;
             var origin = p + _chargesAxis * 36 + new Vector2(13 * side, 0);

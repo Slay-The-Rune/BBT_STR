@@ -152,6 +152,7 @@ namespace BBT_STR.Combat {
         internal DanmakuBullet? TryGetReplica(DanmakuBulletKey key) => Replicas.GetValueOrDefault(key);
     }
     internal static class DanmakuBulletHit {
+        internal static void NotifyNetworkContact(MonsterModel attacker) { }
         internal static readonly List<(Creature Target, MonsterModel Source, int Damage)> Damage = [];
         internal static Task<bool> TryApplyHitAsync(Creature target, MonsterModel attacker, int amount, bool trustNetworkApplyDamage = false, bool ignoreInvulnerability = false)
         {

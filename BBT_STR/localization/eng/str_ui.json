@@ -1,12 +1,4 @@
 {
-  "UI.knowledge.sacred": "Karma|Genesis|Chant|Hajj|Gospel|Grace|Oracle|Zen|Rite|Vow|Mass|Prayer",
-  "UI.knowledge.letters": "Poetry|Exile|Epic|Drama|Myth|Beauty|Fable|Will|Verse|Trope|Ethos|Haiku",
-  "UI.knowledge.history": "Tang|Silk Rd|Sumer|Plague|Nile|Aztec|Rome|Bronze|Maya|Han|Ur|Giza",
-  "UI.knowledge.science": "Gene|Spore|Mantle|Cell|Helix|Ice age|Tide|Fungi|Enzyme|Clade|Abyss|Hypha",
-  "UI.knowledge.unknown": "Łɨŋ|∰⟂|ΣλΞ|∵∴|◇∧◇|Ω:ζ|ψ°ϟ|⊗∇|Uʔa|∀⊥|≈≡≈|∫Ω",
-  "UI.knowledge.lexeme": "Root|Prefix|Blend|Stem|Vowel|Clitic|Derive|Morph|Coin|Affix|Infix|Suffix",
-  "UI.knowledge.math": "Prime|Limit|Ring|∫dx|Matrix|Map|π|Proof|i²|√2|∑n²|∞",
-  "UI.knowledge.physics": "Mass|Entropy|Light|Wave|Prism|Plasma|Heat|Phase|Quark|Field|Time|Spin",
   "UI.cyan.stop": "Press {stop} to stop time",
   "UI.cyan.near": "Move closer to a pearl",
   "UI.cyan.aim": "Hold {stop} and aim up with {up}",

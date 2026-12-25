@@ -2,6 +2,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace BBT_STR.Combat;
@@ -11,6 +12,13 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuBulletHit
 {
+    // The following squeeze can arrive before CreatureCmd.Damage finishes.
+    // The collision owner plays its cue at contact, never on a late echo.
+    internal static void NotifyNetworkContact(MonsterModel attacker)
+    {
+        if (attacker is KnowledgeDemon) DanmakuCombatSounds.PlayPressureHurt();
+    }
+
     internal static async Task<bool> TryApplyHitAsync(
         Creature target,
         MonsterModel attacker,
@@ -29,6 +37,7 @@ internal static class DanmakuBulletHit
             DanmakuInvulnerability.BeginAfterHit(target);
 
         // FromMonster() 会锁定全体对手；弹幕为单玩家命中，走 CreatureCmd.Damage。
+        if (attacker is KnowledgeDemon && !trustNetworkApplyDamage) DanmakuCombatSounds.PlayPressureHurt();
         var damageGeneration = DanmakuDeathSource.BeginDanmakuDamage();
         try
         {
@@ -48,7 +57,7 @@ internal static class DanmakuBulletHit
 
         // 致死演出由 CreatureCmd.KillWithoutCheckingWinCondition 统一触发。
 
-        DanmakuCombatSounds.PlaySoulHurt();
+        if (attacker is not KnowledgeDemon) DanmakuCombatSounds.PlaySoulHurt();
         return true;
     }
 }

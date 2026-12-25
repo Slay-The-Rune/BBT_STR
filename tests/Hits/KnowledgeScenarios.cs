@@ -6,46 +6,83 @@ internal static class KnowledgeScenarios
 {
     internal static void Run(Action<bool, string> check)
     {
-        var a = new Rect2(-200, 0, 200, 300);
-        var b = new Rect2(160, 0, 200, 300);
-        var center = new Rect2(72, 140, 16, 16);
-        check(KnowledgeRules.Touch(center, a, b) == null &&
-            KnowledgeRules.Touch(new Rect2(0, 72, 16, 16), a, b) == 0 &&
-            KnowledgeRules.Touch(new Rect2(144, 72, 16, 16), a, b) == 1,
-            "both pages accept first edge contact, no hold or central choice");
+        var paper = new Vector2(240, 338);
+        var bounds = new Rect2(Vector2.Zero, KnowledgeRules.GiftFrame - new Vector2(24, 24));
+        var origin = bounds.GetCenter();
+        var left = new Rect2(origin - new Vector2(KnowledgeRules.PageOffset,18) - paper/2, paper);
+        var right = new Rect2(left.Position + Vector2.Right * KnowledgeRules.PageOffset * 2, paper);
+        var soulSize = new Vector2(16, 16);
+        check(bounds.Encloses(left.Grow(9)) && bounds.Encloses(right.Grow(9)) &&
+            KnowledgeRules.Touch(new Rect2(origin - soulSize/2,soulSize),left,right)==null &&
+            KnowledgeRules.Touch(new Rect2(left.End.X,origin.Y,16,16),left,right)==0 &&
+            KnowledgeRules.Touch(new Rect2(right.Position.X-16,origin.Y,16,16),left,right)==1,
+            "both cards fit inside the rim and accept one edge contact");
+
         var bursts = Enumerable.Range(0, KnowledgeRules.Bursts);
         check(bursts.Select(i => KnowledgeRules.Damage(17, i)).SequenceEqual(new[] { 6, 6, 5 }) &&
             bursts.Select(i => KnowledgeRules.Damage(18, i)).SequenceEqual(new[] { 6, 6, 6 }),
             "the three volleys partition normal and ascension slap damage");
-        check(KnowledgeRules.Lift(0) == 0 && KnowledgeRules.Lift(.19f) == -25 &&
-            KnowledgeRules.Lift(.32f) == 111 && KnowledgeRules.Lift(KnowledgeRules.Cycle) == 0,
-            "each thrust loads, strikes upward and returns");
-        static bool Covered(int wave, float x) => Enumerable.Range(-2, 5).Any(lane =>
-            KnowledgeRules.Gap(wave) != lane &&
-            Math.Abs(KnowledgeRules.Spacing * lane - x) < KnowledgeRules.WordWidth / 2 + 8);
-        check(Enumerable.Range(-148, 297).All(x => bursts.Any(b => Covered(b, x))) &&
-            bursts.All(b => !Covered(b, KnowledgeRules.Spacing * KnowledgeRules.Gap(b))),
-            "both walls covered, no fixed idle column, the gap is open for a whole volley");
-        var pivot = new Vector2(-244, 0);
-        check(KnowledgeRules.LockTargets(pivot, [new Vector2(1200, 0), -pivot])
-            .SequenceEqual(new[] { pivot, -pivot }), "left attracts first, skip out-of-range targets");
-        foreach (int fps in new[] { 30, 60, 120, 144 })
+        check(KnowledgeRules.Lift(0,318)==0 && KnowledgeRules.Lift(.20f,318)==-34 &&
+            KnowledgeRules.Lift(KnowledgeRules.Contact,318)==318 && KnowledgeRules.Lift(KnowledgeRules.Cycle,318)==0 &&
+            Math.Abs(Mathf.RadToDeg(KnowledgeRules.WrapAngle)-42)<.001f,
+            "thrust reaches the measured bar and returns, second arm is 42 degrees away");
+
+        foreach (var wave in bursts)
         {
-            var hold = new KnowledgeCharge();
-            var dt = 1f / fps;
-            for (int i = 0; i < fps * 70; i++)
-                if (hold.Step(false, dt)) throw new Exception("unattended lesson escaped");
-            for (int i = 0; i < fps - 1; i++) hold.Step(true, dt);
-            check(!hold.Armed && !hold.Step(false, dt) && hold.Amount == 0,
-                $"short hold retries at {fps} fps");
-            for (int i = 0; i < fps; i++)
-                if (hold.Step(true, dt)) throw new Exception("cut before release");
-            check(hold.Armed && hold.Sound && hold.Step(false, dt) && !hold.Step(false, dt),
-                $"full yellow hold gives exactly one draw cut at {fps} fps");
-            for (int i = 0; i < fps * 2; i++) hold.Step(true, dt);
-            hold.Reset();
-            check(!hold.Step(false, dt) && !hold.Armed && !hold.Sound,
-                "focus loss cancels held input without a cut");
+            var delta = new Vector2(new[]{23,83,-55}[wave],375);
+            int rays=0;
+            for(int j=0;j<KnowledgeRules.Rows;j++)
+            for(int k=0;k<KnowledgeRules.Rays;k++)
+            {
+                var v=KnowledgeRules.Ray(delta,wave,j,k);
+                if (v.Y>=0 || Math.Abs(v.X)<.001f) throw new Exception("non-diagonal word");
+                var cross=v.X*delta.Y/-v.Y-delta.X;
+                if(Math.Abs(cross-KnowledgeRules.Pitch*KnowledgeRules.Gap(wave))<=KnowledgeRules.WordWidth/2+8)
+                    throw new Exception("a ray closed the intended opening");
+                rays++;
+            }
+            check(rays==30,"thirty outward word rays per neural discharge");
         }
+
+        var size=Vector2.One*336;
+        var landings=0;
+        for(int x=20;x<=316;x+=8)
+        for(int y=20;y<=316;y+=8)
+        {
+            var p=new Vector2(x,y);
+            var box=new Rect2(p-soulSize/2,soulSize);
+            var high=KnowledgeRules.Crushed(box,size.Y,0);
+            var low=KnowledgeRules.Crushed(box,size.Y,1);
+            if(high&&low) throw new Exception("overlapping pressure bands");
+            if(high||low)
+            {
+                var dest=KnowledgeRules.Eject(p,size,high?0:1);
+                var after=new Rect2(dest-soulSize/2,soulSize);
+                if(KnowledgeRules.Crushed(after,size.Y,0)||KnowledgeRules.Crushed(after,size.Y,1))
+                    throw new Exception("knockback forced a second hit");
+                landings++;
+            }
+            var mark=KnowledgeRules.Palm(p,size);
+            if(mark.DistanceTo(p)>CyanChain.Reach)throw new Exception("palm outside range");
+        }
+        check(landings>950 && Math.Abs(2*KnowledgeRules.HalfBeat-60f/132)<.00001f,
+            "top and bottom ejections have a safe landing, third contact follows two half-beats");
+
+        var blade=new CyanBlade();
+        var pos=size/2;
+        var palm=new CyanTarget(default,KnowledgeRules.Palm(pos,size));
+        var marks=new List<CyanTarget>{palm};
+        blade.Track(marks,pos,true);
+        check(blade.Target==palm,"normal cyan lock attaches to the palm");
+        blade.Step(marks,pos,true,true,false,Vector2.Left);
+        check(blade.Aiming && blade.Direction==Vector2.Left &&
+            blade.Step(marks,pos,true,true,true,Vector2.Zero)==null && !blade.Aiming,
+            "the slow key cancels an aimed palm slash");
+        blade.Step(marks,pos,true,false,false,Vector2.Zero);
+        blade.Step(marks,pos,true,true,false,Vector2.Up);
+        var path=blade.Step(marks,pos,true,false,false,Vector2.Zero);
+        check(path is [{Target:var one}] && one==palm &&
+            blade.Step(marks,pos,true,false,false,Vector2.Zero)==null,
+            "one press and release slashes exactly one palm without a charge gate");
     }
 }

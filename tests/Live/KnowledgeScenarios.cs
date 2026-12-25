@@ -17,8 +17,8 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 public static partial class LiveCombatProbe
 {
-    private static bool _knowledge, _sawHint, _shortHold, _fullHold, _sentCut;
-    private static int _bookHealth, _cutsSeen;
+    private static bool _knowledge, _sawHint, _pressed, _cancelled, _sentCut, _lastAim, _fatalPress;
+    private static int _bookHealth, _otherHealth, _cutsSeen;
     private static ulong _startedVote, _startedLesson;
     private static object? _lesson;
     private static int _idleFrames;
@@ -57,6 +57,10 @@ public static partial class LiveCombatProbe
         catch (Exception ex) { GD.PushError($"Knowledge rehearsal failed: {ex}"); }
     }
 
+    private static Task PreparePressure(ICombatState state) => _fatalPress
+        ? MegaCrit.Sts2.Core.Commands.CreatureCmd.SetMaxHp(state.Players.Single(p => p.NetId == 1000).Creature, 30)
+        : Task.CompletedTask;
+
     private static void ObserveKnowledge(bool host)
     {
         if (GetBulletField() is not { } field || ReadKin(field, "IsSimulationActive") is not true)
@@ -69,14 +73,15 @@ public static partial class LiveCombatProbe
         {
             if (_startedVote == 0) _startedVote = now;
             float x = SoulPoint().X;
-            if (host && x < 317) CyanKeys(Key.Right);
-            else if (!host && now - _startedVote > 1700 && x > 19) CyanKeys(Key.Left);
+            if (host && x < 484) CyanKeys(Key.Right);
+            else if (!host && now - _startedVote > 1700 && x > 154) CyanKeys(Key.Left);
             else CyanKeys();
             return;
         }
         if (_endedRound != 3 || !Frozen)
         {
-            CyanKeys();
+            if (_endedRound == 3 && _startedLesson == 0) CyanKeys(host ? Key.Up : Key.Down);
+            else CyanKeys();
             return;
         }
         if (_lesson == null)
@@ -86,15 +91,23 @@ public static partial class LiveCombatProbe
             _startedLesson = now;
             GD.Print("BBT_SMOKE Knowledge automatic stop");
         }
+        if (_fatalPress && !host)
+        {
+            CyanKeys();
+            return;
+        }
         var age = now - _startedLesson;
         _sawHint |= (bool)ReadKin(_lesson, "Prompt");
         _cutsSeen = Math.Max(_cutsSeen, (int)ReadKin(_lesson, "CutCount"));
-        var fraction = (float)ReadKin(_lesson, "Charge");
-        if (_cyanDrop && !host && fraction > .69f)
+        var aiming = (bool)ReadKin(_lesson, "Aiming");
+        if (_cyanDrop && !host && aiming)
         {
             RunManager.Instance.NetService.Disconnect(NetError.Quit, now: true);
             CyanKeys();
             Check(!Frozen && !_tree.Paused && _cutsSeen == 0, "dropped reader still frozen");
+            // Do not feed the probe's artificial latency queue into an already disconnected transport.
+            _tree.ProcessFrame -= DeliverKin;
+            KinQueue.Clear();
             GD.Print("BBT_SMOKE Knowledge guest released mid-aim");
             Finish();
             return;
@@ -104,20 +117,28 @@ public static partial class LiveCombatProbe
             CyanKeys();
             return;
         }
-        if (!_shortHold && fraction < .33f)
+        if (!_cancelled)
         {
-            CyanKeys(Key.Z);
+            if (aiming)
+            {
+                _pressed = true;
+                CyanKeys(Key.Z, Key.X);
+            }
+            else if (!_pressed) CyanKeys(Key.Z, Key.Left);
+            else
+            {
+                Check(_cutsSeen == 0, "cancel fired a cut");
+                _cancelled = true;
+                CyanKeys();
+            }
             return;
         }
-        _shortHold = true;
-        if (!_fullHold && age < (host ? 3100u : 5600u))
+        if (age < (host ? 3400u : 5500u)) return;
+        if (!_lastAim)
         {
-            Check(_cutsSeen == 0, "a short tap cut the hands");
-            CyanKeys();
-            return;
+            CyanKeys(Key.Z, Key.Up, Key.Right);
+            if (aiming && (Vector2)ReadKin(_lesson, "Direction") == new Vector2(1,-1).Normalized()) _lastAim = true;
         }
-        _fullHold = true;
-        if (fraction < 1) CyanKeys(Key.Z);
         else
         {
             _sentCut = true;
@@ -142,16 +163,21 @@ public static partial class LiveCombatProbe
                       "the readers did not keep separate, one-time choices");
                 break;
             case 3:
-                Check(demon.NextMove.Intents is [UnknownIntent], "the lesson advertised a damaging attack");
+                Check(demon.NextMove.Intents is [MultiAttackIntent { Repeats: 2 } attack] && attack.DamageCalc?.Invoke() == 9,
+                    "expected upper and lower pressure");
                 _bookHealth = first.CurrentHp;
+                _otherHealth = second.CurrentHp;
                 break;
             case 4:
-                Check(_sawHint && _shortHold && _fullHold && _sentCut && _cutsSeen == 2 && _lesson != null &&
-                    (bool)ReadKin(_lesson, "Completed"), "no hint, retry or double cut");
-                Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth == first.CurrentHp,
-                    "lesson hurt the host or did not return to Ponder");
+                var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
+                if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
+                    (bool)ReadKin(_lesson, "Completed"), "no prompt, cancel or single slash");
+                Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth - first.CurrentHp == 9,
+                    "upper pressure or Ponder state");
+                if (_fatalPress) Check(second.IsDead && _otherHealth > 6, "lower pressure was not fatal");
+                else if (!_cyanDrop) Check(_otherHealth - second.CurrentHp == 15, "expected 6 Disintegration plus 9 lower pressure");
                 if (_cyanDrop) GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
-                GD.Print($"BBT_SMOKE Knowledge result cuts={_cutsSeen} damage={_bookHealth - first.CurrentHp}");
+                GD.Print($"BBT_SMOKE Knowledge result upper={_bookHealth-first.CurrentHp} lower={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
                 break;
             case 5:
                 Check(!demon.IsBurnt && boss.GetPowerAmount<StrengthPower>() == 2 &&

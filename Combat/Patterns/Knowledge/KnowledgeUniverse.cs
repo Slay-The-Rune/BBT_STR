@@ -30,17 +30,43 @@ internal sealed partial class KnowledgeStage
     {
         if (_disposed || _sky == null) return;
         var canvas = _sky;
+        if (_vision == Vision.Entry)
+        {
+            EchoRim(canvas, 1);
+            return;
+        }
         if (_vision == Vision.Pull)
         {
             Accretion(canvas);
-            return;
+            EchoRim(canvas, 1 - Ease(_world / Inhale));
         }
-        canvas.DrawRect(new Rect2(Vector2.Zero, Screen), Colors.Black);
+        else canvas.DrawRect(new Rect2(Vector2.Zero, Screen), Colors.Black);
         if (_vision == Vision.Cloud) Nebula(canvas);
-        else if (_night > 0)
+        if (_vision is Vision.Void && _night > .16f) Currents(canvas);
+        if (_vision is not (Vision.Ash or Vision.Exit))
         {
-            if (_vision != Vision.Ash) Currents(canvas);
-            Apparitions(canvas);
+            Dimensions(canvas);
+            LostFrames(canvas);
+            PalmLight(canvas);
+        }
+    }
+
+    private void EchoRim(Node2D canvas, float weight)
+    {
+        var phase = _vision == Vision.Entry ? _t * .26f : _world + .26f;
+        for (int i = 1; i <= 21; i++)
+        {
+            var a = i / 21f;
+            var d = Dir(i * 2.399963f + phase * .28f);
+            var view = Center + d * Screen.Y * (a * .73f + .052f) * phase;
+            var size = Vector2.One * (360 * (1 - a * .78f));
+            var pos = view - size / 2;
+            canvas.DrawRect(new Rect2(pos, size), A(i % 2 == 0 ? Jade : Sea, weight * (1 - a + .1f) * .38f), false, 2.4f);
+            canvas.DrawRect(new Rect2(pos + d * 8, size), A(Berry, weight * (1 - a) * .22f), false, 1.3f);
+            var echo = _echoes[i % 4];
+            var soul = view + (_memoryHeart - Mid) * (1 - a * .78f);
+            var span = Vector2.One * 31 * (1 - a * .78f);
+            canvas.DrawTextureRect(echo.Whole, new Rect2(soul - span / 2, span), false, A(echo.Tint, weight * .58f));
         }
     }
 
@@ -69,7 +95,7 @@ internal sealed partial class KnowledgeStage
 
     private void Nebula(Node2D canvas)
     {
-        var origin = Screen / 2;
+        var origin = Screen * new Vector2(.31f, .44f) + (Mid - _memoryHeart) * .32f;
         var field = Screen.Y;
         var form = _galaxy;
         var scale = .71f + _t * .40f;
@@ -89,7 +115,7 @@ internal sealed partial class KnowledgeStage
             var pos = Dir(angle) * (field * r * .91f);
             pos.Y = pos.Y * .67f + (h - .5f) * field * .059f;
             var disk = pos.Rotated(-.34f);
-            var p = origin + cloud.Lerp(disk, form) * (1.65f - .65f * emergence) * scale;
+            var p = (Screen / 2).Lerp(origin, form) + cloud.Lerp(disk, form) * (1.65f - .65f * emergence) * scale;
             if (p.X < -80 || p.X > Screen.X + 80 || p.Y < -40 || p.Y > Screen.Y + 40) continue;
             var tint = (i % 10) switch { 0 => Gold, 1 => Plum, 2 => Berry, 3 => Sea, _ => Ivory.Lerp(Jade, x) };
             var alpha = (.26f + .71f * z * z + form * (.41f - .36f * r)) * emergence * glow;
@@ -113,7 +139,7 @@ internal sealed partial class KnowledgeStage
         var wave = (int)(t / .57f);
         var local = Mathf.PosMod(t, .57f) / .57f;
         if (wave is 1 or 5 or 8) return;
-        var pulse = Ease(local * 8) * (1 - Ease((local - .78f) / .22f));
+        var pulse = Ease(local * 8) * (1 - Ease((local - .78f) / .22f)) * (1 - .86f * Ease((_formation - .41f) / .46f));
         var rivers = wave is 0 or 3 or 6 ? 29 : 8;
         for (int i = 0; i < rivers; i++)
         {
@@ -150,65 +176,71 @@ internal sealed partial class KnowledgeStage
         }
     }
 
-    private void Apparitions(Node2D canvas)
+    private readonly Vector2[] _hyper = new Vector2[16];
+
+    // Orthogonal rotations in XW and YZ, then two perspective projections.
+    // The true field never participates in the parallax.
+    private void Dimensions(Node2D canvas)
     {
-        for (int i = 0; i < 196; i++)
+        var appear = Ease((_world - 2.85f) / 1.44f) * (1 - Ease((_world - 7.5f) / 1.68f));
+        if (appear < .001f) return;
+        for (int pass = 0; pass < 3; pass++)
         {
-            var z = Hash(i, 41);
-            var h = Hash(i, 13);
-            var birth = i < 133 ? h * .78f : 1.46f + h * 1.54f;
-            var age = _night - birth;
-            var near = i == 2 || i == 135;
-            var end = (i < 133 ? .74f : .81f) + Hash(i, 24) * (i < 133 ? 2.68f : 1.69f);
-            if (near)
+            var tilt = _world * .61f + pass * .75f;
+            var pole = Screen * new Vector2(pass == 0 ? .52f : pass == 1 ? .84f : .15f, .5f) +
+                (Mid - _memoryHeart) * (.29f + pass * .17f) + Dir(tilt * 1.6f) * 53;
+            var stretch = pass == 0 ? .46f : .22f;
+            var color = pass == 0 ? new Color("6396ed") : pass == 1 ? Plum : Sea;
+            for (int i = 0; i < 16; i++)
             {
-                age = _night - (i == 2 ? .16f : 1.51f);
-                end = i == 2 ? .88f : 1.99f;
+                float S(int bit) => (i & bit) == 0 ? -1 : 1;
+                var xw = new Vector2(S(1), S(8)).Rotated(tilt);
+                var yz = new Vector2(S(2), S(4)).Rotated(-tilt * .83f);
+                var xz = new Vector2(xw.X, yz.Y).Rotated(tilt * .66f);
+                var scale = 2.4f / (3.5f - xw.Y);
+                var xy = new Vector2(xz.X, yz.X) * scale;
+                var depth = 2.8f / (4 - xz.Y * scale);
+                _hyper[i] = pole + xy.Rotated(tilt * .55f) * Screen.Y * depth * stretch;
             }
-            var crack = age - end;
-            if (age < 0 || crack > .82f) continue;
-            var soul = _echoes[i % 4];
-            var depth = .26f + .64f * z;
-            var width = 14 + z * z * 51;
-            if (near) { depth = .97f; width = 93; }
-            var entrance = Ease(age * 3.1f);
-            var anchor = Screen * new Vector2(Hash(i, 28), Hash(i, 62));
-            if (near) anchor = Screen * (i == 2 ? new Vector2(.26f, .44f) : new Vector2(.72f, .61f));
-            var drift = Dir(i + age * 2) * depth * 71 - Down * age * 13;
-            var struggle = Dir(age * 18 + i) * Mathf.Sin(age * 21 + i) * 14 * depth;
-            var p = anchor + drift + struggle;
-            var strength = depth * entrance;
-            if (crack <= .15f)
+            for (int i = 0; i < 16; i++)
             {
-                var broken = crack > 0;
-                var tex = broken ? soul.Split : soul.Whole;
-                var tint = broken ? Colors.White : soul.Tint;
-                var tilt = Mathf.Sin(i + age * 5) * .38f;
-                canvas.DrawSetTransform(p, tilt);
-                var bounds = new Rect2(-Vector2.One * width * .5f, Vector2.One * width);
-                for (int j = 2; j >= 0; j--)
+                var a = _hyper[i];
+                for (int bit = 1; bit < 16; bit *= 2)
                 {
-                    var r = bounds;
-                    r.Position -= struggle * j * .81f;
-                    var opacity = j == 0 ? strength : strength * .19f;
-                    canvas.DrawTextureRect(tex, r, false, A(tint, opacity));
+                    if ((i & bit) != 0) continue;
+                    var b = _hyper[i | bit];
+                    var z = Sat(a.DistanceTo(b) / 550);
+                    Line(canvas, a, b, A(color, appear * (.12f + .37f * z)), 1.18f);
+                    var p = a.Lerp(b, Mathf.PosMod(_world * .39f + Hash(i, bit), 1));
+                    var v = (b - a).Normalized();
+                    Line(canvas, p, p + v * 13, A(Ivory, .63f * appear), 1.7f);
+                    if (bit == 8) Line(canvas, a + Right * 5, b - Right * 5, A(Berry, .26f * appear), 1.4f);
                 }
-                canvas.DrawSetTransform(Vector2.Zero);
-                if (broken) Light(canvas, p, width * 1.42f, A(soul.Light, .74f * strength));
+                Light(canvas, a, 21, A(color, .36f * appear));
+                Star(canvas, a, 4, A(color, .83f * appear));
             }
-            else
+        }
+    }
+
+    private void PalmLight(Node2D canvas)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            var light = _fades[i];
+            if (light < .001f) continue;
+            var r = i == 0 ? 1 + _spread : 1;
+            var p = _palms[i];
+            Light(canvas, p, r * 171, A(new Color("3b6780"), light * .58f));
+            if (i == 0 && _spread > 0)
             {
-                var u = Sat((crack - .15f) / .67f);
-                for (int k = 0; k < 7; k++)
-                {
-                    var dir = Dir(i + k * .8976f);
-                    var fragment = width * (.16f + .15f * Hash(i, k + 1));
-                    var q = p + dir * (width * .51f + u * (48 + z * 98)) + Down * u * u * 65;
-                    canvas.DrawSetTransform(q, i + u * 7);
-                    canvas.DrawTextureRect(soul.Shards[(i + k) % 4], new Rect2(-Vector2.One * fragment / 2, Vector2.One * fragment),
-                        false, new Color(1, 1, 1, strength * (1 - u)));
-                    canvas.DrawSetTransform(Vector2.Zero);
-                }
+                Light(canvas, p + Down * 86, 244, A(Colors.Black, _spread * .93f));
+                Light(canvas, p, 242, A(new Color("c49da4"), _curl * .53f));
+            }
+            var inhale = (1 - Ease((_world - 8.33f) / .67f)) * light;
+            for (int n = 0; n < 9 && inhale > .01f; n++)
+            {
+                var q = Dir(_world * 2 + i + n * 2.41f) * Mathf.PosMod(n * 1.1f - _world * .66f, 1);
+                Line(canvas, p + q * 140, p + q * 90, A(n % 2 == 0 ? Sea : Gold, .52f * inhale), 1.3f);
             }
         }
     }

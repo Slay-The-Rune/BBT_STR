@@ -19,6 +19,8 @@ internal static class DanmakuTimeStopFx
         internal CyanPocketWatch? Watch;
     }
 
+    internal static void Prepare() => _ = Wave.Value;
+
     internal static void BeginIntro(Vector2 center, bool timed = true)
     {
         End();

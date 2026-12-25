@@ -1,28 +1,58 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
 
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class KnowledgeStage
 {
-    private enum Vision { Pull, Cloud, Void, Seal, Stop, Ash }
-
+    private enum Vision { Entry, Pull, Cloud, Void, Seal, Stop, Ash, Exit }
     private Vision _vision;
     private Node2D? _sky, _strikes;
     private ColorRect? _lens;
     private KnowledgeIaido? _lesson;
-    private float _galaxy, _night, _ash;
-    private const float PalmDistance = 244;
+    private float _galaxy, _night, _ash, _world;
+    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = 8.53f;
+    private float _formation;
+    private Vector2 _grip, _memoryHeart;
+    private readonly Vector2[] _wrists = new Vector2[6];
+    private readonly Vector2[] _palms = new Vector2[6];
+    private readonly float[] _angles = new float[6], _scales = new float[6], _fades = new float[6];
 
     private async Task EnterBrain()
     {
         Words();
         LoadEchoes();
-        _vision = Vision.Pull;
+        _ = DanmakuCyanSoulAssets.HeartForCharges(1);
+        DanmakuTimeStopFx.Prepare();
         _brain = _rig?.Brain ?? Screen * new Vector2(.75f, .64f);
+        _memoryHeart = Mid;
+        _vision = Vision.Entry;
+        _sky = new Node2D { Name = "Afterimages", ZAsRelative = false, ZIndex = 1, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+        _room.AddChild(_sky);
+        _shadowHand = _rig?.EchoHand(_sky);
+        _sky.Draw += Dream;
+        _arena.Node.ZIndex = 5;
+        _ink.ZIndex = 47;
+        SetCenter(Screen / 2);
+        // Only unfold here. Every transformation of the world runs with live controls.
+        await Act(.36f, () =>
+        {
+            var u = Ease(_t);
+            _arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
+            _arena.Node.Modulate = A(Colors.White, Sat(u * 3));
+        });
+        if (Live) _arena.ResetFrameVisualState();
+    }
+
+    private async Task Overload()
+    {
+        // Reserve in combat order while both peers still agree on the roster,
+        // before any squeezes can change a player's life state.
+        var readers = new KnowledgeExchange(_enemy);
         var pull = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Pull } };
+        pull.SetShaderParameter("eye", _brain / Screen);
+        pull.SetShaderParameter("ratio", Screen.X / Screen.Y);
         _lens = new ColorRect
         {
             Name = "Convergence",
@@ -33,27 +63,31 @@ internal sealed partial class KnowledgeStage
             ZIndex = 20
         };
         _room.AddChild(_lens);
-        _sky = new Node2D { Name = "InteriorSky", ZAsRelative = false, ZIndex = 21, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
-        _room.AddChild(_sky);
-        _sky.Draw += Dream;
+        _sky!.ZIndex = 26;
+        _arena.Node.ZIndex = 48;
+        _vision = Vision.Pull;
         Fx("arise", .49f, .57f);
         Fx("rumble", .22f, .82f);
-        await Act(1.66f, () =>
+        await Act(Inhale, () =>
         {
-            _brain = _rig?.Brain ?? _brain;
-            pull.SetShaderParameter("eye", _brain / Screen);
-            pull.SetShaderParameter("ratio", Screen.X / Screen.Y);
+            _world = _elapsed;
+            _memoryHeart = P;
+            _rig?.Still(1 - Ease((_t - .68f) / .32f));
             pull.SetShaderParameter("time", _t);
         });
         if (!Live) return;
+        _rig?.RestoreMotion();
         _lens.Hide();
         _vision = Vision.Cloud;
-        Fx("paper_rise", .42f, .62f);
+        Fx("paper_rise", .36f, 1.08f);
         var collapse = false;
-        await Act(2.63f, () =>
+        await Act(CloudSeconds, () =>
         {
-            _galaxy = Ease((_t - .23f) / .42f);
-            if (!collapse && _t > .68f)
+            _world = Inhale + _elapsed;
+            SoundEchoes();
+            _memoryHeart = P;
+            _galaxy = Ease((_t - .21f) / .46f);
+            if (!collapse && _t > .67f)
             {
                 collapse = true;
                 Fx("snd_smallswing", .24f, .58f);
@@ -61,54 +95,48 @@ internal sealed partial class KnowledgeStage
         });
         if (!Live) return;
         _vision = Vision.Void;
-        _sky.ZIndex = 1;
-        _arena.Node.ZIndex = 5;
-        SetCenter(Screen / 2);
-        await Act(.68f, () =>
+        await Act(SealAt - Inhale - CloudSeconds, () =>
         {
-            var u = Ease((_t - .38f) / .62f);
-            _arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
-            _arena.Node.Modulate = new Color(1, 1, 1, Sat(u * 3));
-        });
-        if (Live) _arena.ResetFrameVisualState();
-    }
-
-    private async Task Overload()
-    {
-        var broken = 0;
-        await Act(4.28f, () =>
-        {
+            _world = Inhale + CloudSeconds + _elapsed;
             _night = _elapsed;
-            if (broken < 3 && _elapsed >= 1.04f + broken * 1.23f)
-            {
-                Fx(broken == 2 ? "soulapart" : "soulbreak", .30f + broken * .09f, 1.2f - broken * .18f);
-                broken++;
-            }
+            _memoryHeart = P;
+            _formation = Ease((_world - 6.46f) / 1.28f);
+            if (_formation > 0) PoseHands(-2);
+            SoundEchoes();
         });
         if (!Live) return;
-        _vision = Vision.Seal;
-        Fx("snd_heavyswing", .48f, .6f);
-        await Act(1.13f, () =>
-        {
-            _night = 4.28f + _elapsed;
-            var distance = Mathf.Lerp(Screen.X * .49f, PalmDistance, Ease(_t * .975f + .025f));
-            _rig?.Enclose(Center, distance, Ease(_t * 4));
-        });
+        await Presses();
         if (!Live) return;
         _vision = Vision.Stop;
-        _lesson = new KnowledgeIaido(_enemy, _arena, P, Mid - Right * PalmDistance, Mid + Right * PalmDistance);
+        _lesson = new KnowledgeIaido(readers, _arena, P);
         Waiting = true;
         try
         {
-            if (!DanmakuTimeStopController.BeginLesson(_arena, _lesson)) return;
+            var settled = await SettlePressure(_lesson);
+            if (!settled || !Live || !DanmakuTimeStopController.BeginLesson(_arena, _lesson)) return;
             while (Live && DanmakuTimeStopController.IsActive) await Step();
         }
         finally { Waiting = false; }
         if (!Live || !_lesson.Completed) return;
+        await Burn();
+    }
 
+    private int _shattered;
+    private void SoundEchoes()
+    {
+        while (_shattered < 4 && _world >= Deaths[_shattered])
+        {
+            Fx(_shattered == 3 ? "soulapart" : "soulbreak", .21f + _shattered * .052f, 1.22f - _shattered * .122f);
+            _shattered++;
+        }
+    }
+
+    private async Task Burn()
+    {
         _vision = Vision.Ash;
+        _palmCopy?.Hide();
         var cinders = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Burn } };
-        cinders.SetShaderParameter("center", Center / Screen);
+        cinders.SetShaderParameter("center", _grip / Screen);
         cinders.SetShaderParameter("size", Screen);
         _lens!.Material = cinders;
         _lens.ZIndex = 66;
@@ -117,36 +145,28 @@ internal sealed partial class KnowledgeStage
         _arena.Interior.AddChild(_strikes);
         _strikes.Draw += Cinders;
         SfxCmd.Play("event:/sfx/enemy/enemy_attacks/knowledge_demon/knowledge_demon_flame");
-        Fx("cyan_thaw", .51f, .93f);
-        foreach (var side in new[] { -1, 1 })
-        {
-            var seat = Mid + new Vector2(side * PalmDistance, 166);
-            if (NFireBurningVfx.Create(seat, .76f, side > 0) is { } fire)
-                _strikes.AddChild(fire);
-        }
-        await Act(1.49f, () =>
+        if (NFireBurningVfx.Create(_grip - Corner + Down * 107, .95f, true) is { } fire)
+            _strikes.AddChild(fire);
+        await Act(1.45f, () =>
         {
             _ash = _t;
-            // As the lower flames consume the wrists, expose the original
-            // rim ahead of the eroding silhouette. Never paint a fake border.
-            if (_ash >= .20f) _arena.Node.ZIndex = 67;
-            _night = 5.41f + _elapsed;
-            var w = Ease(_t * 1.43f);
-            cinders.SetShaderParameter("burn", w);
-            _rig?.Enclose(Center, PalmDistance, 1 - Ease((_t - .58f) * 8));
+            _lesson!.Tail(_dt);
+            cinders.SetShaderParameter("burn", Ease(_t * 1.38f));
+            _fades[0] = 1 - Ease((_t - .55f) * 7);
+            _rig?.Hands(_wrists, _angles, _scales, _fades, 1, .75f);
             _strikes.QueueRedraw();
         });
         if (!Live) return;
         _lens.Hide();
-        _arena.Node.ZIndex = 5;
+        _vision = Vision.Exit;
         _rig?.Dispose();
         _rig = null;
         _enemy.IsBurnt = true;
-        NRunMusicController.Instance?.UpdateMusicParameter("knowledge_demon_progress", 1f);
         _room.GetCreatureNode(_enemy.Creature)?.SpineAnimation.GetAnimationState()?.SetAnimation("burnt_loop", loop: true);
-        await Act(.58f, () =>
+        await Act(.63f, () =>
         {
-            _sky!.Modulate = new Color(1, 1, 1, 1 - Ease(_t));
+            _lesson!.Tail(_dt);
+            _sky!.Modulate = A(Colors.White, 1 - Ease(_t));
             _strikes.Modulate = _sky.Modulate;
         });
     }
@@ -154,28 +174,24 @@ internal sealed partial class KnowledgeStage
     private void Cinders()
     {
         var canvas = _strikes!;
+        var at = _grip - Corner;
         var ignition = 1 - Ease((_ash - .09f) / .28f);
-        foreach (var side in new[] { -1, 1 })
+        Light(canvas, at + Down * 82, 149, A(new Color("ff6723"), ignition * .65f));
+        Light(canvas, at + Down * 92, 96, A(Gold, ignition * .85f));
+        for (int i = 0; i < 320; i++)
         {
-            var at = Mid + new Vector2(side * PalmDistance, 142);
-            Light(canvas, at, 151, A(new Color("ff6723"), ignition * .65f));
-            Light(canvas, at, 85, A(Gold, ignition * .85f));
-        }
-        for (int i = 0; i < 490; i++)
-        {
-            var side = i % 2 == 0 ? 1 : -1;
             var h = Hash(i, 36);
-            var u = Sat((_ash - .12f - .37f * h - .075f * Hash(i, 8)) * 2.20f);
+            var u = Sat((_ash - .10f - .34f * h - .08f * Hash(i, 8)) * 2.20f);
             if (u <= 0 || u >= 1) continue;
             var v = Hash(i, 16);
-            var start = Mid + new Vector2(side * (PalmDistance + (v - .5f) * 132), 138 - 276 * h);
-            var dir = new Vector2(side * (95 + 181 * v), -100 - 234 * Hash(i, 53));
+            var start = at + new Vector2((v - .5f) * 247, 126 - 315 * h);
+            var dir = new Vector2((v - .5f) * 475, -140 - 242 * Hash(i, 53));
             var p = start + dir * (u * u) + Dir(4 * u + i) * u * 53;
-            var radius = (1 - u) * (.9f + 3 * Hash(i, 64));
+            var r = (1 - u) * (.9f + 3 * Hash(i, 64));
             var tint = Ivory.Lerp(Gold, Sat(u * 6)).Lerp(new Color("ff481a"), Sat(u * 3))
                 .Lerp(new Color("766363"), Sat(2 * u - .43f));
-            Line(canvas, p, p + dir.Normalized() * radius * 1.9f, A(tint, 1 - u * u), radius);
-            if (i % 11 == 0) Light(canvas, p, 8 * radius, A(tint, 1 - u));
+            Line(canvas, p, p + dir.Normalized() * r * 1.9f, A(tint, 1 - u * u), r);
+            if (i % 11 == 0) Light(canvas, p, 8 * r, A(tint, 1 - u));
         }
     }
 }

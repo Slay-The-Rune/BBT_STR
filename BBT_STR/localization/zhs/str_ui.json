@@ -1,12 +1,4 @@
 {
-  "UI.knowledge.sacred": "轮回|创世|梵音|朝圣|福音|忏悔|神谕|涅槃|受洗|圣约|弥撒|祈祷",
-  "UI.knowledge.letters": "诗学|乡愁|史诗|悲剧|神话|美学|寓言|自由|礼乐|隐喻|异乡|俳句",
-  "UI.knowledge.history": "商周|丝路|楔文|黑死病|两河|长安|罗马|大航海|夏历|甲骨文|秦汉|文艺复兴",
-  "UI.knowledge.science": "基因|孢子|地幔|细胞|突变|冰川|潮汐|共生|酶|群落|深海|菌丝",
-  "UI.knowledge.unknown": "Łɨŋ|∰⟂|ΣλΞ|∵∴|◇∧◇|Ω:ζ|ψ°ϟ|⊗∇|Uʔa|∀⊥|≈≡≈|∫Ω",
-  "UI.knowledge.lexeme": "词根|前缀|复合|词干|音位|重叠|派生|词素|转化|屈折|中缀|后缀",
-  "UI.knowledge.math": "素数|极限|同构|∫dx|矩阵|映射|π|递归|虚数|√2|∑n²|无穷",
-  "UI.knowledge.physics": "引力|熵增|光锥|波粒|折射|等离子|热寂|相变|量子|洛伦兹|时空|黑体",
   "UI.cyan.stop": "按 {stop} 停住时间",
   "UI.cyan.near": "靠近一颗水珠",
   "UI.cyan.aim": "按住 {stop}，按 {up} 向上瞄准",

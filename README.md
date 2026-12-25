@@ -14,11 +14,11 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 ### Knowledge Demon
 
-The first three moves of the Hive boss use the SOUL arena. On **Curse of Knowledge**, move your red SOUL into one of the two cards. Contact makes your choice immediately. You can also touch a card to move toward it. In co-op the hands wait until all living, connected players have chosen. Each player receives their own curse.
+The first three moves of the Hive boss use the SOUL arena. On **Curse of Knowledge**, move your red SOUL into one of the two cards inside the wide frame. Touching a card guides the heart toward it. Contact locks in each player's own choice. The hands wait for everyone still alive and connected.
 
-During **Slap**, a long arm lifts the arena three times. Each lift sends words straight up from the brain. Find a gap in each wave. Each player takes at most one hit per wave.
+On **Slap**, two arms wrap around the frame. Watch for a bright spot in the brain when the frame hits the top bar. Words fly out along diverging paths. A player can take at most one hit from each wave.
 
-On the first **Knowledge Overwhelming**, the hands close and time stops automatically. Hold your time-stop key (default **Z**) for one second, then release to cut both hands. The keycap above the SOUL also accepts a long press. A short press lets you retry. The lesson has no time limit and deals no damage. The game takes over again on **Ponder**.
+During **Knowledge Overwhelming**, follow your own bright green frame. Its upper sides close first, then its lower sides. Either squeeze can deal damage and fling your SOUL back into the middle. When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim at the palm, steer with a direction and release to cut. Press **X** while aiming to cancel. A tap also works. This single cut has no charge requirement or deadline. The grab deals no damage. **Ponder** and subsequent moves use the original game rules.
 
 ### Cyan SOUL practice
 

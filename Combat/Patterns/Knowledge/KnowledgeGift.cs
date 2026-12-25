@@ -43,7 +43,7 @@ internal sealed partial class KnowledgeStage
 
         internal void Rise(float t)
         {
-            Clip.Position = _top + Vector2.Down * 56 * (1 - t);
+            Clip.Position = _top + Vector2.Down * 25 * (1 - t);
             Clip.Modulate = new Color(1, 1, 1, t);
         }
         internal void Take(float t, Vector2 dest)
@@ -71,8 +71,8 @@ internal sealed partial class KnowledgeStage
         if (_cycle.Pages.Count == 0) return;
         var exchange = new KnowledgeExchange(_enemy);
         var page = _cycle.Pages.FirstOrDefault(a => LocalContext.IsMe(a.Owner)) ?? _cycle.Pages[0];
-        var left = new Leaf(_ink, page.Left, Mid - Right * 250 - Down * 12);
-        var right = new Leaf(_ink, page.Right, Mid + Right * 250 - Down * 12);
+        var left = new Leaf(_ink, page.Left, Mid - Right * KnowledgeRules.PageOffset - Down * 18);
+        var right = new Leaf(_ink, page.Right, Mid + Right * KnowledgeRules.PageOffset - Down * 18);
         foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(true);
         Fx("paper_rise", .49f, .94f);
         await Act(.42f, () =>
@@ -83,9 +83,15 @@ internal sealed partial class KnowledgeStage
             right.Rise(u);
         });
         Waiting = true;
-        float? aim = null;
-        using (var leftArea = new KnowledgePress(_front, left.Bounds, () => aim = left.Anchor.X))
-        using (var rightArea = new KnowledgePress(_front, right.Bounds, () => aim = right.Anchor.X))
+        Vector2? aim = null;
+        float directedAt = -1;
+        void Approach(Vector2 anchor)
+        {
+            aim = anchor;
+            directedAt = _clock;
+        }
+        using (var leftArea = new KnowledgePress(_front, left.Bounds, () => Approach(left.Anchor)))
+        using (var rightArea = new KnowledgePress(_front, right.Bounds, () => Approach(right.Anchor)))
             while (Live)
             {
                 if (!exchange.LocalDone && Soul is { } actor)
@@ -93,16 +99,16 @@ internal sealed partial class KnowledgeStage
                     // Directing the heart by touching a page still requires
                     // contact. An empty stick or missing binding cannot strand it.
                     var settings = DanmakuInput.GetSettings();
-                    if (settings.MoveLeft.Count == 0 && Input.IsKeyPressed(Key.Left)) aim = left.Anchor.X;
-                    if (settings.MoveRight.Count == 0 && Input.IsKeyPressed(Key.Right)) aim = right.Anchor.X;
-                    if (DanmakuInput.ReadMoveDirection().LengthSquared() > 0) aim = null;
-                    if (aim is float x)
+                    if (settings.MoveLeft.Count == 0 && Input.IsKeyPressed(Key.Left)) aim = left.Anchor;
+                    if (settings.MoveRight.Count == 0 && Input.IsKeyPressed(Key.Right)) aim = right.Anchor;
+                    // An input release and a page tap can arrive on the same
+                    // frame. Do not lose the tap to the prior direction poll.
+                    if (_clock - directedAt > .075f && DanmakuInput.ReadMoveDirection() != Vector2.Zero) aim = null;
+                    if (aim is Vector2 destination)
                     {
                         var p = P;
-                        var margin = actor.GetPlayableClampBoundsInNode().Size.X * .5f;
-                        var point = new Vector2(Mathf.MoveToward(p.X, Mathf.Clamp(x, margin, Size.X - margin),
-                            DanmakuSoul.MoveSpeedPxPerSec * _dt), p.Y);
-                        actor.Node.Position += point - p;
+                        actor.Node.Position += p.MoveToward(destination, DanmakuSoul.MoveSpeedPxPerSec * _dt) - p;
+                        actor.ClampIntoPlayable();
                     }
                 }
                 if (!exchange.LocalDone && Soul != null && KnowledgeRules.Touch(Box, left.Bounds, right.Bounds) is int vote)

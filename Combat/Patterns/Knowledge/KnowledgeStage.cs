@@ -11,7 +11,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>The camera owns the room transform. No attack changes the monster's
-/// position, the SOUL hitbox, frame size, border or interior fill.</summary>
+/// position, the SOUL hitbox, border or interior fill.</summary>
 internal sealed partial class KnowledgeStage : IDisposable
 {
     internal const int GiftId = 154, WhipId = 155, OverloadId = 156;
@@ -82,6 +82,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         _tree = _room.GetTree();
         _tree.ProcessFrame += WatchOverlays;
         _rig = KnowledgeRig.Bind(room.GetCreatureNode(_enemy.Creature)?.Visuals.GetCurrentBody(), room);
+        if (_rig != null) _rig.Offering = _move == GiftId;
         _focus = _rig?.Chest ?? new Vector2(Screen.X * .75f, Screen.Y * .48f);
         _held = Screen * new Vector2(.55f, .523f);
         _arena.Interior.AddChild(_ink);
@@ -175,10 +176,13 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_disposed || !Live || Paused == _covered) return;
         _covered = Paused;
         _rig?.Cover(_covered);
+        if (GodotObject.IsInstanceValid(_damageLayer)) _damageLayer!.Visible = !_covered;
         if (_sky != null && GodotObject.IsInstanceValid(_sky))
         {
             _sky.Visible = !_covered;
-            _lens!.Visible = !_covered && (_vision == Vision.Pull || (_vision == Vision.Ash && _ash < 1));
+            if (_lens != null) _lens.Visible = !_covered && (_vision == Vision.Pull || (_vision == Vision.Ash && _ash < 1)
+                || (_shade != null && _vision is Vision.Seal or Vision.Stop));
+            if (_palmCopy != null) _palmCopy.Visible = !_covered && _vision is Vision.Seal or Vision.Stop;
         }
     }
 
@@ -227,6 +231,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         _ink.QueueRedraw();
         _front.QueueRedraw();
         _sky?.QueueRedraw();
+        _damageLayer?.QueueRedraw();
     }
 
     public void Dispose()
@@ -247,11 +252,12 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (GodotObject.IsInstanceValid(_arena.Node) && DanmakuArenaHost.Arena == _arena)
         {
             _arena.Node.ZIndex = _oldZ;
+            if (_recess) _arena.SetDefaultChromeVisible(true);
             _arena.ResetFrameVisualState();
             _arena.ResetLayoutOffset();
             foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
         }
-        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes })
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes, _damageLayer, _palmCopy })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
             layer!.Hide();

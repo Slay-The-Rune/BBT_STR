@@ -5,20 +5,20 @@ namespace BBT_STR.Combat.Patterns;
 /// <summary>Pose the live six-arm rig after animation and constraints, using
 /// its native world coordinates. No second creature, atlas or exported pose.
 /// A frame starts from Spine's fresh world transforms. Local bones are untouched.</summary>
-internal sealed class KnowledgeRig : IDisposable
+internal sealed partial class KnowledgeRig : IDisposable
 {
     private readonly Node2D _body;
     private readonly Control _inside;
     private readonly Callable _after;
     private readonly Dictionary<string, Joint> _joints = [];
     private readonly List<Arm> _arms = [];
-    private readonly List<(CanvasItem Mesh, int Order, bool Relative, Color Ink, bool Visible)> _hands = [];
+    private readonly List<(CanvasItem Mesh, int Order, bool Relative, Color Ink, bool Visible, string Slot)> _hands = [];
     private CanvasItem[] _meshes = [];
     private GodotObject? _skeleton;
     private int _layer = -1;
     private readonly List<(CanvasItem Mesh, int Z)> _covered = [];
     private bool _wrapped;
-    private float _reach;
+    internal bool Offering { get; set; }
     private bool _hooked;
 
     private sealed class Joint(string name, string parent, GodotObject bone)
@@ -31,13 +31,14 @@ internal sealed class KnowledgeRig : IDisposable
         internal float Turn(Vector2 direction) =>
             new Vector2(Bone.Call("get_a").AsSingle(), Bone.Call("get_c").AsSingle()).AngleTo(direction);
 
-        internal void Place(Vector2 at, float rotation = 0, float scale = 1)
+        internal void Place(Vector2 at, float rotation = 0, float scale = 1, float depth = 1)
         {
             Bone.Call("set_world_x", at.X);
             Bone.Call("set_world_y", at.Y);
             if (rotation == 0 && scale == 1) return;
             var u = new Vector2(Bone.Call("get_a").AsSingle(), Bone.Call("get_c").AsSingle()).Rotated(rotation) * scale;
             var v = new Vector2(Bone.Call("get_b").AsSingle(), Bone.Call("get_d").AsSingle()).Rotated(rotation) * scale;
+            u.Y *= depth; v.Y *= depth;
             Bone.Call("set_a", u.X); Bone.Call("set_b", v.X);
             Bone.Call("set_c", u.Y); Bone.Call("set_d", v.Y);
         }
@@ -49,6 +50,9 @@ internal sealed class KnowledgeRig : IDisposable
         internal readonly int Side = id < 4 ? 1 : -1;
         internal Vector2 Aim;
         internal float Angle, Scale = 1, Mix;
+        internal float Spread, Curl;
+        private readonly Joint[] _knuckles = digits.Where(j => j.Name.EndsWith("_a", StringComparison.Ordinal) && j != wrist).ToArray();
+        private readonly Vector2[] _base = new Vector2[digits.Length];
 
         internal void Seek(Vector2 p, float angle, float weight, float scale = 1)
         {
@@ -101,8 +105,38 @@ internal sealed class KnowledgeRig : IDisposable
                 var ratio = Mathf.Clamp((old - a).Dot(axis) / denom, 0, 1);
                 joint.Place(old + (dest - b) * ratio);
             }
+            if (Spread <= 0 || Id != 1)
+            {
+                foreach (var joint in digits)
+                    joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale);
+                return;
+            }
+
+            // Spread proximal phalanges around their own knuckles. The distal
+            // joint foreshortens separately as it curls towards the viewer.
+            for (int i = 0; i < _knuckles.Length; i++) _base[i] = _knuckles[i].Position;
             foreach (var joint in digits)
-                joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale);
+            {
+                var idx = Array.FindIndex(_knuckles, j => joint == j || joint.Parent == j.Name);
+                if (idx < 0) { joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale); continue; }
+                var digit = _knuckles[idx].Name.Split('_')[0];
+                var fan = digit switch { "thumb" => -.69f, "index" => -.83f, "middle" => -.46f, "ring" => -.12f, _ => .41f };
+                var reach = digit switch { "thumb" => .88f, "index" => .94f, "middle" => 1f, "ring" => .97f, _ => .86f };
+                var distal = joint != _knuckles[idx];
+                var fold = Mathf.Clamp(Curl * (distal ? 1.24f : .96f), 0, 1);
+                var bend = Spread * fan + fold * (digit switch
+                {
+                    "thumb" => 1.82f,
+                    "pinky" => -.93f,
+                    "ring" => -.43f,
+                    "middle" => .21f,
+                    _ => .79f
+                });
+                var knuckle = dest + (_base[idx] - b).Rotated(rotate) * scale;
+                var extension = (joint.Position - _base[idx]).Rotated(rotate + bend) * scale;
+                extension.Y *= 1 - fold * .36f;
+                joint.Place(knuckle + extension, rotate + bend, scale * Mathf.Lerp(1, reach, Spread), 1 - fold * (distal ? .48f : .19f));
+            }
         }
     }
 
@@ -163,6 +197,13 @@ internal sealed class KnowledgeRig : IDisposable
         // can cross the outer rim. If an engine update batches them differently,
         // keep the entire monster behind the play area.
         _meshes = _body.GetChildren(true).OfType<CanvasItem>().Where(m => m.IsClass("SpineMesh2D")).ToArray();
+        foreach (var v in skeleton.Call("get_slots").AsGodotArray())
+        {
+            var slot = v.AsGodotObject();
+            var name = slot.Call("get_data").AsGodotObject().Call("get_name").AsString();
+            if (name.StartsWith("thought ", StringComparison.Ordinal) && int.TryParse(name.AsSpan(8), out var n) && n is >= 1 and <= 5)
+                _thoughts[n - 1] = slot;
+        }
         _hooked = _body.Connect("world_transforms_changed", _after) == Error.Ok;
         return _hooked;
     }
@@ -172,7 +213,7 @@ internal sealed class KnowledgeRig : IDisposable
     private void Layers(int layer)
     {
         if (_layer == layer) return;
-        foreach (var (mesh, order, relative, ink, visible) in _hands)
+        foreach (var (mesh, order, relative, ink, visible, _) in _hands)
         {
             if (!GodotObject.IsInstanceValid(mesh)) continue;
             mesh.ZAsRelative = relative;
@@ -188,15 +229,16 @@ internal sealed class KnowledgeRig : IDisposable
         for (int i = 0; i < slots.Count; i++)
         {
             var name = slots[i].AsGodotObject().Call("get_data").AsGodotObject().Call("get_name").AsString();
-            bool strand = layer == 2 && name.StartsWith("arm_3_", StringComparison.Ordinal);
-            if (!strand && (!name.StartsWith("hand_", StringComparison.Ordinal) || name.Length < 7)) continue;
-            if (layer == 3 && name[5] is not ('3' or '6')) continue;
+            bool strand = layer == 2 && (name.StartsWith("arm_3_", StringComparison.Ordinal) ||
+                name.StartsWith("arm_6_", StringComparison.Ordinal));
+            bool support = Offering && layer == 1 && name is "arm_3_c" or "arm_6_c";
+            if (layer != 4 && !strand && !support && (!name.StartsWith("hand_", StringComparison.Ordinal) || name.Length < 7)) continue;
             var mesh = _meshes[i];
             if (!GodotObject.IsInstanceValid(mesh)) continue;
-            _hands.Add((mesh, mesh.ZIndex, mesh.ZAsRelative, mesh.SelfModulate, mesh.Visible));
+            _hands.Add((mesh, mesh.ZIndex, mesh.ZAsRelative, mesh.SelfModulate, mesh.Visible, name));
             if (strand) { mesh.Hide(); continue; }
             mesh.ZAsRelative = false;
-            mesh.ZIndex = layer == 3 ? 64 : layer == 2 && name[5] == '3' ? 76 : 4;
+            mesh.ZIndex = support ? 2 : layer == 4 ? 23 : layer == 3 ? 64 : layer == 2 && name[5] is '3' or '6' ? 76 : 4;
         }
     }
 
@@ -205,13 +247,15 @@ internal sealed class KnowledgeRig : IDisposable
     private Transform2D RoomTransform => _inside.GetGlobalTransformWithCanvas().AffineInverse() * _body.GetGlobalTransformWithCanvas();
     internal Vector2 Chest => RoomTransform * new Vector2(0, -906);
     internal Vector2 Brain => RoomTransform * ((_joints.GetValueOrDefault("bug")?.Position ?? Vector2.Zero) + new Vector2(0, -195));
-    internal Vector2 Shoulder => RoomTransform * (_joints.GetValueOrDefault("shoulder_3")?.Position ?? new Vector2(320, -1340));
+    internal Vector2 Shoulder(int arm) => RoomTransform * (_joints.GetValueOrDefault(arm == 0 ? "shoulder_3" : "shoulder_6")?.Position ?? new Vector2(arm == 0 ? 320 : -194, -1340));
 
     private void Pose()
     {
         if (!Valid || !GodotObject.IsInstanceValid(_joints["root"].Bone)) return;
         var fieldToBone = RoomTransform.AffineInverse();
         foreach (var arm in _arms) arm.Apply(fieldToBone);
+        if (_excited >= 0 && _thoughts[_excited] is { } slot)
+            slot.Call("set_color", new Color(1, 1, 1, _pulse));
     }
 
     internal void Cover(bool blocked)
@@ -238,14 +282,16 @@ internal sealed class KnowledgeRig : IDisposable
         Layers(_wrapped ? 2 : 1);
         foreach (var arm in _arms)
         {
-            if (arm.Id == 3 && _wrapped) continue;
+            if (arm.Id is 3 or 6 && _wrapped) continue;
             int side = arm.Side;
             int row = arm.Id is 2 or 5 ? -1 : arm.Id is 3 or 6 ? 0 : 1;
             var closed = new Vector2(side * 24, row * 53 + 36);
             var extended = row == 0
                 ? new Vector2(side * (236 + open * 133), 108 + open * 76)
                 : new Vector2(side * (252 - open * 92), row * (189 + open * 4));
-            if (_wrapped && arm.Id == 6) extended = extended.Lerp(new Vector2(-332, 177), _reach);
+            if (Offering)
+                extended = row == 0 ? new Vector2(side * 274, 122 + open * 51)
+                    : new Vector2(side * 412, row * 232);
             var angle = row == 0 ? (side > 0 ? -Mathf.Pi : 0) + side * (.20f - .13f * open)
                 : (side > 0 ? -Mathf.Pi + row * .18f : -row * .18f);
             var a = Mathf.LerpAngle(-Mathf.Pi * .5f, angle, spread);
@@ -254,31 +300,19 @@ internal sealed class KnowledgeRig : IDisposable
         }
     }
 
-    internal void Wrap(Vector2 palm, Vector2 tangent, float reach)
+    internal void Wrap(int index, Vector2 palm, Vector2 tangent, float reach)
     {
-        _reach = reach;
         _wrapped = true;
         Layers(2);
-        _arms.First(a => a.Id == 3).Seek(palm, tangent.Angle(), 1, Mathf.Lerp(1.34f, 1.06f, reach));
+        _arms[index == 0 ? 2 : 5].Seek(palm, tangent.Angle(), 1, Mathf.Lerp(1.34f, 1.04f, reach));
     }
-    internal void Unwrap() { _wrapped = false; Layers(1); }
-
-    internal void Enclose(Vector2 center, float distance, float brightness)
-    {
-        if (!Valid) return;
-        Layers(3);
-        foreach (var arm in _arms)
-        {
-            if (arm.Id is not (3 or 6)) continue;
-            arm.Seek(center + new Vector2(arm.Side * (distance + 12), 165), -Mathf.Pi / 2 - arm.Side * .12f, 1, 4.65f);
-        }
-        foreach (var item in _hands)
-            item.Mesh.SelfModulate = new Color(item.Ink, brightness);
-    }
+    internal void Unwrap() { _wrapped = false; Layers(1); Excite(-1, 0); }
 
     public void Dispose()
     {
         Cover(false);
+        Excite(-1, 0);
+        RestoreMotion();
         Layers(0);
         if (GodotObject.IsInstanceValid(_body) && _hooked && _body.IsConnected("world_transforms_changed", _after))
             _body.Disconnect("world_transforms_changed", _after);

@@ -1,59 +1,47 @@
 using Godot;
-using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Nodes;
 
 namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class KnowledgeStage
 {
     private readonly List<DanmakuBullet> _letters = [];
-    private readonly List<string[]> _lexicon = [];
-    private readonly Vector2[] _coil = new Vector2[181];
-    private int _coils;
     private Texture2D? _outline;
-    private float _tight, _squeeze, _nextGraze;
+    private Vector2 _brain, _focusPoint;
+    private float _nextGraze, _tight, _squeeze, _firstAngle;
+    private float _bar, _height, _pulse, _ventAge = -1;
+    private int _vent, _burst = -1;
+    private readonly Vector2[] _neurons = new Vector2[5];
+    private readonly float[] _impacts = [-8, -8, -8];
+    private Node2D? _damageLayer;
+
     private void WordGraze()
     {
         if (_clock < _nextGraze) return;
         _nextGraze = _clock + .143f;
         Fx("graze", .55f);
     }
-    private Vector2 _brain;
 
-    private void Words()
+    private float TopEdge()
     {
-        foreach (var key in new[] { "sacred", "letters", "history", "science", "unknown", "lexeme", "math", "physics" })
-            _lexicon.Add(StrLocalization.Ui("UI.knowledge." + key, "∑|Δ|Ω|∫").Split('|'));
-        var game = new List<string>();
-        if (_me != null)
-        {
-            var player = _me;
-            game.Add($"{player.Creature.CurrentHp}/{player.Creature.MaxHp}");
-            game.Add($"{player.Gold} G");
-            game.Add($"HP {player.Creature.CurrentHp}");
-            game.Add($"×{player.Deck.Cards.Count}");
-            game.Add($"ACT {_me.RunState.CurrentActIndex + 1}");
-            game.Add($"F {_me.RunState.TotalFloor}");
-        }
-        game.Add($"HP {_enemy.Creature.CurrentHp}");
-        game.Add($"×{_enemy.CombatState!.Players.Count}");
-        _lexicon.Add(game.ToArray());
-    }
-    private string Word(int id)
-    {
-        var column = _lexicon[id % _lexicon.Count];
-        return column[id / _lexicon.Count % column.Length];
+        var top = NRun.Instance?.GlobalUi?.TopBar;
+        if (top?.GetNodeOrNull<Control>("BlitzMap") is not { } bar) return 80;
+        var local = _room.GetGlobalTransformWithCanvas().AffineInverse() * bar.GetGlobalTransformWithCanvas();
+        var y = (local * new Vector2(0, bar.Size.Y)).Y;
+        return y is >= 48 and <= 140 ? y : 80;
     }
 
     private async Task Whip()
     {
         _ink.ZIndex = -3;
+        _damageLayer = new Node2D { Name = "Stress", ZAsRelative = false, ZIndex = 84 };
+        _room.AddChild(_damageLayer);
+        _damageLayer.Draw += DrawFracture;
         Words();
+        _firstAngle = (float)DanmakuPatternRandom.Create("knowledge.wrapping").NextDouble() * Mathf.Pi - Mathf.Pi * .5f;
         var held = Center;
-        _brain = _rig?.Brain ?? held + Down * 286;
-        // Keep the lanes centred on the play area. The gel's idle pose
-        // varies a few pixels per machine and must never open a wall gap.
-        _brain.X = held.X;
+        _bar = TopEdge();
+        _height = held.Y - _arena.OuterSize.Y * .5f - _bar + 13;
         _outline = GD.Load<Texture2D>(DanmakuHeartOutlineBurst.TexturePath);
         Fx("snd_heavyswing", .44f, .76f);
         await Act(KnowledgeRules.Wind, () =>
@@ -63,171 +51,135 @@ internal sealed partial class KnowledgeStage
         });
         for (int burst = 0; burst < KnowledgeRules.Bursts && Live; burst++)
         {
+            _burst = burst;
+            _vent = burst switch { 0 => 0, 1 => 1, _ => 4 };
             var shared = new HashSet<ulong>();
-            var kicked = false;
-            var next = 0;
-            Fx("scratch", .29f, .78f);
+            int next = 0;
+            _ventAge = -1;
+            Fx("scratch", .27f, .80f + .07f * burst);
             await Act(KnowledgeRules.Cycle, () =>
             {
-                var lift = KnowledgeRules.Lift(_elapsed);
+                var lift = KnowledgeRules.Lift(_elapsed, _height);
                 SetCenter(held - Down * lift);
-                _squeeze = Sat(lift / 105);
+                _squeeze = Sat(lift / _height);
                 Tie();
-                if (!kicked && _elapsed >= .305f)
+                _brain = _rig?.Brain ?? held + Down * 245;
+                for (int i = 0; i < 5; i++) _neurons[i] = _rig?.Nerve(i) ?? _brain + Dir(i * 2.4f) * 31;
+                _ventAge = _elapsed - KnowledgeRules.Contact;
+                _pulse = Ease(_elapsed / KnowledgeRules.Contact) * (1 - Ease((_ventAge - .50f) / .38f));
+                _rig?.Excite(_vent, _pulse);
+                if (next == 0 && _ventAge >= 0)
                 {
-                    kicked = true;
-                    Fx("impact", .63f, 1.14f);
-                    Fx("paper_rise", .38f, .8f);
+                    _impacts[burst] = _clock;
+                    _focusPoint = _neurons[_vent];
+                    Fx("impact", .50f + burst * .085f, 1.14f - burst * .095f);
+                    Fx("paper_rise", .31f, .83f);
+                    Fx("snd_glassbreak", .17f + burst * .05f, .79f + burst * .12f);
                 }
-                while (next < 5 && _elapsed >= .31f + next * .133f)
+                while (next < KnowledgeRules.Rows * KnowledgeRules.Rays)
                 {
-                    Erupt(burst, next++, shared);
+                    var row = next / KnowledgeRules.Rays;
+                    var phase = next % KnowledgeRules.Rays;
+                    if (_ventAge < row * .135f + phase * .014f) break;
+                    var ray = phase % 2 == 0 ? phase / 2 : 5 - phase / 2;
+                    Erupt(held, burst, row, ray, shared);
+                    next++;
                 }
                 Ascend();
             });
         }
         if (!Live) return;
         SetCenter(held);
-        await Act(.98f, () =>
+        await Act(1.02f, () =>
         {
-            _tight = 1 - Ease((_t - .12f) / .82f);
+            _tight = 1 - Ease((_t - .09f) / .87f);
+            _damageLayer.Modulate = A(Colors.White, 1 - Ease((_t - .35f) / .65f));
             Ascend();
             Tie();
         });
-        _coils = 0;
+        Array.Clear(_coils);
         _rig?.Unwrap();
         _rig?.Cradle(Center, 1, 1, 0);
         Field.RemoveByTypeId(KnowledgeWord.Kind);
     }
 
-    private void Erupt(int wave, int row, HashSet<ulong> shared)
+    private void Erupt(Vector2 held, int wave, int row, int ray, HashSet<ulong> shared)
     {
-        // Launch in room space and keep X fixed even when the frame rebounds.
-        // The safe lane changes only between volleys, never while a row rises.
-        for (int lane = -2; lane <= 2; lane++)
+        var toFrame = new Vector2(held.X - _focusPoint.X, _focusPoint.Y - (held.Y - _height * .42f));
+        var number = (wave * KnowledgeRules.Rows + row) * KnowledgeRules.Rays + ray;
+        var size = new Vector2(KnowledgeRules.WordWidth, 25);
+        var shot = new DanmakuBullet
         {
-            if (lane == KnowledgeRules.Gap(wave)) continue;
-            var number = (wave * 5 + row) * 5 + lane + 2;
-            var origin = new Vector2(_brain.X + lane * KnowledgeRules.Spacing, _brain.Y + 5 * Hash(number, 27));
-            var size = new Vector2(KnowledgeRules.WordWidth, 24);
-            var data = new DanmakuBullet
-            {
-                TypeId = KnowledgeWord.Kind,
-                Position = origin - Corner - size / 2,
-                HitboxSize = size,
-                VisualSize = size,
-                TexturePath = "",
-                Velocity = Vector2.Up * (387 + wave * 21 + Hash(lane, 71) * 16),
-                Damage = KnowledgeRules.Damage(_damage, wave),
-                GrazePoints = .65f,
-                SharedHitPlayers = shared,
-                Indestructible = true,
-                Knowledge = new KnowledgeWord(Word(number), origin, _clock, number, WordGraze)
-            };
-            if (Field.SpawnAt(data, _enemy, "knowledge.up", (uint)number) is { Consumed: false } bullet)
-                _letters.Add(bullet);
-        }
+            TypeId = KnowledgeWord.Kind,
+            Position = _focusPoint - Corner - size / 2,
+            HitboxSize = size,
+            VisualSize = size,
+            TexturePath = "",
+            Velocity = KnowledgeRules.Ray(toFrame, wave, row, ray),
+            Damage = KnowledgeRules.Damage(_damage, wave),
+            GrazePoints = .65f,
+            SharedHitPlayers = shared,
+            Indestructible = true,
+            Knowledge = new KnowledgeWord(Word(number), _focusPoint, _clock, number, WordGraze)
+        };
+        if (Field.SpawnAt(shot, _enemy, "knowledge.vent", (uint)number) is { Consumed: false } b)
+            _letters.Add(b);
     }
+
     private void Ascend()
     {
         foreach (var b in _letters)
         {
             if (b.Consumed || b.Knowledge is not { } word) continue;
-            var p = word.Origin + b.Velocity * (_clock - word.Birth);
-            if (p.Y < -28) { b.Consumed = true; continue; }
+            var age = _clock - word.Birth;
+            var p = word.Origin + b.Velocity * age;
+            if (p.Y < _bar - 20 || p.X < -64 || p.X > Screen.X + 64) { b.Consumed = true; continue; }
             b.Position = p - Corner - b.HitboxSize / 2;
-            if (word.Node is { } n && GodotObject.IsInstanceValid(n))
-            {
-                n.Position = b.Position;
-                n.Modulate = new Color(1, 1, 1, Sat(p.Y / 130));
-            }
+            if (word.Node is not { } n || !GodotObject.IsInstanceValid(n)) continue;
+            n.Position = b.Position;
+            word.Grow(age);
+            n.Modulate = A(Colors.White, Sat((p.Y - _bar + 12) / 72));
         }
     }
 
-    private Vector2 Winding(float u)
+    private void Discharge()
     {
-        var theta = u * Mathf.Pi * 5;
-        var x = Mathf.Cos(theta);
-        var r = 223 + 13 * Mathf.Sin(_clock * 5 + u * 12) - _squeeze * 20;
-        var wave = Mathf.Sin(_clock * 6 - u * 24) * 17 + Mathf.Sin(_clock * 3.7f + u * 37) * 6;
-        // Bend up at both edges of every winding. Save the largest movements
-        // for the length crossing the field, so the wrist never flips back.
-        var y = 143 - u * 286 - 9 * Mathf.Sin(2 * theta) +
-            wave * (1 - .81f * x * x) + Mathf.Sin(_clock * 2 + u * 11) * x * 12;
-        return Mid + new Vector2(x * (r + 19 * x * x), y);
-    }
-
-    private void Tie()
-    {
-        var reach = Ease(_tight * 5);
-        var from = (_rig?.Shoulder ?? Center + new Vector2(100, -160)) - Corner;
-        var lower = (Mid + new Vector2(236, 108)).Lerp(Winding(0), reach);
-        // Grow from the resting wrist rather than making it jump back to the shoulder.
-        for (int i = 0; i < 20; i++)
-            _coil[i] = from.BezierInterpolate(from + new Vector2(280, -65), lower + new Vector2(150, 41), lower, i / 19f);
-        _coils = 20;
-        var extent = Sat((_tight - .2f) * 1.25f);
-        for (int i = 1; i <= 160 * extent; i++) _coil[_coils++] = Winding(i / 160f);
-        var tip = _coil[_coils - 1];
-        var tangent = (tip - _coil[_coils - Math.Min(5, _coils - 1)]).Normalized();
-        _rig?.Wrap(Corner + tip, tangent, reach);
-        _rig?.Cradle(Center, 1, 1, 0);
-    }
-
-    private void Coil(Node2D art, bool front)
-    {
-        if (_coils < 2) return;
-        // Layer each whole stroke before its highlight. Painting an entire
-        // circle per segment in one pass leaves a row of rings at every bend.
-        for (int strand = front ? 0 : -1; strand < 5; strand += 2)
+        if (_burst < 0 || _pulse < .002f) return;
+        var focus = (_ventAge < 0 ? _neurons[_vent] : _focusPoint) - Corner;
+        var lime = new Color("a5ff77");
+        float u = Ease((_ventAge + .36f) / .36f);
+        for (int i = 0; i < 5; i++)
         {
-            var start = strand < 0 ? 0 : 19 + strand * 32;
-            var stop = Math.Min(strand < 0 ? 19 : start + 32, _coils - 1);
-            if (start >= stop) break;
-            var baseTone = front ? new Color("696667") : new Color("4c484c");
-            var high = front ? new Color("827f7e") : new Color("666162");
-            var low = front ? new Color("534f52") : new Color("3e393d");
-            for (int pass = 0; pass < 5; pass++)
+            if (i == _vent) continue;
+            var a = _neurons[i] - Corner;
+            var normal = (focus - a).Normalized().Orthogonal();
+            var b = a + (focus - a) * .30f + normal * (Hash(i, 6) - .5f) * 49;
+            var c = a + (focus - a) * .68f - normal * (Hash(i, 4) - .5f) * 32;
+            var spark = Mathf.PosMod(_ventAge * 4.6f + i * .41f, 1);
+            var prev = a;
+            for (int j = 1; j <= 9; j++)
             {
-                var color = pass switch { 0 => new Color("332e32"), 1 => baseTone, 2 => low, 3 => high, _ => new Color("575354") };
-                var offset = pass switch { 2 => -.31f, 3 => .18f, 4 => .04f, _ => 0 };
-                var previous = _coil[start];
-                for (int i = start; i <= stop; i++)
-                {
-                    var d = (_coil[Math.Min(i + 1, _coils - 1)] - _coil[Math.Max(i - 1, 0)]).Normalized();
-                    var ripple = Mathf.Sin(i * .27f - _clock * 6.1f);
-                    var w = (front ? 24 : 22) + ripple * 3 + _squeeze * 3;
-                    var width = pass switch { 0 => w + 2, 1 => w, 2 => w * .24f, 3 => w * .19f, _ => 1.4f };
-                    var ridge = pass == 0 || pass == 1 ? 0 : offset + .05f * Mathf.Sin(i * .4f + _clock * 7);
-                    var p = _coil[i] + d.Orthogonal() * (ridge * w);
-                    if (i > start && p.DistanceSquaredTo(previous) > .001f)
-                        art.DrawLine(previous, p, color, width);
-                    art.DrawCircle(p, width * .5f, color);
-                    previous = p;
-                }
+                var v = j / 9f;
+                var point = a.BezierInterpolate(b, c, focus, v);
+                var level = _pulse * (.22f + .78f * Sat(1 - Math.Abs(v - spark) * 4));
+                Line(_front, prev, point, A(Jade, .62f * level), 3.7f);
+                Line(_front, prev, point, A(lime, level), 1.2f);
+                if (j % 3 == 1) Line(_front, point, point + normal * 11 * Mathf.Sin(j * 13 + i), A(lime, .78f * level), 1);
+                prev = point;
             }
+            Light(_front, a, 26, A(Jade, _pulse * .46f));
         }
-        if (front && Soul is { } soul && _outline != null)
+        Light(_front, focus, 91, A(new Color("3bff81"), _pulse));
+        Light(_front, focus, 39, A(lime, _pulse));
+        var surge = _pulse * (.72f + .28f * Mathf.Cos(_ventAge * 51));
+        Star(_front, focus, 6 + u * surge * 19, A(Colors.White, surge));
+        if (_ventAge < 0) return;
+        for (int j = 0; j < 39; j++)
         {
-            var center = P;
-            var d = 48f;
-            for (int i = 20; i < _coils; i++)
-                if (((i - 20) / 32) % 2 == 0) d = Mathf.Min(d, center.DistanceTo(_coil[i]));
-            if (d < 39)
-            {
-                var size = soul.WholeSpriteTexture?.GetSize() ?? Vector2.One * 32;
-                art.DrawTextureRect(_outline, new Rect2(center - size / 2, size), false,
-                    new Color(1, .28f, .25f, .89f * (1 - Ease((d - 15) / 24))));
-            }
-        }
-        if (front && _squeeze > 0)
-        {
-            Light(art, _brain - Corner, 130, A(Jade, .84f * _squeeze));
-            for (int i = 0; i < 19; i++)
-            {
-                var pt = _brain - Corner + Right * (Hash(i, 7) - .5f) * 261 - Down * Hash(i, 18) * 71;
-                Line(art, pt, pt - Down * (_squeeze * 54), A(Sea, .64f * _squeeze));
-            }
+            var d = Vector2.Up.Rotated((Hash(j, 14) - .5f) * 1.48f);
+            var s = Mathf.PosMod(_ventAge * (2 + Hash(j, 15) * 3) + Hash(j, 3), 1);
+            var at = focus + d * (s * 144);
+            Line(_front, at, at + d * (1 - s) * 21, A(j % 3 == 0 ? Ivory : lime, (1 - s) * surge * .9f), 1.4f);
         }
     }
 }
@@ -239,15 +191,43 @@ internal sealed class KnowledgeWord(string label, Vector2 origin, float birth, i
     internal readonly Action GrazeCue = grazeCue;
     internal readonly float Birth = birth;
     internal Control? Node;
+    private float _age;
+    internal void Grow(float age)
+    {
+        if (_age > .56f) return;
+        _age = age;
+        Node?.QueueRedraw();
+    }
     internal Control Create(DanmakuBullet data)
     {
-        var node = new Control { Name = "Term" + ordinal, Size = data.VisualSize, Position = data.Position, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var node = new Control
+        {
+            Name = "Term" + ordinal,
+            Size = data.VisualSize,
+            Position = data.Position,
+            PivotOffset = data.VisualSize / 2,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
         Node = node;
-        var c = (ordinal % 4) switch { 0 => new Color("afffc6"), 1 => new Color("fff5c1"), 2 => new Color("b3fff9"), _ => new Color("ffe2eb") };
+        var c = (ordinal % 4) switch { 0 => new Color("b4ffbf"), 1 => new Color("fff5c1"), 2 => new Color("c2fffb"), _ => new Color("ffe2eb") };
+        var wake = -data.Velocity.Normalized();
         node.Draw += () =>
         {
-            node.DrawRect(new Rect2(Vector2.Zero, node.Size), new Color("060d10b2"));
-            KnowledgeStage.Text(node, node.Size / 2, label, 23, c, node.Size.X - 1, true);
+            var p = node.Size / 2;
+            var grow = Mathf.SmoothStep(.085f, .51f, _age);
+            var extent = node.Size * (.245f + .755f * grow);
+            var tail = wake * Mathf.Min(data.Velocity.Length() * _age, Mathf.Lerp(57, 21, grow));
+            var normal = wake.Orthogonal() * (3 - 2 * grow);
+            if (tail.LengthSquared() > 4)
+                node.DrawColoredPolygon([p + normal, p + tail, p - normal], new Color(c, .75f - .54f * grow));
+            if (grow < 1)
+            {
+                node.DrawCircle(p, 6 * (1 - grow), new Color(c, .64f));
+                node.DrawCircle(p, 3 * (1 - grow), Colors.White);
+            }
+            if (grow < .12f) return;
+            node.DrawRect(new Rect2(p - extent / 2, extent), new Color(.02f, .045f, .055f, .63f * grow));
+            KnowledgeStage.Text(node, p, label, (int)(8 + 15 * grow), new Color(c, Mathf.Min(1, 2 * grow)), extent.X - 1, true);
         };
         return node;
     }
