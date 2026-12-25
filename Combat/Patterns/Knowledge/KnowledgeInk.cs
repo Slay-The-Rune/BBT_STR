@@ -71,6 +71,6 @@ internal sealed partial class KnowledgeStage
     {
         if (_disposed) return;
         if (_move == WhipId) Coil(_front, true);
-        if (_move == GiftId) Scatter();
+        if (_move == GiftId) { Scatter(); FoldLight(); }
     }
 }

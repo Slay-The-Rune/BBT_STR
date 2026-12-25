@@ -26,7 +26,9 @@ internal sealed partial class CyanPocketWatch
     private float _teeth, _pulse;
     internal Vector3 Mask { get; private set; }
 
-    internal static CyanPocketWatch? Create()
+    internal bool Suspended { get; private init; }
+
+    internal static CyanPocketWatch? Create(bool suspended = false)
     {
         // Practice has a small viewport for bullets. The pendulum swings in the
         // parent canvas, underneath both that preview and the touch buttons.
@@ -34,6 +36,16 @@ internal sealed partial class CyanPocketWatch
             return view.GetParent() is Control canvas ? new CyanPocketWatch(canvas,view.GetIndex()) : null;
 
         var room = NCombatRoom.Instance;
+        if (suspended && room != null)
+        {
+            // The teaching gesture is in the void above the combat scene.
+            // Keep the watch behind the arena and away from the screen pass.
+            var background = new CyanPocketWatch(room, room.GetChildCount()) { Suspended = true };
+            background._hinge.ZAsRelative = false;
+            background._hinge.ZIndex = 34;
+            background._hinge.Modulate = new Color(1, 1, 1, .71f);
+            return background;
+        }
         if (room?.SceneContainer is not { } scene ||
             room.GetNodeOrNull<Control>("%AllyContainer") is not { } front || front.GetParent()!=scene)
             return null;
@@ -157,7 +169,7 @@ internal sealed partial class CyanPocketWatch
         }
         const float duration = DanmakuTimeStopController.DefaultDurationSeconds;
         var pose = CyanWatchPose.At(_motion,t);
-        var release = Mathf.Clamp((t - duration + CyanWatchPose.ReturnSeconds) / CyanWatchPose.ReturnSeconds,0,1);
+        var release = Suspended ? 0 : Mathf.Clamp((t - duration + CyanWatchPose.ReturnSeconds) / CyanWatchPose.ReturnSeconds,0,1);
         var fade = 1 - Mathf.SmoothStep(0.04f,0.89f,release);
         var engrave = Mathf.SmoothStep(-1.46f,-0.82f,t);
         var metal = Mathf.SmoothStep(-1.12f,-0.46f,t);
@@ -176,14 +188,14 @@ internal sealed partial class CyanPocketWatch
         _hands.Modulate = new Color(1,1,1,Mathf.SmoothStep(-0.67f,-0.18f,t));
         _hands.Position = pose.Slope * 2;
         _knife.Modulate = _jewel.Modulate = new Color(1,1,1,power);
-        _knife.Rotation = CyanWatchPose.KnifeAngle(t,duration) + (1 - power) * 1.5f;
+        _knife.Rotation = (Suspended ? 0 : CyanWatchPose.KnifeAngle(t,duration)) + (1 - power) * 1.5f;
         TickMovement(t,release,_teeth - _pulse * _pulse * _pulse);
         _body.Modulate = new Color(1,1,1,fade);
         _glass.SetShaderParameter("slope",pose.Slope);
         _glass.SetShaderParameter("roll",pose.Roll);
         _glass.SetShaderParameter("reveal",metal);
         _glass.SetShaderParameter("power",power);
-        _glass.SetShaderParameter("quarters",CyanWatchPose.Quarters(t,duration));
+        _glass.SetShaderParameter("quarters", Suspended ? Vector4.One : CyanWatchPose.Quarters(t,duration));
         _glass.SetShaderParameter("strike",_pulse);
         _glass.SetShaderParameter("release_phase",release);
         TickTransfer(pose, release);

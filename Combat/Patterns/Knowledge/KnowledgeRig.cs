@@ -120,22 +120,25 @@ internal sealed partial class KnowledgeRig : IDisposable
                 var idx = Array.FindIndex(_knuckles, j => joint == j || joint.Parent == j.Name);
                 if (idx < 0) { joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale); continue; }
                 var digit = _knuckles[idx].Name.Split('_')[0];
-                var fan = digit switch { "thumb" => -.69f, "index" => -.83f, "middle" => -.46f, "ring" => -.12f, _ => .41f };
+                var fan = digit switch { "thumb" => -.76f, "index" => -1.23f, "middle" => -.58f, "ring" => .046f, _ => .61f };
                 var reach = digit switch { "thumb" => .88f, "index" => .94f, "middle" => 1f, "ring" => .97f, _ => .86f };
                 var distal = joint != _knuckles[idx];
-                var fold = Mathf.Clamp(Curl * (distal ? 1.24f : .96f), 0, 1);
+                bool thumb = digit == "thumb";
+                var fold = Mathf.Clamp(Curl * (distal ? (thumb ? 1.45f : 1.22f) : 1.04f), 0, 1);
                 var bend = Spread * fan + fold * (digit switch
                 {
-                    "thumb" => 1.82f,
-                    "pinky" => -.93f,
-                    "ring" => -.43f,
-                    "middle" => .21f,
-                    _ => .79f
+                    "thumb" => 2.26f,
+                    "pinky" => -.64f,
+                    "ring" => -.22f,
+                    "middle" => .12f,
+                    _ => .51f
                 });
                 var knuckle = dest + (_base[idx] - b).Rotated(rotate) * scale;
                 var extension = (joint.Position - _base[idx]).Rotated(rotate + bend) * scale;
-                extension.Y *= 1 - fold * .36f;
-                joint.Place(knuckle + extension, rotate + bend, scale * Mathf.Lerp(1, reach, Spread), 1 - fold * (distal ? .48f : .19f));
+                float hook = distal ? fold * fold * (thumb ? .48f : -.13f) : 0;
+                extension.Y *= 1 - fold * (thumb ? .32f : .39f);
+                joint.Place(knuckle + extension, rotate + bend + hook, scale * Mathf.Lerp(1, reach, Spread),
+                    1 - fold * (thumb ? .18f : distal ? .43f : .23f));
             }
         }
     }
@@ -238,7 +241,7 @@ internal sealed partial class KnowledgeRig : IDisposable
             _hands.Add((mesh, mesh.ZIndex, mesh.ZAsRelative, mesh.SelfModulate, mesh.Visible, name));
             if (strand) { mesh.Hide(); continue; }
             mesh.ZAsRelative = false;
-            mesh.ZIndex = support ? 2 : layer == 4 ? 23 : layer == 3 ? 64 : layer == 2 && name[5] is '3' or '6' ? 76 : 4;
+            mesh.ZIndex = support ? 2 : layer == 1 && Offering && name[5] is '3' or '6' ? 8 : layer == 4 ? 23 : layer == 3 ? 64 : layer == 2 && name[5] is '3' or '6' ? 76 : 4;
         }
     }
 
@@ -290,20 +293,27 @@ internal sealed partial class KnowledgeRig : IDisposable
                 ? new Vector2(side * (236 + open * 133), 108 + open * 76)
                 : new Vector2(side * (252 - open * 92), row * (189 + open * 4));
             if (Offering)
-                extended = row == 0 ? new Vector2(side * 274, 122 + open * 51)
+                extended = row == 0 ? new Vector2(side * 305, KnowledgeRules.RevealLine(open) + 10)
                     : new Vector2(side * 412, row * 232);
             var angle = row == 0 ? (side > 0 ? -Mathf.Pi : 0) + side * (.20f - .13f * open)
                 : (side > 0 ? -Mathf.Pi + row * .18f : -row * .18f);
+            if (Offering && row == 0) angle = side > 0 ? -Mathf.Pi - .04f : .092f;
             var a = Mathf.LerpAngle(-Mathf.Pi * .5f, angle, spread);
             arm.Seek(center + closed.Lerp(extended, spread), a, weight,
-                Mathf.Lerp(.81f, row == 0 ? 1.34f : 1.04f, spread));
+                Mathf.Lerp(.81f, row == 0 ? (Offering ? 1.91f : 1.34f) : 1.04f, spread));
         }
     }
 
-    internal void Wrap(int index, Vector2 palm, Vector2 tangent, float reach)
+    internal void Wrap(int index, Vector2 palm, Vector2 tangent, float reach, bool inFront)
     {
         _wrapped = true;
         Layers(2);
+        var digit = index == 0 ? '3' : '6';
+        foreach (var item in _hands)
+        {
+            if (item.Slot[0] == 'h' && item.Slot[5] == digit)
+                item.Mesh.ZIndex = inFront ? 76 : -2;
+        }
         _arms[index == 0 ? 2 : 5].Seek(palm, tangent.Angle(), 1, Mathf.Lerp(1.34f, 1.04f, reach));
     }
     internal void Unwrap() { _wrapped = false; Layers(1); Excite(-1, 0); }

@@ -51,7 +51,8 @@ internal sealed partial class KnowledgeStage
             _coils[arm] = count;
             var tip = points[count - 1];
             var tangent = (tip - points[count - 5]).Normalized();
-            _rig?.Wrap(arm, Corner + tip, tangent, reach);
+            bool inFront = take > 0 && (take <= TurnSegments || take > 2 * TurnSegments);
+            _rig?.Wrap(arm, Corner + tip, tangent, reach, inFront);
         }
         _rig?.Cradle(Center, 1, 1, 0);
     }

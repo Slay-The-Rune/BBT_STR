@@ -1,4 +1,4 @@
-﻿using Godot;
+using Godot;
 using MegaCrit.Sts2.Core.Context;
 
 namespace BBT_STR.Combat;
@@ -13,6 +13,22 @@ internal static class DanmakuTensionPoints
     internal const float InternalPerPercent = 2.5f;
 
     private static readonly Dictionary<ulong, float> _internalByPlayer = [];
+    private static readonly HashSet<ulong> _mindRot = [];
+
+    internal const int MindRotLimit = 85;
+    internal static int Capacity(ulong? id) => id is ulong player && _mindRot.Contains(player) ? MindRotLimit : 100;
+    internal static float LimitFraction => Capacity(LocalNetId) / 100f;
+
+    // Keep percentages in ordinary TP units, including costs and hover previews.
+    // Replayed choices must not cut the owner's capacity twice.
+    internal static bool ApplyMindRot(ulong netId)
+    {
+        if (!_mindRot.Add(netId)) return false;
+        if (_internalByPlayer.TryGetValue(netId, out var value))
+            _internalByPlayer[netId] = Math.Min(value, MindRotLimit * InternalPerPercent);
+        if (netId == LocalNetId) Changed?.Invoke();
+        return true;
+    }
 
     internal static event Action? Changed;
 
@@ -24,7 +40,7 @@ internal static class DanmakuTensionPoints
 
     internal static float FillFraction => GetFillFraction(LocalNetId);
 
-    internal static bool IsFull => GetInternal(LocalNetId) >= MaxInternal - 0.001f;
+    internal static bool IsFull => GetInternal(LocalNetId) >= Capacity(LocalNetId) * InternalPerPercent - 0.001f;
 
     internal static float GetInternal(ulong? playerNetId)
     {
@@ -42,10 +58,11 @@ internal static class DanmakuTensionPoints
 
     internal static void Reset()
     {
-        if (_internalByPlayer.Count == 0)
+        if (_internalByPlayer.Count == 0 && _mindRot.Count == 0)
             return;
 
         _internalByPlayer.Clear();
+        _mindRot.Clear();
         Changed?.Invoke();
     }
 
@@ -62,7 +79,7 @@ internal static class DanmakuTensionPoints
             return 0f;
 
         var before = _internalByPlayer.GetValueOrDefault(netId);
-        var after = Mathf.Clamp(before + delta, 0f, MaxInternal);
+        var after = Mathf.Clamp(before + delta, 0f, Capacity(netId) * InternalPerPercent);
         if (Mathf.IsEqualApprox(before, after))
             return 0f;
 

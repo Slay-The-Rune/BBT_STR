@@ -120,10 +120,10 @@ internal sealed partial class KnowledgeStage
 
     private void PoseHands(float time)
     {
-        var rise = Ease((time - .157f) / .148f);
+        var rise = Ease((time - .137f) / .145f);
         var third = KnowledgeRules.HalfBeat * 2;
         _spread = Ease((time - .126f) / .148f);
-        _curl = .75f * Ease((time - .364f) / (third - .364f));
+        _curl = .65f * Ease((time - .345f) / (third - .345f));
         _grip = Corner + P + Down * 16;
         for (int i = 0; i < 6; i++)
         {
@@ -142,7 +142,7 @@ internal sealed partial class KnowledgeStage
                 if (i == 0)
                 {
                     scale = Mathf.Lerp(2.49f, 6.3f, rise);
-                    rotation = Mathf.LerpAngle(rotation, -1.34f, rise);
+                    rotation = Mathf.LerpAngle(rotation, -1.34f - _curl * .12f, rise);
                     var sink = Ease((time + .10f) / .26f);
                     var from = pos.Lerp(Center + new Vector2(57, Screen.Y * .58f), sink);
                     pos = from.Lerp(_grip + new Vector2(44, 119), rise);

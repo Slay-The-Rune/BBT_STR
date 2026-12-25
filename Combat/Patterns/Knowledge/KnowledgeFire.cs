@@ -81,10 +81,11 @@ internal static class KnowledgeFire
             float shadow=exp(-length((p-vec2(4.,-7.))*vec2(.86,1.08))*.0175);
             float finger=(1.-smoothstep(2.,108.,-p.y))*clasp;
             float rim=1.-silhouette(SCREEN_UV-vec2(3.2,4.2)/size);
-            float depth=clamp(.65+.57*back+.17*sin(p.x*.026)-.30*finger,.36,1.36);
+            float depth=clamp(.65+.57*back+.17*sin(p.x*.026)-.21*finger,.36,1.36);
             vec3 shade=base*vec3(.98,.96,1.03)*depth;
             shade+=vec3(.36,.43,.42)*rim*(.28+back*.67);
             shade=mix(shade,shade*vec3(.55,.38,.48),shadow*clasp);
+            shade+=vec3(.065,.092,.102)*clasp;
             shade+=vec3(.32,.048,.05)*exp(-length(p+vec2(0.,15.))*.032);
             COLOR=vec4(shade,m*local*spread);
         }

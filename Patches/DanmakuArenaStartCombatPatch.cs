@@ -13,9 +13,16 @@ namespace BBT_STR.Patches;
 internal static class DanmakuArenaStartCombatPatch
 {
     [HarmonyPrefix]
-    private static void Prefix()
+    private static void Prefix(CombatManager __instance)
     {
+        // In 0.115 the returned task spans the turn loop. A direct room
+        // change can cancel that task without firing CombatEnded.
+        DanmakuTensionPoints.Reset();
         DanmakuCombatGate.ClearDanmakuCombatNote();
+        // Some monsters can only be recognized before the game detaches
+        // their CombatState on death. Keep the note for CombatEnded.
+        if (DanmakuCombatGate.IsDanmakuCombat(__instance.DebugOnlyGetState()))
+            DanmakuCombatGate.NoteDanmakuCombatStarted();
         DanmakuInkletBilliardMemory.Clear();
     }
 
@@ -31,9 +38,7 @@ internal static class DanmakuArenaStartCombatPatch
         if (NCombatRoom.Instance == null)
             return;
 
-        DanmakuCombatGate.NoteDanmakuCombatStarted();
         BBT_STR.Achievements.StrAchievementTracker.OnDanmakuCombatStarted();
-        DanmakuTensionPoints.Reset();
         DanmakuCombatPerformance.Reset();
         DanmakuTutorialState.OnDanmakuCombatStarted();
         await DanmakuTutorialState.EnsureActPowerAsync(combatState);

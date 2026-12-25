@@ -42,7 +42,7 @@ namespace MegaCrit.Sts2.Core.Commands {
         }
     }
 }
-namespace MegaCrit.Sts2.Core.Context { public static class LocalContext { public static bool IsMe(Player player) => player.NetId == 20; } }
+namespace MegaCrit.Sts2.Core.Context { public static class LocalContext { public static ulong? NetId => 20; public static bool IsMe(Player player) => player.NetId == 20; } }
 namespace MegaCrit.Sts2.Core.Multiplayer.Game {
     public enum NetGameType { Host, Singleplayer }
     public static class Extensions { public static bool IsMultiplayer(this NetGameType type) => type == NetGameType.Host; }
@@ -111,6 +111,7 @@ namespace BBT_STR {
     internal static class MainFile { internal static TestLogger Logger { get; } = new(); }
     internal sealed class TestLogger { internal void Warn(string msg) { } internal void Error(string msg) => throw new Exception(msg); }
 }
+namespace BBT_STR.Achievements { internal static class StrAchievementService { internal static void NoteTpPercent(int value) { } } }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifyBulletCollision(ulong player) { } } }
 namespace BBT_STR.Combat.Patterns {
     // The queue tests observe the grant boundary. Combat/MyteScenarios covers the real per-caster cooldown and cap.

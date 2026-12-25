@@ -14,11 +14,13 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 ### Knowledge Demon
 
-The first three moves of the Hive boss use the SOUL arena. On **Curse of Knowledge**, move your red SOUL into one of the two cards inside the wide frame. Touching a card guides the heart toward it. Contact locks in each player's own choice. The hands wait for everyone still alive and connected.
+During **Curse of Knowledge**, the two palms uncover the cards from top to bottom. Guide your red SOUL into one of them, or tap a card to move toward it. Contact locks in your choice. The hands wait for everyone still alive and connected.
 
-On **Slap**, two arms wrap around the frame. Watch for a bright spot in the brain when the frame hits the top bar. Words fly out along diverging paths. A player can take at most one hit from each wave.
+Choosing **Mind Rot** breaks off the top 15 percentage points of your TP meter for this fight. If you have 60% TP, you keep it. If you have 95%, you drop to the new cap of 85%. Other players keep their own meters. Choosing **Disintegration** leaves red and green threads drifting in the background. They cannot hurt you.
 
-During **Knowledge Overwhelming**, follow your own bright green frame. Its upper sides close first, then its lower sides. Either squeeze can deal damage and fling your SOUL back into the middle. When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim at the palm, steer with a direction and release to cut. Press **X** while aiming to cancel. A tap also works. This single cut has no charge requirement or deadline. The grab deals no damage. **Ponder** and subsequent moves use the original game rules.
+On **Slap**, two arms wrap around the frame and smash it into the top bar five times. Follow the glow in the brain. Each flash sends words along diverging paths, with a different gap to dodge through. Each wave can hit you once.
+
+During **Knowledge Overwhelming**, follow your own bright green frame. Its upper sides close first, then its lower sides. Either squeeze can deal damage and fling your SOUL back into the middle. When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim. The diamond surrounds the hand. Steer with a direction and release to cut its palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
 
 ### Cyan SOUL practice
 

@@ -6,28 +6,31 @@ internal static class KnowledgeRules
 {
     internal static readonly Vector2 GiftFrame = new(712, 454);
     internal const float PageOffset = 180;
+    internal static float RevealLine(float t) => Mathf.Lerp(-207, 157, t);
 
     internal static int? Touch(Rect2 soul, Rect2 first, Rect2 second) =>
         soul.Intersects(first, true) ? 0 : soul.Intersects(second, true) ? 1 : null;
 
-    internal const int Bursts = 3, Rows = 5, Rays = 6;
-    internal const float Cycle = 2.26f, Wind = .91f, Contact = .368f;
+    internal const int Bursts = 5, Rows = 5, Rays = 6;
+    internal const float Cycle = 7f * HalfBeat, Wind = .84f, Contact = .31f;
     internal const float Pitch = 76, WordWidth = 56;
     internal const float HalfBeat = 30f / 132f;
     internal const float WrapAngle = 42f * Mathf.Pi / 180;
-    internal static int Damage(int total, int burst) => (total + 2 - burst) / 3;
-    internal static int Gap(int burst) => burst switch { 0 => 0, 1 => -1, _ => 1 };
+    internal static int Damage(int total, int burst) => (total + burst) / Bursts;
+    internal static int Gap(int burst) => burst switch { 0 or 3 => 0, 1 or 4 => -1, _ => 1 };
+    internal static int Vent(int wave) => wave switch { 0 => 0, 1 => 1, 2 => 4, 3 => 2, _ => 3 };
+    internal static float EmitTime(int row, int phase) => Contact + row * .101f + phase * .011f;
 
     internal static float Lift(float t, float height)
     {
-        if (t < 0 || t >= 2.11f) return 0;
-        if (t < .2f) return -34 * Mathf.SmoothStep(0, .2f, t);
-        if (t < Contact) return Mathf.Lerp(-34, height, Mathf.Pow((t - .2f) / (Contact - .2f), 2.1f));
-        if (t < Contact + .053f) return height;
+        if (t < 0 || t >= Cycle) return 0;
+        if (t < .145f) return -31 * Mathf.SmoothStep(0, .145f, t);
+        if (t < Contact) return Mathf.Lerp(-31, height, Mathf.Pow((t - .145f) / (Contact - .145f), 2.1f));
+        if (t < Contact + .044f) return height;
         var ledge = height * .42f;
-        if (t < .7f) return Mathf.Lerp(height, ledge, Mathf.SmoothStep(Contact + .053f, .7f, t));
-        if (t < 1.64f) return ledge - 11 * Mathf.Sin(Mathf.Pi * (t - .7f) / .94f);
-        return ledge * (1 - Mathf.SmoothStep(1.64f, 2.11f, t));
+        if (t < .59f) return Mathf.Lerp(height, ledge, Mathf.SmoothStep(Contact + .044f, .59f, t));
+        if (t < 1.265f) return ledge - 11 * Mathf.Sin(Mathf.Pi * (t - .59f) / .675f);
+        return ledge * (1 - Mathf.SmoothStep(1.265f, Cycle, t));
     }
 
     // The slot and the angle are chosen once per wave. Every ray crosses the
@@ -38,7 +41,7 @@ internal static class KnowledgeRules
         if (bin >= Gap(wave)) bin++;
         var dx = delta.X + bin * Pitch + (row - 2) * 1.6f;
         if (Math.Abs(dx) < 14) dx = dx < 0 ? -14 : 14;
-        var speed = 483 + wave * 38 + row * 7 + Math.Abs(bin) * 4;
+        var speed = 598 + wave * 23 + row * 7 + Math.Abs(bin) * 4;
         return new Vector2(dx / Mathf.Max(190, delta.Y), -1) * speed;
     }
 

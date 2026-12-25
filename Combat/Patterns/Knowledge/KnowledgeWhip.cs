@@ -9,10 +9,11 @@ internal sealed partial class KnowledgeStage
     private Texture2D? _outline;
     private Vector2 _brain, _focusPoint;
     private float _nextGraze, _tight, _squeeze, _firstAngle;
+    private float _fractureLeft;
     private float _bar, _height, _pulse, _ventAge = -1;
     private int _vent, _burst = -1;
     private readonly Vector2[] _neurons = new Vector2[5];
-    private readonly float[] _impacts = [-8, -8, -8];
+    private readonly float[] _impacts = new float[KnowledgeRules.Bursts];
     private Node2D? _damageLayer;
 
     private void WordGraze()
@@ -26,7 +27,13 @@ internal sealed partial class KnowledgeStage
     {
         var top = NRun.Instance?.GlobalUi?.TopBar;
         if (top?.GetNodeOrNull<Control>("BlitzMap") is not { } bar) return 80;
-        var local = _room.GetGlobalTransformWithCanvas().AffineInverse() * bar.GetGlobalTransformWithCanvas();
+        var toRoom = _room.GetGlobalTransformWithCanvas().AffineInverse();
+        var local = toRoom * bar.GetGlobalTransformWithCanvas();
+        if (top.GetNodeOrNull<Control>("%FloorIcon/FloorNumLabel") is { } level && level.IsVisibleInTree())
+        {
+            var end = toRoom * level.GetGlobalTransformWithCanvas() * new Vector2(level.Size.X, 0);
+            _fractureLeft = Mathf.Min(Center.X - 175, end.X + 16);
+        }
         var y = (local * new Vector2(0, bar.Size.Y)).Y;
         return y is >= 48 and <= 140 ? y : 80;
     }
@@ -52,11 +59,11 @@ internal sealed partial class KnowledgeStage
         for (int burst = 0; burst < KnowledgeRules.Bursts && Live; burst++)
         {
             _burst = burst;
-            _vent = burst switch { 0 => 0, 1 => 1, _ => 4 };
+            _vent = KnowledgeRules.Vent(burst);
             var shared = new HashSet<ulong>();
             int next = 0;
             _ventAge = -1;
-            Fx("scratch", .27f, .80f + .07f * burst);
+            Fx("scratch", .24f, .84f + .045f * burst);
             await Act(KnowledgeRules.Cycle, () =>
             {
                 var lift = KnowledgeRules.Lift(_elapsed, _height);
@@ -72,15 +79,15 @@ internal sealed partial class KnowledgeStage
                 {
                     _impacts[burst] = _clock;
                     _focusPoint = _neurons[_vent];
-                    Fx("impact", .50f + burst * .085f, 1.14f - burst * .095f);
+                    Fx("impact", .45f + burst * .052f, 1.16f - burst * .063f);
                     Fx("paper_rise", .31f, .83f);
-                    Fx("snd_glassbreak", .17f + burst * .05f, .79f + burst * .12f);
+                    Fx("snd_glassbreak", .15f + burst * .026f, .76f + burst * .084f);
                 }
                 while (next < KnowledgeRules.Rows * KnowledgeRules.Rays)
                 {
                     var row = next / KnowledgeRules.Rays;
                     var phase = next % KnowledgeRules.Rays;
-                    if (_ventAge < row * .135f + phase * .014f) break;
+                    if (_elapsed < KnowledgeRules.EmitTime(row, phase)) break;
                     var ray = phase % 2 == 0 ? phase / 2 : 5 - phase / 2;
                     Erupt(held, burst, row, ray, shared);
                     next++;
@@ -90,6 +97,7 @@ internal sealed partial class KnowledgeStage
         }
         if (!Live) return;
         SetCenter(held);
+        Fx("snd_swing", .21f, .74f);
         await Act(1.02f, () =>
         {
             _tight = 1 - Ease((_t - .09f) / .87f);
@@ -214,7 +222,7 @@ internal sealed class KnowledgeWord(string label, Vector2 origin, float birth, i
         node.Draw += () =>
         {
             var p = node.Size / 2;
-            var grow = Mathf.SmoothStep(.085f, .51f, _age);
+            var grow = Mathf.SmoothStep(.067f, .425f, _age);
             var extent = node.Size * (.245f + .755f * grow);
             var tail = wake * Mathf.Min(data.Velocity.Length() * _age, Mathf.Lerp(57, 21, grow));
             var normal = wake.Orthogonal() * (3 - 2 * grow);

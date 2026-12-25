@@ -8,11 +8,11 @@ internal sealed partial class KnowledgeStage
     private void DrawFracture()
     {
         if (_disposed || _damageLayer is not { } layer) return;
-        for (int wave = 0; wave < 3; wave++)
+        for (int wave = 0; wave < KnowledgeRules.Bursts; wave++)
         {
             var age = _clock - _impacts[wave];
-            if (_impacts[wave] < 0 || age < 0) continue;
-            var hit = new Vector2(Center.X + (wave - 1) * 114, _bar - 3);
+            if (_impacts[wave] <= 0 || age < 0) continue;
+            var hit = new Vector2(Center.X + (wave switch { 0 => -133, 1 => 112, 2 => -64, 3 => 58, _ => 0 }), _bar - 3);
             var flash = 1 - Ease(age / .24f);
             var progress = Ease(age / .18f);
             var origin = hit + Down * (Mathf.Sin(age * 147) * flash * 7);
@@ -21,11 +21,12 @@ internal sealed partial class KnowledgeStage
                 var seed = j + wave * 11;
                 var angle = -Mathf.Pi * (.085f + j * .192f);
                 var axis = Dir(angle);
-                float span = Mathf.Min((56 + 99 * Hash(seed, 4)) * (1 + wave * .18f), (_bar - 10) / Mathf.Max(.08f, -axis.Y));
+                float span = Mathf.Min((56 + 99 * Hash(seed, 4)) * (1 + wave * .095f), (_bar - 10) / Mathf.Max(.08f, -axis.Y));
                 var p = origin;
                 for (int k = 1; k <= 10 * progress; k++)
                 {
                     var q = origin + axis * (span * k * .1f) + axis.Orthogonal() * (Hash(seed, k + 1) - .5f) * 13;
+                    if (q.X < _fractureLeft) break;
                     var width = 4 - k * .28f;
                     Line(layer, p + Down * 1.7f, q + Down * 1.7f, A(Exposed, .77f), width + .65f);
                     Line(layer, p, q, Cut, width);
@@ -34,19 +35,22 @@ internal sealed partial class KnowledgeStage
                         var twig = axis.Rotated(.84f * (k == 3 ? 1 : -1));
                         var tip = q + twig * 21;
                         tip.Y = Mathf.Clamp(tip.Y, 2, _bar);
-                        Line(layer, q, tip, Cut, 1.9f);
-                        Line(layer, tip, tip + axis * 11, Cut, .9f);
+                        if (tip.X >= _fractureLeft + 11)
+                        {
+                            Line(layer, q, tip, Cut, 1.9f);
+                            Line(layer, tip, tip + axis * 11, Cut, .9f);
+                        }
                     }
                     p = q;
                 }
             }
 
-            var w = (38 + wave * 15) * progress;
+            var w = (34 + wave * 7) * progress;
             if (w > 1)
             {
                 var a = origin - Right * w;
                 var b = origin + Right * w;
-                Vector2[] rim = [a,origin+new Vector2(-w*.68f,-13*progress),origin-new Vector2(w*.15f,(19+7*wave)*progress),
+                Vector2[] rim = [a,origin+new Vector2(-w*.68f,-13*progress),origin-new Vector2(w*.15f,(17+4*wave)*progress),
                     origin+new Vector2(w*.25f,-13*progress),origin+new Vector2(w*.71f,-10*progress),b];
                 layer.DrawColoredPolygon(rim, Cut);
                 layer.DrawPolyline(rim, A(Exposed, .78f), 2, true);

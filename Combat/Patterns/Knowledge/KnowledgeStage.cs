@@ -152,7 +152,7 @@ internal sealed partial class KnowledgeStage : IDisposable
             SetCenter(at);
             arena.Node.Scale = Vector2.One * Mathf.Max(.001f, spread);
             arena.Node.Modulate = new Color(1, 1, 1, Sat(spread * 5));
-            if (_move != OverloadId) _rig?.Cradle(at, gather, spread, 0);
+            if (_move != OverloadId) _rig?.Cradle(at, gather, spread, _move == GiftId ? 1 : 0);
         });
         if (!Live) return;
         arena.Node.Hide();

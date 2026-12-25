@@ -43,7 +43,7 @@ internal static class DanmakuTimeStopFx
             ZIndex = 180,
         };
         parent!.AddChild(data.Screen);
-        data.Watch = timed ? CyanPocketWatch.Create() : null;
+        data.Watch = CyanPocketWatch.Create(suspended: !timed);
         Tick(0, false);
     }
 
@@ -57,7 +57,7 @@ internal static class DanmakuTimeStopFx
         data.Elapsed += dt;
         if (data.Watch is { } watch)
         {
-            float time = data.HoldMode
+            float time = watch.Suspended ? data.Elapsed - IntroSeconds : data.HoldMode
                 ? DanmakuTimeStopController.DefaultDurationSeconds - Mathf.Max(0, DanmakuTimeStopController.SecondsLeft - dt)
                 : Mathf.Min(0, data.Elapsed - IntroSeconds);
             watch.Tick(time,dt,blocked);

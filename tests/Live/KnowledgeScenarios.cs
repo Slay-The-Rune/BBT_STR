@@ -155,6 +155,13 @@ public static partial class LiveCombatProbe
         var first = state.Players.Single(p => p.NetId == 1).Creature;
         var second = state.Players.Single(p => p.NetId == 1000).Creature;
         Check(_phases == Math.Min(3, _endedRound - 1) && !Frozen && !_tree.Paused && Cuts == null, "phase or timer leaked");
+        if (_endedRound is >= 2 and <= 5)
+        {
+            var capacity = ModType("DanmakuTensionPoints").GetMethod("Capacity", Static)!;
+            int Limit(ulong player) => (int)capacity.Invoke(null, [player])!;
+            Check(Limit(1) == 85 && Limit(1000) == 100, "Mind Rot capacity was lost or applied to another player");
+            if (_endedRound == 2) GD.Print($"BBT_SMOKE Knowledge TP host={Limit(1)} guest={Limit(1000)}");
+        }
         switch (_endedRound)
         {
             case 2:

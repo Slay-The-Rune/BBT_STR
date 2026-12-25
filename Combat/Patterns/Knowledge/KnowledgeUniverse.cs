@@ -8,6 +8,8 @@ internal sealed partial class KnowledgeStage
     private readonly List<Echo> _echoes = [];
     private sealed record Echo(Texture2D Whole, Texture2D Split, Texture2D[] Shards, Color Tint, Color Light);
 
+    private Texture2D? _shield, _spear;
+
     private void LoadEchoes()
     {
         const string root = "res://BBT_STR/images/danmaku/soul/";
@@ -24,6 +26,10 @@ internal sealed partial class KnowledgeStage
         Load("yellow/yellowheart_0", DanmakuSoulColor.Yellow, Colors.White);
         Load("purple/purpleheart", DanmakuSoulColor.Purple, Colors.White);
         Load("orange/spr_orangeheart_white_0", DanmakuSoulColor.Orange, DanmakuOrangeSoulAssets.GmOrange);
+        Load("green/greenheart", DanmakuSoulColor.Green, Colors.White);
+        Load("blue/blueheart_0", DanmakuSoulColor.Blue, Colors.White);
+        _shield = DanmakuGreenSoulAssets.Shield;
+        _spear = DanmakuGreenSoulAssets.SpearArrow;
     }
 
     private void Dream()
@@ -63,10 +69,10 @@ internal sealed partial class KnowledgeStage
             var pos = view - size / 2;
             canvas.DrawRect(new Rect2(pos, size), A(i % 2 == 0 ? Jade : Sea, weight * (1 - a + .1f) * .38f), false, 2.4f);
             canvas.DrawRect(new Rect2(pos + d * 8, size), A(Berry, weight * (1 - a) * .22f), false, 1.3f);
-            var echo = _echoes[i % 4];
+            var lane = i % _echoes.Count;
             var soul = view + (_memoryHeart - Mid) * (1 - a * .78f);
-            var span = Vector2.One * 31 * (1 - a * .78f);
-            canvas.DrawTextureRect(echo.Whole, new Rect2(soul - span / 2, span), false, A(echo.Tint, weight * .58f));
+            _plane = Transform2D.Identity;
+            Heart(canvas, lane, soul, weight * .58f, .84f * (1 - a * .78f));
         }
     }
 

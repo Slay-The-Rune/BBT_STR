@@ -30,7 +30,8 @@ internal sealed partial class KnowledgeStage
         _vision = Vision.Entry;
         _sky = new Node2D { Name = "Afterimages", ZAsRelative = false, ZIndex = 1, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
         _room.AddChild(_sky);
-        _shadowHand = _rig?.EchoHand(_sky);
+        _shadowHand = _rig?.EchoHand(_sky, 3);
+        _pinch = _rig?.EchoHand(_sky, 6);
         _sky.Draw += Dream;
         _arena.Node.ZIndex = 5;
         _ink.ZIndex = 47;
@@ -122,11 +123,19 @@ internal sealed partial class KnowledgeStage
     }
 
     private int _shattered;
+    private bool _cinched;
     private void SoundEchoes()
     {
-        while (_shattered < 4 && _world >= Deaths[_shattered])
+        if (!_cinched && _world >= Deaths[2] - .20f)
         {
-            Fx(_shattered == 3 ? "soulapart" : "soulbreak", .21f + _shattered * .052f, 1.22f - _shattered * .122f);
+            Fx("scratch", .135f, .80f);
+            _cinched = true;
+        }
+        ReadOnlySpan<int> sequence = [0, 4, 1, 5, 2, 3];
+        while (_shattered < sequence.Length && _world >= Deaths[sequence[_shattered]])
+        {
+            float level = _shattered == 0 ? .31f : .22f + _shattered * .033f;
+            Fx(sequence[_shattered] == 3 ? "soulapart" : "soulbreak", level, 1.29f - _shattered * .096f);
             _shattered++;
         }
     }
@@ -144,7 +153,7 @@ internal sealed partial class KnowledgeStage
         _strikes = new Node2D { Name = "Cinders", ZAsRelative = false, ZIndex = 74 };
         _arena.Interior.AddChild(_strikes);
         _strikes.Draw += Cinders;
-        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/knowledge_demon/knowledge_demon_flame");
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/knowledge_demon/knowledge_demon_flame", .43f);
         if (NFireBurningVfx.Create(_grip - Corner + Down * 107, .95f, true) is { } fire)
             _strikes.AddChild(fire);
         await Act(1.45f, () =>
@@ -153,7 +162,7 @@ internal sealed partial class KnowledgeStage
             _lesson!.Tail(_dt);
             cinders.SetShaderParameter("burn", Ease(_t * 1.38f));
             _fades[0] = 1 - Ease((_t - .55f) * 7);
-            _rig?.Hands(_wrists, _angles, _scales, _fades, 1, .75f);
+            _rig?.Hands(_wrists, _angles, _scales, _fades, 1, _curl);
             _strikes.QueueRedraw();
         });
         if (!Live) return;
