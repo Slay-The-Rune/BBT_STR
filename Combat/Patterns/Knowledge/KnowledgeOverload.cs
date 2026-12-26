@@ -12,7 +12,7 @@ internal sealed partial class KnowledgeStage
     private ColorRect? _lens;
     private KnowledgeIaido? _lesson;
     private float _night, _ash, _world;
-    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = KnowledgeVespers.End;
+    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = KnowledgeSutra.End;
     private float _formation;
     private Vector2 _grip, _memoryHeart;
     private readonly Vector2[] _wrists = new Vector2[6];
@@ -23,7 +23,7 @@ internal sealed partial class KnowledgeStage
     {
         Words();
         LoadEchoes();
-        LoadMandala();
+        _prayer = new KnowledgeSutra();
         _grasp = KnowledgeGrasp.Create(_room);
         PrepareWords();
         _ = DanmakuCyanSoulAssets.HeartForCharges(1);
@@ -37,6 +37,7 @@ internal sealed partial class KnowledgeStage
         _shadowHand = _rig?.EchoHand(_sky, 3);
         _pinch = _rig?.EchoHand(_sky, 6);
         _sky.Draw += Dream;
+        OpenLeaf();
         _arena.Node.ZIndex = 5;
         _ink.ZIndex = 47;
         SetCenter(Screen / 2);
@@ -79,7 +80,7 @@ internal sealed partial class KnowledgeStage
         try
         {
             // One clock: never throw away the fraction of a frame that crossed
-            // background changes. The guide and its beam use the same time.
+            // background changes. The splash and the brush share a single timeline.
             await Act(SealAt, () =>
             {
                 _world = Mathf.Min(_elapsed, SealAt);

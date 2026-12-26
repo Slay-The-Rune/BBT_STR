@@ -9,7 +9,7 @@ internal sealed partial class KnowledgeStage
     private static readonly Vector2[] Windows = [
         new(.23f,.27f), new(.766f,.286f), new(.26f,.718f), new(.76f,.69f),
         new(.099f,.517f), new(.901f,.542f), new(.50f,.151f), new(.495f,.86f)];
-    private static readonly float[] Deaths = KnowledgeVespers.Deaths;
+    private static readonly float[] Deaths = [1.55f,5.55f,9.55f,11.55f,3.55f,7.55f,6.87f,12.45f];
 
     private void LostFrames(Node2D c)
     {
@@ -43,11 +43,6 @@ internal sealed partial class KnowledgeStage
             float angle = (side - .5f) * (near ? .24f : 1.24f) + Mathf.Sin(_world * 1.21f + i) * .047f;
             var soul = _echoes[lane];
             var point = LastStand(lane, i, age, crack, u);
-            if (feature && !_marked[i] && crack >= 0)
-            {
-                _marked[i] = true;
-                _shatterAt[i] = focal + point.Rotated(angle) * (span / 200);
-            }
             float unit = span / 200;
             float loss = Ease((crack - (lane == 3 ? .23f : .068f)) / .36f);
             float draw = alpha * (1 - loss);

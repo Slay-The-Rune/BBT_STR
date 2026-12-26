@@ -25,7 +25,7 @@ public static partial class LiveCombatProbe
     private static int _bookHealth, _otherHealth, _cutsSeen;
     private static ulong _startedVote, _startedLesson;
     private static object? _lesson;
-    private static bool _sawGuide;
+    private static bool _sawStamp;
     private static object? _chantStage;
     private static int _idleFrames;
 
@@ -94,7 +94,7 @@ public static partial class LiveCombatProbe
             if (GetBulletField() is { } field && ReadKin(field, "IsSimulationActive") is true)
             {
                 if (_endedRound == 1 && CurrentStage(field) is { } stage && ReadKin(stage, "Waiting") is true) CyanKeys(Key.Right);
-                else if (_endedRound == 3) DriveVespers(true, field, audition: true);
+                else if (_endedRound == 3) DriveSutra(true, field, audition: true);
                 else CyanKeys();
                 return;
             }
@@ -136,7 +136,7 @@ public static partial class LiveCombatProbe
         }
         if (_endedRound != 3 || !Frozen)
         {
-            if (_endedRound == 3 && _startedLesson == 0) DriveVespers(host, field);
+            if (_endedRound == 3 && _startedLesson == 0) DriveSutra(host, field);
             else CyanKeys();
             return;
         }
@@ -224,7 +224,7 @@ public static partial class LiveCombatProbe
         return opening == null ? null : type.GetField("Current", Instance)!.GetValue(opening);
     }
 
-    private static void DriveVespers(bool host, object field, bool audition = false)
+    private static void DriveSutra(bool host, object field, bool audition = false)
     {
         _chantStage ??= CurrentStage(field);
         if (_chantStage is not { } stage) { CyanKeys(); return; }
@@ -238,19 +238,19 @@ public static partial class LiveCombatProbe
 
         float t = (float)ReadKin(prayer, "Time");
         var local = (Vector2)ReadKin(stage, "P") - (Vector2)ReadKin(stage, "Mid");
-        // Both readers see the same gate. Only the guest stays for the first beam.
-        if (!audition && !_sawGuide && t >= 1.69f)
+        // The imprint stays where the wave began. Only the guest stands still for the nib.
+        if (!audition && !_sawStamp && t >= .55f)
         {
-            var guides = (Array)prayer.GetType().GetField("Guides", Static)!.GetValue(null)!;
-            var first = (Vector2)ReadKin(guides.GetValue(0)!, "Center");
-            Check(first == Vector2.Zero && (host ? local.X < -10 : Mathf.Abs(local.X) < 6),
-                "the first gate drifted or the readers did not separate");
-            GD.Print($"BBT_SMOKE Knowledge guide X={first.X:F1} reader={local.X:F1}");
-            _sawGuide = true;
+            var first = (Vector2)prayer.GetType().GetMethod("Spot", Instance)!.Invoke(prayer, [0])!;
+            var count = (int)ReadKin(prayer, "Drawn");
+            Check(first.Length() < 1 && count == 9 && (host ? local.Length() > 25 : local.Length() < 6),
+                "the first imprint moved, lost letters or the readers did not separate");
+            GD.Print($"BBT_SMOKE Knowledge imprint={first} letters={count} reader={local}");
+            _sawStamp = true;
         }
-        if (t >= VespersRoute.Clear && audition) CyanKeys();
-        else if (t >= VespersRoute.Clear) CyanKeys(host ? Key.Up : Key.Down);
-        else CyanKeys(VespersRoute.Steer(t, local, !host));
+        if (t >= SutraRoute.Clear && audition) CyanKeys();
+        else if (t >= SutraRoute.Clear) CyanKeys(host ? Key.Up : Key.Down);
+        else CyanKeys(SutraRoute.Steer(t, local, !host));
     }
 
     private static void CheckKnowledgeTurn(ICombatState state)
@@ -282,17 +282,17 @@ public static partial class LiveCombatProbe
                 _otherHealth = second.CurrentHp;
                 break;
             case 4:
-                Check(_sawGuide, "the first guide was not sampled");
+                Check(_sawStamp, "the first splash was not sampled");
                 Check(NCombatRoom.Instance?.HasNode("ReachingHand") != true, "hand remained during Ponder");
                 var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
                 if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
                     (bool)ReadKin(_lesson, "Completed"), "no prompt, cancel or single slash");
                 Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth - first.CurrentHp == 22,
                     "expected only upper pressure on the host before Ponder");
-                if (_fatalVerse) Check(second.IsDead && _otherHealth == 24, "expected a fatal first beam");
+                if (_fatalVerse) Check(second.IsDead && _otherHealth == 24, "expected a fatal first brush stroke");
                 else if (_fatalPress) Check(second.IsDead && _otherHealth == 44, "lower pressure was not fatal");
                 else if (!_cyanDrop) Check(_otherHealth - second.CurrentHp == 50,
-                    "expected 6 Disintegration, one beam and lower pressure");
+                    "expected 6 Disintegration, one brush stroke and lower pressure");
                 if (_cyanDrop) GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
                 GD.Print($"BBT_SMOKE Knowledge result host={_bookHealth-first.CurrentHp} guest={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
                 break;

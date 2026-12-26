@@ -20,9 +20,9 @@ Choosing **Mind Rot** breaks off the top 15 percentage points of your TP meter f
 
 On **Slap**, two arms wrap around the frame and smash it into the top bar five times. Follow the glow in the brain. Each flash sends words along diverging paths, with a different gap to dodge through. Each wave can hit you once.
 
-During **Knowledge Overwhelming**, follow the mint circles. Four faint arcs show the next opening. When they join, you can stand anywhere inside the circle as the pearls pass. Start in the middle. Follow the arrows when the circle opens. The dashed line turns orange before it fires a beam. Wait for both curtains at a crossing. The last three rings and the closing pair of curtains have no beam.
+During **Knowledge Overwhelming**, six groups of nine letters leave the rim, one group every two seconds. Each group splashes down where your SOUL was when the letters took off. Move away from that spot. One letter becomes a brush tip that retraces your path 0.76 seconds later. Lead it through the other eight letters to erase them as they ripple outward. Mint letters are safe to cross. A short amber stroke shows where a letter will go before it turns white and gold and can hurt you. The ink stains and trails are harmless. The 55th letter flies alone as the last brush tip.
 
-The attack intent shows the damage of **one hit**. Each pearl, beam or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply, and there is no limit on total damage for the move. After the last curtains meet, stay in the middle band to dodge the upper and lower squeezes. The three hand movements follow the music transition. A squeeze flings your SOUL back into the middle.
+The attack intent shows the damage of **one hit**. Each solid letter, brush tip or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply to the letters and brush tips. When the palm lines appear, stay in the middle band to dodge the upper and lower squeezes. Either squeeze flings your SOUL back into the middle. Both can hurt you if you move into the second one. The three hand movements follow the music transition.
 
 When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
 
@@ -84,7 +84,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.12) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
+The aqua-redo preview (1.0.23-aqua.19) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

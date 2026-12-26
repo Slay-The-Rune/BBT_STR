@@ -180,6 +180,8 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_sky != null && GodotObject.IsInstanceValid(_sky))
         {
             _sky.Visible = !_covered;
+            if (GodotObject.IsInstanceValid(_leafClip))
+                _leafClip!.Visible = !_covered && _prayer != null && _vision != Vision.Entry;
             if (_lens != null) _lens.Visible = !_covered && _vision == Vision.Pull;
             _grasp?.Cover(_covered);
         }
@@ -257,7 +259,7 @@ internal sealed partial class KnowledgeStage : IDisposable
             _arena.ResetLayoutOffset();
             foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
         }
-        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes, _damageLayer })
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _leafClip, _sky, _lens, _strikes, _damageLayer })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
             layer!.Hide();

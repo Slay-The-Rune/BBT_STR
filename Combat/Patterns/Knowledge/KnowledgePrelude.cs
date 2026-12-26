@@ -4,30 +4,29 @@ namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class KnowledgeStage
 {
-    private KnowledgeVespers? _prayer;
-    private const string PreludeSite = "knowledge.vespers";
-    private const string PreludeEndSite = "knowledge.vespers.end";
+    private KnowledgeSutra? _prayer;
+    private const string PreludeSite = "knowledge.sutra";
+    private const string PreludeEndSite = "knowledge.sutra.end";
     private readonly List<DanmakuGrazeTarget> _prayerGraze = [];
-    private readonly Rect2[] _nearby = new Rect2[KnowledgeVespers.Groups];
+    private readonly Rect2[] _nearby = new Rect2[KnowledgeSutra.Rounds * 2];
     private bool _preludeClosed;
-    private int _preludeHits, _seenGroups;
-    private int _soundGates, _soundLocks, _soundWheels;
-    private int _nextChime;
-    private float _nextWind;
+    private int _preludeHits;
+    private ulong _seenGroups;
+    private int _lifted, _splashes, _nextChime;
 
     private void StartPrelude()
     {
-        _prayer = new KnowledgeVespers();
+        _prayer ??= new KnowledgeSutra();
         foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(true);
-        // A whole curtain has a single grazing voice, even when several
-        // adjacent pearls pass through the graze mask on the same frame.
+        // Keep one grazing voice for the group of flying signs and another
+        // for its brush. A disappearing letter cannot leave an invisible graze.
         for (int i = 0; i < _nearby.Length; i++)
         {
             int group = i;
             _nearby[group] = Outside;
             var target = new DanmakuGrazeTarget
             {
-                GrazePoints = 1.15f, GetHitbox = () => _nearby[group], OnFirstGraze = PearlGraze
+                GrazePoints = 1.15f, GetHitbox = () => _nearby[group], OnFirstGraze = BrushGraze
             };
             _prayerGraze.Add(target);
             Field.RegisterGrazeTarget(target);
@@ -39,95 +38,76 @@ internal sealed partial class KnowledgeStage
         foreach (var target in _prayerGraze) Field.UnregisterGrazeTarget(target);
         _prayerGraze.Clear();
         _prayer = null;
+        if (GodotObject.IsInstanceValid(_leafClip)) _leafClip!.Hide();
+        foreach (var eye in _eyes)
+            if (GodotObject.IsInstanceValid(eye)) eye!.Hide();
         if (GodotObject.IsInstanceValid(_front)) _front.QueueRedraw();
     }
 
     private static readonly Rect2 Outside = new(-4096, -4096, 1, 1);
 
-    private void SampleGrazes(KnowledgeVespers pattern, Vector2 heart)
+    private void SampleGrazes(KnowledgeSutra page, Vector2 heart)
     {
         Array.Fill(_nearby, Outside);
-        Span<float> nearest = stackalloc float[KnowledgeVespers.Groups];
+        Span<float> nearest = stackalloc float[KnowledgeSutra.Rounds * 2];
         nearest.Fill(float.PositiveInfinity);
-        foreach (var bead in pattern.Beads)
+        foreach (var mark in page.Letters)
         {
-            if (!bead.Active) continue;
-            float distance = bead.Center.DistanceSquaredTo(heart);
-            if (distance >= nearest[bead.Group]) continue;
-            nearest[bead.Group] = distance;
-            var half = Vector2.One * bead.Radius;
-            _nearby[bead.Group] = new Rect2(Mid + bead.Center - half, 2 * half);
-        }
-        for (int i = 0; i < KnowledgeVespers.BeamCount; i++)
-        {
-            var v = KnowledgeVespers.Guides[i];
-            if (!v.Firing(_world)) continue;
-            var point = v.Center + Mid;
-            _nearby[KnowledgeVespers.BeamBase + i] = v.Horizontal
-                ? new Rect2(0, point.Y - 7.5f, Size.X, 15)
-                : new Rect2(point.X - 7.5f, 0, 15, Size.Y);
+            if (!mark.Active) continue;
+            int group = mark.Round * 2 + (mark.Nib ? 1 : 0);
+            float distance = mark.Position.DistanceSquaredTo(heart);
+            if (distance >= nearest[group]) continue;
+            nearest[group] = distance;
+            var half = Vector2.One * (mark.Nib ? 9 : 8.5f);
+            _nearby[group] = new Rect2(Mid + mark.Position - half, 2 * half);
         }
     }
 
     private void Prelude()
     {
-        if (_prayer is not { } pattern) return;
+        if (_prayer is not { } page) return;
         var box = Box;
         var at = box.GetCenter() - Mid;
-        int contacts = pattern.Advance(_world, at, box.Size / 2);
-        _seenGroups |= contacts;
-        SampleGrazes(pattern, at);
-        Sing();
-
+        _seenGroups |= page.Advance(_world, at, box.Size / 2);
+        Gazes(page.Time, at);
+        Sing(page.Time);
         if (_me == null || _me.Creature.IsDead || _preludeClosed) return;
-        if (Soul != null && pattern.ContactKey >= 0 &&
-            !DanmakuInvulnerability.IsInvulnerable(_me.Creature) && pattern.ClaimContact())
+        if (Soul != null && page.ContactKey >= 0 &&
+            !DanmakuInvulnerability.IsInvulnerable(_me.Creature) && page.ClaimContact())
         {
-            _preludeHits = pattern.ResolvedCount;
+            _preludeHits = page.ResolvedCount;
             _contacts.Add(DanmakuBulletResolveAction.ResolveContactAsync(_me.Creature, _enemy,
-                _damage, PreludeSite, (uint)pattern.ContactKey));
+                _damage, PreludeSite, (uint)page.ContactKey));
         }
-        // Each peer queues one end marker after its own actual contacts. The
-        // barrier therefore does not need to predict another SOUL's hit count.
-        if (_world < KnowledgeVespers.Clear) return;
+        SampleGrazes(page, at);
+        if (_world < KnowledgeSutra.Clear) return;
         _preludeClosed = true;
         if (DanmakuBulletResolveAction.UsesActionQueue)
             _contacts.Add(DanmakuBulletResolveAction.ResolveContactAsync(_me.Creature, _enemy,
                 0, PreludeEndSite, 0, reportMiss: true));
     }
 
-    private void PearlGraze()
+    private void BrushGraze()
     {
         if (_prayer == null || _world < _nextGraze) return;
         _nextGraze = _world + .14f;
-        bool soften = false;
-        foreach (var v in KnowledgeVespers.Guides)
-            soften |= v.Beam && Mathf.Abs(_world - v.Fire) < .113f;
-        foreach (int i in DeathOrder)
-            soften |= Mathf.Abs(_world - Deaths[i] - .04f) < .126f;
-        Fx("graze", soften ? .255f : .40f, 1);
+        Fx("graze", .28f, 1);
     }
 
-    private void Sing()
+    private void Sing(float time)
     {
-        if (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + KnowledgeVespers.Bloom)
+        if (_lifted < KnowledgeSutra.Rounds && time >= _lifted * 2)
         {
-            while (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + KnowledgeVespers.Bloom) _soundGates++;
-            if (_world >= _nextWind) Fx("snd_swing", .142f, 1.14f + _soundGates * .03f);
-            _nextWind = _world + .19f;
+            Fx("snd_swing", .142f, 1.14f + _lifted * .03f);
+            _lifted++;
         }
-        if (_soundLocks < KnowledgeVespers.BeamCount && _world >= KnowledgeVespers.Guides[_soundLocks].Fire)
+        if (_splashes < KnowledgeSutra.Rounds && time >= _splashes * 2 + KnowledgeSutra.Strike)
         {
-            Fx("snd_smallswing", .31f, 1.29f);
-            _soundLocks++;
-        }
-        if (_soundWheels < KnowledgeVespers.Irises.Length && _world >= KnowledgeVespers.Irises[_soundWheels].At + .17f)
-        {
-            Fx("snd_heavyswing", .21f, .81f + .12f * _soundWheels);
-            _soundWheels++;
+            Fx("snd_smallswing", .28f, 1.12f);
+            _splashes++;
         }
         bool last = _nextChime == DeathOrder.Length - 1;
-        if (_nextChime < DeathOrder.Length && _world >= Deaths[DeathOrder[_nextChime]] + (last ? .33f : .08f))
+        if (_nextChime < DeathOrder.Length && time >= Deaths[DeathOrder[_nextChime]] + (last ? .33f : .08f))
         {
             Fx("snd_bell_bounce_short", last ? .155f : .14f, .72f);
             _nextChime++;
