@@ -17,10 +17,12 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 public static partial class LiveCombatProbe
 {
-    private static bool _knowledge, _sawHint, _pressed, _cancelled, _sentCut, _lastAim, _fatalPress;
+    private static bool _knowledge, _sawHint, _pressed, _cancelled, _sentCut, _lastAim, _fatalPress, _fatalVerse;
     private static int _bookHealth, _otherHealth, _cutsSeen;
     private static ulong _startedVote, _startedLesson;
     private static object? _lesson;
+    private static bool _sawOwnImprint;
+    private static object? _chantStage;
     private static int _idleFrames;
 
     // Optional entry for a manual playtest in the standalone, isolated test
@@ -58,7 +60,7 @@ public static partial class LiveCombatProbe
     }
 
     private static Task PreparePressure(ICombatState state) => _fatalPress
-        ? MegaCrit.Sts2.Core.Commands.CreatureCmd.SetMaxHp(state.Players.Single(p => p.NetId == 1000).Creature, 30)
+        ? MegaCrit.Sts2.Core.Commands.CreatureCmd.SetMaxHp(state.Players.Single(p => p.NetId == 1000).Creature, _fatalVerse ? 40 : 60)
         : Task.CompletedTask;
 
     private static void ObserveKnowledge(bool host)
@@ -80,7 +82,7 @@ public static partial class LiveCombatProbe
         }
         if (_endedRound != 3 || !Frozen)
         {
-            if (_endedRound == 3 && _startedLesson == 0) CyanKeys(host ? Key.Up : Key.Down);
+            if (_endedRound == 3 && _startedLesson == 0) DriveVespers(host, field);
             else CyanKeys();
             return;
         }
@@ -147,6 +149,39 @@ public static partial class LiveCombatProbe
         }
     }
 
+    private static void DriveVespers(bool host, object field)
+    {
+        if (_chantStage == null)
+        {
+            if (field.GetType().GetField("_attacker", Instance)!.GetValue(field) is not KnowledgeDemon boss) return;
+            var type = _mod.GetType("BBT_STR.Patches.KnowledgeOpening", true)!;
+            var opening = type.GetMethod("For", Static)!.Invoke(null, [boss]);
+            if (opening == null) return;
+            _chantStage = type.GetField("Current", Instance)!.GetValue(opening);
+        }
+        if (_chantStage is not { } stage) return;
+        var prayer = stage.GetType().GetField("_prayer", Instance)!.GetValue(stage);
+        if (prayer == null)
+        {
+            CyanKeys(host ? Key.Up : Key.Down);
+            return;
+        }
+
+        // The host steps away while the guest waits through one pearl.
+        // Their first locked vertical beams must be in different places.
+        if (!_sawOwnImprint && (int)ReadKin(prayer, "Imprints") >= 1)
+        {
+            var p = (Vector2)prayer.GetType().GetMethod("Stamp", Instance)!.Invoke(prayer, [0])!;
+            Check(host ? p.X > 15 : Mathf.Abs(p.X) < 6, "the vertical beam tracked the other player");
+            GD.Print($"BBT_SMOKE Knowledge imprint X={p.X:F1}");
+            _sawOwnImprint = true;
+        }
+        float t = (float)ReadKin(prayer, "Time");
+        var local = (Vector2)ReadKin(stage, "P") - (Vector2)ReadKin(stage, "Mid");
+        if (t >= 8.08f) CyanKeys(host ? Key.Up : Key.Down);
+        else CyanKeys(VespersRoute.Steer(t, local, !host));
+    }
+
     private static void CheckKnowledgeTurn(ICombatState state)
     {
         CyanKeys();
@@ -170,21 +205,24 @@ public static partial class LiveCombatProbe
                       "the readers did not keep separate, one-time choices");
                 break;
             case 3:
-                Check(demon.NextMove.Intents is [MultiAttackIntent { Repeats: 2 } attack] && attack.DamageCalc?.Invoke() == 9,
-                    "expected upper and lower pressure");
+                Check(demon.NextMove.Intents is [SingleAttackIntent attack] && attack.DamageCalc?.Invoke() == 22,
+                    "expected one per-contact intent");
                 _bookHealth = first.CurrentHp;
                 _otherHealth = second.CurrentHp;
                 break;
             case 4:
+                Check(_sawOwnImprint, "the first imprint was not sampled");
                 var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
                 if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
                     (bool)ReadKin(_lesson, "Completed"), "no prompt, cancel or single slash");
-                Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth - first.CurrentHp == 9,
-                    "upper pressure or Ponder state");
-                if (_fatalPress) Check(second.IsDead && _otherHealth > 6, "lower pressure was not fatal");
-                else if (!_cyanDrop) Check(_otherHealth - second.CurrentHp == 15, "expected 6 Disintegration plus 9 lower pressure");
+                Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth - first.CurrentHp == 22,
+                    "expected only upper pressure on the host before Ponder");
+                if (_fatalVerse) Check(second.IsDead && _otherHealth == 24, "expected a fatal first pearl");
+                else if (_fatalPress) Check(second.IsDead && _otherHealth == 44, "lower pressure was not fatal");
+                else if (!_cyanDrop) Check(_otherHealth - second.CurrentHp == 50,
+                    "expected 6 Disintegration, one pearl and lower pressure");
                 if (_cyanDrop) GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
-                GD.Print($"BBT_SMOKE Knowledge result upper={_bookHealth-first.CurrentHp} lower={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
+                GD.Print($"BBT_SMOKE Knowledge result host={_bookHealth-first.CurrentHp} guest={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
                 break;
             case 5:
                 Check(!demon.IsBurnt && boss.GetPowerAmount<StrengthPower>() == 2 &&

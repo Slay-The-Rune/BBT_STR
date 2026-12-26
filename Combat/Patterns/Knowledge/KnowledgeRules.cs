@@ -45,6 +45,8 @@ internal static class KnowledgeRules
         return new Vector2(dx / Mathf.Max(190, delta.Y), -1) * speed;
     }
 
+    internal const int Overload = 22, DeadlyOverload = 24;
+
     internal static Vector2 Palm(Vector2 p, Vector2 size) =>
         p + new Vector2(14 - 28 * p.X / size.X, 36);
 

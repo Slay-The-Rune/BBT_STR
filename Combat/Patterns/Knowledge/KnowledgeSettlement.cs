@@ -24,8 +24,9 @@ internal sealed partial class KnowledgeStage
             {
                 if (player.Creature.IsDead) continue;
                 if (RunManager.Instance.RunLobby is { } lobby && !lobby.PlayerIds.Contains(player.NetId)) continue;
+                if (!reports.HasSettled(origin!.Contact(PreludeEndSite, 0), round, player.NetId)) return false;
                 for (uint i = 0; i < 2; i++)
-                    if (!reports.HasSettled(origin!.Contact("knowledge.press", i), round, player.NetId)) return false;
+                    if (!reports.HasSettled(origin.Contact("knowledge.press", i), round, player.NetId)) return false;
             }
             return true;
         }

@@ -9,7 +9,7 @@ internal sealed partial class KnowledgeStage
     private static readonly Vector2[] Windows = [
         new(.23f,.27f), new(.766f,.286f), new(.26f,.718f), new(.76f,.69f),
         new(.099f,.517f), new(.901f,.542f), new(.50f,.151f), new(.495f,.86f)];
-    private static readonly float[] Deaths = [2.09f, 3.55f, 5.25f, 6.51f, 2.82f, 4.49f, 5.85f, 7.36f];
+    private static readonly float[] Deaths = KnowledgeVespers.Deaths;
 
     private void LostFrames(Node2D c)
     {
@@ -36,12 +36,19 @@ internal sealed partial class KnowledgeStage
             var focal = anchor.Lerp(Center, inward) + (Mid - _memoryHeart) * depth * (.13f + z * .31f);
             focal += Dir(i + _world * .83f) * (near ? 13 : 36);
             float alpha = formation * (feature ? .95f : near ? .62f : .16f + .22f * z);
-            if (_world < Inhale && view.X > .62f) alpha *= .31f;
-            if (_vision == Vision.Cloud) alpha *= feature ? .89f : .50f;
+            if (view.X > .62f) alpha *= .31f + .69f * Ease((_world - Inhale + .38f) / .48f);
+            float behindCloud = Ease((_world - Inhale + .14f) / .36f) *
+                (1 - Ease((_world - Inhale - CloudSeconds + .44f) / .79f));
+            alpha *= 1 - behindCloud * (feature ? .11f : .50f);
             float angle = (side - .5f) * (near ? .24f : 1.24f) + Mathf.Sin(_world * 1.21f + i) * .047f;
             var soul = _echoes[lane];
-            float unit = span / 200;
             var point = LastStand(lane, i, age, crack, u);
+            if (feature && !_marked[i] && crack >= 0)
+            {
+                _marked[i] = true;
+                _shatterAt[i] = focal + point.Rotated(angle) * (span / 200);
+            }
+            float unit = span / 200;
             float loss = Ease((crack - (lane == 3 ? .23f : .068f)) / .36f);
             float draw = alpha * (1 - loss);
             if (draw > .012f)

@@ -9,6 +9,7 @@
         <PackageReference Include="GodotSharp" Version="4.5.1" />
         <Compile Include="../../Combat/CyanChain.cs" />
         <Compile Include="../../Combat/Patterns/Knowledge/KnowledgeRules.cs" />
+        <Compile Include="../../Combat/Patterns/Knowledge/KnowledgeVespers.cs" />
         <Compile Include="../../Combat/SoulCharge.cs" />
         <Compile Include="../../Combat/DanmakuTensionPoints.cs" />
         <Compile Include="../../Combat/CyanCounter.cs" />
@@ -19,6 +20,7 @@
         <Compile Include="../../Combat/CyanSoundCues.cs" />
         <Compile Include="../../Combat/CyanPracticeLayout.cs" />
         <Compile Include="../CyanFixture.cs" />
+        <Compile Include="../VespersRoute.cs" />
         <Compile Include="../../Combat/DanmakuBulletNetworkState.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveAction.cs" />
         <Compile Include="../../Combat/DanmakuBulletResolveGameAction.cs" />

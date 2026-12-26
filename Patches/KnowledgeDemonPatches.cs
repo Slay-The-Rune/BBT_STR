@@ -58,7 +58,7 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
     private async Task Choose(KnowledgeDemon enemy, IReadOnlyList<Creature> targets)
     {
         var combat = enemy.CombatState!;
-        SetIntents!.Invoke(overload, [new AbstractIntent[] { new MultiAttackIntent(PressureDamage, 2) }]);
+        SetIntents!.Invoke(overload, [new AbstractIntent[] { new SingleAttackIntent(OverloadDamage) }]);
         foreach (var target in targets)
         {
             if (target.IsDead || target.Player is not { } player) continue;
@@ -95,12 +95,13 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
         return false;
     }
 
-    private static int PressureDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 9);
+    private static int OverloadDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies,
+        KnowledgeRules.DeadlyOverload, KnowledgeRules.Overload);
 
     private async Task Last(KnowledgeDemon enemy)
     {
         var machine = enemy.MoveStateMachine!;
-        try { await Run(enemy, KnowledgeStage.OverloadId, PressureDamage); }
+        try { await Run(enemy, KnowledgeStage.OverloadId, OverloadDamage); }
         finally
         {
             SetIntents!.Invoke(overload, [vanillaIntents]);

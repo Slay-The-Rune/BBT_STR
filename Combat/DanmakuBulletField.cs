@@ -985,7 +985,8 @@ internal sealed class DanmakuBulletField
                 target.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(target.GrazePoints);
                 anyFirstGraze = true;
-                DanmakuCombatSounds.PlayGraze();
+                if (target.OnFirstGraze is { } cue) cue();
+                else DanmakuCombatSounds.PlayGraze();
             }
             else
             {

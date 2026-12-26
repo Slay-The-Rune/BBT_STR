@@ -12,5 +12,7 @@ internal sealed class DanmakuGrazeTarget
 
     internal required float GrazePoints { get; init; }
 
+    internal System.Action? OnFirstGraze { get; init; }
+
     internal bool HasEnteredGrazeMask { get; set; }
 }

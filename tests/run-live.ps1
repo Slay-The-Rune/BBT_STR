@@ -10,6 +10,7 @@ param(
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
     [switch] $PressureDeath,
+    [switch] $PreludeDeath,
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
@@ -70,6 +71,7 @@ $metadata = [ordered]@{
     KinReturn = [bool]$KinReturn
     CyanDrop = [bool]$CyanDrop
     PressureDeath = [bool]$PressureDeath
+    PreludeDeath = [bool]$PreludeDeath
     Windowed = [bool]$Windowed
     FileHashes = [ordered]@{}
 }
@@ -137,6 +139,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
     if ($Scenario -eq 'Knowledge') {
         if ($PressureDeath) { $argsList += '--bbt-pressure-death' }
+        if ($PreludeDeath) { $argsList += '--bbt-prelude-death' }
         $argsList += @('--bbt-knowledge', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($CyanDrop) { $argsList += '--bbt-cyan-drop' }
     }

@@ -20,7 +20,11 @@ Choosing **Mind Rot** breaks off the top 15 percentage points of your TP meter f
 
 On **Slap**, two arms wrap around the frame and smash it into the top bar five times. Follow the glow in the brain. Each flash sends words along diverging paths, with a different gap to dodge through. Each wave can hit you once.
 
-During **Knowledge Overwhelming**, follow your own bright green frame. Its upper sides close first, then its lower sides. Either squeeze can deal damage and fling your SOUL back into the middle. When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim. The diamond surrounds the hand. Steer with a direction and release to cut its palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
+During **Knowledge Overwhelming**, follow the gaps marked in mint. Beads leave the rotating halo in curtains, then in three contracting rings. The gold dashed line records your position once. Move away before the two lights meet. The streams of words and the smaller SOULs behind the arena are scenery.
+
+The attack intent shows the damage of **one hit**. Each pearl, beam or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply, and there is no limit on total damage for the move. When the last curtains meet, dodge the upper and lower squeezes separately. A squeeze flings your SOUL back into the middle.
+
+When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim. The diamond surrounds the hand. Steer with a direction and release to cut its palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
 
 ### Cyan SOUL practice
 

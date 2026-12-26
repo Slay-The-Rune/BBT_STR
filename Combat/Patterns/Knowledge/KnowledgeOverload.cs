@@ -11,8 +11,8 @@ internal sealed partial class KnowledgeStage
     private Node2D? _sky, _strikes;
     private ColorRect? _lens;
     private KnowledgeIaido? _lesson;
-    private float _galaxy, _night, _ash, _world;
-    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = 8.53f;
+    private float _night, _ash, _world;
+    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = KnowledgeVespers.End;
     private float _formation;
     private Vector2 _grip, _memoryHeart;
     private readonly Vector2[] _wrists = new Vector2[6];
@@ -23,6 +23,8 @@ internal sealed partial class KnowledgeStage
     {
         Words();
         LoadEchoes();
+        LoadMandala();
+        PrepareWords();
         _ = DanmakuCyanSoulAssets.HeartForCharges(1);
         DanmakuTimeStopFx.Prepare();
         _brain = _rig?.Brain ?? Screen * new Vector2(.75f, .64f);
@@ -69,42 +71,43 @@ internal sealed partial class KnowledgeStage
         _vision = Vision.Pull;
         Fx("arise", .49f, .57f);
         Fx("rumble", .22f, .82f);
-        await Act(Inhale, () =>
+        StartPrelude();
+        bool folding = false;
+        try
         {
-            _world = _elapsed;
-            _memoryHeart = P;
-            _rig?.Still(1 - Ease((_t - .68f) / .32f));
-            pull.SetShaderParameter("time", _t);
-        });
-        if (!Live) return;
-        _rig?.RestoreMotion();
-        _lens.Hide();
-        _vision = Vision.Cloud;
-        Fx("paper_rise", .36f, 1.08f);
-        var collapse = false;
-        await Act(CloudSeconds, () =>
-        {
-            _world = Inhale + _elapsed;
-            SoundEchoes();
-            _memoryHeart = P;
-            _galaxy = Ease((_t - .21f) / .46f);
-            if (!collapse && _t > .67f)
+            // One clock: never throw away the fraction of a frame that crossed
+            // the old background cuts. The beams remember a position on this clock.
+            await Act(SealAt, () =>
             {
-                collapse = true;
-                Fx("snd_smallswing", .24f, .58f);
-            }
-        });
-        if (!Live) return;
-        _vision = Vision.Void;
-        await Act(SealAt - Inhale - CloudSeconds, () =>
-        {
-            _world = Inhale + CloudSeconds + _elapsed;
-            _night = _elapsed;
-            _memoryHeart = P;
-            _formation = Ease((_world - 6.46f) / 1.28f);
-            if (_formation > 0) PoseHands(-2);
-            SoundEchoes();
-        });
+                _world = Mathf.Min(_elapsed, SealAt);
+                _memoryHeart = P;
+                if (_world < Inhale)
+                {
+                    float t = _world / Inhale;
+                    _rig?.Still(1 - Ease((t - .68f) / .32f));
+                    pull.SetShaderParameter("time", t);
+                }
+                else if (_vision == Vision.Pull)
+                {
+                    _rig?.RestoreMotion();
+                    _lens.Hide();
+                    _vision = Vision.Cloud;
+                    Fx("paper_rise", .255f, 1.08f);
+                }
+                if (!folding && _world >= 3.26f)
+                {
+                    folding = true;
+                    Fx("snd_smallswing", .24f, .58f);
+                }
+                _night = Mathf.Max(0, _world - Inhale - CloudSeconds);
+                if (_night > 0) _vision = Vision.Void;
+                _formation = Ease((_world - 6.46f) / 1.28f);
+                if (_formation > 0) PoseHands(-2);
+                SoundEchoes();
+                Prelude();
+            });
+        }
+        finally { EndPrelude(); }
         if (!Live) return;
         await Presses();
         if (!Live) return;
@@ -122,6 +125,7 @@ internal sealed partial class KnowledgeStage
         await Burn();
     }
 
+    private static readonly int[] DeathOrder = [0, 4, 1, 5, 2, 3];
     private int _shattered;
     private bool _cinched;
     private void SoundEchoes()
@@ -131,7 +135,7 @@ internal sealed partial class KnowledgeStage
             Fx("scratch", .135f, .80f);
             _cinched = true;
         }
-        ReadOnlySpan<int> sequence = [0, 4, 1, 5, 2, 3];
+        var sequence = DeathOrder;
         while (_shattered < sequence.Length && _world >= Deaths[sequence[_shattered]])
         {
             float level = _shattered == 0 ? .31f : .22f + _shattered * .033f;

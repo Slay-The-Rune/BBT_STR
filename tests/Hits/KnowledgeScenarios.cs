@@ -6,6 +6,7 @@ internal static class KnowledgeScenarios
 {
     internal static void Run(Action<bool, string> check)
     {
+        VespersScenarios.Run(check);
         var paper = new Vector2(240, 338);
         var bounds = new Rect2(Vector2.Zero, KnowledgeRules.GiftFrame - new Vector2(24, 24));
         var origin = bounds.GetCenter();

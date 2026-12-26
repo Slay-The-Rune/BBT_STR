@@ -109,7 +109,8 @@ public static partial class LiveCombatProbe
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
         _knowledge = CommandLineHelper.HasArg("bbt-knowledge");
-        _fatalPress = _knowledge && CommandLineHelper.HasArg("bbt-pressure-death");
+        _fatalVerse = _knowledge && CommandLineHelper.HasArg("bbt-prelude-death");
+        _fatalPress = _fatalVerse || (_knowledge && CommandLineHelper.HasArg("bbt-pressure-death"));
         _cyanDrop = CommandLineHelper.HasArg("bbt-cyan-drop");
         _cyanSolo = CommandLineHelper.HasArg("bbt-cyan-solo");
         if (_cyan || _cyanSolo) InstallCyanDummy();
