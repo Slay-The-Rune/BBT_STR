@@ -39,13 +39,13 @@ internal sealed partial class KnowledgeStage
         if (_vision == Vision.Entry)
         {
             EchoRim(canvas, 1);
-            Mandala(canvas);
             return;
         }
         if (_vision == Vision.Pull)
         {
             Accretion(canvas);
             EchoRim(canvas, 1 - Ease(_world / Inhale));
+            return;
         }
         else canvas.DrawRect(new Rect2(Vector2.Zero, Screen), Colors.Black);
         if (_vision is Vision.Void && _night > .16f) Currents(canvas);

@@ -9,17 +9,22 @@ internal sealed partial class KnowledgeStage
     private static readonly Vector2[] Windows = [
         new(.23f,.27f), new(.766f,.286f), new(.26f,.718f), new(.76f,.69f),
         new(.099f,.517f), new(.901f,.542f), new(.50f,.151f), new(.495f,.86f)];
-    private static readonly float[] Deaths = [1.55f,5.55f,9.55f,11.55f,3.55f,7.55f,6.87f,12.45f];
+    private static readonly float[] Deaths =
+    [
+        KnowledgeSutra.First + 1.55f, KnowledgeSutra.First + 5.55f, KnowledgeSutra.First + 9.55f,
+        KnowledgeSutra.First + 11.55f, KnowledgeSutra.First + 3.55f, KnowledgeSutra.First + 7.55f,
+        KnowledgeSutra.First + 6.87f, KnowledgeSutra.First + 12.02f
+    ];
 
     private void LostFrames(Node2D c)
     {
-        if (_world > SealAt + .49f) return;
+        if (_world < Inhale || _world > KnowledgeSutra.Burst + .98f) return;
         for (int i = 79; i >= 0; i--)
         {
             bool near = i < Windows.Length, feature = i < 6;
             float z = Hash(i, 39), tilt = Hash(i, 67), side = Hash(i, 18);
             int lane = i % _echoes.Count;
-            float until = near ? Deaths[i] : 1.39f + z * (SealAt - 2.52f);
+            float until = near ? Deaths[i] : KnowledgeSutra.First + 1.39f + z * (KnowledgeSutra.Hold - KnowledgeSutra.First - 2.52f);
             float length = near ? 2.54f + tilt * .61f : 1.04f + tilt * 1.65f;
             float born = Math.Max(.035f, until - length);
             float age = _world - born;
@@ -40,6 +45,12 @@ internal sealed partial class KnowledgeStage
             float behindCloud = Ease((_world - Inhale + .14f) / .36f) *
                 (1 - Ease((_world - Inhale - CloudSeconds + .44f) / .79f));
             alpha *= 1 - behindCloud * (feature ? .11f : .50f);
+            if (i == 0)
+            {
+                float space = 1 - Ease((_world - 3.19f) / .83f);
+                focal += new Vector2(-169, -55) * space;
+                alpha *= 1 - .61f * space;
+            }
             float angle = (side - .5f) * (near ? .24f : 1.24f) + Mathf.Sin(_world * 1.21f + i) * .047f;
             var soul = _echoes[lane];
             var point = LastStand(lane, i, age, crack, u);
@@ -131,7 +142,7 @@ internal sealed partial class KnowledgeStage
             int k = index * 37 + i;
             var power = Hash(k, 47);
             var hand = k % 6;
-            var t = Sat((Mathf.Min(age - .20f, _world - (SealAt - 1.50f)) - power * .47f) / 1.07f);
+            var t = Sat((Mathf.Min(age - .20f, _world - (KnowledgeSutra.Hold - .92f)) - power * .47f) / 1.07f);
             if (t >= 1) continue;
             var launch = Dir(i * 2.4f + index);
             var radius = span * (.21f + .46f * Hash(k, 19));

@@ -11,6 +11,7 @@ internal static class SutraScenarios
             "overload has one displayed per-hit value at each difficulty");
         CheckPage(check);
         CheckBrush(check);
+        CheckBurst(check);
         CheckSteering(check);
         CheckClearance(check);
         CheckCadence(check);
@@ -23,7 +24,7 @@ internal static class SutraScenarios
         {
             var page = new KnowledgeSutra();
             ulong sockets = 0;
-            for (int i = 0; i <= 15 * fps; i++)
+            for (int i = 0; i <= 20 * fps; i++)
             {
                 float t = i / (float)fps;
                 var point = SutraRoute.Position(t - shift);
@@ -32,7 +33,7 @@ internal static class SutraScenarios
                 foreach (var mark in page.Letters)
                 {
                     if (!mark.Pulled) continue;
-                    sockets |= 1UL << mark.Id;
+                    if (!mark.Splinter) sockets |= 1UL << mark.Id;
                     if (mark.Active && (t >= KnowledgeSutra.Clear || mark.Erased >= 0))
                         throw new Exception($"late letter {mark.Id} at {t}");
                     if (mark.Active && !mark.Nib && mark.Position != KnowledgeSutra.Ripple(mark, page.Time))
@@ -41,14 +42,18 @@ internal static class SutraScenarios
                 if (page.Released != sockets) throw new Exception($"stale ring at {t}");
             }
             check(sockets == (1UL << 55) - 1 && page.Drawn == 55 && page.Erased > 0 &&
+                page.Fragments == 16 && page.Letters.Where(x => x.Splinter).All(x => x.Ignited) &&
                 page.Letters.Count(x => x.Erased >= 0) == page.Erased,
                 $"sutra {fps} Hz, offset {shift}s, all 55 letters leave their seats and the brush erases ink");
         }
 
         var reading = new KnowledgeSutra();
-        for (int round = 0; round < 7; round++)
+        check(reading.Advance(KnowledgeSutra.First - .02f, Vector2.Zero, Half) == 0 &&
+            reading.Released == 0 && reading.Letters.All(x => !x.Pulled && !x.Active),
+            "the pull and the inside-out opening release no flying signs");
+        for (int round = 0; round < 6; round++)
         {
-            float t = round * 2;
+            float t = KnowledgeSutra.StartOf(round);
             var here = new Vector2(26 * round - 80, 120 - 40 * round);
             reading.Advance(t, here, Half);
             var pen = reading.Pens[round];
@@ -56,17 +61,45 @@ internal static class SutraScenarios
                 reading.Spot(round).DistanceTo(here) < .001f, $"wave {round} leaves one socket and remembers its reader");
             reading.Advance(t + .5f, here + Vector2.Right * 90, Half);
             var group = reading.Letters.Where(x => x.Round == round).ToArray();
-            check(group.Length == (round == 6 ? 1 : 9) && group.Count(x => x.Nib) == 1 &&
+            check(group.Length == (round == 5 ? 10 : 9) && group.Count(x => x.Nib) == 1 &&
                 group.All(x => x.Pulled && !x.Active && x.Position.DistanceTo(here) < .001f),
                 $"wave {round} arrives together at the original position without hurting the reader");
         }
-        check(reading.Letters[0].Nib && reading.Letters[0].Round == 6,
-            "the last mark comes from the one remaining socket");
+        check(!reading.Letters[0].Nib && reading.Letters[0].Round == 5 && reading.Drawn == 55,
+            "the top letter joins the sixth group and never drops by itself");
+    }
 
-        reading.Advance(13.775f, new Vector2(30, 0), Half);
-        int side = reading.FinalSide;
-        reading.Advance(14.55f, new Vector2(-60, 0), Half);
-        check(side == 1 && reading.FinalSide == side, "crossing the centre never mirrors the last letter");
+    private static void CheckBurst(Action<bool, string> check)
+    {
+        foreach (var corner in new[] { Vector2.Zero, new Vector2(157, 157), new Vector2(-158, 158) })
+        {
+            var page = new KnowledgeSutra();
+            page.Advance(KnowledgeSutra.Hold, corner, Half);
+            var fixedPoint = page.BurstPoint;
+            var away = corner.Lerp(new Vector2(99, -48), .25f);
+            var last = page.Pens[^1];
+            if (page.Advance(KnowledgeSutra.Burst - .02f, away, Half) != 0 ||
+                fixedPoint != corner || fixedPoint != last.Position || page.Fragments != 0 || last.Active)
+                throw new Exception("the charging brush did not stay at its last ink point");
+            check(page.Advance(KnowledgeSutra.Burst + .05f, fixedPoint, Half) == 0 &&
+                page.Fragments == 16 && page.Letters.Where(x => x.Splinter).All(x => x.Pulled &&
+                x.Origin == fixedPoint && !x.Active && x.Position.DistanceTo(fixedPoint) > 1),
+                $"the sixteen traces fan out safely from {fixedPoint}");
+            page.Advance(KnowledgeSutra.Clear, away, Half);
+            check(page.Letters.All(x => !x.Active) && KnowledgeSutra.End - KnowledgeSutra.Clear >= .8f,
+                "the last burst clears before the handoff to the two squeezes");
+        }
+
+        // A contact above bit 63 must never consume the key for an earlier slot.
+        var centre = new KnowledgeSutra();
+        var splinter = centre.Letters[^1];
+        centre.Advance(KnowledgeSutra.Burst + .8f, Vector2.Zero, Half);
+        float at = KnowledgeSutra.Burst + .82f;
+        var target = KnowledgeSutra.Ripple(splinter, at);
+        UInt128 mask = centre.Advance(at, target, Half);
+        check((mask & (UInt128.One << splinter.Id)) != 0 && centre.ContactKey == splinter.Id &&
+            centre.ClaimContact() && !centre.ClaimContact() && !centre.Letters[splinter.Id - 64].Spent,
+            "the sixteenth splinter carries its own per-hit identity");
     }
 
     // Exercise the same eight-way input as the audition and the two live clients.
@@ -105,29 +138,29 @@ internal static class SutraScenarios
     {
         var trace = new KnowledgeSutra();
         var claimed = new HashSet<int>();
-        for (int i = 0; i <= 15 * 120; i++)
+        for (int i = 0; i <= 20 * 120; i++)
         {
             float t = i / 120f;
             trace.Advance(t, new Vector2(10 * t - 72, 0), Half);
             foreach (var nib in trace.Pens)
             {
                 if (!nib.Active) continue;
-                if (Math.Abs(nib.Position.X - (10 * (t - .76f) - 72)) > .001f)
+                if (Math.Abs(nib.Position.X - (10 * (t - .52f) - 72)) > .001f)
                     throw new Exception($"pen {nib.Id} lost the delayed path at {t}");
             }
             if (!trace.ClaimContact()) continue;
-            if (t < .76f || t >= KnowledgeSutra.Clear || !claimed.Add(trace.ContactKey) || trace.ClaimContact())
+            if (t < KnowledgeSutra.First + .52f || t >= KnowledgeSutra.Clear || !claimed.Add(trace.ContactKey) || trace.ClaimContact())
                 throw new Exception($"early, late or duplicate hit at {t:F3}");
         }
-        check(trace.ResolvedCount == 7 && trace.Pens.All(x => x.Spent && !x.Active),
-            "seven pens follow the reader with 760 ms lag, each resolves once");
+        check(trace.ResolvedCount == 6 && trace.Pens.All(x => x.Spent && !x.Active),
+            "six pens follow the reader with 520 ms lag, each resolves once");
 
         var page = new KnowledgeSutra();
         page.Advance(0, Vector2.Zero, Half);
         var first = page.Pens[0];
-        check(page.Advance(.759f, Vector2.Zero, Half) == 0 &&
-            page.Advance(.97f, Vector2.Zero, Half) == (1UL << first.Id) &&
-            page.Advance(.97f, Vector2.Zero, Half) == 0 && page.Advance(.2f, Vector2.Zero, Half) == 0,
+        check(page.Advance(KnowledgeSutra.First + .519f, Vector2.Zero, Half) == 0 &&
+            page.Advance(KnowledgeSutra.First + .75f, Vector2.Zero, Half) == (1UL << first.Id) &&
+            page.Advance(KnowledgeSutra.First + .75f, Vector2.Zero, Half) == 0 && page.Advance(.2f, Vector2.Zero, Half) == 0,
             "missing a render frame cannot skip the brush or repeat it during a pause");
         check(KnowledgeSutra.Touches(new Vector2(17, 0), Half, 9) &&
             !KnowledgeSutra.Touches(new Vector2(15, 15), Half, 9),
@@ -141,8 +174,8 @@ internal static class SutraScenarios
         foreach (float speed in new[] { -265, -185, -100, 77, 146, 215 })
         {
             var page = new KnowledgeSutra();
-            ulong ignition = 0, winding = 0, gone = 0;
-            for (int i = 0; i <= 14 * 120; i++)
+            UInt128 ignition = 0, winding = 0, gone = 0;
+            for (int i = 0; i <= 20 * 120; i++)
             {
                 float t = i / 120f;
                 Vector2 heart = Vector2.FromAngle(t * speed / radius) * radius;
@@ -150,7 +183,7 @@ internal static class SutraScenarios
                 foreach (var s in page.Letters)
                 {
                     if (s.Nib || !s.Pulled) continue;
-                    ulong bit = 1UL << s.Id;
+                    UInt128 bit = UInt128.One << s.Id;
                     if (s.Erased >= 0 && (gone & bit) == 0)
                     {
                         if (s.Active || !page.Pens.Any(p => p.Pulled && p.Position.DistanceTo(s.Position) < 23))

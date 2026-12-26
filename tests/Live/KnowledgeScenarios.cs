@@ -239,7 +239,7 @@ public static partial class LiveCombatProbe
         float t = (float)ReadKin(prayer, "Time");
         var local = (Vector2)ReadKin(stage, "P") - (Vector2)ReadKin(stage, "Mid");
         // The imprint stays where the wave began. Only the guest stands still for the nib.
-        if (!audition && !_sawStamp && t >= .55f)
+        if (!audition && !_sawStamp && t >= SutraRoute.First + .41f)
         {
             var first = (Vector2)prayer.GetType().GetMethod("Spot", Instance)!.Invoke(prayer, [0])!;
             var count = (int)ReadKin(prayer, "Drawn");

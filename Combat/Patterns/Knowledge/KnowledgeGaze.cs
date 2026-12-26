@@ -17,7 +17,6 @@ internal sealed partial class KnowledgeStage
         Engrave();
         PrepareOrnaments();
         _ = ScriptureCells.Value;
-        _ = PrintLines.Value;
         _leafClip = new Control
         {
             Name = "PalmLeaf", Size = Size, ClipContents = true, Visible = false,
@@ -49,7 +48,9 @@ internal sealed partial class KnowledgeStage
     private void Gazes(float t, Vector2 heart)
     {
         if (_leafClip == null) return;
-        _leafClip.Visible = !_covered;
+        _leafClip.Visible = !_covered && t >= Inhale;
+        if (t < Inhale) return;
+        t -= KnowledgeSutra.First;
         _paperField!.QueueRedraw();
         float shift = Ease((t-9.83f)/1.8f) * (1-Ease((t-12.40f)/1.82f));
         for (int k = 0; k < _eyes.Length; k++)

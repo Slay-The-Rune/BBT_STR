@@ -181,9 +181,10 @@ internal sealed partial class KnowledgeStage : IDisposable
         {
             _sky.Visible = !_covered;
             if (GodotObject.IsInstanceValid(_leafClip))
-                _leafClip!.Visible = !_covered && _prayer != null && _vision != Vision.Entry;
+                _leafClip!.Visible = !_covered && _prayer != null && _world >= Inhale && _vision != Vision.Entry;
             if (_lens != null) _lens.Visible = !_covered && _vision == Vision.Pull;
             _grasp?.Cover(_covered);
+            _lesson?.CoverWithdrawal(_covered);
         }
     }
 

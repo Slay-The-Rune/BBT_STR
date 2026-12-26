@@ -15,6 +15,7 @@ internal sealed class KnowledgeIaido : IDisposable
     private readonly CyanSoundCues _sounds = new((clip, gain) => DanmakuTimeStopSounds.Play(clip, gain * .86f));
     private CyanView? _view;
     private CyanRebound? _flight;
+    private CyanPocketWatch? _leavingWatch;
     private DanmakuZHoldPrompt? _key;
     private KnowledgePress? _press;
     private float _idle;
@@ -167,6 +168,7 @@ internal sealed class KnowledgeIaido : IDisposable
         if (_ended) return;
         _ended = true;
         Completed = !cancelled;
+        if (Completed) _leavingWatch = DanmakuTimeStopFx.TakeLessonWatch();
         _grasp?.Lock(0, false, false);
         if (GodotObject.IsInstanceValid(_window)) _window.FocusExited -= Interrupt;
         ClearHint();
@@ -187,8 +189,11 @@ internal sealed class KnowledgeIaido : IDisposable
             }
     }
 
+    internal void CoverWithdrawal(bool covered) => _leavingWatch?.CoverWithdrawal(covered);
+
     internal void Tail(float dt)
     {
+        _leavingWatch?.Withdraw(dt);
         if (_flight is not { Released: true } shot || _view == null) return;
         var pending = shot.Broken == 0;
         shot.Advance(dt);
@@ -202,6 +207,8 @@ internal sealed class KnowledgeIaido : IDisposable
 
     public void Dispose()
     {
+        _leavingWatch?.Dispose();
+        _leavingWatch = null;
         if (!_ended) DanmakuTimeStopController.CancelLesson(this);
         if (!_ended)
         {

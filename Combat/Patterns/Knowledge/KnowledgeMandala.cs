@@ -48,11 +48,43 @@ internal sealed partial class KnowledgeStage
     private Spark[] _sparkField = [];
     private Node2D? _ornaments, _petals, _ticks, _signs;
     private float _wheelTime, _wheelAlpha;
+    private readonly Node2D[] _bands = new Node2D[Borders.Length], _windows = new Node2D[6];
+    private readonly record struct Presentation(Vector2 At, float Swing, float Release, float Alpha);
+    private readonly Presentation[] _presentations = new Presentation[6];
+
+    private Presentation Carry(int g, float age)
+    {
+        int side = g < 3 ? -1 : 1;
+        float start = .26f + .18f * (g % 3) + (side < 0 ? 0 : .065f);
+        float s = age - start;
+        if (s < 0) return default;
+        var rest = KnowledgeSutra.Windows[g];
+        if (s >= 1.95f) return new Presentation(rest, 0, 1, 1);
+        float u = Sat(s / 1.05f);
+        float swing = MathF.Sin(u * Mathf.Pi);
+        float lift = MathF.Sin(Mathf.Pi * u) * 55;
+        float plank = Ease(u);
+        float settle = 1 - Ease((s - 1.04f) / .31f);
+        float bounce = u < 1 ? 0 : MathF.Sin((s - 1.05f) * 21) * settle;
+        // Leave a palm's breadth between the tiers until each wrist lets go.
+        rest.Y += (g % 3 - 1) * 39 * (1 - Ease((s - 1.37f) / .56f));
+        var from = new Vector2(side * (Screen.X * .5f + 134), rest.Y + 97);
+        var at = from.Lerp(rest, plank) + new Vector2(-side * 12 * swing, -lift + 12 * bounce);
+        return new Presentation(at, swing, Ease((s - 1.28f) / .62f), Ease(s / .20f));
+    }
+
+    private static void Grow(Node2D item, float amount)
+    {
+        item.Visible = amount > .002f;
+        if (!item.Visible) return;
+        item.Scale = Vector2.One * (amount + .084f * MathF.Sin(amount * Mathf.Pi));
+        item.Modulate = A(Colors.White, Sat(amount * 2.8f));
+    }
 
     private void PrepareOrnaments()
     {
         var sky = _sky!;
-        _ornaments = new Node2D { Name = "Filigree" };
+        _ornaments = new Node2D { Name = "Filigree", Visible = false };
         sky.AddChild(_ornaments);
         _sparkField = new Spark[226];
         for (int i = 0; i < _sparkField.Length; i++)
@@ -67,9 +99,21 @@ internal sealed partial class KnowledgeStage
         _petals = new Node2D { Name = "Petals" };
         _petals.Draw += () => DrawPetals(_petals);
         _ornaments.AddChild(_petals);
-        var borders = new Node2D { Name = "Arches" };
-        borders.Draw += () => DrawBorders(borders);
-        _ornaments.AddChild(borders);
+        for (int i = 0; i < _bands.Length; i++)
+        {
+            float r = Borders[i];
+            var band = _bands[i] = new Node2D { Name = "Orbit" + i };
+            band.Draw += () => band.DrawArc(Vector2.Zero, r, 0, Mathf.Tau, 168,
+                A(r < 250 ? PageMint : PageGold, .65f), r == 249 ? 2.3f : 1.35f, true);
+            _ornaments.AddChild(band);
+        }
+        for (int i = 0; i < _windows.Length; i++)
+        {
+            var hue = EchoPaint[i];
+            var window = _windows[i] = new Node2D { Name = "Offering" + i };
+            window.Draw += () => DrawWindow(window, hue);
+            _ornaments.AddChild(window);
+        }
         _ticks = new Node2D { Name = "Notches" };
         _ticks.Draw += () => DrawTicks(_ticks);
         _ornaments.AddChild(_ticks);
@@ -83,21 +127,38 @@ internal sealed partial class KnowledgeStage
     {
         if (_ornaments == null) return;
         _signs!.QueueRedraw();
-        _ornaments.Visible = _prayer != null && _world < SealAt;
+        _ornaments.Visible = _prayer != null && _world > Inhale && _world < SealAt;
         if (!_ornaments.Visible) return;
-        float t = _wheelTime = _vision == Vision.Entry ? (_t - 1) * .36f : _world;
-        float on = _vision == Vision.Entry ? Ease(_t) : 1;
-        _wheelAlpha = on * (1 - .92f * Ease((t - 12.31f) / 1.20f)) * (1 - Ease((t - 14.44f) / .22f));
+        float t = _wheelTime = _world;
+        float age = t - Inhale;
+        _wheelAlpha = (1 - .92f * Ease((t - KnowledgeSutra.Hold + .88f) / 1.23f))
+            * (1 - Ease((t - KnowledgeSutra.Burst) / .55f));
         _ornaments.Position = Center;
         _ornaments.Modulate = A(Colors.White, _wheelAlpha);
+        if (_wheelAlpha <= .001f)
+        {
+            _ornaments.Hide();
+            return;
+        }
+        for (int i = 0; i < _bands.Length; i++)
+            Grow(_bands[i], Ease((age - .055f - i * .113f) / .41f));
+        for (int i = 0; i < _windows.Length; i++)
+        {
+            var carry = _presentations[i] = Carry(i, age);
+            _windows[i].Position = carry.At;
+            _windows[i].Modulate = A(Colors.White, carry.Alpha);
+        }
+        float scatter = Ease((age - .37f) / .70f);
         for (int i = 0; i < _sparkField.Length; i++)
         {
             ref readonly var spark = ref _sparkField[i];
-            var alpha = .14f + .10f * MathF.Sin(t + i);
-            spark.Item.Position = Dir(spark.Angle + t * .012f) * spark.Distance;
+            var alpha = scatter * (.14f + .10f * MathF.Sin(t + i));
+            spark.Item.Position = Dir(spark.Angle + t * .012f) * (spark.Distance * scatter);
             spark.Item.SelfModulate = A(Colors.White, alpha * _wheelAlpha < .003f ? 0 : alpha);
         }
-        _petals!.Rotation = -.098f * t;
+        Grow(_petals!, Ease((age - .21f) / .55f));
+        _petals!.Rotation = -.098f * t - .27f * (1 - Ease((age - .21f) / .55f));
+        Grow(_ticks!, Ease((age - .58f) / .42f));
         _ticks!.Rotation = KnowledgeSutra.SeatAngle(0, t) - KnowledgeSutra.SeatAngle(0, 0);
     }
 
@@ -112,20 +173,13 @@ internal sealed partial class KnowledgeStage
         }
     }
 
-    private static void DrawBorders(Node2D c)
+    private static void DrawWindow(Node2D c, Color color)
     {
-        foreach (var r in Borders)
-            c.DrawArc(Vector2.Zero, r, 0, Mathf.Tau, 168, A(r < 250 ? PageMint : PageGold, .65f), r == 249 ? 2.3f : 1.35f, true);
-        for (int g = 0; g < 6; g++)
-        {
-            var color = EchoPaint[g];
-            c.DrawSetTransform(KnowledgeSutra.Windows[g]);
-            c.DrawColoredPolygon(Arches.Value[0], A(PageBlack, .88f));
-            for (int j = 0; j < 3; j++)
-                c.DrawPolyline(Arches.Value[j], A(j == 1 ? PageGold : color, j == 1 ? .58f : .34f), 1.6f, true);
-            c.DrawArc(Vector2.Zero, 31, 0, Mathf.Tau, 42, A(color, .53f), 1.4f, true);
-            Star(c, Down * 43, 5, A(PageGold, .74f));
-        }
+        c.DrawColoredPolygon(Arches.Value[0], A(PageBlack, .88f));
+        for (int j = 0; j < 3; j++)
+            c.DrawPolyline(Arches.Value[j], A(j == 1 ? PageGold : color, j == 1 ? .58f : .34f), 1.6f, true);
+        c.DrawArc(Vector2.Zero, 31, 0, Mathf.Tau, 42, A(color, .53f), 1.4f, true);
+        Star(c, Down * 43, 5, A(PageGold, .74f));
     }
 
     private static void DrawTicks(Node2D c)
@@ -139,16 +193,18 @@ internal sealed partial class KnowledgeStage
 
     private void Mandala(Node2D c)
     {
-        if (_plates == null || _world >= SealAt) return;
+        if (_plates == null || _world <= Inhale || _world >= SealAt) return;
         float t = _wheelTime, sw = _wheelAlpha;
-        float on = _vision == Vision.Entry ? Ease(_t) : 1;
-        float fever = Ease((t-1.6f)/4) * (1-Ease((t-12.14f)/1.7f));
+        float age = t - Inhale;
+        float on = Ease(age / .46f);
+        float fever = Ease((age - .70f) / 4) * (1 - Ease((t - KnowledgeSutra.Hold + 1.32f) / 1.7f));
         var origin = Center;
         // The original cosmos and its broken windows remain behind the page.
         // Leave the central 832 x 608 of the scene to the living inscription.
-        c.DrawRect(new Rect2(Vector2.Zero,Screen), A(PageBlack, on * (.26f+.30f*fever+.18f*Ease((t-12.14f)/1.7f))));
-        c.DrawCircle(origin,306,A(PageBlack,.89f*sw));
-        Light(c,origin,380,A(PageBrass,.11f*sw));
+        c.DrawRect(new Rect2(Vector2.Zero,Screen), A(PageBlack, on * (.26f+.30f*fever+.18f*Ease((t - KnowledgeSutra.Hold + 1.32f) / 1.7f))));
+        float disk = Ease(age / .78f);
+        if (disk > .002f) c.DrawCircle(origin, 306 * disk, A(PageBlack, .89f * sw));
+        Light(c, origin, 380 * disk, A(PageBrass, .11f * sw));
         if (fever > .01f)
         {
             for (int j = 0; j < 5; j++)
@@ -170,43 +226,71 @@ internal sealed partial class KnowledgeStage
             }
         }
         c.DrawSetTransform(Vector2.Zero);
+        if (age < 3)
+        {
+            // The same anchor drives the window, the soul and the Spine hand from the battle rig.
+            for (int g = 0; g < _windows.Length; g++) BearWindow(c, origin, g, _presentations[g]);
+        }
+    }
+
+    private void BearWindow(Node2D c, Vector2 origin, int g, Presentation pose)
+    {
+        if (pose.Alpha <= .003f || pose.Release >= 1) return;
+        int side = g < 3 ? -1 : 1;
+        float r = pose.Release;
+        float alpha = pose.Alpha * (1 - Ease((r - .25f) / .75f));
+        var edge = origin + pose.At + Down * 63;
+        // In the cached hand's local coordinates the flat part of the palm
+        // lies just behind the fingertips. Rotate about that contact, not the wrist.
+        float turn = side * (.043f + .066f * pose.Swing - .26f * r);
+        _plane = new Transform2D(turn, new Vector2(-side, 1), 0, Vector2.Zero);
+        _plane.Origin = edge - _plane.BasisXform(new Vector2(90, -23)) + new Vector2(side * r * 183, r * 64);
+        GhostHand(c, Vector2.Zero, 0, .93f, alpha, false, true);
+        _plane = Transform2D.Identity;
+        c.DrawSetTransform(Vector2.Zero);
+        Light(c, edge, 92, A(EchoPaint[g], .22f * alpha));
+        Line(c, edge - Right * 39 + Down * 3, edge + Right * 37 + Down * 3, A(PageBlack, .48f * alpha), 3);
+        Line(c, edge - Right * 46, edge + Right * 46, A(PageGold, alpha * .79f), 2.4f);
     }
 
     private void DrawSigns(Node2D c)
     {
         if (_disposed || _vision is Vision.Ash or Vision.Exit) return;
-        if (_prayer is { } page && _world < SealAt)
+        if (_prayer is { } page && _world > Inhale && _world < SealAt)
             RingLetters(c, page, Center, _wheelTime, _wheelAlpha);
         if (_vision != Vision.Entry) PalmLight(c);
     }
 
     private void RingLetters(Node2D c, KnowledgeSutra page, Vector2 origin, float t, float sw)
     {
-        for (int i=0;i<KnowledgeSutra.Seats;i++)
+        float ageIn = t - Inhale;
+        for (int i = 0; i < KnowledgeSutra.Seats; i++)
         {
             var letter=page.Letters[i];
             float a=KnowledgeSutra.SeatAngle(i,t);
             float dt=letter.Born-t;
-            var p=origin+Dir(a)*KnowledgeSutra.Radius;
+            float show = Ease((ageIn - .60f - .25f * Math.Min(i, KnowledgeSutra.Seats - i) / 27f) / .20f);
+            if (show <= .001f) continue;
+            var p = origin + Dir(a) * (KnowledgeSutra.Radius - 41 * (1 - show));
             if (!letter.Pulled)
             {
                 float awaken=Ease((.38f-dt)/.38f);
-                bool next=awaken>.18f || (i==0 && t>11.45f);
+                bool next=awaken>.18f;
                 if (awaken>0 || next) Light(c,p,36,A(PageBrass,.52f+.28f*awaken));
-                Symbol(c,i==0?10:letter.Symbol,p,a+Mathf.Pi*.5f,(i==0?24:22)+2*awaken,
-                    A(next?PagePearl:PageGold,.91f+.09f*awaken));
+                Symbol(c,letter.Symbol,p,a+Mathf.Pi*.5f,(22 + 2*awaken) * show,
+                    A(next?PagePearl:PageGold,show*sw*(.91f+.09f*awaken)));
             }
             else
             {
                 Star(c,p,3,A(PageBrass,.46f*sw));
                 if (dt>-.30f) Light(c,p,24,A(PageBrass,.56f*(1+dt/.3f)));
             }
-            if (i%5==0) Star(c,origin+Dir(a)*299,5,A(PageGold,.81f*sw));
+            if (i%5==0) Star(c,origin+Dir(a)*299,5,A(PageGold,.81f*sw*show));
         }
-        for (int i=0;i<6;i++) Arch(c,origin,i,t,sw);
+        for (int i=0;i<6;i++) Arch(c,origin,i,t-KnowledgeSutra.First,sw);
         for (int g=0;g<KnowledgeSutra.Rounds;g++)
         {
-            float age=t-2*g;
+            float age=t-KnowledgeSutra.StartOf(g);
             if (age<.08f || age>2.65f) continue;
             var hit=origin+page.Spot(g);
             var from=origin+page.Pens[g].Home;
@@ -229,10 +313,13 @@ internal sealed partial class KnowledgeStage
 
     private void Arch(Node2D c, Vector2 origin, int g, float t, float sw)
     {
-        var center = origin+KnowledgeSutra.Windows[g];
+        var pose = _presentations[g];
+        sw *= pose.Alpha;
+        if (sw < .003f) return;
+        var center = origin + pose.At;
         var color = EchoPaint[g];
         float fire=Ease((t-2*g-1.09f)/.51f), turn=WindowTurn(g,t), blink=WindowBlink(g,t)*turn;
-        Line(c,center,origin+KnowledgeSutra.Windows[g].Normalized()*297,A(color,sw*(.19f+fire*.17f)),1.4f);
+        if (pose.Release > 0) Line(c,center,origin+KnowledgeSutra.Windows[g].Normalized()*297,A(color,sw*pose.Release*(.19f+fire*.17f)),1.4f);
         Light(c,center,56,A(color,sw*(.31f+.48f*fire-.43f*turn)));
         float size=29-17*turn;
         if (turn>0)

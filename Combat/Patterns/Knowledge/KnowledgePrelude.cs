@@ -8,10 +8,11 @@ internal sealed partial class KnowledgeStage
     private const string PreludeSite = "knowledge.sutra";
     private const string PreludeEndSite = "knowledge.sutra.end";
     private readonly List<DanmakuGrazeTarget> _prayerGraze = [];
-    private readonly Rect2[] _nearby = new Rect2[KnowledgeSutra.Rounds * 2];
+    private readonly Rect2[] _nearby = new Rect2[KnowledgeSutra.Rounds * 2 + 1];
     private bool _preludeClosed;
     private int _preludeHits;
-    private ulong _seenGroups;
+    private UInt128 _seenGroups;
+    private bool _charging, _detonated;
     private int _lifted, _splashes, _nextChime;
 
     private void StartPrelude()
@@ -49,7 +50,7 @@ internal sealed partial class KnowledgeStage
     private void SampleGrazes(KnowledgeSutra page, Vector2 heart)
     {
         Array.Fill(_nearby, Outside);
-        Span<float> nearest = stackalloc float[KnowledgeSutra.Rounds * 2];
+        Span<float> nearest = stackalloc float[KnowledgeSutra.Rounds * 2 + 1];
         nearest.Fill(float.PositiveInfinity);
         foreach (var mark in page.Letters)
         {
@@ -96,15 +97,26 @@ internal sealed partial class KnowledgeStage
 
     private void Sing(float time)
     {
-        if (_lifted < KnowledgeSutra.Rounds && time >= _lifted * 2)
+        if (_lifted < KnowledgeSutra.Rounds && time >= KnowledgeSutra.StartOf(_lifted))
         {
             Fx("snd_swing", .142f, 1.14f + _lifted * .03f);
             _lifted++;
         }
-        if (_splashes < KnowledgeSutra.Rounds && time >= _splashes * 2 + KnowledgeSutra.Strike)
+        if (_splashes < KnowledgeSutra.Rounds && time >= KnowledgeSutra.StartOf(_splashes) + KnowledgeSutra.Strike)
         {
             Fx("snd_smallswing", .28f, 1.12f);
             _splashes++;
+        }
+        if (!_charging && time >= KnowledgeSutra.Hold)
+        {
+            _charging = true;
+            Fx("paper_rise", .28f, 1.32f);
+        }
+        if (!_detonated && time >= KnowledgeSutra.Burst)
+        {
+            _detonated = true;
+            Fx("heavier_impact", .33f, 1.23f);
+            Fx("soulapart", .19f, .90f);
         }
         bool last = _nextChime == DeathOrder.Length - 1;
         if (_nextChime < DeathOrder.Length && time >= Deaths[DeathOrder[_nextChime]] + (last ? .33f : .08f))

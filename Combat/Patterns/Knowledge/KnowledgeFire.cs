@@ -104,12 +104,29 @@ internal static class KnowledgeFire
                        mix(noise2(p+vec2(0.,1.)),noise2(p+1.),w.x),w.y);
         }
 
+        // Keep the larger palm in the same value range as the six painted
+        // hands. Snap only the paint to the atlas, never the distance field
+        // shared with the cyan lock. All 20 frames have the same grid origin.
+        vec3 stone(vec3 paint, vec3 base, float d) {
+            float l = dot(mix(base,paint,.85*smoothstep(.35,4.,d)),vec3(.30,.58,.12));
+            // Compress the glossy fingernails into a few broad shadow planes.
+            float value = .103 + l * (.82 - .28*l) - .032*smoothstep(.45,.84,l);
+            float tone = mix(value, floor(value * 27. + .5) / 27., .68);
+            return vec3(.984,.966,1.02)*tone;
+        }
+
         void fragment() {
             vec2 p = local;
             float d = distance_to_hand(COLOR.a);
             float aa = clamp(fwidth(d) * .52, .33, 1.6);
             float alpha = smoothstep(-aa, aa, d) * smoothstep(.08, .74, rise);
-            vec3 pixel = COLOR.rgb;
+            vec2 block = floor(UV / TEXTURE_PIXEL_SIZE * .25);
+            vec2 q = (block * 4. + 2.) * TEXTURE_PIXEL_SIZE;
+            vec2 step_px = TEXTURE_PIXEL_SIZE * 1.6;
+            vec3 paint = .25 * (texture(TEXTURE,q+step_px).rgb + texture(TEXTURE,q-step_px).rgb
+                         + texture(TEXTURE,q+vec2(step_px.x,-step_px.y)).rgb
+                         + texture(TEXTURE,q+vec2(-step_px.x,step_px.y)).rgb);
+            vec3 pixel = stone(paint, COLOR.rgb, d);
             float soul = exp(-length(p - heart) * .030);
             pixel += vec3(.31, .035, .053) * soul * smoothstep(.72, 1., rise);
             if (burn > .001 && alpha > 0.) {

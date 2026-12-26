@@ -91,6 +91,17 @@ internal static class DanmakuTimeStopFx
         SyncShader();
     }
 
+    // The lesson owns the watch once the cut is committed by all readers.
+    // Tear down the screen pass immediately so the fire can regain its colour.
+    internal static CyanPocketWatch? TakeLessonWatch()
+    {
+        var session = Data;
+        if (!session.HoldMode || session.Watch is not { Suspended: true } watch) return null;
+        watch.BeginWithdrawal();
+        session.Watch = null;
+        return watch;
+    }
+
     internal static void End()
     {
         if (Data.Screen is { } screen && GodotObject.IsInstanceValid(screen))

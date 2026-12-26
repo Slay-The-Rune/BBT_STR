@@ -6,8 +6,11 @@ namespace BBT_STR.Combat.Patterns;
 /// the playable square. A letter keeps its ring slot as its network identity.</summary>
 internal sealed class KnowledgeSutra
 {
-    internal const int Seats = 55, Rounds = 7, TickHz = 120;
-    internal const float End = 14.66f, Clear = 14.04f, Lag = .76f, Strike = .50f;
+    internal const int Seats = 55, Rounds = 6, BurstCount = 16, TickHz = 120;
+    internal const float Inhale = 1.62f, First = 2.70f, Lag = .52f, Strike = .50f;
+    internal const float Hold = 15.40f, Burst = 16.10f, Clear = 18.20f, End = 19.02f;
+    private const int FirstTick = (int)(First * TickHz + .5f), HoldTick = (int)(Hold * TickHz + .5f);
+    internal static float StartOf(int wave) => First + 2 * wave;
     internal const float Radius = 273, InkReach = 23, SafeDistance = 44;
     private const float Step = 1f / TickHz;
     private static readonly int[] Sectors = [4, 5, 0, 3, 1, 2];
@@ -19,25 +22,30 @@ internal sealed class KnowledgeSutra
     internal sealed class Letter(int round, int index, int id)
     {
         internal readonly int Round = round, Index = index, Id = id;
-        internal readonly bool Nib = index == 4;
-        internal readonly int Symbol = id == 0 ? 1 : index == 4 ? 0 : Script[id % Script.Length];
-        internal readonly float Start = round * 2;
-        internal readonly float Born = round * 2 + .044f * Math.Abs(index - 4);
-        internal readonly float Launch = round * 2 + (index == 4 ? Lag : 1.28f + .085f * ((index < 4 ? index : index - 1) % 4));
-        internal readonly float Last = round == 6 ? 13.94f : index == 4 ? round * 2 + 2 + Lag
-            : round * 2 + 3.19f + .085f * ((index < 4 ? index : index - 1) % 4);
+        internal readonly bool Nib = round < Rounds && index == 4;
+        internal readonly bool Splinter = round == Rounds;
+        internal readonly int Hue = round < Rounds ? round : index % Rounds;
+        internal readonly int Symbol = round < Rounds && index == 4 ? 0 : Script[id % Script.Length];
+        internal readonly float Start = round == Rounds ? Burst : StartOf(round);
+        internal readonly float Born = round == Rounds ? Burst : StartOf(round) + .044f * Math.Abs(index - 4);
+        internal readonly float Launch = round == Rounds ? Burst + .62f + .038f * (index % 4)
+            : StartOf(round) + (index == 4 ? Lag : 1.28f + .085f * ((index < 4 ? index : index - 1) % 4));
+        internal readonly float Last = round == Rounds ? Clear - .12f
+            : round == Rounds - 1 ? (index == 4 ? Hold : Hold - .28f)
+            : StartOf(round) + (index == 4 ? 2 + Lag : 3.19f + .085f * ((index < 4 ? index : index - 1) % 4));
+        internal float Impact => Splinter ? Burst : Start + Strike;
         internal Vector2 Position, Home, Origin;
         internal bool Active, Spent, Pulled, Ignited;
         internal float Erased = -1, Arming = -1;
         internal float Angle, Length, Curl;
     }
 
-    private readonly Vector2[] _history = new Vector2[1801];
-    private readonly Vector2[] _spots = new Vector2[Rounds];
+    private readonly Vector2[] _history = new Vector2[(int)(End * TickHz) + 2];
+    private readonly Vector2[] _spots = new Vector2[Rounds + 1];
     private int _sample = -1;
     private float _renderTime;
     private Vector2 _last;
-    internal readonly Letter[] Letters = new Letter[Seats];
+    internal readonly Letter[] Letters = new Letter[Seats + BurstCount];
     internal readonly Letter[] Pens = new Letter[Rounds];
     internal ulong Released { get; private set; }
     internal int Drawn { get; private set; }
@@ -46,19 +54,22 @@ internal sealed class KnowledgeSutra
     internal int ContactKey { get; private set; } = -1;
     internal float Time { get; private set; }
     internal Vector2 Spot(int round) => _spots[round];
-    internal int FinalSide => Trace(13.77f).X > 0 ? 1 : -1;
+    internal Vector2 BurstPoint => _spots[Rounds];
+    internal int Fragments { get; private set; }
 
     internal KnowledgeSutra()
     {
         for (int round = 0; round < Rounds; round++)
-        for (int j = round == 6 ? 4 : 0; j <= (round == 6 ? 4 : 8); j++)
+        for (int j = 0; j < (round == Rounds - 1 ? 10 : 9); j++)
         {
-            int id = round == 6 ? 0 : 1 + Sectors[round] * 9 + j;
+            int id = j == 9 ? 0 : 1 + Sectors[round] * 9 + j;
             var mark = new Letter(round, j, id);
             mark.Home = Seat(id, mark.Born);
             Letters[id] = mark;
             if (mark.Nib) Pens[round] = mark;
         }
+        // The extra letters have independent network identities, never recycled sockets.
+        for (int j = 0; j < BurstCount; j++) Letters[Seats + j] = new Letter(Rounds, j, Seats + j);
     }
 
     internal static float SeatAngle(int id, float t) =>
@@ -88,13 +99,23 @@ internal sealed class KnowledgeSutra
     private void Pull(Letter mark)
     {
         mark.Pulled = true;
+        mark.Origin = _spots[mark.Round];
+        if (mark.Splinter)
+        {
+            Fragments++;
+            mark.Home = mark.Origin;
+            int k = mark.Index;
+            mark.Angle = (BurstPoint - Pens[^1].Home).Angle() + Mathf.Tau * k / BurstCount + .065f * MathF.Sin(k * 9.2f);
+            mark.Length = 64 + 14 * MathF.Sin(k * 1.91f) + 9 * (k % 3);
+            mark.Curl = ((k & 1) == 0 ? 1 : -1) * (.27f + .09f * MathF.Cos(k * .77f));
+            return;
+        }
         Drawn++;
         Released |= 1UL << mark.Id;
-        mark.Origin = _spots[mark.Round];
         if (mark.Nib) return;
         int j = mark.Index < 4 ? mark.Index : mark.Index - 1;
         int seed = mark.Id * 43 + 17;
-        mark.Angle = (mark.Origin - Pens[mark.Round].Home).Angle() + j * Mathf.Pi / 4
+        mark.Angle = (mark.Origin - Pens[mark.Round].Home).Angle() + j * Mathf.Tau / (mark.Round == Rounds - 1 ? 9 : 8)
                      + .21f * MathF.Sin(seed * .52f);
         mark.Length = 71 + 22 * MathF.Sin(seed * 1.37f) + 10 * MathF.Cos(seed * .24f);
         mark.Curl = ((j & 1) == 0 ? 1 : -1) * (.44f + .19f * MathF.Cos(seed * 1.79f));
@@ -110,7 +131,7 @@ internal sealed class KnowledgeSutra
             return Quad(mark.Home, mid, mark.Origin, f * f);
         }
         if (age < Lag) return mark.Origin;
-        if (now <= mark.Last || mark.Round == 6) return Trace(Math.Min(now, mark.Last) - Lag);
+        if (now <= mark.Last || mark.Round == Rounds - 1) return Trace(Math.Min(now, mark.Last) - Lag);
         return Trace(mark.Last - Lag).Lerp(Windows[mark.Round], Ease((now - mark.Last) / .33f));
     }
 
@@ -118,7 +139,7 @@ internal sealed class KnowledgeSutra
     // exact curve for the expanding wake and for the next visible brush stroke.
     internal static Vector2 Ripple(Letter mark, float now)
     {
-        float elapsed = Math.Max(0, now - mark.Start - Strike);
+        float elapsed = Math.Max(0, now - mark.Impact);
         float jet = 1 - MathF.Pow(1 - Math.Clamp(elapsed / .56f, 0, 1), 3);
         float age = Math.Max(0, now - mark.Launch);
         float reach = mark.Length * jet + 128 * age + 29 * age * age;
@@ -130,7 +151,7 @@ internal sealed class KnowledgeSutra
     internal Vector2 Point(Letter mark, float now)
     {
         if (mark.Nib) return Pen(mark, now);
-        if (now < mark.Start + Strike)
+        if (now < mark.Impact)
         {
             float u = Math.Clamp((now - mark.Born) / (mark.Start + Strike - mark.Born), 0, 1);
             var mid = mark.Home.Lerp(mark.Origin, .44f) + (mark.Origin - mark.Home).Normalized().Orthogonal()
@@ -146,14 +167,17 @@ internal sealed class KnowledgeSutra
         return rest.LengthSquared() <= radius * radius;
     }
 
-    private ulong Sample(int sample, Vector2 heart, Vector2 half)
+    private UInt128 Sample(int sample, Vector2 heart, Vector2 half)
     {
         _sample = sample;
         _history[sample] = heart;
         Time = sample * Step;
-        if (sample % (2 * TickHz) == 0 && sample / (2 * TickHz) < Rounds)
-            _spots[sample / (2 * TickHz)] = heart;
-        ulong contacts = 0;
+        int elapsed = sample - FirstTick;
+        if (elapsed < 0) return 0;
+        if (elapsed % (2 * TickHz) == 0 && elapsed / (2 * TickHz) < Rounds)
+            _spots[elapsed / (2 * TickHz)] = heart;
+        if (sample == HoldTick) _spots[Rounds] = Trace(Hold - Lag);
+        UInt128 contacts = 0;
         foreach (var pen in Pens)
         {
             if (Time < pen.Start || Time > pen.Last + .33f) continue;
@@ -162,7 +186,7 @@ internal sealed class KnowledgeSutra
             pen.Active = !pen.Spent && Time >= pen.Launch && Time < pen.Last;
             if (pen.Active && Touches(pen.Position - heart, half, 9))
             {
-                contacts |= 1UL << pen.Id;
+                contacts |= UInt128.One << pen.Id;
                 if (ContactKey < 0) ContactKey = pen.Id;
             }
         }
@@ -172,7 +196,7 @@ internal sealed class KnowledgeSutra
             if (Time >= mark.Last) { mark.Active = false; continue; }
             if (!mark.Pulled) Pull(mark);
             mark.Position = Point(mark, Time);
-            if (Time >= mark.Start + .81f)
+            if (!mark.Splinter && Time >= mark.Start + .81f)
             {
                 foreach (var pen in Pens)
                 {
@@ -197,20 +221,24 @@ internal sealed class KnowledgeSutra
             mark.Active = mark.Ignited && Math.Max(Math.Abs(mark.Position.X), Math.Abs(mark.Position.Y)) <= 175;
             if (mark.Active && Touches(mark.Position - heart, half, 8.5f))
             {
-                contacts |= 1UL << mark.Id;
+                contacts |= UInt128.One << mark.Id;
                 if (ContactKey < 0) ContactKey = mark.Id;
             }
         }
         return contacts;
     }
 
-    internal ulong Advance(float now, Vector2 point, Vector2 half)
+    internal UInt128 Advance(float now, Vector2 point, Vector2 half)
     {
         ContactKey = -1;
         if (now < _renderTime) return 0;
         int last = Math.Min((int)(now * TickHz + .0001f), _history.Length - 1);
-        ulong hits = 0;
-        if (_sample < 0) hits |= Sample(0, point, half);
+        UInt128 hits = 0;
+        if (_sample < 0)
+        {
+            _last = point;
+            hits |= Sample(0, point, half);
+        }
         float delta = now - _renderTime;
         while (_sample < last)
         {

@@ -12,7 +12,7 @@ internal sealed partial class KnowledgeStage
     private ColorRect? _lens;
     private KnowledgeIaido? _lesson;
     private float _night, _ash, _world;
-    private const float Inhale = 1.62f, CloudSeconds = 2.69f, SealAt = KnowledgeSutra.End;
+    private const float Inhale = KnowledgeSutra.Inhale, CloudSeconds = 2.69f, SealAt = KnowledgeSutra.End;
     private float _formation;
     private Vector2 _grip, _memoryHeart;
     private readonly Vector2[] _wrists = new Vector2[6];
@@ -105,7 +105,7 @@ internal sealed partial class KnowledgeStage
                 }
                 _night = Mathf.Max(0, _world - Inhale - CloudSeconds);
                 if (_night > 0) _vision = Vision.Void;
-                _formation = Ease((_world - (SealAt - 2.07f)) / 1.28f);
+                _formation = Ease((_world - (KnowledgeSutra.Hold - .87f)) / 1.12f);
                 if (_formation > 0) PoseHands(-2);
                 SoundEchoes();
                 Prelude();
