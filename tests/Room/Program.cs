@@ -57,9 +57,17 @@ Check(!peerExits.ConfirmExit(100, new Vector2(float.NaN, 186), peerProgress)
     && !peerExits.ConfirmExit(100, new Vector2(558, 186), peerProgress)
     && peerExits.ConfirmExit(100, new Vector2(564, 186), peerProgress)
     && !peerExits.ConfirmExit(100, new Vector2(566, 180), peerProgress)
-    && peerProgress.TryGetSpawnLocal(100, out var peerSpawn) && peerSpawn == new Vector2(14, 90)
-    && !peerExits.HasExited(200) && !peerProgress.TryGetSpawnLocal(200, out _),
-    "a peer exit applies once across scales without completing the local player's tutorial");
+    && peerProgress.Room == firstRoom && !peerProgress.TryGetSpawnLocal(100, out _)
+    && !peerExits.HasExited(200), "an early exit cannot advance the other player's room or tutorial");
+Check(peerProgress.TryBankEgg(200, 21) && !peerProgress.TryBankEgg(200, 21)
+    && peerProgress.TryBankEgg(100, 21) && !peerProgress.TryBankEgg(200, 591)
+    && !peerProgress.TryBankEgg(200, 83), "eggs are per player, once only and limited to the active room");
+Check(peerExits.ConfirmExit(200, new Vector2(570, 182), peerProgress), "second exit accepted");
+peerExits.Commit(peerProgress);
+Check(peerProgress.Room == roomB && peerProgress.TryGetSpawnLocal(100, out var peerSpawn)
+    && peerSpawn == new Vector2(14, 90) && peerProgress.TryGetSpawnLocal(200, out var ownSpawn)
+    && ownSpawn == new Vector2(14, 86) && !peerProgress.TryBankEgg(200, 35)
+    && peerProgress.TryBankEgg(200, 83), "commit preserves distinct landing heights and changes the egg set");
 
 progress.Keys += 2;
 progress.MarkCollected(17);
@@ -115,20 +123,20 @@ Check(roomExits.Check(100, new Vector2(136, 20), exitProgress) == CelesteRoomExi
     "the exact eight-pixel margin remains inside the exit threshold");
 Check(roomExits.Check(100, new Vector2(137, 20), exitProgress) == CelesteRoomExitResult.NextRoom
     && roomExits.HasExited(100) && !roomExits.HasExited(200)
-    && exitProgress.Room == exitTo && exitProgress.PreviousRoom == exitFrom.Name
-    && exitProgress.TryGetSpawnLocal(100, out var firstExit) && firstExit == new Vector2(14, 14),
-    "a valid exit records the player and the clamped spawn in map coordinates");
+    && exitProgress.Room == exitFrom, "a valid exit records just one player");
 Check(roomExits.Check(100, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.None
-    && exitProgress.TryGetSpawnLocal(100, out firstExit) && firstExit == new Vector2(14, 14),
-    "an exited player cannot overwrite their spawn");
+    && !exitProgress.TryGetSpawnLocal(100, out _), "an exited player cannot overwrite their spawn");
 Check(roomExits.Check(200, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.NextRoom
-    && roomExits.HasExited(200) && exitProgress.PreviousRoom == exitFrom.Name
-    && exitProgress.TryGetSpawnLocal(200, out var secondExit) && secondExit == new Vector2(26, 28),
-    "another player gets their own spawn and a valid neighbor takes priority over the void");
+    && roomExits.HasExited(200), "a valid neighbor takes priority over the void");
 Check(roomExits.Check(300, new Vector2(-48, 20), exitProgress) == CelesteRoomExitResult.None
     && roomExits.Check(300, new Vector2(-49, 20), exitProgress) == CelesteRoomExitResult.Void
     && !roomExits.HasExited(300) && !exitProgress.TryGetSpawnLocal(300, out _),
     "the void starts beyond forty-eight pixels and does not record a room exit");
+roomExits.Commit(exitProgress);
+Check(exitProgress.Room == exitTo && exitProgress.PreviousRoom == exitFrom.Name
+    && exitProgress.TryGetSpawnLocal(100, out var firstExit) && firstExit == new Vector2(14, 14)
+    && exitProgress.TryGetSpawnLocal(200, out var secondExit) && secondExit == new Vector2(26, 28),
+    "commit uses the first confirmed exit per player in map coordinates");
 
 var movement = new Rect2(-2, -3, 4, 6);
 var roomSize = new Vector2(48, 32);

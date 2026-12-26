@@ -369,6 +369,22 @@ Check(debris.Consumed && !directBite.Consumed && DanmakuMyteProjectiles.Grants.C
 run.NetService.Type = NetGameType.Host;
 DanmakuInvulnerability.Invulnerable = false;
 
+var beforeEgg = queue.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 56, 0, 4, async (attacker, _) =>
+{
+    await DanmakuBulletResolveAction.BankEggAsync(otherPlayer.Creature, attacker, 21);
+    await DanmakuBulletResolveAction.BankEggAsync(target, attacker, 21);
+    await DanmakuBulletResolveAction.BankEggAsync(target, attacker, 21);
+});
+Check(queue.Count == beforeEgg + 1 && DanmakuBulletNetworkState.HasPending(remote)
+    && DanmakuCelesteSession.Rewards.Count == 0, "only the picker queues an egg, and settlement waits for it");
+var eggAction = queue[^1];
+await eggAction.ExecuteForTest();
+await eggAction.ToNetAction().ToGameAction(player).ExecuteForTest();
+await eggAction.ToNetAction().ToGameAction(otherPlayer).ExecuteForTest();
+Check(DanmakuCelesteSession.Rewards.SequenceEqual([(target, 21), (otherPlayer.Creature, 21)])
+    && !DanmakuBulletNetworkState.HasPending(remote), "egg replay is idempotent and teammates can earn their own egg");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

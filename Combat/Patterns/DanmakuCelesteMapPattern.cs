@@ -59,7 +59,7 @@ internal static class DanmakuCelesteMapPattern
                     return;
                 }
 
-                if (host.AllLivingExited(arena))
+                if (host.AllLivingExited())
                     return;
             }
         }

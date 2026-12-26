@@ -5,10 +5,11 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
+    [switch] $ByrdonisDrop,
     [switch] $PressureDeath,
     [switch] $PreludeDeath,
     [switch] $KinReturn,
@@ -70,6 +71,7 @@ $metadata = [ordered]@{
     KinJitterMs = $KinJitterMs
     KinReturn = [bool]$KinReturn
     CyanDrop = [bool]$CyanDrop
+    ByrdonisDrop = [bool]$ByrdonisDrop
     PressureDeath = [bool]$PressureDeath
     PreludeDeath = [bool]$PreludeDeath
     Windowed = [bool]$Windowed
@@ -100,7 +102,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
@@ -137,6 +139,11 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
+    if ($Scenario -eq 'Byrdonis') {
+        $argsList += @('--bbt-byrdonis', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($ByrdonisDrop) { $argsList += '--bbt-byrdonis-drop' }
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-byrdonis-shots') }
+    }
     if ($Scenario -eq 'Knowledge') {
         if ($PressureDeath) { $argsList += '--bbt-pressure-death' }
         if ($PreludeDeath) { $argsList += '--bbt-prelude-death' }
@@ -162,7 +169,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -472,7 +479,12 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
         New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
     }
-    if ($Scenario -in @('Cyan','Knowledge') -and $CyanDrop) {
+    if ($Scenario -eq 'Byrdonis' -and $ByrdonisDrop) {
+        Wait-ForLine $guestLog '^BBT_SMOKE Byrdonis guest left A$' $guestPlayer
+        Wait-ForLine $hostLog '^BBT_SMOKE Byrdonis host reached B after disconnect$' $hostPlayer
+        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+    }
+    elseif ($Scenario -in @('Cyan','Knowledge') -and $CyanDrop) {
         Wait-ForLine $guestLog "^BBT_SMOKE $Scenario guest released mid-aim$" $guestPlayer
         Wait-ForLine $hostLog "^BBT_SMOKE $Scenario host cleared wave after disconnect$" $hostPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
@@ -509,6 +521,7 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
         if ($Scenario -eq 'Knowledge') { $patterns += '^BBT_SMOKE Knowledge result ' }
         if ($Scenario -eq 'Cyan') { $patterns += @('^BBT_SMOKE Cyan frozen ', '^BBT_SMOKE Cyan thawed ') }
         if ($Scenario -eq 'Kin') {

@@ -114,6 +114,9 @@ namespace BBT_STR {
 namespace BBT_STR.Achievements { internal static class StrAchievementService { internal static void NoteTpPercent(int value) { } } }
 namespace BBT_STR.Achievements { internal static class StrAchievementTracker { internal static void NotifyBulletCollision(ulong player) { } } }
 namespace BBT_STR.Combat.Patterns {
+    internal static class DanmakuCelesteMapPattern {
+        internal static bool IsMapPattern(int pattern) => pattern is 56 or 998;
+    }
     // The queue tests observe the grant boundary. Combat/MyteScenarios covers the real per-caster cooldown and cap.
     internal static class DanmakuMyteProjectiles {
         internal const string BubbleTypeId = "myte_bubble";
@@ -127,6 +130,13 @@ namespace BBT_STR.Combat.Patterns {
     }
 }
 namespace BBT_STR.Combat {
+    internal static class DanmakuCelesteSession {
+        internal static readonly List<(Creature Target, int Egg)> Rewards = [];
+        internal static Task AwardEggAsync(Creature target, int entityId) {
+            Rewards.Add((target, entityId));
+            return Task.CompletedTask;
+        }
+    }
     internal delegate Task DanmakuPatternRunner(MonsterModel monster, int damage);
     internal sealed class DanmakuBullet {
         internal string TypeId { get; init; } = "plain";

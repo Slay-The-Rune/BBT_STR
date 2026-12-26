@@ -9,6 +9,7 @@
   "UI.byrdonis.climb": "押したまま登る",
   "UI.byrdonis.edge": "端でジャンプ",
   "UI.byrdonis.spring": "跳ねたら右上にダッシュ",
+  "UI.byrdonis.rebind": "オプションでキーを変更できるよOwO",
   "UI.death.retry": "リトライ",
   "UI.death.giveUp": "あきらめる",
   "UI.death.multiplayerRetryDisabled": "マルチプレイのリトライは、もうちょっと待ってね。",

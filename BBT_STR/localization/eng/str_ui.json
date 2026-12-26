@@ -9,6 +9,7 @@
   "UI.byrdonis.climb": "Hold to climb",
   "UI.byrdonis.edge": "Jump at the edge",
   "UI.byrdonis.spring": "Dash up-right after bouncing",
+  "UI.byrdonis.rebind": "You can rebind keys in Options OwO",
   "UI.death.retry": "Retry",
   "UI.death.giveUp": "Give Up",
   "UI.death.multiplayerRetryDisabled": "Multiplayer retries are still in the works.",

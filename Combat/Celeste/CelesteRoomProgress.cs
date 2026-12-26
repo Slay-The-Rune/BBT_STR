@@ -9,6 +9,7 @@ internal sealed class CelesteRoomProgress(CelesteMap map)
     private const float SpawnMargin = 14f;
     private readonly Dictionary<ulong, Vector2> _exitSpawns = [];
     private readonly HashSet<int> _collected = [];
+    private readonly HashSet<(ulong Player, int Entity)> _bankedEggs = [];
     private readonly HashSet<int> _openedLocks = [];
     private int _keys;
 
@@ -52,6 +53,9 @@ internal sealed class CelesteRoomProgress(CelesteMap map)
 
     internal bool TryGetSpawnLocal(ulong player, out Vector2 local) => _exitSpawns.TryGetValue(player, out local);
     internal void ClearSpawns() => _exitSpawns.Clear();
+    internal bool TryBankEgg(ulong player, int entityId) =>
+        Room.Entities.Any(e => e.Name == "strawberry" && e.Id == entityId)
+        && _bankedEggs.Add((player, entityId));
     internal bool IsCollected(int entityId) => _collected.Contains(entityId);
     internal void MarkCollected(int entityId) => _collected.Add(entityId);
     internal bool IsLockOpen(int entityId) => _openedLocks.Contains(entityId);

@@ -80,6 +80,10 @@ foreach (var kind in new[] { "Request", "Accept", "Refuse" })
         uint.MaxValue, Enum.Parse(Find("CyanDecision"), kind), new Godot.Vector2(120.5f, 251.75f),
         Godot.Vector2.Up, kind == "Refuse" ? Array.CreateInstance(Find("CyanLink"), 0) : links));
 var effect = Enum.Parse(Find("DanmakuHitEffect"), "Wound");
+var byrdonis = Construct("DanmakuBulletCastKey", firstRoom, 1, 3u, 56, 0, 0u);
+var egg = Construct("DanmakuBulletKey", byrdonis, 18UL, 21u, (byte)0, 0u);
+CheckPacket("Byrdonis egg with pickup id", Construct("DanmakuBulletResolveNetAction", egg, 1, 3u, 0, 0,
+    Enum.Parse(Find("DanmakuHitEffect"), "ByrdonisEgg"), false, false));
 CheckPacket("late hit with full-width bullet identity and restoration count",
     Construct("DanmakuBulletResolveNetAction", bolt, 4, 70_002u, 11, 2, effect, true, false));
 

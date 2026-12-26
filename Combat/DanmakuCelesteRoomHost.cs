@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat;
 
@@ -65,6 +66,7 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly CelesteRoomTerrain _terrain;
 
     private readonly CelesteRoomExitTracker _exits;
+    private uint _hazardHits;
 
     private readonly List<Rect2> _spikeHits = [];
 
@@ -121,6 +123,7 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly List<DanmakuCelesteSeeker> _seekers = [];
 
     private readonly List<Rect2> _completeAreas = [];
+    private readonly HashSet<ulong> _atGoal = [];
 
     private FinalePhase _finale;
 
@@ -163,6 +166,7 @@ internal sealed class DanmakuCelesteRoomHost
     }
 
     internal static DanmakuCelesteRoomHost? Active { get; private set; }
+    internal float Scale => _scale;
 
     internal static DanmakuCelesteRoomHost? TryCreate(DanmakuArena arena)
     {
@@ -212,7 +216,7 @@ internal sealed class DanmakuCelesteRoomHost
             field.UnregisterGrazeTarget(target);
     }
 
-    internal bool AllLivingExited(DanmakuArena arena)
+    private static bool AllLivingPlayers(Func<ulong, bool> ready)
     {
         var state = CombatManager.Instance?.DebugOnlyGetState();
         if (state == null)
@@ -221,19 +225,28 @@ internal sealed class DanmakuCelesteRoomHost
         var any = false;
         foreach (var player in state.Players)
         {
-            if (player.Creature is not { IsDead: false })
+            if (player.Creature is not { IsDead: false }
+                || RunManager.Instance.RunLobby is { } lobby && !lobby.PlayerIds.Contains(player.NetId))
                 continue;
 
             any = true;
-            if (!_exits.HasExited(player.NetId))
+            if (!ready(player.NetId))
                 return false;
         }
 
-        return any;
+        return any && !DanmakuBulletNetworkState.HasPending(state);
+    }
+
+    internal bool AllLivingExited()
+    {
+        if (!AllLivingPlayers(_exits.HasExited)) return false;
+        _exits.Commit(DanmakuCelesteSession.CurrentProgress);
+        return true;
     }
 
     internal Task TickAsync(DanmakuArena arena, MonsterModel enemy, int damagePerBullet, float dt)
     {
+        DanmakuSoulPositionSync.ApplyRoomExits(this);
         if (_finale != FinalePhase.None)
         {
             TickFinale(arena, enemy, dt);
@@ -246,11 +259,17 @@ internal sealed class DanmakuCelesteRoomHost
             return Task.CompletedTask;
         }
 
+        if (arena.LocalSoul?.BoundPlayerNetId is ulong local && (_exits.HasExited(local) || _atGoal.Contains(local)))
+        {
+            arena.LocalSoul.SetInputEnabled(false);
+            return Task.CompletedTask;
+        }
+
         TickCrumble(dt);
         TickFalling(dt);
         TickLocks(dt);
         TickSeekers(arena, dt);
-        TickPickups(arena, dt);
+        TickPickups(arena, enemy, dt);
         TickSprings(arena, dt);
         TickWallSprings(arena, dt);
         TickBreakables(arena, dt);
@@ -291,8 +310,14 @@ internal sealed class DanmakuCelesteRoomHost
     /// <summary>
     /// 伤害结算末尾会等待约 0.1 秒。不能挡住房间更新，否则受伤时框里的一切都会顿住。
     /// </summary>
-    private static void ApplyHazardHit(Creature creature, MonsterModel enemy, int damage) =>
-        TaskHelper.RunSafely(DanmakuBulletHit.TryApplyHitAsync(creature, enemy, damage));
+    private void ApplyHazardHit(Creature creature, MonsterModel enemy, int damage)
+    {
+        if (creature.IsDead || DanmakuInvulnerability.IsInvulnerable(creature))
+            return;
+
+        TaskHelper.RunSafely(DanmakuBulletResolveAction.ResolveContactAsync(
+            creature, enemy, damage, "byrdonis.hazard", _hazardHits++));
+    }
 
     internal void Dispose()
     {
@@ -592,8 +617,15 @@ internal sealed class DanmakuCelesteRoomHost
         _root.Position = -shown;
     }
 
-    internal void ConfirmPeerExit(ulong sender, Vector2 roomPoint) =>
+    internal void ConfirmPeerExit(ulong sender, Vector2 roomPoint)
+    {
+        if (_completeAreas.Any(area => area.HasPoint(roomPoint * _scale)))
+        {
+            _atGoal.Add(sender);
+            return;
+        }
         _exits.ConfirmExit(sender, roomPoint, DanmakuCelesteSession.CurrentProgress);
+    }
 
     private void RecordExits(DanmakuArena arena, MonsterModel enemy, int damage, float dt)
     {
@@ -605,7 +637,10 @@ internal sealed class DanmakuCelesteRoomHost
         var center = soul.GetTrailSampleCenter();
         var result = _exits.Check(netId, center, DanmakuCelesteSession.CurrentProgress);
         if (result == CelesteRoomExitResult.NextRoom)
+        {
+            soul.SetInputEnabled(false);
             DanmakuSoulPositionSync.SendRoomExit(arena, center / _scale);
+        }
         if (result != CelesteRoomExitResult.Void)
             return;
 
@@ -620,7 +655,8 @@ internal sealed class DanmakuCelesteRoomHost
     private void TickHits(DanmakuArena arena, MonsterModel enemy, int damage)
     {
         var soul = arena.LocalSoul;
-        if (soul == null || !soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong netId)
+        if (soul == null || !soul.ParticipatesInDanmaku || soul.BoundPlayerNetId is not ulong netId
+            || _exits.HasExited(netId))
             return;
 
         var creature = TryGetCreature(netId);
@@ -665,11 +701,11 @@ internal sealed class DanmakuCelesteRoomHost
         }
     }
 
-    private void TickPickups(DanmakuArena arena, float dt)
+    private void TickPickups(DanmakuArena arena, MonsterModel enemy, float dt)
     {
         _followTime += dt;
         var soul = arena.LocalSoul;
-        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+        if (soul == null || !soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
             return;
 
         var hit = soul.GetHitbox();
@@ -742,7 +778,7 @@ internal sealed class DanmakuCelesteRoomHost
             DanmakuCelesteSession.MarkCollected(egg.Id);
             bankedEgg = true;
             if (creature != null)
-                TaskHelper.RunSafely(CreatureCmd.GainMaxHp(creature, DanmakuCelesteSession.EggMaxHpBonus));
+                TaskHelper.RunSafely(DanmakuBulletResolveAction.BankEggAsync(creature, enemy, egg.Id));
         }
 
         if (bankedEgg)
@@ -838,25 +874,27 @@ internal sealed class DanmakuCelesteRoomHost
             return false;
 
         var soul = arena.LocalSoul;
-        if (soul == null || !soul.ParticipatesInDanmaku || !GodotObject.IsInstanceValid(soul.Node))
-            return false;
-
-        var body = soul.GetMovementWorldRect();
-        var inside = false;
-        foreach (var area in _completeAreas)
+        if (soul is { ParticipatesInDanmaku: true, BoundPlayerNetId: ulong id }
+            && GodotObject.IsInstanceValid(soul.Node) && !_atGoal.Contains(id))
         {
-            if (!body.Intersects(area))
-                continue;
-
-            inside = true;
-            break;
+            var body = soul.GetMovementWorldRect();
+            foreach (var area in _completeAreas)
+            {
+                if (!body.Intersects(area)) continue;
+                _atGoal.Add(id);
+                soul.SetInputEnabled(false);
+                DanmakuSoulPositionSync.SendRoomExit(arena, area.GetCenter() / _scale);
+                break;
+            }
         }
 
-        if (!inside)
+        if (!AllLivingPlayers(_atGoal.Contains))
             return false;
 
         _finale = FinalePhase.Iris;
         _finaleTime = 0f;
+        if (soul == null || !GodotObject.IsInstanceValid(soul.Node))
+            return true;
         DanmakuBlueSoulGameplay.PhysicsSpeed = Vector2.Zero;
         soul.SetPhysicsDucking(false);
         soul.SetInputEnabled(false);
