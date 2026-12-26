@@ -15,7 +15,7 @@ internal static class DanmakuTimeStopFx
         internal ShaderMaterial? Material;
         internal Vector2 Origin;
         internal float Elapsed;
-        internal bool HoldMode;
+        internal bool HoldMode, PendingLessonWatch;
         internal CyanPocketWatch? Watch;
     }
 
@@ -44,7 +44,10 @@ internal static class DanmakuTimeStopFx
             ZIndex = 180,
         };
         parent!.AddChild(data.Screen);
-        data.Watch = CyanPocketWatch.Create(suspended: !timed);
+        // The suspended watch stays invisible for the first .44 seconds.
+        // Allocate its viewport off the contact frame of the third stroke.
+        data.PendingLessonWatch = !timed;
+        if (timed) data.Watch = CyanPocketWatch.Create();
         Tick(0, false);
     }
 
@@ -56,6 +59,12 @@ internal static class DanmakuTimeStopFx
         var size = screen.GetViewportRect().Size;
         if (size.X < 1 || size.Y < 1) return;
         data.Elapsed += dt;
+        DanmakuTimeStopSounds.TickIntro(data.Elapsed);
+        if (!blocked && data.PendingLessonWatch && data.Elapsed >= .20f)
+        {
+            data.PendingLessonWatch = false;
+            data.Watch = CyanPocketWatch.Create(suspended: true);
+        }
         if (data.Watch is { } watch)
         {
             float time = watch.Suspended ? data.Elapsed - IntroSeconds : data.HoldMode
@@ -91,6 +100,7 @@ internal static class DanmakuTimeStopFx
         }
         Data.Screen = null;
         Data.Material = null;
+        Data.PendingLessonWatch = false;
         Data.Watch?.Dispose();
         Data.Watch = null;
         Data.HoldMode = false;

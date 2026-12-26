@@ -23,7 +23,7 @@ internal sealed partial class KnowledgeStage
         _recess = true;
         _arena.SetDefaultChromeVisible(false);
         foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(true);
-        var third = 2 * KnowledgeRules.HalfBeat;
+        const float third = KnowledgeCadence.Grip;
         Fx("snd_heavyswing", .39f, .68f);
         while (Live)
         {
@@ -33,7 +33,7 @@ internal sealed partial class KnowledgeStage
             for (int i = 0; i < 2; i++)
             {
                 var since = _beatTime - i * KnowledgeRules.HalfBeat;
-                _pressure[i] = Mathf.SmoothStep(-.095f, .028f, since) * (1 - Mathf.SmoothStep(.059f, .153f, since));
+                _pressure[i] = KnowledgeCadence.Squeeze(since);
                 if (since < 0 || _landed[i]) continue;
                 _landed[i] = true;
                 Contact(i);
@@ -61,7 +61,7 @@ internal sealed partial class KnowledgeStage
         _beatTime = third;
         PoseHands(third);
         Paint();
-        Fx("heavier_impact", .56f, .85f);
+        Fx("heavier_impact", .49f, .94f);
         if (!Live) return;
         // Submit the final joint transforms before pausing the scene tree.
         _rig?.FinishGrip();
@@ -70,7 +70,7 @@ internal sealed partial class KnowledgeStage
     private void Contact(int hit)
     {
         if (hit == 0 && _me != null) _protected = DanmakuInvulnerability.IsInvulnerable(_me.Creature);
-        Fx(hit == 0 ? "impact" : "snd_punchmed", hit == 0 ? .43f : .52f, hit == 0 ? 1.09f : .99f);
+        Fx("impact", hit == 0 ? .29f : .36f, hit == 0 ? 1.10f : .92f);
         if (_me == null || _me.Creature.IsDead) return;
         if (Soul == null || !KnowledgeRules.Crushed(Box, Size.Y, hit))
         {
@@ -100,10 +100,11 @@ internal sealed partial class KnowledgeStage
 
     private void PoseHands(float time)
     {
-        var rise = Ease((time - .161f) / .159f);
-        var third = KnowledgeRules.HalfBeat * 2;
+        // Let the lower palms strike before bringing the reaching hand into view.
+        var rise = Ease((time - .252f) / .106f);
+        const float third = KnowledgeCadence.Grip;
         _spread = rise;
-        var close = Sat((time - .217f) / (third - .217f));
+        var close = time >= third ? 1 : .965f * Sat((time - .268f) / (third - .268f));
         _curl = .65f * Ease(close);
         var soul = Corner + P;
         _grip = soul + Down * 16;

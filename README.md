@@ -14,15 +14,15 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 ### Knowledge Demon
 
-During **Curse of Knowledge**, the two palms uncover the cards from top to bottom. Guide your red SOUL into one of them, or tap a card to move toward it. Contact locks in your choice. The hands wait for everyone still alive and connected.
+During **Curse of Knowledge**, the two palms uncover the cards from top to bottom. Guide your red SOUL into one of them, or tap a card to move toward it. Contact locks in your choice with the game's card-hover sound. The hands wait for everyone still alive and connected.
 
 Choosing **Mind Rot** breaks off the top 15 percentage points of your TP meter for this fight. If you have 60% TP, you keep it. If you have 95%, you drop to the new cap of 85%. Other players keep their own meters. Choosing **Disintegration** leaves red and green threads drifting in the background. They cannot hurt you.
 
 On **Slap**, two arms wrap around the frame and smash it into the top bar five times. Follow the glow in the brain. Each flash sends words along diverging paths, with a different gap to dodge through. Each wave can hit you once.
 
-During **Knowledge Overwhelming**, follow the gaps marked in mint. Beads leave the rotating halo in curtains, then in three contracting rings. The gold dashed line records your position once. Move away before the two lights meet. The streams of words and the smaller SOULs behind the arena are scenery.
+During **Knowledge Overwhelming**, follow the mint circles. Four faint arcs show the next opening. When they join, you can stand anywhere inside the circle as the pearls pass. Start in the middle. Follow the arrows when the circle opens. The dashed line turns orange before it fires a beam. Wait for both curtains at a crossing. The last three rings and the closing pair of curtains have no beam.
 
-The attack intent shows the damage of **one hit**. Each pearl, beam or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply, and there is no limit on total damage for the move. When the last curtains meet, dodge the upper and lower squeezes separately. A squeeze flings your SOUL back into the middle.
+The attack intent shows the damage of **one hit**. Each pearl, beam or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply, and there is no limit on total damage for the move. After the last curtains meet, stay in the middle band to dodge the upper and lower squeezes. The three hand movements follow the music transition. A squeeze flings your SOUL back into the middle.
 
 When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
 

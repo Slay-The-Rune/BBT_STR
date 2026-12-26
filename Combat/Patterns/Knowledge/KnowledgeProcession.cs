@@ -179,7 +179,7 @@ internal sealed partial class KnowledgeStage
 
     private void ProcessionsInFlight(Node2D c)
     {
-        if (_lettersInFlight.Length == 0 || _world < 1.13f || _world >= 8.44f) return;
+        if (_lettersInFlight.Length == 0 || _world < 1.13f || _world >= SealAt - .09f) return;
         float t = _world;
         float delta = Mathf.Max(0, t - _writtenAt);
         _writtenAt = t;
@@ -194,7 +194,7 @@ internal sealed partial class KnowledgeStage
         Light(c, eye, h * .069f, A(Ivory, nebula * .68f));
         float zoom = .71f + .41f * Mathf.Clamp((t - 1.62f) / 2.69f, 0, 1);
         float emerge = Ease((t - 1.14f) / .86f);
-        float ribbon = Ease((t - 4.40f) / .67f) * (1 - Ease((t - 7.03f) / .82f));
+        float ribbon = Ease((t - 4.40f) / .67f) * (1 - Ease((t - (SealAt - 1.50f)) / .82f));
         Selvedge(c, ribbon);
         for (int lane = 0; lane < Processions; lane++)
         {
@@ -207,9 +207,9 @@ internal sealed partial class KnowledgeStage
             float travel = (t - 4.5f) * (lane < 2 ? 1100 : -894);
             bool primary = lane < 2 || lane >= 10;
             var thread = lane % 2 == 0 ? new Color("5bdbc1") : new Color("9bb2ff");
-            if (t > 3.20f && t < 7.80f)
+            if (t > 3.20f && t < SealAt - .73f)
             {
-                float line = Ease((t - 3.18f) / 1.25f) * (1 - Ease((t - 6.93f) / .85f));
+                float line = Ease((t - 3.18f) / 1.25f) * (1 - Ease((t - (SealAt - 1.60f)) / .85f));
                 if (lane < 4) line *= 1 - Ease((t - 4.40f) / .67f);
                 if (line > .002f)
                 {
@@ -242,7 +242,7 @@ internal sealed partial class KnowledgeStage
                 var tint = letter.Tone;
                 float shift = Ease((t - 3.06f - .54f * letter.Seed) / 1.04f);
                 float band = lane < 4 ? Ease((t - 4.28f - .42f * letter.Jitter) / .80f) : 0;
-                float collect = Ease((t - 6.96f - .51f * letter.Seed) / .93f);
+                float collect = Ease((t - (SealAt - 1.57f) - .51f * letter.Seed) / .93f);
                 var velocity = Vector2.Zero;
                 if (shift > .0001f)
                 {

@@ -128,10 +128,5 @@ internal sealed partial class KnowledgeStage
             Line(_front, pos, pos - axis.Rotated(-sign * .45f) * v * 18, A(tone, .69f * gain * v), 1.25f);
         }
         Light(_front, center, 68, A(Berry, gain * .46f));
-        if (_fall > .44f)
-        {
-            var q = (_fall - .44f) / .56f;
-            _front.DrawArc(center, 18 + 29 * (1 - q), .25f, Mathf.Tau + .25f, 48, A(Ivory, .81f * Mathf.Sin(q * Mathf.Pi)), 1.6f, true);
-        }
     }
 }

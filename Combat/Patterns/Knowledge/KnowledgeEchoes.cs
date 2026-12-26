@@ -13,13 +13,13 @@ internal sealed partial class KnowledgeStage
 
     private void LostFrames(Node2D c)
     {
-        if (_world > 9.02f) return;
+        if (_world > SealAt + .49f) return;
         for (int i = 79; i >= 0; i--)
         {
             bool near = i < Windows.Length, feature = i < 6;
             float z = Hash(i, 39), tilt = Hash(i, 67), side = Hash(i, 18);
             int lane = i % _echoes.Count;
-            float until = near ? Deaths[i] : 1.39f + z * 6.01f;
+            float until = near ? Deaths[i] : 1.39f + z * (SealAt - 2.52f);
             float length = near ? 2.54f + tilt * .61f : 1.04f + tilt * 1.65f;
             float born = Math.Max(.035f, until - length);
             float age = _world - born;
@@ -136,7 +136,7 @@ internal sealed partial class KnowledgeStage
             int k = index * 37 + i;
             var power = Hash(k, 47);
             var hand = k % 6;
-            var t = Sat((Mathf.Min(age - .20f, _world - 7.03f) - power * .47f) / 1.07f);
+            var t = Sat((Mathf.Min(age - .20f, _world - (SealAt - 1.50f)) - power * .47f) / 1.07f);
             if (t >= 1) continue;
             var launch = Dir(i * 2.4f + index);
             var radius = span * (.21f + .46f * Hash(k, 19));

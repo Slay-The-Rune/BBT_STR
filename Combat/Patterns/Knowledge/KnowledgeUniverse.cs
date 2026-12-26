@@ -149,7 +149,7 @@ internal sealed partial class KnowledgeStage
     // The true field never participates in the parallax.
     private void Dimensions(Node2D canvas)
     {
-        var appear = .71f * Ease((_world - 2.85f) / 1.44f) * (1 - Ease((_world - 7.5f) / 1.68f));
+        var appear = .71f * Ease((_world - 2.85f) / 1.44f) * (1 - Ease((_world - (SealAt - 1.03f)) / 1.68f));
         if (appear < .001f) return;
         for (int pass = 0; pass < 3; pass++)
         {
@@ -205,7 +205,7 @@ internal sealed partial class KnowledgeStage
                 Light(canvas, p + Down * 86, 244, A(Colors.Black, _spread * light * .93f));
                 Light(canvas, p, 242, A(new Color("c49da4"), _curl * light * .53f));
             }
-            var inhale = (1 - Ease((_world - 8.33f) / .67f)) * light;
+            var inhale = (1 - Ease((_world - (SealAt - .2f)) / .67f)) * light;
             for (int n = 0; n < 9 && inhale > .01f; n++)
             {
                 var q = Dir(_world * 2 + i + n * 2.41f) * Mathf.PosMod(n * 1.1f - _world * .66f, 1);

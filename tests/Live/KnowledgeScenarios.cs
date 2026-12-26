@@ -1,5 +1,8 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
@@ -22,7 +25,7 @@ public static partial class LiveCombatProbe
     private static int _bookHealth, _otherHealth, _cutsSeen;
     private static ulong _startedVote, _startedLesson;
     private static object? _lesson;
-    private static bool _sawOwnImprint;
+    private static bool _sawGuide;
     private static object? _chantStage;
     private static int _idleFrames;
 
@@ -56,8 +59,58 @@ public static partial class LiveCombatProbe
             enemy.DebugSetRng(20261121);
             await RunManager.Instance.EnterRoomDebug(RoomType.Boss, model: enemy);
             GD.Print("BBT_SMOKE Knowledge manual ready");
+            if (CommandLineHelper.HasArg("bbt-listen"))
+            {
+                _mod = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "BBT_STR");
+                _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;
+                _tree.ProcessFrame += ListenToTransition;
+            }
         }
         catch (Exception ex) { GD.PushError($"Knowledge rehearsal failed: {ex}"); }
+    }
+
+    // Real-time audition in a disposable single-player run. Use the actual
+    // music event and ordinary keys. Hand control back at the cyan freeze.
+    private static void ListenToTransition()
+    {
+        try
+        {
+            var manager = RunManager.Instance;
+            var combat = CombatManager.Instance;
+            if (Frozen || !manager.IsInProgress || !combat.IsInProgress ||
+                manager.DebugOnlyGetState() is not { } run || LocalContext.GetMe(run) is not { } player ||
+                player.Creature.IsDead || player.PlayerCombatState == null)
+            {
+                CyanKeys();
+                _tree.ProcessFrame -= ListenToTransition;
+                GD.Print(Frozen ? "BBT_SMOKE Knowledge audition reached grip" : "BBT_SMOKE Knowledge audition ended");
+                return;
+            }
+            if (manager.IsPaused || _tree.Paused)
+            {
+                CyanKeys();
+                return;
+            }
+            if (GetBulletField() is { } field && ReadKin(field, "IsSimulationActive") is true)
+            {
+                if (_endedRound == 1 && CurrentStage(field) is { } stage && ReadKin(stage, "Waiting") is true) CyanKeys(Key.Right);
+                else if (_endedRound == 3) DriveVespers(true, field, audition: true);
+                else CyanKeys();
+                return;
+            }
+            CyanKeys();
+            int round = player.PlayerCombatState.TurnNumber;
+            if (round <= _endedRound || round > 3 || combat.PlayerActionsDisabled ||
+                manager.ActionQueueSynchronizer.CombatState != ActionSynchronizerCombatState.PlayPhase) return;
+            _endedRound = round;
+            manager.ActionQueueSynchronizer.RequestEnqueue(new EndPlayerTurnAction(player, round));
+        }
+        catch (Exception ex)
+        {
+            _tree.ProcessFrame -= ListenToTransition;
+            CyanKeys();
+            GD.PushError($"Knowledge audition failed: {ex}");
+        }
     }
 
     private static Task PreparePressure(ICombatState state) => _fatalPress
@@ -163,36 +216,40 @@ public static partial class LiveCombatProbe
             "cyan contour did not follow the frozen hand and release with the cut");
     }
 
-    private static void DriveVespers(bool host, object field)
+    private static object? CurrentStage(object field)
     {
-        if (_chantStage == null)
-        {
-            if (field.GetType().GetField("_attacker", Instance)!.GetValue(field) is not KnowledgeDemon boss) return;
-            var type = _mod.GetType("BBT_STR.Patches.KnowledgeOpening", true)!;
-            var opening = type.GetMethod("For", Static)!.Invoke(null, [boss]);
-            if (opening == null) return;
-            _chantStage = type.GetField("Current", Instance)!.GetValue(opening);
-        }
-        if (_chantStage is not { } stage) return;
+        if (field.GetType().GetField("_attacker", Instance)!.GetValue(field) is not KnowledgeDemon boss) return null;
+        var type = _mod.GetType("BBT_STR.Patches.KnowledgeOpening", true)!;
+        var opening = type.GetMethod("For", Static)!.Invoke(null, [boss]);
+        return opening == null ? null : type.GetField("Current", Instance)!.GetValue(opening);
+    }
+
+    private static void DriveVespers(bool host, object field, bool audition = false)
+    {
+        _chantStage ??= CurrentStage(field);
+        if (_chantStage is not { } stage) { CyanKeys(); return; }
         var prayer = stage.GetType().GetField("_prayer", Instance)!.GetValue(stage);
         if (prayer == null)
         {
-            CyanKeys(host ? Key.Up : Key.Down);
+            if (audition) CyanKeys();
+            else CyanKeys(host ? Key.Up : Key.Down);
             return;
         }
 
-        // The host steps away while the guest waits through one pearl.
-        // Their first locked vertical beams must be in different places.
-        if (!_sawOwnImprint && (int)ReadKin(prayer, "Imprints") >= 1)
-        {
-            var p = (Vector2)prayer.GetType().GetMethod("Stamp", Instance)!.Invoke(prayer, [0])!;
-            Check(host ? p.X > 15 : Mathf.Abs(p.X) < 6, "the vertical beam tracked the other player");
-            GD.Print($"BBT_SMOKE Knowledge imprint X={p.X:F1}");
-            _sawOwnImprint = true;
-        }
         float t = (float)ReadKin(prayer, "Time");
         var local = (Vector2)ReadKin(stage, "P") - (Vector2)ReadKin(stage, "Mid");
-        if (t >= 8.08f) CyanKeys(host ? Key.Up : Key.Down);
+        // Both readers see the same gate. Only the guest stays for the first beam.
+        if (!audition && !_sawGuide && t >= 1.69f)
+        {
+            var guides = (Array)prayer.GetType().GetField("Guides", Static)!.GetValue(null)!;
+            var first = (Vector2)ReadKin(guides.GetValue(0)!, "Center");
+            Check(first == Vector2.Zero && (host ? local.X < -10 : Mathf.Abs(local.X) < 6),
+                "the first gate drifted or the readers did not separate");
+            GD.Print($"BBT_SMOKE Knowledge guide X={first.X:F1} reader={local.X:F1}");
+            _sawGuide = true;
+        }
+        if (t >= VespersRoute.Clear && audition) CyanKeys();
+        else if (t >= VespersRoute.Clear) CyanKeys(host ? Key.Up : Key.Down);
         else CyanKeys(VespersRoute.Steer(t, local, !host));
     }
 
@@ -225,17 +282,17 @@ public static partial class LiveCombatProbe
                 _otherHealth = second.CurrentHp;
                 break;
             case 4:
-                Check(_sawOwnImprint, "the first imprint was not sampled");
+                Check(_sawGuide, "the first guide was not sampled");
                 Check(NCombatRoom.Instance?.HasNode("ReachingHand") != true, "hand remained during Ponder");
                 var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
                 if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
                     (bool)ReadKin(_lesson, "Completed"), "no prompt, cancel or single slash");
                 Check(demon.IsBurnt && demon.NextMove.Id == "PONDER_MOVE" && _bookHealth - first.CurrentHp == 22,
                     "expected only upper pressure on the host before Ponder");
-                if (_fatalVerse) Check(second.IsDead && _otherHealth == 24, "expected a fatal first pearl");
+                if (_fatalVerse) Check(second.IsDead && _otherHealth == 24, "expected a fatal first beam");
                 else if (_fatalPress) Check(second.IsDead && _otherHealth == 44, "lower pressure was not fatal");
                 else if (!_cyanDrop) Check(_otherHealth - second.CurrentHp == 50,
-                    "expected 6 Disintegration, one pearl and lower pressure");
+                    "expected 6 Disintegration, one beam and lower pressure");
                 if (_cyanDrop) GD.Print("BBT_SMOKE Knowledge host cleared wave after disconnect");
                 GD.Print($"BBT_SMOKE Knowledge result host={_bookHealth-first.CurrentHp} guest={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
                 break;

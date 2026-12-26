@@ -1,4 +1,6 @@
 using Godot;
+using MegaCrit.Sts2.Core.Audio;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Models;
@@ -162,7 +164,7 @@ internal sealed partial class KnowledgeStage
                 {
                     exchange.Submit(vote);
                     _choice = vote;
-                    Fx("cue_hit", .32f, 1.08f);
+                    SfxCmd.Play(FmodSfx.uiHover);
                 }
                 if (exchange.Complete()) break;
                 await Step();

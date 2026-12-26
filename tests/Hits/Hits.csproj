@@ -9,6 +9,7 @@
         <PackageReference Include="GodotSharp" Version="4.5.1" />
         <Compile Include="../../Combat/CyanChain.cs" />
         <Compile Include="../../Combat/Patterns/Knowledge/KnowledgeRules.cs" />
+        <Compile Include="../../Combat/Patterns/Knowledge/KnowledgeCadence.cs" />
         <Compile Include="../../Combat/Patterns/Knowledge/KnowledgeVespers.cs" />
         <Compile Include="../../Combat/SoulCharge.cs" />
         <Compile Include="../../Combat/DanmakuTensionPoints.cs" />

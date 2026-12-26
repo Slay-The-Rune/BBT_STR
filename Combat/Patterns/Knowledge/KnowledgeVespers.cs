@@ -3,42 +3,94 @@ using Godot;
 namespace BBT_STR.Combat.Patterns;
 
 /// <summary>Local field coordinates, with zero at the centre of the 336 px play area.
-/// Telegraph, collision and rendering all sample the same angular and linear paths.</summary>
+/// A fixed opening determines the warning, bead trajectories and subsequent beam.</summary>
 internal sealed class KnowledgeVespers
 {
-    internal const float Halo = 248, End = 8.53f;
-    internal const float LockTime = .60f, RayLife = .14f, RayHalfWidth = 7.5f;
-    internal const int WaveCount = 10, WheelCount = 3, RecallCount = 4;
-    internal const int WheelBase = WaveCount, RecallBase = WheelBase + WheelCount;
-    internal const int Groups = RecallBase + RecallCount;
+    internal const float Halo = 248, RayLife = .14f, RayHalfWidth = 7.5f;
+    internal const float LastCrossing = 13.76f, Clear = LastCrossing + .14f, End = LastCrossing + .90f;
+    internal const int WaveCount = 10, WheelCount = 3, BeamCount = 7;
+    internal const int WheelBase = WaveCount, BeamBase = WheelBase + WheelCount;
+    internal const int Groups = BeamBase + BeamCount;
+    internal const float GuideRadius = 29, FillTime = .04f, FadeIn = .095f;
+    internal const float Bloom = .21f, Speed = 384, WheelFlight = .84f, Stagger = .13f;
 
-    internal enum Gate { Left, Right, Top, Bottom, Both }
-    internal readonly record struct Curtain(float At, Gate From, float Gap, float Width, float Bend, int Echo);
-    internal readonly record struct Recall(float At, bool Horizontal);
-    internal readonly record struct Wheel(float At, float Angle, float Aperture);
+    internal enum Gate { Left, Right, Top, Bottom, Both, Iris }
+    internal readonly record struct Guide(float Crossing, Vector2 Center, Gate From, float Width, int Echo, bool Paired = false)
+    {
+        internal bool Horizontal => From is Gate.Top or Gate.Bottom;
+        internal bool Beam => From is not (Gate.Iris or Gate.Both);
+        internal float Show => Crossing - (From == Gate.Iris ? .95f : From == Gate.Both ? 1.01f : 1.16f);
+        internal float Release => Crossing + (Paired ? Stagger : 0) + .09f;
+        internal float Fire => Crossing + (Paired ? .96f : .80f);
+        internal bool Firing(float now) => Beam && now >= Fire && now < Fire + RayLife;
+    }
+
+    internal static readonly Guide[] Guides = [
+        new(1.16f, Vector2.Zero, Gate.Left, 94, -1),
+        new(2.52f, new(-64, -52), Gate.Left, 88, -1),
+        new(3.88f, new(4, 38), Gate.Left, 82, -1),
+        new(5.24f, new(-60, -31), Gate.Top, 82, 0),
+        new(6.60f, new(8, 40), Gate.Left, 82, 4),
+        new(7.96f, new(82, -18), Gate.Top, 86, 1, true),
+        new(9.32f, new(0, 62), Gate.Bottom, 86, 5, true),
+        new(10.62f, new(-88, 0), Gate.Iris, 90, 2),
+        new(11.62f, new(-50, -72), Gate.Iris, 90, 2),
+        new(12.62f, new(36, -80), Gate.Iris, 90, 3),
+        new(LastCrossing, new(80, 0), Gate.Both, 88, 3)
+    ];
+
+    // A hollow preview may appear before the previous wave clears this
+    // position. Close it only once the entire disc fits a moving SOUL.
+    internal static float OpenAt(int index)
+    {
+        var next = Guides[index];
+        if (index == 0) return next.Show;
+        var last = Guides[index - 1];
+        const float space = GuideRadius + 12 + 8;
+        if (last.From == Gate.Iris)
+        {
+            float speed = WheelSpeed(index - BeamCount - 1);
+            float travel = last.Center.Length() - next.Center.Length() + space;
+            return Mathf.Max(next.Show, last.Crossing + travel / speed);
+        }
+        var delta = next.Center - last.Center;
+        float cleared = (delta.Dot(Orient(last.From, 1, 0)) + space) / Speed;
+        if (last.Paired) cleared = Mathf.Max(cleared, Stagger + (space - delta.X) / Speed);
+        return Mathf.Max(next.Show, last.Crossing + cleared);
+    }
+
+    internal readonly record struct Curtain(int GuideIndex, bool Second = false)
+    {
+        internal Guide Guide => Guides[GuideIndex];
+        internal Gate From => Second ? Gate.Right : Guide.From;
+        internal int Echo => Guide.Echo;
+        internal float Width => Second ? 92 : Guide.Width;
+        internal float Gap => From is Gate.Top or Gate.Bottom ? Guide.Center.X : Guide.Center.Y;
+        internal float Crossing => Guide.Crossing + (Second ? Stagger : 0);
+        internal float Depth(Gate from) => Guide.Center.Dot(Orient(from, 1, 0));
+        internal float Flight => From == Gate.Both ? .72f : (Halo + Depth(From)) / Speed;
+        internal float At => Crossing - Flight - Bloom;
+    }
+
+    internal readonly record struct Wheel(int GuideIndex)
+    {
+        internal Guide Guide => Guides[GuideIndex];
+        internal float At => Guide.Crossing - WheelFlight;
+        internal float Angle => Guide.Center.Angle();
+        internal float Aperture => Mathf.Asin((Guide.Width * .5f + 7.5f) / Guide.Center.Length());
+    }
+
+    internal static readonly Curtain[] Choir = [
+        new(0), new(1), new(2), new(3), new(4), new(5), new(5, true), new(6), new(6, true), new(10)
+    ];
+    internal static readonly Wheel[] Irises = [ new(7), new(8), new(9) ];
+    internal static readonly float[] Deaths = [Choir[3].At, Choir[5].At, Irises[0].At, Irises[2].At,
+        Choir[4].At, Choir[7].At, 3.13f, 12.54f];
+
     internal readonly record struct Pearl(Vector2 Center, Vector2 Wake, float Radius, float Light,
         int Group, int Strand, int Key, bool Lip, bool Active);
     internal readonly record struct Return(Vector2 From, float Progress, int Palm);
 
-    internal static readonly Curtain[] Choir = [
-        new(0, Gate.Left, 32, 72, 17, -1), new(.66f, Gate.Left, -59, 57, 12, -1),
-        new(1.33f, Gate.Left, 34, 53, -10, -1),
-        new(2.09f, Gate.Top, -76, 51, -10, 0), new(2.82f, Gate.Left, -62, 51, 14, 4),
-        new(3.55f, Gate.Top, 75, 51, 10, 1), new(3.55f, Gate.Right, 32, 53, 0, 1),
-        new(4.49f, Gate.Bottom, 0, 48, 7, 5), new(4.49f, Gate.Right, 84, 50, 0, 5),
-        new(7.03f, Gate.Both, 0, 60, 0, 3)
-    ];
-    internal static readonly Wheel[] Irises = [
-        new(5.25f, 2.45f, .51f), new(5.88f, 3.63f, .485f), new(6.51f, 4.86f, .46f)
-    ];
-    internal static readonly Recall[] Verses = [
-        new(.86f, false), new(2.09f, true), new(2.82f, false), new(4.49f, false)
-    ];
-    internal static readonly float[] Deaths = [Choir[3].At, Choir[5].At, Irises[0].At, Irises[2].At,
-        Choir[4].At, Choir[7].At, 5.85f, 7.36f];
-
-    // Stable identities are computed from the emitter, not from drawing
-    // order. Fading a bead or dropping an animation frame never renumbers it.
     internal const int SlotsPerGroup = 128;
     private readonly HashSet<int> _resolved = [];
     internal int ContactKey { get; private set; } = -1;
@@ -46,12 +98,9 @@ internal sealed class KnowledgeVespers
     internal bool ClaimContact() => ContactKey >= 0 && _resolved.Add(ContactKey);
 
     private readonly Pearl[] _beads = new Pearl[256];
-    private readonly Return[] _tails = new Return[40];
-    private readonly Vector2[] _stamps = new Vector2[RecallCount];
+    private readonly Return[] _tails = new Return[56];
     private int _count, _returns;
     private Vector2 _previous;
-    internal int Imprints { get; private set; }
-    internal Vector2 Stamp(int i) => _stamps[i];
     internal float Time { get; private set; }
     internal ReadOnlySpan<Pearl> Beads => _beads.AsSpan(0, _count);
     internal ReadOnlySpan<Return> Tails => _tails.AsSpan(0, _returns);
@@ -64,76 +113,80 @@ internal sealed class KnowledgeVespers
         _ => new(side, -depth)
     };
 
-    internal static float Sweep(float age)
-    {
-        float t = Mathf.Max(0, age - .363f);
-        return 444 * (t < .15f ? t * t / .30f : t - .075f);
-    }
-
     private static float Root(float side) => -Mathf.Sqrt(Halo * Halo - side * side);
 
-    private void Strand(int group, Gate side, int sign, float age)
+    private void Strand(int group, Gate side, int sign, float now)
     {
         var wave = Choir[group];
+        float age = now - wave.At;
         bool close = wave.From == Gate.Both;
         float edge = wave.Gap + sign * (wave.Width * .5f + 7);
         float end = sign * 161;
         int n = Math.Max(1, Mathf.CeilToInt(Mathf.Abs(end - edge) / 23));
         int strand = (int)side * 2 + (sign > 0 ? 1 : 0);
+        float plane = wave.Depth(side);
+        float travel = Mathf.Max(0, age - Bloom) * ((Halo + plane) / wave.Flight);
+        float depth = travel - Halo;
+        // Straighten the halo before the crossing. Both lips then meet the
+        // marked circle at exactly the same instant, even for off-centre gaps.
+        float arc = 1 - Mathf.SmoothStep(0, Halo + plane - 52, travel);
         for (int j = 0; j <= n; j++)
         {
             float s = Mathf.Lerp(edge, end, j / (float)n);
-            float v = s / 168;
-            float delay = wave.Echo == 1 && side == Gate.Top ? .11f * (1 - Mathf.Abs(v)) : 0;
-            float launch = (wave.Echo < 0 ? 0 : .126f) + .057f * Mathf.Abs(v);
-            float open = Mathf.SmoothStep(launch, launch + .172f, age);
+            float launch = .035f * Mathf.Abs(s / 168);
+            float open = Mathf.SmoothStep(launch, launch + .16f, age);
             if (open <= .001f) continue;
-            float travel = Sweep(age - delay);
-            float z = Root(s) + travel;
-            float bow = wave.Bend * Mathf.Clamp(z / 250, -1, 1) * (1 - v * v);
-            float lateral = Mathf.Lerp(s * .75f, s + bow, open);
-            float depth = Mathf.Lerp(Root(s * .75f), z, open);
-            if (close && depth > 0)
+            float lateral = Mathf.Lerp(s * .75f, s, open);
+            float z = depth + arc * (Root(lateral) + Halo);
+            if (close && now > wave.Crossing)
             {
-                if (depth < 226)
+                float elapsed = now - wave.Crossing;
+                if (elapsed < .55f)
                 {
                     int palm = (side == Gate.Left ? 3 : 0) + (lateral < 0 ? 1 : lateral > 103 ? 0 : 2);
-                    _tails[_returns++] = new Return(Orient(side, 0, lateral), depth / 226, palm);
+                    _tails[_returns++] = new Return(Orient(side, plane, lateral), elapsed / .55f, palm);
                 }
                 continue;
             }
-            if (group == 0 && depth > 178)
+            if (group == 0 && z > 178)
             {
-                if (depth < 316) _tails[_returns++] = new Return(new Vector2(178, lateral), (depth - 178) / 138, -1);
+                if (z < 316) _tails[_returns++] = new Return(new Vector2(178, lateral), (z - 178) / 138, -1);
                 continue;
             }
-            float alpha = open * (1 - Mathf.SmoothStep(181, 244, depth));
+            float alpha = open * (1 - Mathf.SmoothStep(181, 244, z));
             if (alpha <= .002f) continue;
-            var at = Orient(side, depth, lateral);
-            var trail = Orient(side, Mathf.Min(29, travel), bow * .053f);
+            var at = Orient(side, z, lateral);
+            var trail = Orient(side, Mathf.Min(23, travel), 0);
             _beads[_count++] = new Pearl(at, trail, 7, alpha, group, strand,
                 group * SlotsPerGroup + strand * 16 + j, j == 0,
-                Mathf.Abs(depth) <= 178 && alpha > .96f);
+                Mathf.Abs(z) <= 175 && alpha > .96f);
         }
     }
 
-    internal static float Radius(float age)
+    private static float WheelSpeed(int index) =>
+        (Halo - Irises[index].Guide.Center.Length()) / (WheelFlight - .17f);
+
+    internal static float Radius(int index, float age)
     {
         float t = Mathf.Max(age - .10f, 0);
-        return Halo - 252 * (t < .14f ? t * t / .28f : t - .07f);
+        return Halo - WheelSpeed(index) * (t < .14f ? t * t / .28f : t - .07f);
     }
 
-    internal static float Heading(int index, float age) => Irises[index].Angle +
-        .23f * (age - .83f) + .65f * (age * age - .83f * .83f);
+    internal static float Heading(int index, float age)
+    {
+        float delta = age - WheelFlight;
+        float drift = Mathf.Max(0, Mathf.Abs(delta) - .13f);
+        return Irises[index].Angle + .16f * delta + Mathf.Sign(delta) * drift * drift * 1.68f;
+    }
 
     private void Rotate(int index, float age)
     {
-        float r = Radius(age);
+        float r = Radius(index, age);
         if (r <= 0) return;
         float heading = Heading(index, age);
         float opening = Irises[index].Aperture;
         float alpha = Mathf.SmoothStep(0, .15f, age);
-        float turn = (.23f + 1.3f * age) * .062f;
+        float turn = Heading(index, age) - Heading(index, age - .06f);
         for (int j = 0; j <= 24; j++)
         {
             bool lip = j == 0 || j == 24;
@@ -164,18 +217,18 @@ internal sealed class KnowledgeVespers
             var from = Choir[i].From;
             for (int sign = -1; sign <= 1; sign += 2)
             {
-                if (from != Gate.Both) Strand(i, from, sign, age);
+                if (from != Gate.Both) Strand(i, from, sign, now);
                 else
                 {
-                    Strand(i, Gate.Left, sign, age);
-                    Strand(i, Gate.Right, sign, age);
+                    Strand(i, Gate.Left, sign, now);
+                    Strand(i, Gate.Right, sign, now);
                 }
             }
         }
         for (int i = 0; i < Irises.Length; i++)
         {
             var age = now - Irises[i].At;
-            if (age >= 0 && age < 1.16f) Rotate(i, age);
+            if (age >= 0 && age < 1.25f) Rotate(i, age);
         }
     }
 
@@ -186,21 +239,19 @@ internal sealed class KnowledgeVespers
         return dx * dx + dy * dy <= radius * radius;
     }
 
-    internal static bool Firing(float age) => age >= LockTime && age < LockTime + RayLife;
-
     private int HitMask(float t, Vector2 point, Vector2 half)
     {
         int mask = 0;
-        for (int i = 0; i < Imprints; i++)
+        for (int i = 0; i < BeamCount; i++)
         {
-            var verse = Verses[i];
-            if (!Firing(t - verse.At)) continue;
+            var verse = Guides[i];
+            if (!verse.Firing(t)) continue;
             int axis = verse.Horizontal ? 1 : 0;
-            if (Mathf.Abs(point[axis] - _stamps[i][axis]) < half[axis] + RayHalfWidth)
+            if (Mathf.Abs(point[axis] - verse.Center[axis]) < half[axis] + RayHalfWidth)
             {
-                int key = (RecallBase + i) * SlotsPerGroup;
+                int key = (BeamBase + i) * SlotsPerGroup;
                 if (ContactKey < 0 && !_resolved.Contains(key)) ContactKey = key;
-                mask |= 1 << (RecallBase + i);
+                mask |= 1 << (BeamBase + i);
             }
         }
         foreach (var b in Beads)
@@ -212,19 +263,13 @@ internal sealed class KnowledgeVespers
         return mask;
     }
 
-    // Subdivide both paths, including the player's. At the exact lock time,
-    // take just one sample. A long render frame cannot turn this into homing.
+    // Sweep the moving hitbox and all hazards together through slow render frames.
     internal int Advance(float now, Vector2 point, Vector2 half)
     {
         ContactKey = -1;
         if (now < Time) return 0;
         float dt = now - Time;
         var moved = point - _previous;
-        while (Imprints < Verses.Length && Verses[Imprints].At <= now)
-        {
-            float f = dt > 0 ? Mathf.Clamp((Verses[Imprints].At - Time) / dt, 0, 1) : 1;
-            _stamps[Imprints++] = _previous + moved * f;
-        }
         int count = Math.Max(1, Mathf.CeilToInt(dt * 120 - .0001f));
         int hits = 0;
         for (int step = 1; step <= count; step++)

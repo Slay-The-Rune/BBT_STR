@@ -34,6 +34,10 @@ internal sealed class KnowledgeGrasp
         _edge = Layer("CyanContour", 190, _light);
         _hand.AddChild(_edge);
         room.AddChild(_hand);
+        // Upload the texture and compile the material during the unfolding.
+        // Zero rise keeps the palm transparent until its first true pose.
+        _hand.Scale = Vector2.One * .05f;
+        _hand.Show();
     }
 
     internal void Reach(Vector2 at, Vector2 soul, float rise, float curl, bool behind)

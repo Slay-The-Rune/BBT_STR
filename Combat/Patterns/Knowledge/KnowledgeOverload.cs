@@ -28,6 +28,7 @@ internal sealed partial class KnowledgeStage
         PrepareWords();
         _ = DanmakuCyanSoulAssets.HeartForCharges(1);
         DanmakuTimeStopFx.Prepare();
+        CyanPocketWatch.Prepare();
         _brain = _rig?.Brain ?? Screen * new Vector2(.75f, .64f);
         _memoryHeart = Mid;
         _vision = Vision.Entry;
@@ -46,6 +47,7 @@ internal sealed partial class KnowledgeStage
             _arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
             _arena.Node.Modulate = A(Colors.White, Sat(u * 3));
         });
+        _grasp?.Cover(_covered);
         if (Live) _arena.ResetFrameVisualState();
     }
 
@@ -77,7 +79,7 @@ internal sealed partial class KnowledgeStage
         try
         {
             // One clock: never throw away the fraction of a frame that crossed
-            // the old background cuts. The beams remember a position on this clock.
+            // background changes. The guide and its beam use the same time.
             await Act(SealAt, () =>
             {
                 _world = Mathf.Min(_elapsed, SealAt);
@@ -102,7 +104,7 @@ internal sealed partial class KnowledgeStage
                 }
                 _night = Mathf.Max(0, _world - Inhale - CloudSeconds);
                 if (_night > 0) _vision = Vision.Void;
-                _formation = Ease((_world - 6.46f) / 1.28f);
+                _formation = Ease((_world - (SealAt - 2.07f)) / 1.28f);
                 if (_formation > 0) PoseHands(-2);
                 SoundEchoes();
                 Prelude();

@@ -58,12 +58,12 @@ internal sealed partial class KnowledgeStage
             var half = Vector2.One * bead.Radius;
             _nearby[bead.Group] = new Rect2(Mid + bead.Center - half, 2 * half);
         }
-        for (int i = 0; i < pattern.Imprints; i++)
+        for (int i = 0; i < KnowledgeVespers.BeamCount; i++)
         {
-            var v = KnowledgeVespers.Verses[i];
-            if (!KnowledgeVespers.Firing(_world - v.At)) continue;
-            var point = pattern.Stamp(i) + Mid;
-            _nearby[KnowledgeVespers.RecallBase + i] = v.Horizontal
+            var v = KnowledgeVespers.Guides[i];
+            if (!v.Firing(_world)) continue;
+            var point = v.Center + Mid;
+            _nearby[KnowledgeVespers.BeamBase + i] = v.Horizontal
                 ? new Rect2(0, point.Y - 7.5f, Size.X, 15)
                 : new Rect2(point.X - 7.5f, 0, 15, Size.Y);
         }
@@ -77,7 +77,7 @@ internal sealed partial class KnowledgeStage
         int contacts = pattern.Advance(_world, at, box.Size / 2);
         _seenGroups |= contacts;
         SampleGrazes(pattern, at);
-        Sing(pattern);
+        Sing();
 
         if (_me == null || _me.Creature.IsDead || _preludeClosed) return;
         if (Soul != null && pattern.ContactKey >= 0 &&
@@ -89,7 +89,7 @@ internal sealed partial class KnowledgeStage
         }
         // Each peer queues one end marker after its own actual contacts. The
         // barrier therefore does not need to predict another SOUL's hit count.
-        if (_world < 8.10f) return;
+        if (_world < KnowledgeVespers.Clear) return;
         _preludeClosed = true;
         if (DanmakuBulletResolveAction.UsesActionQueue)
             _contacts.Add(DanmakuBulletResolveAction.ResolveContactAsync(_me.Creature, _enemy,
@@ -101,22 +101,22 @@ internal sealed partial class KnowledgeStage
         if (_prayer == null || _world < _nextGraze) return;
         _nextGraze = _world + .14f;
         bool soften = false;
-        foreach (var v in KnowledgeVespers.Verses)
-            soften |= Mathf.Abs(_world - v.At - KnowledgeVespers.LockTime) < .113f;
+        foreach (var v in KnowledgeVespers.Guides)
+            soften |= v.Beam && Mathf.Abs(_world - v.Fire) < .113f;
         foreach (int i in DeathOrder)
             soften |= Mathf.Abs(_world - Deaths[i] - .04f) < .126f;
         Fx("graze", soften ? .255f : .40f, 1);
     }
 
-    private void Sing(KnowledgeVespers pattern)
+    private void Sing()
     {
-        if (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + .356f)
+        if (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + KnowledgeVespers.Bloom)
         {
-            while (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + .356f) _soundGates++;
+            while (_soundGates < KnowledgeVespers.Choir.Length && _world >= KnowledgeVespers.Choir[_soundGates].At + KnowledgeVespers.Bloom) _soundGates++;
             if (_world >= _nextWind) Fx("snd_swing", .142f, 1.14f + _soundGates * .03f);
             _nextWind = _world + .19f;
         }
-        if (_soundLocks < pattern.Imprints && _world >= KnowledgeVespers.Verses[_soundLocks].At + KnowledgeVespers.LockTime)
+        if (_soundLocks < KnowledgeVespers.BeamCount && _world >= KnowledgeVespers.Guides[_soundLocks].Fire)
         {
             Fx("snd_smallswing", .31f, 1.29f);
             _soundLocks++;

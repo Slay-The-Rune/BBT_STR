@@ -12,7 +12,6 @@ internal sealed partial class KnowledgeStage
     private void LoadMandala()
     {
         if (DisplayServer.GetName() == "headless") return;
-        _imprintHeart = DanmakuSoulTexture.GetTinted("res://BBT_STR/images/danmaku/soul/red/redheart.png", Gold);
         // Only sample the matching installed Spine page at runtime. If the
         // atlas layout changes the engraved circles still have a drawn rim.
         const string page = "res://animations/monsters/knowledge_demon/knowledge_demon.png";
@@ -23,17 +22,17 @@ internal sealed partial class KnowledgeStage
     private void Mandala(Node2D c)
     {
         float t = _vision == Vision.Entry ? (_t - 1) * .36f : _world;
-        if (t >= 8.44f) return;
+        if (t >= SealAt - .09f) return;
         Vector2 center = Center;
         if (t < 1.62f) Consecration(c, t);
         if (t < -.035f) return;
 
         float lift = Ease((t + .035f) / .42f);
-        float disappear = 1 - Ease((t - 7.59f) / .83f);
-        float strength = lift * disappear * (1 - .49f * Ease((t - 5.18f) / .57f));
+        float disappear = 1 - Ease((t - (SealAt - .94f)) / .83f);
+        float strength = lift * disappear * (1 - .49f * Ease((t - KnowledgeVespers.Irises[0].At) / .57f));
         float spark = 0;
         foreach (var curtain in KnowledgeVespers.Choir)
-            spark = Mathf.Max(spark, 1 - Ease(Mathf.Abs(t - curtain.At - .245f) / .24f));
+            spark = Mathf.Max(spark, 1 - Ease(Mathf.Abs(t - curtain.At - KnowledgeVespers.Bloom) / .22f));
         float radius = 248 * (1 + .012f * spark - .13f * (1 - lift));
         float angle = t * .114f;
         float outside = Ease((t - .31f) / .32f) * disappear * (1 - .28f * _formation);

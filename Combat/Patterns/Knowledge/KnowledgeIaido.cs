@@ -18,7 +18,7 @@ internal sealed class KnowledgeIaido : IDisposable
     private DanmakuZHoldPrompt? _key;
     private KnowledgePress? _press;
     private float _idle;
-    private bool _ended, _submitted, _tap, _suspend;
+    private bool _ended, _submitted, _tap, _suspend, _wave;
     internal bool Completed { get; private set; }
     internal float IntroElapsed { get; private set; }
     internal bool Presented { get; private set; }
@@ -45,7 +45,15 @@ internal sealed class KnowledgeIaido : IDisposable
         DanmakuSoulColorOverride.Activate(DanmakuSoulColor.Cyan);
         foreach (var soul in _arena.Souls)
             if (soul.ParticipatesInDanmaku && GodotObject.IsInstanceValid(soul.Node)) soul.StampActiveSoulColor();
-        DanmakuTimeStopSounds.Begin();
+        DanmakuTimeStopSounds.Begin(preserveAttack: true);
+    }
+
+    // The tree is already frozen and the actor is cyan. The screen pass
+    // starts with its first time step, after the contact has been presented.
+    internal void EnsureWave()
+    {
+        if (_wave) return;
+        _wave = true;
         DanmakuTimeStopFx.BeginIntro(_arena.LocalSoul?.GetGlobalHitboxCenter() ?? _arena.Node.GetViewportRect().Size / 2, timed: false);
     }
 
@@ -55,21 +63,14 @@ internal sealed class KnowledgeIaido : IDisposable
         else if (!DanmakuInput.IsTimeStopHeld()) _suspend = false;
         var next = blocked ? 0 : Mathf.Min(dt, 1.30f - IntroElapsed);
         IntroElapsed += next;
+        EnsureWave();
         DanmakuTimeStopFx.Tick(next, blocked);
     }
 
     internal void Begin()
     {
         if (!Presented) Present();
-        _arena.Interior.AddChild(_prompt);
         _window.FocusExited += Interrupt;
-        if (_party.LocalDone) return;
-        _view = new CyanView(_arena);
-        _blade.Track(_targets, _start, true);
-        // Hand off both renderers on the same frame, even when the network
-        // has already advanced part of the introductory effect.
-        Draw(0, false, IntroElapsed / DanmakuTimeStopFx.IntroSeconds);
-        _arena.LocalSoul?.SetBuiltinSpriteVisible(false);
     }
 
     private void Interrupt()
@@ -98,7 +99,15 @@ internal sealed class KnowledgeIaido : IDisposable
     internal bool Tick(float dt, bool blocked, float intro)
     {
         if (_ended || !GodotObject.IsInstanceValid(_prompt)) return true;
+        if (_prompt.GetParent() == null) _arena.Interior.AddChild(_prompt);
         _prompt.Visible = !blocked;
+        // Present() already froze and recoloured the built-in heart. Leave
+        // the first frame free of knife setup, then swap both renderers together.
+        if (!blocked && _view == null && !_party.LocalDone)
+        {
+            _view = new CyanView(_arena);
+            _arena.LocalSoul?.SetBuiltinSpriteVisible(false);
+        }
         if (blocked) Interrupt();
         else if (_flight is { } flight)
         {
