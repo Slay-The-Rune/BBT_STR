@@ -42,13 +42,106 @@ internal sealed partial class KnowledgeStage
     private static float WindowTurn(int g, float s) => Ease((s-2*g-1.535f)/.42f);
     private static float WindowBlink(int g, float s) => Ease((s-6.02f-g*.14f)/.28f) * (1-Ease((s-12.65f)/.49f));
 
+    // Godot retains the local vector commands of these children. Only their
+    // transforms and opacity change, even when the parent sky is redrawn.
+    private readonly record struct Spark(Node2D Item, float Angle, float Distance);
+    private Spark[] _sparkField = [];
+    private Node2D? _ornaments, _petals, _ticks, _signs;
+    private float _wheelTime, _wheelAlpha;
+
+    private void PrepareOrnaments()
+    {
+        var sky = _sky!;
+        _ornaments = new Node2D { Name = "Filigree" };
+        sky.AddChild(_ornaments);
+        _sparkField = new Spark[226];
+        for (int i = 0; i < _sparkField.Length; i++)
+        {
+            var dot = new Node2D();
+            var size = 1 + 2.7f * Grain(i + 865);
+            dot.Draw += () => Star(dot, Vector2.Zero, size, PageGold);
+            _ornaments.AddChild(dot);
+            _sparkField[i] = new(dot, Mathf.Tau * Grain(i + 31), 195 + Grain(i + 1) * 337);
+        }
+
+        _petals = new Node2D { Name = "Petals" };
+        _petals.Draw += () => DrawPetals(_petals);
+        _ornaments.AddChild(_petals);
+        var borders = new Node2D { Name = "Arches" };
+        borders.Draw += () => DrawBorders(borders);
+        _ornaments.AddChild(borders);
+        _ticks = new Node2D { Name = "Notches" };
+        _ticks.Draw += () => DrawTicks(_ticks);
+        _ornaments.AddChild(_ticks);
+
+        _signs = new Node2D { Name = "FlyingSigns" };
+        _signs.Draw += () => DrawSigns(_signs);
+        sky.AddChild(_signs);
+    }
+
+    private void DrawOrnaments()
+    {
+        if (_ornaments == null) return;
+        _signs!.QueueRedraw();
+        _ornaments.Visible = _prayer != null && _world < SealAt;
+        if (!_ornaments.Visible) return;
+        float t = _wheelTime = _vision == Vision.Entry ? (_t - 1) * .36f : _world;
+        float on = _vision == Vision.Entry ? Ease(_t) : 1;
+        _wheelAlpha = on * (1 - .92f * Ease((t - 12.31f) / 1.20f)) * (1 - Ease((t - 14.44f) / .22f));
+        _ornaments.Position = Center;
+        _ornaments.Modulate = A(Colors.White, _wheelAlpha);
+        for (int i = 0; i < _sparkField.Length; i++)
+        {
+            ref readonly var spark = ref _sparkField[i];
+            var alpha = .14f + .10f * MathF.Sin(t + i);
+            spark.Item.Position = Dir(spark.Angle + t * .012f) * spark.Distance;
+            spark.Item.SelfModulate = A(Colors.White, alpha * _wheelAlpha < .003f ? 0 : alpha);
+        }
+        _petals!.Rotation = -.098f * t;
+        _ticks!.Rotation = KnowledgeSutra.SeatAngle(0, t) - KnowledgeSutra.SeatAngle(0, 0);
+    }
+
+    private static void DrawPetals(Node2D c)
+    {
+        for (int i = 0; i < 32; i++)
+        {
+            c.DrawSetTransform(Vector2.Zero, i * Mathf.Tau / 32);
+            c.DrawPolyline(Petal.Value, A(PageMint, .58f), 1.6f, true);
+            c.DrawPolyline(PetalGem, A(PageGold, .46f), 1.2f, true);
+            Star(c, new Vector2(223, 0), i % 4 == 0 ? 7 : 4, A(PageGold, .8f));
+        }
+    }
+
+    private static void DrawBorders(Node2D c)
+    {
+        foreach (var r in Borders)
+            c.DrawArc(Vector2.Zero, r, 0, Mathf.Tau, 168, A(r < 250 ? PageMint : PageGold, .65f), r == 249 ? 2.3f : 1.35f, true);
+        for (int g = 0; g < 6; g++)
+        {
+            var color = EchoPaint[g];
+            c.DrawSetTransform(KnowledgeSutra.Windows[g]);
+            c.DrawColoredPolygon(Arches.Value[0], A(PageBlack, .88f));
+            for (int j = 0; j < 3; j++)
+                c.DrawPolyline(Arches.Value[j], A(j == 1 ? PageGold : color, j == 1 ? .58f : .34f), 1.6f, true);
+            c.DrawArc(Vector2.Zero, 31, 0, Mathf.Tau, 42, A(color, .53f), 1.4f, true);
+            Star(c, Down * 43, 5, A(PageGold, .74f));
+        }
+    }
+
+    private static void DrawTicks(Node2D c)
+    {
+        for (int i = 0; i < KnowledgeSutra.Seats; i++)
+        {
+            var notch = Dir(KnowledgeSutra.SeatAngle(i, 0) + .057f);
+            Line(c, notch * 288, notch * 293, A(PageGold, .46f), 1.2f);
+        }
+    }
+
     private void Mandala(Node2D c)
     {
         if (_plates == null || _world >= SealAt) return;
-        var page = _prayer;
-        var t = _vision == Vision.Entry ? (_t-1)*.36f : _world;
+        float t = _wheelTime, sw = _wheelAlpha;
         float on = _vision == Vision.Entry ? Ease(_t) : 1;
-        float sw = on * (1-.92f*Ease((t-12.31f)/1.20f))*(1-Ease((t-14.44f)/.22f));
         float fever = Ease((t-1.6f)/4) * (1-Ease((t-12.14f)/1.7f));
         var origin = Center;
         // The original cosmos and its broken windows remain behind the page.
@@ -77,31 +170,24 @@ internal sealed partial class KnowledgeStage
             }
         }
         c.DrawSetTransform(Vector2.Zero);
-        for (int i=0;i<226;i++)
-        {
-            var pt=origin+Dir(Mathf.Tau*Grain(i+31)+t*.012f)*(195+Grain(i+1)*337);
-            float a=(.14f+.10f*MathF.Sin(t+i))*sw;
-            Star(c,pt,1+2.7f*Grain(i+865),A(PageGold,a));
-        }
-        for (int i=0;i<32;i++)
-        {
-            c.DrawSetTransform(origin,i*Mathf.Tau/32-.098f*t);
-            c.DrawPolyline(Petal.Value,A(PageMint,.58f*sw),1.6f,true);
-            c.DrawPolyline(PetalGem,A(PageGold,.46f*sw),1.2f,true);
-            Star(c,new Vector2(223,0),i%4==0 ? 7:4,A(PageGold,.8f*sw));
-        }
-        c.DrawSetTransform(Vector2.Zero);
-        foreach (var r in Borders)
-            c.DrawArc(origin,r,0,Mathf.Tau,168,A(r<250 ? PageMint:PageGold,.65f*sw),r==249?2.3f:1.35f,true);
-        if (page == null) return;
+    }
+
+    private void DrawSigns(Node2D c)
+    {
+        if (_disposed || _vision is Vision.Ash or Vision.Exit) return;
+        if (_prayer is { } page && _world < SealAt)
+            RingLetters(c, page, Center, _wheelTime, _wheelAlpha);
+        if (_vision != Vision.Entry) PalmLight(c);
+    }
+
+    private void RingLetters(Node2D c, KnowledgeSutra page, Vector2 origin, float t, float sw)
+    {
         for (int i=0;i<KnowledgeSutra.Seats;i++)
         {
             var letter=page.Letters[i];
             float a=KnowledgeSutra.SeatAngle(i,t);
             float dt=letter.Born-t;
             var p=origin+Dir(a)*KnowledgeSutra.Radius;
-            var notch=Dir(a+.057f);
-            Line(c,origin+notch*288,origin+notch*293,A(PageGold,.46f*sw),1.2f);
             if (!letter.Pulled)
             {
                 float awaken=Ease((.38f-dt)/.38f);
@@ -146,13 +232,6 @@ internal sealed partial class KnowledgeStage
         var center = origin+KnowledgeSutra.Windows[g];
         var color = EchoPaint[g];
         float fire=Ease((t-2*g-1.09f)/.51f), turn=WindowTurn(g,t), blink=WindowBlink(g,t)*turn;
-        c.DrawSetTransform(center);
-        c.DrawColoredPolygon(Arches.Value[0],A(PageBlack,.88f*sw));
-        for (int j=0;j<3;j++)
-            c.DrawPolyline(Arches.Value[j],A(j==1?PageGold:color,(j==1?.58f:.34f)*sw),1.6f,true);
-        c.DrawSetTransform(Vector2.Zero);
-        c.DrawArc(center,31,0,Mathf.Tau,42,A(color,.53f*sw),1.4f,true);
-        Star(c,center+Down*43,5,A(PageGold,sw*.74f));
         Line(c,center,origin+KnowledgeSutra.Windows[g].Normalized()*297,A(color,sw*(.19f+fire*.17f)),1.4f);
         Light(c,center,56,A(color,sw*(.31f+.48f*fire-.43f*turn)));
         float size=29-17*turn;

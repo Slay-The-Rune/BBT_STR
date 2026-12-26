@@ -55,7 +55,6 @@ internal sealed partial class KnowledgeStage
             ProcessionsInFlight(canvas);
             LostFrames(canvas);
             Mandala(canvas);
-            PalmLight(canvas);
         }
     }
 

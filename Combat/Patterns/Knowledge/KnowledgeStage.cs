@@ -232,6 +232,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         _ink.QueueRedraw();
         _front.QueueRedraw();
         _sky?.QueueRedraw();
+        if (_sky != null) DrawOrnaments();
         _damageLayer?.QueueRedraw();
     }
 
@@ -239,6 +240,7 @@ internal sealed partial class KnowledgeStage : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        foreach (var run in _typeset) run.Dispose();
         _lesson?.Dispose();
         _grasp?.Remove();
         _rig?.Dispose();

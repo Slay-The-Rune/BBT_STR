@@ -15,6 +15,7 @@ internal sealed partial class KnowledgeStage
     {
         if (DisplayServer.GetName() == "headless") return;
         Engrave();
+        PrepareOrnaments();
         _ = ScriptureCells.Value;
         _ = PrintLines.Value;
         _leafClip = new Control

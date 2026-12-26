@@ -8,9 +8,11 @@ internal sealed partial class KnowledgeStage
     // its text, colour and lane even where the projected paths cross.
     private const int Processions = 12, PerLine = 38, WordCount = Processions * PerLine;
     private const int Divisions = 96, TypeSize = 23;
-    private readonly record struct Letter(string Label, Vector2 Pen, Color Tone, float Seed, float Jitter,
+    private readonly record struct Letter(TextLine Layout, Vector2 Pen, Color Tone, float Seed, float Jitter,
         float Light, float Radius, float Phase, Vector2 Grid, int Palm);
     private Letter[] _lettersInFlight = [];
+    private TextLine[] _typeset = [];
+    private static readonly Color RimGreen = new("90f5db"), RimOrange = new("ffa98c");
     private readonly float[] _letterTurns = new float[WordCount];
     private float _writtenAt;
     private readonly Vector2[] _path = new Vector2[Divisions + 1];
@@ -22,20 +24,31 @@ internal sealed partial class KnowledgeStage
     {
         if (DisplayServer.GetName() == "headless") return;
         _lettersInFlight = new Letter[WordCount];
+        // A word shares one shaped run with its echoes and the copies on
+        // other lanes. The vocabulary includes combat-specific health and gold.
+        var runs = new Dictionary<string, (TextLine Layout, Vector2 Pen)>();
         var face = Typeface.Value;
         var origin = (face.GetAscent(TypeSize) - face.GetDescent(TypeSize)) * .5f;
         for (int i = 0; i < WordCount; i++)
         {
             string word = Word(i);
-            float width = face.GetStringSize(word, fontSize: TypeSize).X;
+            if (!runs.TryGetValue(word, out var run))
+            {
+                var layout = new TextLine { Alignment = HorizontalAlignment.Left };
+                layout.AddString(word, face, TypeSize);
+                float width = face.GetStringSize(word, fontSize: TypeSize).X;
+                run = (layout, new Vector2(-width * .5f, origin - layout.GetLineAscent()));
+                runs.Add(word, run);
+            }
             float x = Hash(i, 19), y = Hash(i, 26), z = Hash(i, 5);
             var tint = (i % 10) switch { 0 => Gold, 1 => Plum, 2 => Berry, 3 => Sea, _ => Ivory.Lerp(Jade, x) };
             var grid = new Vector2((i % 19 + x * .81f) / 19 - .5f, (i / 19 + y * .86f) / 24 - .5f);
             float r = .025f + Mathf.Pow((i + .5f) / WordCount, 1.04f);
             float phase = i % 4 * Mathf.Pi * .5f + r * 5.8f + (x - .5f) * (.119f + .25f * z);
             int hand = (i / PerLine % 2 == 0 ? 3 : 0) + (i % 3);
-            _lettersInFlight[i] = new Letter(word, new Vector2(-width * .5f, origin), tint, x, y, z, r, phase, grid, hand);
+            _lettersInFlight[i] = new Letter(run.Layout, run.Pen, tint, x, y, z, r, phase, grid, hand);
         }
+        _typeset = runs.Values.Select(run => run.Layout).ToArray();
     }
 
     private Vector2 Polygon(Vector2 center, float radius, int sides, int step, float turn, float u, float aspect)
@@ -181,6 +194,7 @@ internal sealed partial class KnowledgeStage
     {
         if (_lettersInFlight.Length == 0 || _world < 1.13f || _world >= SealAt - .09f) return;
         float t = _world;
+        var canvas = c.GetCanvasItem();
         float delta = Mathf.Max(0, t - _writtenAt);
         _writtenAt = t;
         var screen = Screen;
@@ -258,7 +272,7 @@ internal sealed partial class KnowledgeStage
                         along = along.Lerp(forward, band);
                         float slot = TypeSize * (lap / (2 * PerLine) - 6) / Mathf.Max(1, -letter.Pen.X * 2);
                         trajectorySize = Mathf.Lerp(trajectorySize, Mathf.Min(lane < 2 ? 23 : 15, slot), band);
-                        tint = tint.Lerp(lane < 2 ? new Color("90f5db") : new Color("ffa98c"), .43f * band);
+                        tint = tint.Lerp(lane < 2 ? RimGreen : RimOrange, .43f * band);
                     }
                     pos = pos.Lerp(q, shift);
                     float heading = Mathf.Atan2(along.Y, along.X);
@@ -309,12 +323,12 @@ internal sealed partial class KnowledgeStage
                 {
                     float haze = alpha * band * (1 - collect);
                     c.DrawSetTransform(pos - velocity * 18, turn, stretch);
-                    c.DrawString(Typeface.Value, letter.Pen, letter.Label, fontSize: TypeSize, modulate: A(tint, haze * .071f));
+                    letter.Layout.Draw(canvas, letter.Pen, A(tint, haze * .071f));
                     c.DrawSetTransform(pos - velocity * 8, turn, stretch);
-                    c.DrawString(Typeface.Value, letter.Pen, letter.Label, fontSize: TypeSize, modulate: A(tint, haze * .145f));
+                    letter.Layout.Draw(canvas, letter.Pen, A(tint, haze * .145f));
                 }
                 c.DrawSetTransform(pos, turn, stretch);
-                c.DrawString(Typeface.Value, letter.Pen, letter.Label, fontSize: TypeSize, modulate: A(tint, alpha));
+                letter.Layout.Draw(canvas, letter.Pen, A(tint, alpha));
                 c.DrawSetTransform(Vector2.Zero);
             }
         }
