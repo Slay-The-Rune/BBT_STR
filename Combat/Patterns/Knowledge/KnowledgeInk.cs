@@ -45,7 +45,9 @@ internal sealed partial class KnowledgeStage
     private static void Star(CanvasItem n, Vector2 p, float r, Color c)
     {
         if (r < .25f || c.A < .003f) return;
-        Diamond(n, p, r * .44f, c);
+        // A subpixel diamond far from the origin can lose its signed area
+        // in the renderer. The two strokes already cover its whole centre.
+        if (r * .44f >= 1f) Diamond(n, p, r * .44f, c);
         Line(n, p - Down * r, p + Down * r, c, 1.3f);
         Line(n, p - Right * r * .72f, p + Right * r * .72f, c, 1.3f);
     }
