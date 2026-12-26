@@ -194,15 +194,16 @@ internal sealed partial class KnowledgeStage
     {
         for (int i = 0; i < 6; i++)
         {
-            var light = _fades[i];
+            var reaching = i == 0 && _grasp != null && _spread > 0;
+            var light = reaching ? _spread : _fades[i];
             if (light < .001f) continue;
             var r = i == 0 ? 1 + _spread : 1;
-            var p = _palms[i];
+            var p = reaching ? _wrists[0].Lerp(_grip, _spread) : _palms[i];
             Light(canvas, p, r * 171, A(new Color("3b6780"), light * .58f));
             if (i == 0 && _spread > 0)
             {
-                Light(canvas, p + Down * 86, 244, A(Colors.Black, _spread * .93f));
-                Light(canvas, p, 242, A(new Color("c49da4"), _curl * .53f));
+                Light(canvas, p + Down * 86, 244, A(Colors.Black, _spread * light * .93f));
+                Light(canvas, p, 242, A(new Color("c49da4"), _curl * light * .53f));
             }
             var inhale = (1 - Ease((_world - 8.33f) / .67f)) * light;
             for (int n = 0; n < 9 && inhale > .01f; n++)

@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -102,6 +103,7 @@ public static partial class LiveCombatProbe
         _sawHint |= (bool)ReadKin(_lesson, "Prompt");
         _cutsSeen = Math.Max(_cutsSeen, (int)ReadKin(_lesson, "CutCount"));
         var aiming = (bool)ReadKin(_lesson, "Aiming");
+        if (_sawHint) CheckGrasp(_cutsSeen == 0);
         if (_cyanDrop && !host && aiming)
         {
             RunManager.Instance.NetService.Disconnect(NetError.Quit, now: true);
@@ -147,6 +149,18 @@ public static partial class LiveCombatProbe
             CyanKeys();
             GD.Print($"BBT_SMOKE Knowledge release after {age} ms");
         }
+    }
+
+    private static void CheckGrasp(bool locked)
+    {
+        var hand = NCombatRoom.Instance?.GetNodeOrNull<Sprite2D>("ReachingHand");
+        var edge = hand?.GetNodeOrNull<Sprite2D>("CyanContour");
+        Check(hand != null && edge != null && hand.IsVisibleInTree() &&
+            hand.Frame == hand.Hframes * hand.Vframes - 1 &&
+            edge.IsVisibleInTree() == locked && edge.Texture == hand.Texture &&
+            edge.Frame == hand.Frame && edge.Offset == hand.Offset &&
+            edge.GlobalTransform == hand.GlobalTransform,
+            "cyan contour did not follow the frozen hand and release with the cut");
     }
 
     private static void DriveVespers(bool host, object field)
@@ -212,6 +226,7 @@ public static partial class LiveCombatProbe
                 break;
             case 4:
                 Check(_sawOwnImprint, "the first imprint was not sampled");
+                Check(NCombatRoom.Instance?.HasNode("ReachingHand") != true, "hand remained during Ponder");
                 var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
                 if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
                     (bool)ReadKin(_lesson, "Completed"), "no prompt, cancel or single slash");

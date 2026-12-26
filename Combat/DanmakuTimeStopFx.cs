@@ -32,6 +32,7 @@ internal static class DanmakuTimeStopFx
         data.Origin = center;
         data.Material = new ShaderMaterial { Shader = Wave.Value };
         data.Material.SetShaderParameter("practice", SoulSimulation.IsPractice);
+        data.Material.SetShaderParameter("lesson", !timed);
         data.Screen = new ColorRect
         {
             Name = "CyanTimeStopWave",
@@ -309,6 +310,7 @@ internal static class DanmakuTimeStopFx
         uniform vec3 watch;
         uniform float intake;
         uniform bool practice;
+        uniform bool lesson;
 
         vec2 to_uv(vec2 pixel) {
             return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
@@ -439,7 +441,11 @@ internal static class DanmakuTimeStopFx
                     float transfer = smoothstep(0.0,0.25,intake) * step(p.x,interior.x);
                     silver = mix(silver,c,0.085*warm*mask + 0.88*azure*max(mask,transfer));
                 }
-                COLOR = d>=0.0 && d<border ? texel : vec4(silver,texel.a);
+                // An opaque hand crosses in front of the green lesson frame.
+                // Keep the frame's colour only where the frame is still visible.
+                float keep = d>=0.0 && d<border ? 1.0 : 0.0;
+                if (lesson) keep *= smoothstep(.025,.35,texel.g-max(texel.r,texel.b));
+                COLOR = vec4(mix(silver,texel.rgb,keep),texel.a);
             } else {
                 COLOR = vec4(wave(SCREEN_UV),texel.a);
             }

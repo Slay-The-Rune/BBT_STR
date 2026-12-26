@@ -235,28 +235,8 @@ internal sealed partial class CyanView : IDisposable
         }
     }
 
-    private void PalmLock(Vector2 soul, float pulse)
+    private void PalmDirection(Vector2 soul)
     {
-        // The entire grasp is the target. Leave the space next to the SOUL
-        // clear for the real blade, the prompt and the player's direction.
-        var center = soul + new Vector2(26, -36);
-        var radius = 326 + 6 * pulse;
-        for (int i = 0; i < 4; i++)
-        {
-            var dir = Vector2.Up.Rotated(i * Mathf.Pi / 2);
-            var point = center + dir * radius;
-            var next = center + dir.Rotated(Mathf.Pi / 2) * radius;
-            _art.DrawLine(point, next, new Color(Night, .84f), 5, true);
-            _art.DrawLine(point, next, new Color(Ice, .7f + pulse * .18f), 2.2f, true);
-            Glow(point, 44, new Color(Ice, .32f));
-            var inset = point - dir * 11;
-            for (int side = -1; side <= 1; side += 2)
-            {
-                var arm = dir.Rotated(side * Mathf.Pi * .75f);
-                _art.DrawLine(point, point + arm * 43, Snow, 3.2f, true);
-                _art.DrawLine(inset, inset + arm * 26, Ice, 2.2f, true);
-            }
-        }
         if (_path.Length == 1)
         {
             var tip = soul + _direction * 63;
@@ -268,12 +248,12 @@ internal sealed partial class CyanView : IDisposable
     private void DrawPath()
     {
         if (_target is not { } target || _soul is not { } soul) return;
-        var pulse = 0.5f + 0.5f * Mathf.Sin(_age * 10);
         if (_palm)
         {
-            PalmLock(soul, pulse);
+            PalmDirection(soul);
             return;
         }
+        var pulse = 0.5f + 0.5f * Mathf.Sin(_age * 10);
         var start = target.Center;
         for (var i = 1; i < _path.Length; i++)
         {

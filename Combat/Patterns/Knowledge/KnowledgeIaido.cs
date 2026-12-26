@@ -10,6 +10,7 @@ internal sealed class KnowledgeIaido : IDisposable
     private readonly List<CyanTarget> _targets;
     private readonly CyanBlade _blade = new();
     private readonly Window _window;
+    private readonly KnowledgeGrasp? _grasp;
     private readonly Node2D _prompt = new() { Name = "CutKey", ZAsRelative = false, ZIndex = 197, ProcessMode = Node.ProcessModeEnum.Always };
     private readonly CyanSoundCues _sounds = new((clip, gain) => DanmakuTimeStopSounds.Play(clip, gain * .86f));
     private CyanView? _view;
@@ -27,9 +28,10 @@ internal sealed class KnowledgeIaido : IDisposable
     internal Vector2 Direction => _blade.Direction;
     internal Vector2 Mark => _targets[0].Center;
 
-    internal KnowledgeIaido(KnowledgeExchange party, DanmakuArena arena, Vector2 start)
+    internal KnowledgeIaido(KnowledgeExchange party, DanmakuArena arena, Vector2 start, KnowledgeGrasp? grasp)
     {
         _arena = arena;
+        _grasp = grasp;
         _start = start;
         _party = party;
         _window = arena.Node.GetWindow();
@@ -66,7 +68,7 @@ internal sealed class KnowledgeIaido : IDisposable
         _blade.Track(_targets, _start, true);
         // Hand off both renderers on the same frame, even when the network
         // has already advanced part of the introductory effect.
-        _view.Palm(0f, false, IntroElapsed / DanmakuTimeStopFx.IntroSeconds, _start, _blade, _targets, false);
+        Draw(0, false, IntroElapsed / DanmakuTimeStopFx.IntroSeconds);
         _arena.LocalSoul?.SetBuiltinSpriteVisible(false);
     }
 
@@ -134,8 +136,15 @@ internal sealed class KnowledgeIaido : IDisposable
                 }
             }
         }
-        _view?.Palm(dt, blocked, intro, _start, _blade, _targets, _flight != null);
+        Draw(dt, blocked, intro);
         return !blocked && (_submitted || _party.LocalDone) && _party.Complete();
+    }
+
+    private void Draw(float dt, bool blocked, float intro)
+    {
+        if (_view == null) return;
+        _view.Palm(dt, blocked, intro, _start, _blade, _targets, _flight != null);
+        _grasp?.Lock(dt, !blocked && intro >= 1 && _flight == null && _blade.Target != null, _blade.Aiming);
     }
 
     private void ClearHint()
@@ -149,6 +158,7 @@ internal sealed class KnowledgeIaido : IDisposable
         if (_ended) return;
         _ended = true;
         Completed = !cancelled;
+        _grasp?.Lock(0, false, false);
         if (GodotObject.IsInstanceValid(_window)) _window.FocusExited -= Interrupt;
         ClearHint();
         if (GodotObject.IsInstanceValid(_prompt)) _prompt.QueueFree();

@@ -13,27 +13,7 @@ internal sealed partial class KnowledgeStage
     private int _hitMask;
     private bool _protected;
     private KnowledgeTempo? _tempo;
-    private BackBufferCopy? _palmCopy;
-    private ShaderMaterial? _shade;
-
-    private void Depth()
-    {
-        if (_spread <= .001f || _lens == null) return;
-        if (_shade == null)
-        {
-            _shade = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Palm } };
-            _shade.SetShaderParameter("size", Screen);
-            _lens.Material = _shade;
-            _lens.ZIndex = 66;
-            _lens.Show();
-            // The monochrome pass above the hand must sample its shaded wrist.
-            _palmCopy = new BackBufferCopy { CopyMode = BackBufferCopy.CopyModeEnum.Viewport, ZAsRelative = false, ZIndex = 177 };
-            _room.AddChild(_palmCopy);
-        }
-        _shade.SetShaderParameter("center", _grip / Screen);
-        _shade.SetShaderParameter("spread", _spread);
-        _shade.SetShaderParameter("clasp", _curl);
-    }
+    private KnowledgeGrasp? _grasp;
 
     private async Task Presses()
     {
@@ -120,11 +100,13 @@ internal sealed partial class KnowledgeStage
 
     private void PoseHands(float time)
     {
-        var rise = Ease((time - .137f) / .145f);
+        var rise = Ease((time - .161f) / .159f);
         var third = KnowledgeRules.HalfBeat * 2;
-        _spread = Ease((time - .126f) / .148f);
-        _curl = .65f * Ease((time - .345f) / (third - .345f));
-        _grip = Corner + P + Down * 16;
+        _spread = rise;
+        var close = Sat((time - .217f) / (third - .217f));
+        _curl = .65f * Ease(close);
+        var soul = Corner + P;
+        _grip = soul + Down * 16;
         for (int i = 0; i < 6; i++)
         {
             int side = i < 3 ? 1 : -1;
@@ -141,12 +123,22 @@ internal sealed partial class KnowledgeStage
                 scale = 2.49f;
                 if (i == 0)
                 {
-                    scale = Mathf.Lerp(2.49f, 6.3f, rise);
-                    rotation = Mathf.LerpAngle(rotation, -1.34f - _curl * .12f, rise);
+                    // Turn the low right hand over while it is below the screen.
                     var sink = Ease((time + .10f) / .26f);
-                    var from = pos.Lerp(Center + new Vector2(57, Screen.Y * .58f), sink);
-                    pos = from.Lerp(_grip + new Vector2(44, 119), rise);
-                    alpha *= 1 - .90f * sink * (1 - Ease((time - .226f) / .067f));
+                    pos = pos.Lerp(Center + new Vector2(57, Screen.Y * .58f), sink);
+                    if (_grasp != null)
+                    {
+                        alpha *= 1 - sink;
+                        _grasp.Reach(pos.Lerp(_grip, rise), soul, rise, close, time < .27f);
+                    }
+                    else
+                    {
+                        // Keep the live rig as a fallback for an incomplete resource pack.
+                        scale = Mathf.Lerp(2.49f, 6.3f, rise);
+                        rotation = Mathf.LerpAngle(rotation, -1.34f - _curl * .12f, rise);
+                        pos = pos.Lerp(_grip + new Vector2(44, 119), rise);
+                        alpha *= 1 - sink * (1 - Ease((time - .226f) / .067f));
+                    }
                 }
                 else alpha *= 1 - Ease((time - .09f) / .265f);
             }
@@ -170,8 +162,7 @@ internal sealed partial class KnowledgeStage
             _scales[i] = scale;
             _fades[i] = alpha;
         }
-        _rig?.Hands(_wrists, _angles, _scales, _fades, _spread, _curl, time < .27f);
-        Depth();
+        _rig?.Hands(_wrists, _angles, _scales, _fades, _grasp == null ? _spread : 0, _grasp == null ? _curl : 0, time < .27f);
     }
 
     private void PressureShape()

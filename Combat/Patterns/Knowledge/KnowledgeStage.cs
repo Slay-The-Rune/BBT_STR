@@ -180,9 +180,8 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_sky != null && GodotObject.IsInstanceValid(_sky))
         {
             _sky.Visible = !_covered;
-            if (_lens != null) _lens.Visible = !_covered && (_vision == Vision.Pull || (_vision == Vision.Ash && _ash < 1)
-                || (_shade != null && _vision is Vision.Seal or Vision.Stop));
-            if (_palmCopy != null) _palmCopy.Visible = !_covered && _vision is Vision.Seal or Vision.Stop;
+            if (_lens != null) _lens.Visible = !_covered && _vision == Vision.Pull;
+            _grasp?.Cover(_covered);
         }
     }
 
@@ -239,6 +238,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_disposed) return;
         _disposed = true;
         _lesson?.Dispose();
+        _grasp?.Remove();
         _rig?.Dispose();
         if (!_opened) return;
         if (GodotObject.IsInstanceValid(_tree)) _tree!.ProcessFrame -= WatchOverlays;
@@ -257,7 +257,7 @@ internal sealed partial class KnowledgeStage : IDisposable
             _arena.ResetLayoutOffset();
             foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
         }
-        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes, _damageLayer, _palmCopy })
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _sky, _lens, _strikes, _damageLayer })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
             layer!.Hide();

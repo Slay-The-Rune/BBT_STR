@@ -24,7 +24,7 @@ During **Knowledge Overwhelming**, follow the gaps marked in mint. Beads leave t
 
 The attack intent shows the damage of **one hit**. Each pearl, beam or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply, and there is no limit on total damage for the move. When the last curtains meet, dodge the upper and lower squeezes separately. A squeeze flings your SOUL back into the middle.
 
-When the last hand grabs you, time stops automatically. Hold the time-stop key (default **Z**) to aim. The diamond surrounds the hand. Steer with a direction and release to cut its palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
+When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. **Ponder** and subsequent moves use the original game rules.
 
 ### Cyan SOUL practice
 

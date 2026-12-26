@@ -54,50 +54,44 @@ internal static class KnowledgeFire
         }
         """;
 
-    // Spine owns its mesh materials and refreshes them during drawing. Read
-    // the live silhouettes against the black sky before the native flame pass.
-    internal const string Palm = """
+    // Each frame stores signed distance to its actual silhouette in alpha:
+    // 0.5 on the boundary, ten byte values per texel, positive inside.
+    private const string Edge = """
         shader_type canvas_item;
         render_mode unshaded;
-        uniform sampler2D hand_screen : hint_screen_texture, repeat_disable, filter_linear;
-        uniform vec2 center;
-        uniform vec2 size;
-        uniform float spread;
-        uniform float clasp;
 
-        float silhouette(vec2 uv) {
-            vec3 c=texture(hand_screen,uv).rgb;
-            float peak=max(max(c.r,c.g),c.b);
-            float dark=min(min(c.r,c.g),c.b);
-            return smoothstep(.024,.12,dark)*(1.-smoothstep(.085,.18,peak-dark));
-        }
-
-        void fragment() {
-            vec2 p=(UV-center)*size;
-            float m=silhouette(SCREEN_UV);
-            vec3 base=texture(hand_screen,SCREEN_UV).rgb;
-            float local=1.-smoothstep(220.,342.,length(p*vec2(1.,.79)));
-            float back=1.-smoothstep(-230.,100.,p.y);
-            float shadow=exp(-length((p-vec2(4.,-7.))*vec2(.86,1.08))*.0175);
-            float finger=(1.-smoothstep(2.,108.,-p.y))*clasp;
-            float rim=1.-silhouette(SCREEN_UV-vec2(3.2,4.2)/size);
-            float depth=clamp(.65+.57*back+.17*sin(p.x*.026)-.21*finger,.36,1.36);
-            vec3 shade=base*vec3(.98,.96,1.03)*depth;
-            shade+=vec3(.36,.43,.42)*rim*(.28+back*.67);
-            shade=mix(shade,shade*vec3(.55,.38,.48),shadow*clasp);
-            shade+=vec3(.065,.092,.102)*clasp;
-            shade+=vec3(.32,.048,.05)*exp(-length(p+vec2(0.,15.))*.032);
-            COLOR=vec4(shade,m*local*spread);
+        float distance_to_hand(float a) {
+            return (a - .5) * 25.5;
         }
         """;
 
-    internal const string Burn = """
-        shader_type canvas_item;
-        render_mode unshaded;
-        uniform sampler2D room_tex : hint_screen_texture, repeat_disable, filter_nearest;
-        uniform vec2 center;
-        uniform vec2 size;
+    internal const string Contour = Edge + """
+
+        uniform float power;
+        void fragment() {
+            float d = distance_to_hand(COLOR.a);
+            float aa = clamp(fwidth(d) * .52, .33, 1.6);
+            float band = abs(d + .55);
+            float line = 1. - smoothstep(1.16 - aa, 1.16 + aa, band);
+            float lip = 1. - smoothstep(2.4 - aa, 2.4 + aa, band);
+            float bloom = exp(-band * .31) * (1. - smoothstep(8., 12., band));
+            vec3 tint = mix(vec3(.22, .97, .94), vec3(.79, 1., 1.), power);
+            vec3 halo = mix(vec3(.0, .88, .91), vec3(.01, .11, .13), lip);
+            float alpha = max(.58 * lip, (.62 + .29 * power) * bloom);
+            COLOR = vec4(mix(halo, tint, line), mix(alpha, 1., line));
+        }
+        """;
+
+    internal const string Palm = Edge + """
+
+        uniform vec2 heart;
+        uniform float rise;
         uniform float burn;
+        varying vec2 local;
+
+        void vertex() {
+            local = VERTEX;
+        }
 
         float noise2(vec2 p) {
             return fract(sin(dot(floor(p),vec2(34.7,81.2)))*3494.71);
@@ -111,25 +105,25 @@ internal static class KnowledgeFire
         }
 
         void fragment() {
-            vec2 p=(UV-center)*size;
-            vec3 pixel=texture(room_tex,SCREEN_UV).rgb;
-            float hi=max(max(pixel.r,pixel.g),pixel.b);
-            float lo=min(min(pixel.r,pixel.g),pixel.b);
-            bool hand=abs(p.x)<310. && abs(p.y)<370.
-                && hi>.018 && hi-lo<.18;
-            if(!hand || burn<.001) {
-                COLOR=vec4(0.);
-            } else {
+            vec2 p = local;
+            float d = distance_to_hand(COLOR.a);
+            float aa = clamp(fwidth(d) * .52, .33, 1.6);
+            float alpha = smoothstep(-aa, aa, d) * smoothstep(.08, .74, rise);
+            vec3 pixel = COLOR.rgb;
+            float soul = exp(-length(p - heart) * .030);
+            pixel += vec3(.31, .035, .053) * soul * smoothstep(.72, 1., rise);
+            if (burn > .001 && alpha > 0.) {
                 float rough=noise2(p/3.)*.06+smoke(p/9.)*.12+smoke(p/27.)*.19;
-                float front=(136.-p.y)/529.+rough-burn*1.35;
+                float front=(193.-p.y)/489.+rough-burn*1.35;
                 float rim=1.-smoothstep(.07,.205,front);
                 float heat=1.-smoothstep(.012,.108,front);
                 vec3 gold=mix(vec3(.78,.08,.015),vec3(1.,.66,.16),heat);
                 vec3 charred=mix(pixel,vec3(.12,.065,.08),rim);
-                vec3 edge=mix(charred,gold,smoothstep(.12,.91,rim)*(.55+.57*noise2(p/4.)));
-                edge+=vec3(.69,.57,.32)*exp(-abs(front)*130.);
-                COLOR=vec4(edge*smoothstep(-.006,.012,front),1.);
+                pixel=mix(charred,gold,smoothstep(.12,.91,rim)*(.55+.57*noise2(p/4.)));
+                pixel+=vec3(.69,.57,.32)*exp(-abs(front)*130.);
+                alpha*=smoothstep(-.006,.012,front);
             }
+            COLOR = vec4(pixel, alpha);
         }
         """;
 }

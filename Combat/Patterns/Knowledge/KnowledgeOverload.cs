@@ -24,6 +24,7 @@ internal sealed partial class KnowledgeStage
         Words();
         LoadEchoes();
         LoadMandala();
+        _grasp = KnowledgeGrasp.Create(_room);
         PrepareWords();
         _ = DanmakuCyanSoulAssets.HeartForCharges(1);
         DanmakuTimeStopFx.Prepare();
@@ -112,7 +113,7 @@ internal sealed partial class KnowledgeStage
         await Presses();
         if (!Live) return;
         _vision = Vision.Stop;
-        _lesson = new KnowledgeIaido(readers, _arena, P);
+        _lesson = new KnowledgeIaido(readers, _arena, P, _grasp);
         Waiting = true;
         try
         {
@@ -147,13 +148,6 @@ internal sealed partial class KnowledgeStage
     private async Task Burn()
     {
         _vision = Vision.Ash;
-        _palmCopy?.Hide();
-        var cinders = new ShaderMaterial { Shader = new Shader { Code = KnowledgeFire.Burn } };
-        cinders.SetShaderParameter("center", _grip / Screen);
-        cinders.SetShaderParameter("size", Screen);
-        _lens!.Material = cinders;
-        _lens.ZIndex = 66;
-        _lens.Show();
         _strikes = new Node2D { Name = "Cinders", ZAsRelative = false, ZIndex = 74 };
         _arena.Interior.AddChild(_strikes);
         _strikes.Draw += Cinders;
@@ -164,13 +158,17 @@ internal sealed partial class KnowledgeStage
         {
             _ash = _t;
             _lesson!.Tail(_dt);
-            cinders.SetShaderParameter("burn", Ease(_t * 1.38f));
-            _fades[0] = 1 - Ease((_t - .55f) * 7);
-            _rig?.Hands(_wrists, _angles, _scales, _fades, 1, _curl);
+            if (_grasp != null) _grasp.Burn(Ease(_t * 1.38f));
+            else
+            {
+                _fades[0] = 1 - Ease((_t - .55f) * 7);
+                _rig?.Hands(_wrists, _angles, _scales, _fades, 1, _curl);
+            }
             _strikes.QueueRedraw();
         });
         if (!Live) return;
-        _lens.Hide();
+        _grasp?.Remove();
+        _grasp = null;
         _vision = Vision.Exit;
         _rig?.Dispose();
         _rig = null;
