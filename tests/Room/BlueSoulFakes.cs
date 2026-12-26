@@ -1,7 +1,7 @@
 using Godot;
 namespace BBT_STR.Combat;
 
-internal static class GodotObject { public static bool IsInstanceValid(object value) => true; }
+internal static class GodotObject { public static bool IsInstanceValid(object? value) => value != null; }
 internal static class Engine { public static float TimeScale => 1; }
 internal enum DanmakuSoulColor { Blue }
 internal static class DanmakuSoulColorOverride
@@ -23,14 +23,17 @@ internal static class DanmakuBlueSoulDashFx
 internal static class DanmakuBlueSoulSounds
 {
     public static int Jumps;
+    public static int Stomps;
+    public static void PlayBoop() => Stomps++;
     public static void PlayJump() => Jumps++;
     public static void PlayWallJump(int d) { }
     public static void PlayDash(Vector2 d, bool b, int f) { }
 }
 internal class DanmakuCelesteRoomHost
 {
-    public static DanmakuCelesteRoomHost? Active => null;
-    public bool OverlapsLedgeBlocker(Rect2 w) => false;
+    public static DanmakuCelesteRoomHost? Active { get; set; }
+    public List<Rect2> Blockers { get; } = [];
+    public bool OverlapsLedgeBlocker(Rect2 w) => Blockers.Any(r => w.Intersects(r));
 }
 internal static class DanmakuInput
 {
@@ -60,5 +63,17 @@ internal sealed partial class DanmakuSoul
     public Rect2 GetDuckingMovementBoundsInNode() => new(-4 * Scale, -6 * Scale, 8 * Scale, 6 * Scale);
     public Rect2 GetMovementBoundsInNode() => duck ? GetDuckingMovementBoundsInNode() : GetStandingMovementBoundsInNode();
     public Rect2 GetAllowedNodePositionRect() => new(-4096, -4096, 8192, 8192);
+    public Rect2 GetMovementWorldRect()
+    {
+        var r = GetMovementBoundsInNode();
+        return new Rect2(Node.Position + r.Position, r.Size);
+    }
+    public Vector2 GetTrailSampleCenter() => Node.Position + GetStandingMovementBoundsInNode().GetCenter();
+    public void SetMovementFeet(Vector2 point) => Node.Position = point;
+    public Rect2 GetHurtboxWorldRect()
+    {
+        var r = GetMovementWorldRect();
+        return new Rect2(r.Position, r.Size - new Vector2(0, 2 * Scale));
+    }
     public Rect2 GetAllowedNodePositionRectFor(Rect2 r) => GetAllowedNodePositionRect();
 }

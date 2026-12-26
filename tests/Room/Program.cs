@@ -4,6 +4,12 @@ using BBT_STR.Combat.Celeste;
 using BBT_STR.Combat.Patterns;
 using Godot;
 
+if (args is ["lab", ..])
+{
+    System.Environment.ExitCode = RoomLab.Run(args[1..]);
+    return;
+}
+
 var assertions = 0;
 void Check(bool condition, string description)
 {
@@ -204,5 +210,6 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     "plow stars launch in staggered mirrored pairs");
 
 BlueSoulProbe.Run(Check);
+LabProbe.Run(Check);
 await BeastPlowSessionProbe.RunAsync(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

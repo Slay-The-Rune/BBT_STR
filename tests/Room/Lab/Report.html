@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>蓝魂房间实验室</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e3c;--sub:#506575;--line:#d5dfe2;--paper:#f1f5f6;--teal:#086756;--light:#daf3e8}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1370px,96%);margin:24px auto 70px}
+header,.row,.tabs,.bar,nav,summary,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,summary{justify-content:space-between}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.03em}h2{font-size:20px}h3{font-size:16px}
+small,.small,.muted{color:var(--sub);font-size:13px}
+button,input,select{font:inherit;color:inherit;min-height:36px;border:1px solid #c5d3d8;background:white;border-radius:7px;padding:4px 12px}
+button,select,summary{cursor:pointer}button:hover,tr[data-i]:hover{background:#e8f4f4}
+button.on,.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+button.primary:hover{background:#21526b}
+nav{gap:4px}nav button{min-width:46px;font-weight:650}
+.tabs{gap:4px}.tabs button{font-size:14px}
+.tag{color:var(--teal);font-size:13px;letter-spacing:.1em;font-weight:700}
+.card,details{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(355px,1fr);gap:14px;margin:16px 0}
+canvas{display:block;width:100%;margin:12px 0 8px;border-radius:9px;background:#102433}
+.legend{font-size:12px;color:var(--sub);gap:16px}
+.legend span:before{content:"";display:inline-block;width:10px;height:10px;background:var(--dot);margin-right:5px;border-radius:2px}
+.bar{margin:10px 0}.bar input{flex:1;min-width:80px;padding:0;accent-color:var(--teal)}
+output{font:14px/1.6 Consolas,monospace}
+#live{padding:9px;background:#f2f6f7;border-radius:6px;min-height:40px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.stats div{border-top:2px solid #a1c9c4;padding-top:6px}
+.stats b{font-size:22px;display:block;font-weight:600;line-height:1.35}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;text-align:right;white-space:nowrap}
+th,td{border-bottom:1px solid #e3eaed;padding:6px 9px}
+th{font-weight:550;color:var(--sub);background:#f3f6f8;position:sticky;top:0;z-index:1}
+td:first-child,th:first-child{text-align:left}
+.scroll{overflow:auto;max-height:365px;margin:10px 0}
+#windows{max-height:390px}#windows td,#windows th{padding:4px 2px;text-align:center}
+#windows button{font:13px Consolas,monospace;padding:3px 4px;min-height:26px;white-space:nowrap}
+#windows td.cell{border:2px solid white;border-radius:5px;min-width:24px;font-size:12px;cursor:pointer}
+.ok{background:#d6f1e7;color:#075e49}.hit{background:#ffe0db;color:#92312b}.late{background:#ffefd2;color:#865812}
+.zero{background:#e8eef3;color:#526174}.focus{outline:2px solid #32758b;outline-offset:-2px}
+article+article,section.card,details{margin-top:14px}
+.warn{color:#8e5027}
+#rests{display:flex;flex-wrap:wrap;gap:4px;max-height:92px;overflow:auto;margin-top:8px}
+#rests button{min-height:26px;font-size:12px;padding:2px 6px;border-color:transparent}
+summary{font-weight:650}summary:after{content:"＋"}details[open] summary:after{content:"−"}
+code{font:13px/1.7 Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+details p{margin:10px 0}.row .small{max-width:760px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}#windows{max-height:300px}main{margin-top:12px}.card{padding:13px}}
+@media(max-width:540px){.stats{grid-template-columns:1fr 1fr}.legend{gap:7px}.bar{gap:6px}.bar button{padding:4px 8px}#windows td.cell{min-width:21px}}
+</style>
+<main>
+<header>
+ <div><span class="tag">SLAY THE RUNE　/　ROOM LAB</span><h1>蓝魂房间实验室</h1></div>
+ <div><nav id="rooms"></nav><div class="small" id="source"></div></div>
+</header>
+<div class="layout">
+ <section class="card">
+  <div class="row"><h2 id="title"></h2><div class="tabs" id="modes"></div></div>
+  <div class="stats" id="stats"></div>
+  <canvas id="canvas" aria-label="路线、蓝魂和异鸟位置"></canvas>
+  <div class="legend"><span style="--dot:#29a89e">脚底轨迹</span><span style="--dot:#e45b66">刺</span><span style="--dot:#e8ad4a">碎台</span><span style="--dot:#886dd9">异鸟</span><span style="--dot:#5192ef">灵魂</span></div>
+  <div class="bar"><button class="primary" id="play">播放</button><button id="prev" aria-label="上一帧">−</button><input id="seek" type="range" min="0" value="0" aria-label="逐帧回放"><button id="next" aria-label="下一帧">＋</button><select id="speed" aria-label="倍速"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select><output id="time"></output></div>
+  <div id="live"></div>
+  <div class="row" style="margin-top:10px"><h3>能否松手停一秒</h3><span class="muted" id="restCount"></span></div>
+  <div id="rests"></div>
+  <p class="small" id="restInfo"></p>
+  <p class="small" id="warning"></p>
+ </section>
+ <section class="card">
+  <div class="row"><h2>输入时机</h2><span class="tag">60 FPS</span></div>
+  <p class="small">每次只移动一个换键时刻，后续操作保持原定时间。点选行可定位动作，点格子查看结果。</p>
+  <div id="windows" class="scroll"></div>
+  <p id="reason"></p>
+  <p class="small">✓ 到达　刺 / 鸟 / 界 首次接触或越界　迟 未按时到达　· 跳过。灰色 0 为原始路线。</p>
+ </section>
+</div>
+<details><summary>查看操作脚本与测试条件</summary><p><code id="script"></code></p>
+<p>R / L / U / D 为右、左、上、下，J 跳跃，X 冲刺，G 抓墙，− 松键。每段数字是持续帧数。把脚本作为 --input 的参数可重复试跑。</p>
+<p id="setup"></p>
+<p>基础搜索禁用向下冲刺，只允许从非攀爬、非冲刺攻击的地面开始按跳。自由搜索也会尝试墙跳、斜下冲和冲刺接跳。扰动回放只移动输入时刻，不重新判断动作是否仍符合基础约束。</p>
+<p>目标为碰到终点区域或穿过指定邻房边界。手选目标用 8×8 的检测区。按房间独立出生，接触危险即停，不计格挡和无敌。未搜索到只表示预算内没有找到。图中的蛋仅标示初始位置，未模拟收集。按键时机测试允许末动作延长 12 帧，比例只对应这条输入序列，不能代表真人通过率或房间难度。</p>
+<p>停留测试从各次着地首帧开始，持续着地时每隔 6 帧再测一次。松开全部按键后必须连续 60 帧有地面支撑且未碰危险或离场。滑出边缘也会失败。同一平台可能有多个采样点。该测试保留落地惯性、鸟的位置和碎台计时。</p>
+</details>
+<section class="card" id="study">
+ <div class="row"><h2>参考房间</h2><span id="counts" class="muted"></span></div>
+ <p class="small">默认只看有出生点的房间，红心关独列。候选宽台为头顶两格空、剔除近处圆刺和向上尖刺后连续至少四格的固定地面。未验证可达性或动态安全性。</p>
+ <div class="scroll" id="summary"></div>
+ <div class="bar"><select id="group" aria-label="来源"></select><select id="tag" aria-label="机制"></select><input id="search" placeholder="查地图或房间名" aria-label="查地图或房间名"><label><input id="spawn" type="checkbox" checked style="min-height:auto;min-width:0"> 有出生点</label></div>
+ <div class="small" id="found"></div><div class="scroll" id="catalog"></div>
+ <p class="small">碎台、弹簧、追鸟、草莓等按标准实体名识别。圆刺与尖刺按名称近似，自定义机关可能漏计。房间内共同出现的机制可能属于不同路线。地图分组仅供对照。</p>
+</section>
+</main>
+<script>
+'use strict';
+const data=/*DATA*/;
+const $=id=>document.getElementById(id);
+const labels={basic:'基础操作',free:'自由操作',script:'手动输入'};
+let room,run,mode='basic',frame=0,playing=false,stamp,initial;
+const endName={goal:'到达',budget:'未到达',outside:'越界',bird:'碰鸟',spinner:'圆刺',spike:'尖刺',short:'超时',skip:'跳过',rest:'可停留',air:'失去支撑'};
+const endMark={goal:'✓',outside:'界',bird:'鸟',spinner:'刺',spike:'刺',short:'迟',skip:'·'};
+const keys=str=>Array.from(str,c=>({R:'→',L:'←',U:'↑',D:'↓',J:'跳',X:'冲',G:'抓','-':'松键'}[c])).join('');
+function add(parent,name,text,cls=''){
+ const e=document.createElement(name);e.textContent=text;e.className=cls;parent.append(e);return e;
+}
+function table(div,headers){
+ div.replaceChildren();const t=add(div,'table',''),head=t.createTHead().insertRow();
+ headers.forEach(h=>add(head,'th',h));return t.createTBody();
+}
+function row(t,values){const r=t.insertRow();values.forEach(v=>add(r,'td',v));return r}
+function tabs(id,choices,selected,change){
+ $(id).replaceChildren();
+ for(const [key,name] of choices)add($(id),'button',name,key===selected?'on':'').onclick=()=>change(key);
+}
+function pick(r,m){
+ stop();room=r;mode=m in r.Runs?m:Object.keys(r.Runs)[0];run=r.Runs[mode];
+ tabs('rooms',data.Rooms.map((o,i)=>[i,o.Name]),data.Rooms.indexOf(r),i=>pick(data.Rooms[i],mode));
+ tabs('modes',Object.keys(r.Runs).map(k=>[k,labels[k]]),mode,k=>pick(room,k));
+ $('source').textContent=data.SourceName+'  ·  '+r.Width+' × '+r.Height+' px';
+ $('title').textContent='房间 '+r.Name+'  /  '+endName[run.Outcome];
+ $('stats').replaceChildren();
+ const last=run.Trace.at(-1), tests=run.Perturbations, count=tests.filter(x=>x.Outcome==='goal').length;
+ for(const [l,v] of [['回放时长',(run.Trace.length/60).toFixed(2)+' s'],['踩鸟次数',last?.Stomps||0],['碎台塌落',last?.Drops||0],['扰动后到达',tests.length?count+' / '+tests.length:'—']]){
+  const el=add($('stats'),'div','');add(el,'small',l);add(el,'b',v);
+ }
+ $('script').textContent=run.Inputs.map(k=>k.Keys+':'+k.Frames).join(' ');
+ $('setup').textContent='出生脚点 ('+r.Start.join(', ')+')　目标参考点 ('+r.Goal.join(', ')+')　'+
+  (run.Expanded?'每轮保留 '+data.Width+' 个候选，最长 '+data.Seconds+' 秒。本次展开 '+run.Expanded+' 个分支。':'手动输入。');
+ $('warning').textContent=(r.Omitted.length?'未建模项　'+r.Omitted.join(' · ')+'。结果仅供参考。':'')+
+  (run.Outcome==='budget'?' 仅展示搜索前缀，不代表无解。':'');
+ $('warning').className='small warn';
+ $('rests').replaceChildren();
+ $('restInfo').textContent='数字为采样帧。绿色可以停留，红色中途失去支撑或遇险。点选查看原因。';
+ $('restCount').textContent=run.RestChecks.filter(o=>o.Outcome==='rest').length+' / '+run.RestChecks.length+' 个采样点';
+ for(const o of run.RestChecks){
+  const btn=add($('rests'),'button',o.Frame,o.Outcome==='rest'?'ok':'hit');
+  btn.title='脚点 ('+Math.round(o.X)+', '+Math.round(o.Y)+') · '+endName[o.Outcome]+' · 安全站立 '+o.Held+' 帧';
+  btn.onclick=()=>{seek(o.Frame);$('restInfo').textContent=btn.title};
+ }
+ if(!run.RestChecks.length)$('restInfo').textContent='没有采到落地帧。';
+ $('windows').scrollTop=0;
+ const tbody=table($('windows'),['变更帧','换键','−3','−2','−1','0','+1','+2','+3']);
+ for(const w of run.Windows){
+  const tr=tbody.insertRow();tr.dataset.i=w.Frame;
+  add(add(tr,'td',''),'button',w.Frame).onclick=()=>seek(w.Frame);
+  add(tr,'td',keys(w.Before)+' › '+keys(w.After));
+  w.Results.forEach((v,j)=>{
+   const cell=add(tr,'td',endMark[v],'cell '+(j===3||v==='skip'?'zero':v==='goal'?'ok':v==='short'?'late':'hit'));
+   cell.title='第 '+w.Frame+' 帧变化 '+(j-3)+' 帧 · '+endName[v]+(w.Until[j]?' @ '+w.Until[j]+'f':'');
+   cell.onclick=()=>{seek(w.Frame);$('reason').textContent=cell.title};
+  });
+ }
+ $('reason').textContent=tests.length?'在换键后 30 帧内首次碰撞或越界的扰动有 '+
+  run.Windows.reduce((s,w)=>s+w.Results.filter((v,j)=>['spinner','bird','spike','outside'].includes(v)&&w.Until[j]<=w.Frame+30).length,0)+' 次。':
+  '到达目标且至少有一次换键时才计算扰动。';
+ $('seek').max=run.Trace.length;
+ $('canvas').width=1500;$('canvas').height=Math.round(1500*Math.min(.68,Math.max(.35,r.Height/r.Width)));
+ seek(0);study();
+}
+function draw(){
+ const canvas=$('canvas'),ctx=canvas.getContext('2d'),r=room,p=run.Trace[frame-1];
+ const scale=Math.min(canvas.width/(r.Width+18),canvas.height/(r.Height+18));
+ ctx.setTransform(scale,0,0,scale,(canvas.width-r.Width*scale)/2,(canvas.height-r.Height*scale)/2);
+ function box(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+ function dot(x,y,d,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,d,0,Math.PI*2);ctx.fill()}
+ box(-canvas.width,-canvas.height,canvas.width*3,canvas.height*3,'#102433');
+ for(let x=0;x<r.Width;x+=8)box(x,0,.4,r.Height,'#213948');
+ for(let y=0;y<r.Height;y+=8)box(0,y,r.Width,.4,'#213948');
+ for(const [x,y,w,h] of r.Terrain)box(x,y,w,h,'#446075');
+ for(let i=0;i<r.Terrain.length;i++){const [x,y,w,h]=r.Terrain[i];box(x,y,w,.8,'#7896a7')}
+ let bi=0,si=0;
+ for(const {Name:n,X:x,Y:y,Width:w,Height:h} of r.Entities){
+  if(n==='spinner')dot(x,y,5.7,'#ef6675');
+  if(n.startsWith('spikes'))box(x-(n==='spikesLeft'?3:0),y-(n==='spikesUp'?3:0),w||3,h||3,'#ef6675');
+  if(n==='spring')box(x-8,y-5,16,5,'#76ed93');
+  if(n.startsWith('wallSpring'))box(x-(n.endsWith('Right')?6:0),y-8,6,16,'#76ed93');
+  if(n==='jumpThru')box(x,y,w,2,'#92c4e7');
+  if(n==='exitBlock')box(x,y,w,h,'#72899b');
+  if(n==='seekerBarrier')box(x,y,w,h,'#b897ff35');
+  if(n==='strawberry')dot(x,y,3,'#fff6ca');
+  if(n.includes('completeArea'))box(x,y,w,h,'#88f6d933');
+  if(n==='seeker'){
+   const [u,v]=p?.Birds[si++]||[x,y];dot(u,v,8,'#ba9aff');box(u-5,v-8,10,2,'#f1e7ff');
+  }
+  if(n==='crumbleBlock'||n==='fallingBlock'){
+   const offset=p?.Platforms[bi++]??0;
+   if(offset>=0){box(x,y+offset,w,h||8,'#e8ad4a');for(let k=8;k<w;k+=8)box(x+k,y+offset,.9,h||8,'#885933')}
+  }
+ }
+ const [gx,gy]=r.Goal;box(gx-1,gy-10,2,20,'#a1f8a5');box(gx+1,gy-10,8,7,'#a1f8a5');
+ function path(through,col,weight){
+  ctx.strokeStyle=col;ctx.lineWidth=weight;ctx.beginPath();ctx.moveTo(...r.Start);
+  for(let i=0;i<through;i++)ctx.lineTo(run.Trace[i].X,run.Trace[i].Y);
+  ctx.stroke();
+ }
+ path(run.Trace.length,'#69dfd5a0',1.45);path(frame,'#81ffea',2.2);
+ for(const w of run.Windows){const a=run.Trace[w.Frame-1];dot(a.X,a.Y,1.9,'#d7fef9')}
+ const x=p?.X??r.Start[0],y=p?.Y??r.Start[1];dot(x,y-5.5,6.3,'white');dot(x,y-5.5,5,'#357bef');
+ $('live').textContent=(p?keys(p.Keys)+'　'+(p.Ground?'落地':'腾空')+'　冲刺余量 '+p.Dashes:'出生')+
+    '　脚点 ('+Math.round(x)+', '+Math.round(y)+')　踩鸟 '+(p?.Stomps||0)+'　弹簧 '+(p?.Springs||0);
+ $('time').textContent=frame+' / '+run.Trace.length+' f';$('seek').value=frame;
+ document.querySelectorAll('#windows tr[data-i]').forEach(tr=>tr.classList.toggle('focus',Number(tr.dataset.i)===frame));
+}
+function stop(){playing=false;cancelAnimationFrame(initial);$('play').textContent='播放'}
+function seek(i){stop();frame=Math.max(0,Math.min(run.Trace.length,i));draw()}
+$('seek').oninput=e=>seek(Number(e.target.value));
+$('prev').onclick=()=>seek(frame-1);$('next').onclick=()=>seek(frame+1);
+$('play').onclick=()=>{
+ if(playing)return stop();
+ if(frame>=run.Trace.length)frame=0;
+ $('play').textContent='暂停';playing=true;stamp=performance.now();
+ function tick(now){
+  const step=1000/(60*Number($('speed').value)),n=Math.floor((now-stamp)/step);
+  if(n>0){stamp+=n*step;frame=Math.min(run.Trace.length,frame+n);draw()}
+  if(frame>=run.Trace.length)return stop();
+  initial=requestAnimationFrame(tick);
+ }
+ initial=requestAnimationFrame(tick);
+};
+const ref=data.Reference;
+function options(id,values,all){
+ $(id).add(new Option(all,''));
+ for(const v of new Set(values))$(id).add(new Option(v,v));
+ $(id).onchange=study;
+}
+options('group',ref.map(o=>o.Group),'全部来源');
+options('tag',ref.flatMap(o=>o.Mechanics),'全部机制');
+$('spawn').onchange=study;$('search').oninput=study;
+function study(){
+ if(!ref.length){$('study').hidden=true;return}
+ const src=ref.filter(o=>!$('spawn').checked||o.Spawn),s=$('search').value.toLowerCase();
+ $('counts').textContent=src.length+' / '+ref.length+' 条参考记录';
+ const tb=table($('summary'),['组别','房间','有宽台','有弹簧','有草莓','有追鸟','有碎台','鸟与碎台同室','最窄碎台（格）']);
+ function summarize(name,rs){
+  const count=fn=>rs.filter(fn).length, min=rs.filter(o=>o.Crumbles).map(o=>o.MinCrumble);
+  return row(tb,[name,rs.length,count(o=>o.Wide),count(o=>o.Springs),count(o=>o.Berries),count(o=>o.Seekers),count(o=>o.Crumbles),
+    count(o=>o.Seekers&&o.Crumbles),min.length?Math.min(...min):'—']);
+ }
+ summarize('当前房间 '+room.Name,[room.Profile]).style.background='#daf3e8';
+ for(const g of new Set(src.map(o=>o.Group)))summarize(g,src.filter(o=>o.Group===g));
+ const matches=src.filter(o=>(!$('group').value||o.Group===$('group').value)&&(!$('tag').value||o.Mechanics.includes($('tag').value))
+  &&(o.Map+' '+o.Room).toLowerCase().includes(s));
+ $('found').textContent='匹配 '+matches.length+' 间 · 标准追鸟 '+matches.filter(o=>o.Seekers).length+' 间 · 标准碎台 '+matches.filter(o=>o.Crumbles).length+' 间';
+ const t=table($('catalog'),['地图 / 房间','来源','尺寸（格）','宽台','最长台','碎台','最窄碎台','追鸟','机制']);
+ for(const o of matches)row(t,[o.Map+' / '+o.Room,o.Group,o.Columns+' × '+o.Rows,o.Wide,o.Longest,o.Crumbles,o.MinCrumble||'—',o.Seekers,o.Mechanics.join(' · ')]);
+ $('catalog').scrollTop=0;
+}
+pick(data.Rooms[0],'basic');
+</script>
+</html>

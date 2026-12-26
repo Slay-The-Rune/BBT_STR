@@ -1,5 +1,7 @@
 # 纯逻辑回归
 
+蓝魂房间可以用 [Room Lab](Room/Lab/README.md) 单独分析。它在本地读取 Lönn 地图，搜索操作、逐帧回放并检查按键时机与落脚点。新增的实验室回归使用合成房间，无需安装蔚蓝。
+
 安装 .NET 9 SDK 后，在仓库根目录的 PowerShell 运行：
 
 ```powershell
