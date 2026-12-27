@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect')][string] $Scenario = 'Combat',
     [ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $KinReturn,
@@ -96,6 +96,8 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     }
     if ($Scenario -eq 'Touch') {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
+    }
+    if ($Scenario -in @('Touch', 'Hopper')) {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     if ($Scenario -eq 'Solo') {
@@ -125,6 +127,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
+    if ($Scenario -eq 'Hopper') {
+        $argsList += '--bbt-hopper'
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-hopper-shots') }
+    }
     if ($Scenario -eq 'Kin') {
         $argsList += @('--bbt-kin', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($KinReturn) { $argsList += '--bbt-kin-return' }
@@ -144,7 +150,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Touch', 'Solo', 'Migration', 'Reconnect')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -475,6 +481,7 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Hopper') { $patterns += '^BBT_SMOKE Hopper result ' }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')
             $expectedContacts = if ($KinReturn) { 135 } else { 132 }

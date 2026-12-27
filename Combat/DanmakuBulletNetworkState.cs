@@ -81,6 +81,7 @@ internal sealed class DanmakuBulletNetworkState
     private readonly Dictionary<uint, MonsterModel> _sources = [];
     private readonly HashSet<DanmakuBulletKey> _consumed = [];
     private readonly HashSet<(DanmakuBulletKey Bullet, int Round, ulong Player)> _applied = [];
+    private readonly Dictionary<(DanmakuBulletKey Bullet, ulong Player), bool> _thefts = [];
 
     private readonly HashSet<(DanmakuBulletKey Bullet, int Round, ulong Player)> _requested = [];
     private readonly Dictionary<DanmakuBulletKey, int> _safeConsumes = [];
@@ -154,6 +155,11 @@ internal sealed class DanmakuBulletNetworkState
     internal bool WasApplied(DanmakuBulletKey bullet, int round, ulong player) =>
         _applied.Contains((bullet, round, player));
 
+    // Animate the catch as soon as the host accepts it, even if a previous Swipe is still playing.
+    // Only the ordered game action is allowed to remove a card or deal damage.
+    internal bool TryGetTheft(DanmakuBulletKey bullet, ulong player, out bool caught) =>
+        _thefts.TryGetValue((bullet, player), out caught);
+
     internal bool HasSettled(DanmakuBulletKey bullet, int round, ulong player) =>
         WasApplied(bullet, round, player) && !_accepted.ContainsKey(bullet);
 
@@ -174,10 +180,13 @@ internal sealed class DanmakuBulletNetworkState
     internal void ClearRequest(DanmakuBulletKey bullet, int round, ulong player) =>
         _requested.Remove((bullet, round, player));
 
-    internal void Accept(DanmakuBulletKey bullet, bool safeConsume)
+    internal void Accept(DanmakuBulletResolveNetAction hit, ulong player)
     {
+        var bullet = hit.Bullet;
+        if (hit.Effect == DanmakuHitEffect.HopperTheft)
+            _thefts.TryAdd((bullet, player), hit.ApplyDamage);
         _accepted[bullet] = _accepted.GetValueOrDefault(bullet) + 1;
-        if (safeConsume)
+        if (hit.SafeConsume)
             _safeConsumes[bullet] = _safeConsumes.GetValueOrDefault(bullet) + 1;
     }
 

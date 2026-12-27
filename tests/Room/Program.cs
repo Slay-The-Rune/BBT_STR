@@ -197,4 +197,5 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
 
 BlueSoulProbe.Run(Check);
 await BeastPlowSessionProbe.RunAsync(Check);
+HopperProbe.Run(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

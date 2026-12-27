@@ -120,6 +120,27 @@ internal static class DanmakuBulletResolveAction
         TryEnqueue(run, combat, player, attacker, hit);
     }
 
+    internal static async Task ResolveHopperAsync(Player owner, MonsterModel attacker, int damage, bool caught)
+    {
+        if (owner.Creature.IsDead || !LocalContext.IsMe(owner))
+            return;
+        if (!UsesActionQueue)
+        {
+            await Patterns.DanmakuHopperTheftPattern.StealAsync(attacker, owner);
+            if (caught)
+                await DanmakuBulletHit.TryApplyHitAsync(owner.Creature, attacker, damage, ignoreInvulnerability: true);
+            return;
+        }
+
+        if (RunManager.Instance is { NetService.IsConnected: true } run && owner.Creature.CombatState is { } combat
+            && attacker.Creature.CombatId is uint id && DanmakuBulletNetworkState.PatternEmission is { } emission)
+        {
+            var key = emission.Contact(Patterns.DanmakuHopperTheftPattern.Site, 0);
+            TryEnqueue(run, combat, owner, attacker, new(key, combat.RoundNumber, id, caught ? damage : 0, 0,
+                DanmakuHitEffect.HopperTheft, ApplyDamage: caught, Consumes: false));
+        }
+    }
+
     private static bool TryEnqueue(
         RunManager run, ICombatState combat, Player player, MonsterModel attacker, DanmakuBulletResolveNetAction hit)
     {
@@ -152,6 +173,11 @@ internal static class DanmakuBulletResolveAction
 
         var network = DanmakuBulletNetworkState.For(combat);
         var target = owner.Creature;
+        if (hit.Effect == DanmakuHitEffect.HopperTheft &&
+            (hit.Bullet.Cast.Pattern != Patterns.DanmakuHopperTheftPattern.PatternId ||
+             hit.Bullet.Cast.Caster != hit.Attacker || hit.Bullet.Cast.Round != hit.Round ||
+             combat.RoundNumber != hit.Round || hit.Bullet.Ordinal != 0 || hit.Consumes))
+            return;
         if (!network.TryApply(hit.Bullet, hit.Round, owner.NetId, hit.Consumes))
             return;
 
@@ -186,6 +212,9 @@ internal static class DanmakuBulletResolveAction
         }
 
         var attacker = network.FindSource(combat, hit.Attacker);
+        // Run both outcomes through the same ordered action. Swipe must precede any lethal retaliation.
+        if (hit.Effect == DanmakuHitEffect.HopperTheft && attacker != null)
+            await Patterns.DanmakuHopperTheftPattern.StealAsync(attacker, owner);
         if (hit.Effect == DanmakuHitEffect.Toxic)
         {
             if (attacker != null)

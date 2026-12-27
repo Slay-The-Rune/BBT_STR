@@ -17,6 +17,8 @@
         <Compile Include="../../Combat/Celeste/CelesteSpawnPlacement.cs" />
         <Compile Include="../../Combat/Celeste/ByrdonisLesson.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastGeometry.cs" />
+        <Compile Include="../../Combat/Patterns/HopperCoils.cs" />
+        <Compile Include="../../Combat/Patterns/HopperCardFlight.cs" />
         <Compile Include="../../Combat/DanmakuCeremonialBeastHeartPath.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastHitShape.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />

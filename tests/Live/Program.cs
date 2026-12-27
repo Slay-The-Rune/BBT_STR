@@ -107,11 +107,13 @@ public static partial class LiveCombatProbe
         if (_saveMode == "receive")
             WatchRejoin();
         _suite = _gold ? [Cubex]
+            : CommandLineHelper.HasArg("bbt-hopper") ? HopperSuite
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
             : CommandLineHelper.HasArg("bbt-kin") ? [Kin]
             : CommandLineHelper.HasArg("bbt-hive") ? HiveSuite
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
+        if (_suite == HopperSuite) PrepareHopper();
         _tree.ProcessFrame += Tick;
     }
 
@@ -338,6 +340,7 @@ public static partial class LiveCombatProbe
 
         _endedRound = local.PlayerCombatState.TurnNumber;
         if (_touch) CheckTouchTurn(manager.NetService.Type == NetGameType.Host);
+        if (_suite == HopperSuite) CheckHopperTurn(state);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
