@@ -14,7 +14,7 @@ internal sealed class Course
     private readonly DanmakuArena _arena = new([]);
     private readonly DanmakuCelesteRoomHost _host = new();
     private readonly List<Vector2> _spinners = [];
-    private readonly List<Rect2> _spikes = [];
+    private readonly List<CelesteSpike> _spikes = [];
     private readonly List<(Rect2 Hit, int Dir)> _pads = [];
     private readonly List<Rect2> _barriers = [];
     private readonly List<Platform> _blocks = [];
@@ -22,7 +22,6 @@ internal sealed class Course
     private readonly string? _next;
     private readonly Rect2? _finish;
     private Vector2 _camera;
-    private float _padLock;
     private DanmakuCelesteSeeker[] _birds = [];
     private BlockState[] _timers = [];
     internal readonly CelesteRoom Room;
@@ -35,14 +34,15 @@ internal sealed class Course
     internal int Springs { get; private set; }
 
     internal record Platform(int Id, Rect2 Box, bool Falling, bool DashWall = false,
-        bool CanDash = false, bool Permanent = false);
+        bool CanDash = false, bool Permanent = false, bool ClimbFall = false);
     internal struct BlockState
     {
-        internal float Timer, Speed, Offset;
+        internal float Timer, Offset;
+        internal FallingPlatform Motion;
         internal int Phase;
         internal CrumbleState Crumble;
     }
-    internal record Snapshot(object BlueState, Vector2 Position, Vector2 Camera, int Frame, float PadLock,
+    internal record Snapshot(object BlueState, Vector2 Position, Vector2 Camera, int Frame,
         BlockState[] Timers, DanmakuCelesteSeeker[] Birds, int Stomps, int Drops, int Springs, bool Ground);
 
     internal Course(CelesteMap map, CelesteRoom room, Vector2? start, Vector2? goal, string? next)
@@ -86,15 +86,16 @@ internal sealed class Course
                     break;
                 case "seekerBarrier": _barriers.Add(new(a, new(w, h))); break;
                 case "crumbleBlock" or "fallingBlock":
-                    _blocks.Add(new(e.Id, new(a, new(w, h)), e.Name == "fallingBlock")); break;
+                    _blocks.Add(new(e.Id, new(a, new(w, h)), e.Name == "fallingBlock",
+                        ClimbFall: e.Raw.AttrBool("climbFall", true))); break;
                 case "spinner":
                     _spinners.Add(a);
                     _host.Blockers.Add(new(a - Vector2.One * 6 * Scale, Vector2.One * 12 * Scale));
                     break;
-                case "spikesUp": Spike(new(a - new Vector2(0, d), new(w, d))); break;
-                case "spikesDown": _spikes.Add(new(a, new(w, d))); break;
-                case "spikesLeft": Spike(new(a - new Vector2(d, 0), new(d, h))); break;
-                case "spikesRight": Spike(new(a, new(d, h))); break;
+                case "spikesUp": Spike(new(a - new Vector2(0, d), new(w, d)), DanmakuCelesteSpikeDir.Up); break;
+                case "spikesDown": Spike(new(a, new(w, d)), DanmakuCelesteSpikeDir.Down); break;
+                case "spikesLeft": Spike(new(a - new Vector2(d, 0), new(d, h)), DanmakuCelesteSpikeDir.Left); break;
+                case "spikesRight": Spike(new(a, new(d, h)), DanmakuCelesteSpikeDir.Right); break;
                 case "spring" or "wallSpringLeft" or "wallSpringRight":
                     if (!e.Raw.AttrBool("playerCanUse", true)) break;
                     int dir = e.Name == "spring" ? 0 : e.Name == "wallSpringLeft" ? 1 : -1;
@@ -106,7 +107,11 @@ internal sealed class Course
         }
         foreach (var t in room.Triggers.Where(t => !t.Name.Contains("completeArea", StringComparison.OrdinalIgnoreCase)))
             Omitted.Add(t.Name);
-        void Spike(Rect2 r) { _spikes.Add(r); _host.Blockers.Add(r); }
+        void Spike(Rect2 r, DanmakuCelesteSpikeDir dir)
+        {
+            _spikes.Add(new(r, dir));
+            if (dir != DanmakuCelesteSpikeDir.Down) _host.Blockers.Add(r);
+        }
     }
 
     private static Vector2 BorderTarget(CelesteRoom r, CelesteRoom target)
@@ -149,10 +154,10 @@ internal sealed class Course
         Blue.IgnoreArenaBounds = true;
         Blue.SetMaxDashes(1);
         DanmakuBlueSoulSounds.Stomps = Drops = Springs = Frame = 0;
-        _padLock = 0;
         _soul.SetPhysicsDucking(false);
         _soul.SetMovementFeet(Start * Scale);
         Solids.Clear();
+        foreach (var spike in _spikes) Solids.RegisterSpike(spike);
         foreach (var rect in CelesteMap.MeshSolids(Room.Solids, 8 * Scale)) Solids.Add(rect);
         foreach (var e in Room.Entities.Where(e => e.Name is "jumpThru" or "exitBlock"))
         {
@@ -170,7 +175,7 @@ internal sealed class Course
         _camera = CameraTarget();
     }
 
-    internal Snapshot Save() => new(_sim.SaveBlue(), _soul.Node.Position, _camera, Frame, _padLock,
+    internal Snapshot Save() => new(_sim.SaveBlue(), _soul.Node.Position, _camera, Frame,
         _timers, _birds, DanmakuBlueSoulSounds.Stomps, Drops, Springs, Grounded);
 
     internal void Restore(Snapshot state)
@@ -179,7 +184,6 @@ internal sealed class Course
         _soul.Node.Position = state.Position;
         _camera = state.Camera;
         Frame = state.Frame;
-        _padLock = state.PadLock;
         _timers = [..state.Timers];
         _birds = Array.ConvertAll(state.Birds, LabCopies.Fork);
         DanmakuBlueSoulSounds.Stomps = state.Stomps;
@@ -208,7 +212,6 @@ internal sealed class Course
             int index = _blocks.FindIndex(block => block.Id == id && block.CanDash);
             _timers[index] = new BlockState { Phase = 2 };
         }
-        bool on = Solids.TryGetDynamicBelow(body, 2, out int under);
         int grip = Blue.IsClimbing ? Blue.Facing : 0;
         for (int i = 0; i < _blocks.Count; i++)
         {
@@ -223,11 +226,10 @@ internal sealed class Course
             if (b.Falling)
             {
                 if (t.Phase == 2) continue;
-                if (on && b.Id == under) t.Timer += Dt;
-                if (t.Timer < 0.2f) continue;
-                t.Speed += 900 * Scale / 2.5f * Dt;
-                t.Offset += t.Speed * Dt;
-                if (b.Box.Position.Y + t.Offset >= (Room.Height + 32) * Scale) t.Phase = 2;
+                var now = new Rect2(b.Box.Position + Vector2.Down * t.Offset, b.Box.Size);
+                t.Offset += t.Motion.Advance(b.Id, now, b.ClimbFall, _soul, Scale, Dt);
+                body = _soul.GetMovementWorldRect();
+                if (b.Box.Position.Y + t.Offset > (Room.Height + 16) * Scale) t.Phase = 2;
                 continue;
             }
             bool missing = t.Crumble.Missing;
@@ -253,8 +255,6 @@ internal sealed class Course
 
     private void Spring()
     {
-        _padLock -= Dt;
-        if (_padLock > 0) return;
         var body = _soul.GetMovementWorldRect();
         foreach (var (pad, dir) in _pads)
         {
@@ -271,7 +271,6 @@ internal sealed class Course
                 _soul.Node.Position += new Vector2(dir > 0 ? pad.End.X - body.Position.X : pad.Position.X - body.End.X,
                     Mathf.Clamp(pad.GetCenter().Y - body.End.Y, -4 * Scale, 4 * Scale));
             }
-            _padLock = 0.12f;
             Springs++;
             return;
         }
@@ -279,7 +278,8 @@ internal sealed class Course
 
     internal string? Hazard(Rect2 hurt)
     {
-        foreach (var r in _spikes) if (r.Intersects(hurt)) return "spike";
+        foreach (var spike in _spikes)
+            if (spike.Box.Intersects(hurt) && spike.FacesMotion(Blue.PhysicsSpeed, hurt.End.Y)) return "spike";
         foreach (var p in _spinners)
         {
             if (Math.Abs(p.X - hurt.Position.X) > 17 * Scale) continue;

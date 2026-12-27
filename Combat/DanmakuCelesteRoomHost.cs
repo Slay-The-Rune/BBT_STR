@@ -68,7 +68,7 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly CelesteRoomExitTracker _exits;
     private uint _hazardHits;
 
-    private readonly List<Rect2> _spikeHits = [];
+    private readonly List<CelesteSpike> _spikeHits = [];
 
     private readonly List<Rect2> _ledgeSpikes = [];
 
@@ -112,15 +112,11 @@ internal sealed class DanmakuCelesteRoomHost
 
     private readonly List<bool> _edgeCovered = [];
 
-    private float _eggBankTimer;
+    private bool _settlingExitEggs;
     private Task _banking = Task.CompletedTask;
     private Vector2? _pendingExit;
 
     private float _followTime;
-
-    private float _springLock;
-
-    private float _boosterLock;
 
     private readonly List<DanmakuCelesteSeeker> _seekers = [];
 
@@ -249,6 +245,17 @@ internal sealed class DanmakuCelesteRoomHost
     internal Task TickAsync(DanmakuArena arena, MonsterModel enemy, int damagePerBullet, float dt)
     {
         DanmakuSoulPositionSync.ApplyRoomExits(this);
+        if (_settlingExitEggs)
+        {
+            if (arena.LocalSoul is { ParticipatesInDanmaku: true } waiting)
+            {
+                _followTime += dt;
+                TickFollowers(waiting, dt);
+                TickEggQueue(waiting, enemy, dt, safe: true);
+                _settlingExitEggs = _followers.Exists(p => p.IsEgg && p.Following);
+            }
+            else _settlingExitEggs = false;
+        }
         FlushExit(arena);
         // Local input stops at the exit while other players may still be moving.
         if (arena.LocalSoul?.BoundPlayerNetId is ulong runner && (_exits.HasExited(runner) || _atGoal.Contains(runner)))
@@ -260,7 +267,7 @@ internal sealed class DanmakuCelesteRoomHost
         }
 
         TickBreakables(arena, enemy, dt);
-        if (TryBeginFinale(arena, enemy))
+        if (TryBeginFinale(arena))
         {
             TickFinale(arena, enemy, dt);
             return Task.CompletedTask;
@@ -276,6 +283,7 @@ internal sealed class DanmakuCelesteRoomHost
         TickFalling(dt);
         TickLocks(dt);
         TickSeekers(arena, dt);
+        TickFakeWalls(arena, dt);
         TickPickups(arena, enemy, dt);
         TickSprings(arena, dt);
         TickWallSprings(arena, dt);
@@ -283,7 +291,6 @@ internal sealed class DanmakuCelesteRoomHost
         TickSeekerBarriers(dt);
         TickTracks(dt);
         TickBoosters(arena, dt);
-        TickFakeWalls(arena, dt);
         RecordExits(arena, enemy, damagePerBullet, dt);
         TickHits(arena, enemy, damagePerBullet);
         TickControls(arena, dt);
@@ -536,7 +543,7 @@ internal sealed class DanmakuCelesteRoomHost
     {
         foreach (var spike in _spikeHits)
         {
-            if (spike.Intersects(world))
+            if (spike.Box.Intersects(world))
                 return true;
         }
 
@@ -641,7 +648,7 @@ internal sealed class DanmakuCelesteRoomHost
     // action has come back through the ordered queue. Exits use a separate stream.
     private void FlushExit(DanmakuArena arena)
     {
-        if (_pendingExit is not { } point || !_banking.IsCompleted
+        if (_settlingExitEggs || _pendingExit is not { } point || !_banking.IsCompleted
             || DanmakuBulletNetworkState.HasPending(CombatManager.Instance?.DebugOnlyGetState()))
             return;
         DanmakuSoulPositionSync.SendRoomExit(arena, point);
@@ -660,6 +667,9 @@ internal sealed class DanmakuCelesteRoomHost
         if (result == CelesteRoomExitResult.NextRoom)
         {
             soul.SetInputEnabled(false);
+            // The room instance is destroyed between turns. Finish any remaining
+            // queue here, one egg at a time, before publishing our exit.
+            _settlingExitEggs = CanSettleAtExit(soul.GetMovementWorldRect());
             _pendingExit = center / _scale;
             FlushExit(arena);
         }
@@ -688,7 +698,8 @@ internal sealed class DanmakuCelesteRoomHost
         var hitbox = soul.GetHitbox();
         foreach (var spike in _spikeHits)
         {
-            if (!DanmakuBulletCollision.Intersects(hitbox, spike))
+            if (!spike.FacesMotion(DanmakuBlueSoulGameplay.PhysicsSpeed, hitbox.End.Y)
+                || !DanmakuBulletCollision.Intersects(hitbox, spike.Box))
                 continue;
 
             ApplyHazardHit(creature, enemy, damage);
@@ -766,54 +777,43 @@ internal sealed class DanmakuCelesteRoomHost
         TickFollowers(soul, dt);
         TickKeyInsert(dt);
 
-        var carryingEgg = false;
-        foreach (var egg in _eggs)
-        {
-            if (egg.Following && !egg.Consumed)
-                carryingEgg = true;
-        }
-
         var body = soul.GetMovementWorldRect();
-        if (!carryingEgg || _room.BlocksEggBank(body, _scale))
-        {
-            _eggBankTimer = 0f;
-            return;
-        }
-
-        var grounded = DanmakuParkourSolids.IsSolidBelow(soul.Node.Position, soul.GetMovementBoundsInNode(), 2f);
-        if (grounded && !DanmakuParkourSolids.TryGetDynamicBelow(body, 2f, out _))
-            _eggBankTimer += dt;
-        else
-            _eggBankTimer = 0f;
-
-        if (_eggBankTimer < 0.18f)
-            return;
-
-        BankCarriedEggs(soul, enemy);
+        bool safe = !_room.BlocksEggBank(body, _scale)
+            && DanmakuBlueSoulGameplay.PhysicsSpeed.Y >= 0f
+            && DanmakuParkourSolids.IsSolidBelow(soul.Node.Position, soul.GetMovementBoundsInNode(), _scale)
+            && (!DanmakuParkourSolids.TryGetDynamicBelow(body, _scale, out var under)
+                || _falling.Exists(b => b.Id == under && b.Motion.Safe));
+        TickEggQueue(soul, enemy, dt, safe);
     }
 
-    private void BankCarriedEggs(DanmakuSoul soul, MonsterModel enemy)
-    {
-        _eggBankTimer = 0f;
-        var creature = TryGetCreature(soul.BoundPlayerNetId ?? 0);
-        if (creature is not { IsDead: false }) return;
-        var bankedEgg = false;
-        foreach (var egg in _eggs)
-        {
-            if (!egg.Following || egg.Consumed)
-                continue;
+    private bool CanSettleAtExit(Rect2 body) => !_room.BlocksEggBank(body, _scale)
+        && _followers.Exists(p => p.IsEgg && p.Following);
 
-            ConsumePickup(egg);
-            DanmakuCelesteSession.MarkCollected(egg.Id);
-            bankedEgg = true;
-            var award = DanmakuBulletResolveAction.BankEggAsync(creature, enemy, egg.Id);
-            TaskHelper.RunSafely(award);
-            if (!award.IsCompleted)
-                _banking = _banking.IsCompleted ? award : Task.WhenAll(_banking, award);
+    private void TickEggQueue(DanmakuSoul soul, MonsterModel enemy, float dt, bool safe)
+    {
+        Pickup? next = null;
+        bool first = true;
+        foreach (var follower in _followers)
+        {
+            if (!follower.IsEgg || !follower.Following || follower.Consumed) continue;
+            if (follower.Collection.Advance(dt, first, safe)) next = follower;
+            first = false;
+        }
+        if (next == null) return;
+        var creature = TryGetCreature(soul.BoundPlayerNetId ?? 0);
+        if (creature is not { IsDead: false })
+        {
+            ReleaseCarriedEggs();
+            return;
         }
 
-        if (bankedEgg)
-            DanmakuBlueSoulSounds.PlayEggGet();
+        ConsumePickup(next);
+        DanmakuCelesteSession.MarkCollected(next.Id);
+        var award = DanmakuBulletResolveAction.BankEggAsync(creature, enemy, next.Id);
+        TaskHelper.RunSafely(award);
+        if (!award.IsCompleted)
+            _banking = _banking.IsCompleted ? award : Task.WhenAll(_banking, award);
+        DanmakuBlueSoulSounds.PlayEggGet();
     }
 
     private void TickIdleBob()
@@ -823,9 +823,8 @@ internal sealed class DanmakuCelesteRoomHost
             if (pickup.Following || pickup.Consumed || pickup.Returning || pickup.Winged || !GodotObject.IsInstanceValid(pickup.Node))
                 continue;
 
-            var bob = Mathf.Sin(_followTime * 2.5f + pickup.BobPhase) * 3.2f * Unit;
+            var bob = Mathf.Sin(_followTime * 4f + pickup.BobPhase) * 2f * _scale;
             pickup.Node.Position = pickup.Home + new Vector2(0f, bob);
-            pickup.Hit = new Rect2(pickup.Node.Position, pickup.Size);
         }
     }
 
@@ -856,13 +855,11 @@ internal sealed class DanmakuCelesteRoomHost
             var bob = Mathf.Sin(_followTime * 5.4f + i * 1.15f) * 2.4f * Unit;
             var dest = target - pickup.Size * 0.5f + new Vector2(0f, bob);
             pickup.Node.Position = pickup.Node.Position.Lerp(dest, blend);
-            pickup.Hit = new Rect2(pickup.Node.Position, pickup.Size);
         }
     }
 
     private void ReleaseCarriedEggs()
     {
-        _eggBankTimer = 0f;
         foreach (var egg in _eggs)
         {
             if (!egg.IsEgg || !egg.Following || egg.Consumed || !GodotObject.IsInstanceValid(egg.Node))
@@ -878,29 +875,29 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void TickEggReturns(float dt)
     {
-        const float duration = 0.26f;
         foreach (var egg in _eggs)
         {
             if (!egg.Returning || egg.Consumed || !GodotObject.IsInstanceValid(egg.Node))
                 continue;
 
             egg.ReturnTime += dt;
-            var t = Mathf.Clamp(egg.ReturnTime / duration, 0f, 1f);
-            var ease = 1f - (1f - t) * (1f - t);
+            float duration = Mathf.Max(0.4f, egg.ReturnFrom.DistanceTo(egg.Home) / (100f * _scale));
+            var t = Mathf.Clamp((egg.ReturnTime - 0.15f) / duration, 0f, 1f);
+            var ease = Mathf.Sin(t * Mathf.Pi * 0.5f);
             var pos = egg.ReturnFrom.Lerp(egg.Home, ease);
             pos.Y -= Mathf.Sin(t * Mathf.Pi) * 22f * Unit;
             egg.Node.Position = pos;
-            egg.Hit = new Rect2(pos, egg.Size);
+
             if (t < 1f)
                 continue;
 
             egg.Returning = false;
             egg.Node.Position = egg.Home;
-            egg.Hit = new Rect2(egg.Home, egg.Size);
+            egg.Hit = new Rect2(egg.Home + egg.Size * 0.5f - Vector2.One * (7 * _scale), Vector2.One * (14 * _scale));
         }
     }
 
-    private bool TryBeginFinale(DanmakuArena arena, MonsterModel enemy)
+    private bool TryBeginFinale(DanmakuArena arena)
     {
         if (_completeAreas.Count == 0 || VictoryPending)
             return false;
@@ -914,8 +911,7 @@ internal sealed class DanmakuCelesteRoomHost
             {
                 if (!body.Intersects(area)) continue;
                 // A dash can reach the finish before the normal landing timer.
-                if (!_room.BlocksEggBank(body, _scale))
-                    BankCarriedEggs(soul, enemy);
+                _settlingExitEggs = CanSettleAtExit(body);
                 _atGoal.Add(id);
                 soul.SetInputEnabled(false);
                 _pendingExit = area.GetCenter() / _scale;
@@ -1114,6 +1110,7 @@ internal sealed class DanmakuCelesteRoomHost
         if (!winged)
             return egg;
 
+        egg.Home += Vector2.Down * (egg.Size.Y / 2 - WingedBodyY[0] * _scale);
         egg.FlapShift = WingedFrameShift(0);
         egg.Node.Position = egg.Home + new Vector2(0f, egg.FlapShift);
         PlaceWingedHit(egg, egg.Home.Y);
@@ -1133,10 +1130,11 @@ internal sealed class DanmakuCelesteRoomHost
         {
             var plainSize = new Vector2(10f, 13f) * _scale;
             var caughtCenter = egg.Hit.GetCenter();
+            egg.Home += new Vector2(egg.Size.X * 0.5f, WingedBodyY[0] * _scale) - plainSize * 0.5f;
             egg.Size = plainSize;
             egg.Node.Size = plainSize;
             egg.Node.Position = caughtCenter - plainSize * 0.5f;
-            egg.Hit = new Rect2(egg.Node.Position, plainSize);
+
             if (egg.Node is TextureRect caught)
             {
                 var plain = DanmakuCelesteAssets.Load(DanmakuCelesteAssets.Egg);
@@ -1183,7 +1181,7 @@ internal sealed class DanmakuCelesteRoomHost
     /// <summary>碰撞用蛋身，不用翅膀外缘。14×14 对齐蔚蓝草莓。</summary>
     private void PlaceWingedHit(Pickup egg, float logicalY)
     {
-        var body = new Vector2(egg.Home.X + 17f * _scale, logicalY + WingedBodyY[0] * _scale);
+        var body = new Vector2(egg.Home.X + egg.Size.X * 0.5f, logicalY + WingedBodyY[0] * _scale);
         var size = new Vector2(14f, 14f) * _scale;
         egg.Hit = new Rect2(body - size * 0.5f, size);
     }
@@ -1213,8 +1211,6 @@ internal sealed class DanmakuCelesteRoomHost
     private static void BeginWingedFlight(Pickup egg)
     {
         egg.Flying = true;
-        egg.FlyPhase = 1;
-        egg.FlyTime = 0f;
         egg.FlyCueTime = 0f;
         egg.LaughPlayed = false;
         egg.FlyawayPlayed = false;
@@ -1236,42 +1232,12 @@ internal sealed class DanmakuCelesteRoomHost
             DanmakuBlueSoulSounds.PlayEggFlyaway();
         }
 
-        egg.FlyTime += dt;
-        switch (egg.FlyPhase)
-        {
-            case 1:
-                var burst = Mathf.Clamp(egg.FlyTime / 0.25f, 0f, 1f);
-                var eased = 1f - Mathf.Pow(1f - burst, 3f);
-                egg.FlapSpeed = Mathf.Lerp(-200f, 0f, eased);
-                if (egg.FlyTime < 0.25f)
-                    return;
-                egg.FlyPhase = 2;
-                egg.FlyTime = 0f;
-                break;
-            case 2:
-                if (egg.FlyTime < 0.1f)
-                    return;
-                egg.FlyPhase = 3;
-                egg.FlyTime = 0f;
-                break;
-            case 3:
-                if (egg.FlyTime < 0.2f)
-                    return;
-                egg.FlyPhase = 4;
-                egg.FlyTime = 0f;
-                break;
-            case 4:
-                var accel = Mathf.Clamp(egg.FlyTime / 0.5f, 0f, 1f);
-                egg.FlapSpeed = Mathf.Lerp(0f, -200f, accel);
-                if (egg.FlyTime < 0.5f)
-                    return;
-                egg.FlyPhase = 5;
-                egg.FlapSpeed = -200f;
-                break;
-            default:
-                egg.FlapSpeed = -200f;
-                break;
-        }
+        // The first tween and the two sound cues start together. Waiting for
+        // the first tween before the cues would delay the escape by 0.25 s.
+        float t = egg.FlyCueTime;
+        egg.FlapSpeed = t < 0.25f
+            ? -200f * Mathf.Pow(1f - t / 0.25f, 3f)
+            : -200f * Mathf.Clamp((t - 0.30f) / 0.5f, 0f, 1f);
     }
 
     private void AttachFollower(Pickup pickup)
@@ -1282,6 +1248,7 @@ internal sealed class DanmakuCelesteRoomHost
         if (pickup.IsEgg)
             DanmakuBlueSoulSounds.PlayEggTouch();
 
+        pickup.Collection = default;
         pickup.Following = true;
         pickup.Node.ZIndex = 9;
         _followers.Add(pickup);
@@ -1402,7 +1369,7 @@ internal sealed class DanmakuCelesteRoomHost
         foreach (var spring in _wallSprings)
         {
             TickSpringSprite(spring, dt);
-            if (soul == null || _springLock > 0f || !spring.CanUse || !DanmakuBulletCollision.Intersects(hit, spring.Hit))
+            if (soul == null || !spring.CanUse || !DanmakuBulletCollision.Intersects(hit, spring.Hit))
                 continue;
 
             if (!DanmakuBlueSoulGameplay.SideBounce(spring.Dir))
@@ -1410,7 +1377,6 @@ internal sealed class DanmakuCelesteRoomHost
 
             SnapToWallSpring(soul, spring);
             StartSpringBounce(spring);
-            _springLock = 0.12f;
             return;
         }
     }
@@ -1514,6 +1480,11 @@ internal sealed class DanmakuCelesteRoomHost
         var node = MakeSprite(DanmakuCelesteAssets.Spinner, start - size * 0.5f, size, $"Track_{entity.Id}");
         node.ZIndex = 6;
         var track = new TrackSpinner(node, start, end, size, 6f * _scale, move, pause);
+        if (entity.Raw.AttrBool("startCenter"))
+        {
+            track.Percent = 0.5f;
+            track.Tick(0f);
+        }
         _tracks.Add(track);
         _graze.Add(new DanmakuGrazeTarget
         {
@@ -1531,7 +1502,6 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void TickSprings(DanmakuArena arena, float dt)
     {
-        _springLock = Mathf.Max(0f, _springLock - dt);
         var soul = arena.LocalSoul;
         var hit = soul != null && GodotObject.IsInstanceValid(soul.Node)
             ? soul.GetMovementWorldRect()
@@ -1539,7 +1509,7 @@ internal sealed class DanmakuCelesteRoomHost
         foreach (var spring in _springs)
         {
             TickSpringSprite(spring, dt);
-            if (soul == null || _springLock > 0f || !spring.CanUse || DanmakuBlueSoulGameplay.PhysicsSpeed.Y < 0f)
+            if (soul == null || !spring.CanUse || DanmakuBlueSoulGameplay.PhysicsSpeed.Y < 0f)
                 continue;
 
             if (!DanmakuBulletCollision.Intersects(hit, spring.Hit))
@@ -1548,42 +1518,40 @@ internal sealed class DanmakuCelesteRoomHost
             SnapFeetTo(soul, spring.Hit.Position.Y);
             DanmakuBlueSoulGameplay.SuperBounce();
             StartSpringBounce(spring);
-            _springLock = 0.12f;
             return;
         }
     }
 
     private void TickBoosters(DanmakuArena arena, float dt)
     {
-        foreach (var booster in _boosters)
-            TickBoosterSprite(booster, dt);
-
-        _boosterLock = Mathf.Max(0f, _boosterLock - dt);
         var soul = arena.LocalSoul;
-        if (soul == null || _boosterLock > 0f)
-            return;
-
-        var hit = soul.GetHitbox();
         foreach (var booster in _boosters)
         {
-            if (!DanmakuBulletCollision.Intersects(hit, booster.Hit))
+            if (booster.Riding && !DanmakuBlueSoulGameplay.InBooster && !DanmakuBlueSoulGameplay.IsDashing)
+            {
+                booster.Riding = false;
+                booster.Cooldown = 1f;
+                booster.Pop = 0.22f;
+            }
+            else booster.Cooldown = Mathf.Max(0, booster.Cooldown - dt);
+            booster.Node.Visible = !booster.Riding && (booster.Cooldown <= 0f || booster.Pop > 0f);
+            TickBoosterSprite(booster, dt);
+            if (soul == null || booster.Riding || booster.Cooldown > 0 || DanmakuBlueSoulGameplay.InBooster)
                 continue;
-
-            var aim = DanmakuBlueSoulGameplay.LastAim;
-            if (aim == Vector2.Zero)
-                aim = Vector2.Right;
-            DanmakuBlueSoulGameplay.Launch(aim.Normalized() * 240f);
-            booster.Pop = 0.22f;
-            _boosterLock = 0.35f;
-            return;
+            var hit = soul.GetHitbox();
+            var center = booster.Hit.GetCenter();
+            var closest = center.Clamp(hit.Position, hit.End);
+            if (center.DistanceSquaredTo(closest) > 100f * _scale * _scale) continue;
+            DanmakuBlueSoulGameplay.EnterBooster(center, booster.Red);
+            booster.Riding = true;
         }
     }
 
     private void AddBooster(CelesteEntity entity)
     {
         var red = entity.Raw.AttrBool("red");
-        var hit = Centered(entity.X, entity.Y, 14f, 14f);
-        TextureRect? sprite = null;
+        var hit = Centered(entity.X, entity.Y + 2, 20f, 20f);
+        Control visual;
         if (red)
         {
             var tex = DanmakuCelesteAssets.Load(DanmakuCelesteAssets.RedBubble(0));
@@ -1591,22 +1559,19 @@ internal sealed class DanmakuCelesteRoomHost
             var size = native * _scale;
             var pos = new Vector2(entity.X, entity.Y) * _scale - size * 0.5f;
             var node = MakeSprite(DanmakuCelesteAssets.RedBubble(0), pos, size, $"Booster_{entity.Id}");
-            sprite = node as TextureRect;
+            visual = node;
             node.ZIndex = 5;
         }
         else
         {
-            AddBar(hit, new Color(0.2f, 0.9f, 1f, 0.9f));
+            visual = AddBar(Centered(entity.X, entity.Y, 14f, 14f), new Color(0.2f, 0.9f, 1f, 0.9f));
         }
 
-        _boosters.Add(new BoosterBubble(hit, sprite));
+        _boosters.Add(new BoosterBubble(hit, visual, red));
     }
 
     private void TickBoosterSprite(BoosterBubble booster, float dt)
     {
-        if (booster.Sprite == null || !GodotObject.IsInstanceValid(booster.Sprite))
-            return;
-
         int frame;
         if (booster.Pop > 0f)
         {
@@ -1619,13 +1584,13 @@ internal sealed class DanmakuCelesteRoomHost
             frame = Mathf.PosMod(Mathf.FloorToInt(booster.Anim / 0.08f), 4);
         }
 
-        if (frame == booster.Frame)
+        if (booster.Node is not TextureRect sprite || frame == booster.Frame)
             return;
 
         booster.Frame = frame;
         var tex = DanmakuCelesteAssets.Load(DanmakuCelesteAssets.RedBubble(frame));
         if (tex != null)
-            booster.Sprite.Texture = tex;
+            sprite.Texture = tex;
     }
 
     private void TickFakeWalls(DanmakuArena arena, float dt)
@@ -1641,11 +1606,10 @@ internal sealed class DanmakuCelesteRoomHost
 
             if (!wall.Fading)
             {
-                if (soul == null || !DanmakuBulletCollision.Intersects(hit, wall.Rect.Grow(6f)))
+                if (soul == null || !DanmakuBulletCollision.Intersects(hit, wall.Rect))
                     continue;
 
                 wall.Fading = true;
-                DanmakuParkourSolids.RemoveDynamic(wall.Id);
                 DanmakuParkourSolids.Unseal(wall.Id);
                 DanmakuBlueSoulSounds.PlaySecret();
                 SpawnSecretMotes(wall.Rect);
@@ -1870,33 +1834,18 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void TickFalling(float dt)
     {
-        var soul = _arena?.LocalSoul;
-        var standingId = 0;
-        if (soul != null)
-            DanmakuParkourSolids.TryGetDynamicBelow(soul.GetMovementWorldRect(), 2f, out standingId);
-
         foreach (var block in _falling)
         {
-            if (block.Dead)
-                continue;
-
-            if (!block.IsFalling)
+            if (block.Dead) continue;
+            float delta = block.Motion.Advance(block.Id, block.Rect, block.ClimbFall, _arena?.LocalSoul, _scale, dt);
+            if (delta > 0)
             {
-                if (standingId == block.Id)
-                    block.Delay += dt;
-                if (block.Delay < 0.2f)
-                    continue;
-
-                block.IsFalling = true;
+                block.Rect = new Rect2(block.Rect.Position + Vector2.Down * delta, block.Rect.Size);
+                DanmakuParkourSolids.SetDynamic(block.Id, block.Rect);
             }
-
-            block.Speed += 900f * _scale / 2.5f * dt;
-            block.Rect = new Rect2(block.Rect.Position + new Vector2(0f, block.Speed * dt), block.Rect.Size);
-            block.Node.Position = block.Rect.Position;
-            DanmakuParkourSolids.SetDynamic(block.Id, block.Rect);
-            if (block.Rect.Position.Y < _roomH + _tile * 4f)
-                continue;
-
+            block.Node.Position = block.Rect.Position + (block.Motion.Shaking
+                ? Vector2.Right * (Mathf.Sin(_followTime * 78f) * _scale * 0.8f) : Vector2.Zero);
+            if (block.Rect.Position.Y <= _roomH + 16 * _scale) continue;
             block.Dead = true;
             DanmakuParkourSolids.RemoveDynamic(block.Id);
             block.Node.Visible = false;
@@ -1930,9 +1879,10 @@ internal sealed class DanmakuCelesteRoomHost
             if (door.Open || door.AwaitingKey || DanmakuCelesteSession.Keys <= 0)
                 continue;
 
-            var near = door.Rect.Grow(Mathf.Max(14f, _tile * 0.9f));
-            var body = soul.GetMovementWorldRect();
-            if (!DanmakuBulletCollision.Intersects(body, near) && !DanmakuBulletCollision.Intersects(hit, near))
+            var center = door.Rect.GetCenter();
+            var closest = center.Clamp(hit.Position, hit.End);
+            if (center.DistanceSquaredTo(closest) > 3600f * _scale * _scale
+                || !DanmakuParkourSolids.ClearLineTo(door.Id, hit.GetCenter(), center))
                 continue;
 
             var key = TakeFollowingKey();
@@ -1966,7 +1916,7 @@ internal sealed class DanmakuCelesteRoomHost
         key.Inserting = true;
         key.InsertTime = 0f;
         key.InsertFrom = key.Node.Position + key.Size * 0.5f;
-        key.InsertTo = door.Rect.GetCenter();
+        key.InsertTo = door.Rect.GetCenter() + Vector2.Down * (2f * _scale);
         key.InsertDoor = door;
         key.Node.ZIndex = 20;
         key.Node.PivotOffset = key.Size * 0.5f;
@@ -1980,17 +1930,14 @@ internal sealed class DanmakuCelesteRoomHost
                 continue;
 
             key.InsertTime += dt;
-            var t = Mathf.Clamp(key.InsertTime / 0.42f, 0f, 1f);
-            var ease = t * t * t;
+            float t = Mathf.Min(key.InsertTime, 1f);
+            float ease = 1f - Mathf.Pow(1f - t, 3f);
             var center = key.InsertFrom.Lerp(key.InsertTo, ease);
-            center.Y -= Mathf.Sin(t * Mathf.Pi) * 12f * Unit;
-            var size = key.Size * Mathf.Lerp(1f, 0.22f, t * t);
-            key.Node.PivotOffset = size * 0.5f;
-            key.Node.Size = size;
-            key.Node.Position = center - size * 0.5f;
-            key.Node.Rotation = t * Mathf.Tau * 2.25f;
-            if (t < 1f)
-                continue;
+            center.Y -= 96f * ease * (1f - ease) * _scale;
+            key.Node.Position = center - key.Size * 0.5f;
+            float turn = Mathf.Clamp((key.InsertTime - 1.3f) / 0.3f, 0f, 1f);
+            key.Node.Rotation = turn * turn * turn * (Mathf.Pi / 2f);
+            if (key.InsertTime < 1.8f) continue;
 
             var door = key.InsertDoor;
             ConsumePickup(key);
@@ -2043,7 +1990,8 @@ internal sealed class DanmakuCelesteRoomHost
         var pos = new Vector2(entity.X, entity.Y) * _scale - size * 0.5f;
         var node = MakeSprite(path, pos, size, $"Pickup_{entity.Id}");
         node.ZIndex = 6;
-        return new Pickup(entity.Id, node, new Rect2(pos, size), size, pos, entity.Id * 0.73f, isEgg);
+        float diameter = isEgg ? 14f : 12f;
+        return new Pickup(entity.Id, node, Centered(entity.X, entity.Y, diameter, diameter), size, pos, entity.Id * 0.73f, isEgg);
     }
 
     private void AddSpinner(CelesteEntity entity)
@@ -2095,7 +2043,6 @@ internal sealed class DanmakuCelesteRoomHost
     {
         var rect = EntityRect(entity, 8f, 8f);
         var node = _terrain.AddFakeWallVisual(entity, rect);
-        DanmakuParkourSolids.SetDynamic(entity.Id, rect);
         DanmakuParkourSolids.Seal(entity.Id, rect);
         _fakeWalls.Add(new FakeWall(entity.Id, node, rect));
     }
@@ -2105,7 +2052,7 @@ internal sealed class DanmakuCelesteRoomHost
         var rect = EntityRect(entity, 8f, 8f);
         var node = _terrain.AddGrowtangle(rect, $"Fall_{entity.Id}");
         DanmakuParkourSolids.SetDynamic(entity.Id, rect);
-        _falling.Add(new Falling(entity.Id, node, rect));
+        _falling.Add(new Falling(entity.Id, node, rect, entity.Raw.AttrBool("climbFall", true)));
     }
 
     private void AddLock(CelesteEntity entity)
@@ -2146,7 +2093,9 @@ internal sealed class DanmakuCelesteRoomHost
 
         MakeSprite(DanmakuCelesteAssets.Spike(dir), pos, visual, $"Spike_{dir}");
         var hit = SpikeHit(dir, x, y);
-        _spikeHits.Add(hit);
+        var spike = new CelesteSpike(hit, dir);
+        _spikeHits.Add(spike);
+        DanmakuParkourSolids.RegisterSpike(spike);
         if (dir != DanmakuCelesteSpikeDir.Down)
             _ledgeSpikes.Add(hit);
         AddGraze(hit.Grow(_tile * 0.12f), StaticHazardGrazePoints);
@@ -2196,7 +2145,7 @@ internal sealed class DanmakuCelesteRoomHost
         var hazard = new Color(1f, 0.28f, 0.22f);
         var attack = new Color(1f, 0.55f, 0.15f);
         foreach (var spike in _spikeHits)
-            addRect(spike, _root, hazard);
+            addRect(spike.Box, _root, hazard);
 
         foreach (var spinner in _spinners)
         {
@@ -2229,15 +2178,17 @@ internal sealed class DanmakuCelesteRoomHost
             addRect(pad.Hit, _root, spring);
     }
 
-    private void AddBar(Rect2 rect, Color color)
+    private Control AddBar(Rect2 rect, Color color)
     {
-        _root.AddChildSafely(new ColorRect
+        var bar = new ColorRect
         {
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Position = rect.Position,
             Size = rect.Size,
             Color = color,
-        });
+        };
+        _root.AddChildSafely(bar);
+        return bar;
     }
 
     private Control MakeSprite(string path, Vector2 pos, Vector2 size, string name, Control? parent = null)
@@ -2299,22 +2250,13 @@ internal sealed class DanmakuCelesteRoomHost
         return combatState?.Players.FirstOrDefault(p => p.NetId == playerNetId)?.Creature;
     }
 
-    private sealed class BoosterBubble
+    private sealed class BoosterBubble(Rect2 hit, Control node, bool red)
     {
-        internal BoosterBubble(Rect2 hit, TextureRect? sprite)
-        {
-            Hit = hit;
-            Sprite = sprite;
-        }
-
-        internal Rect2 Hit { get; }
-
-        internal TextureRect? Sprite { get; }
-
-        internal float Anim;
-
-        internal float Pop;
-
+        internal readonly Rect2 Hit = hit;
+        internal readonly Control Node = node;
+        internal readonly bool Red = red;
+        internal bool Riding;
+        internal float Anim, Cooldown, Pop;
         internal int Frame = -1;
     }
 
@@ -2671,11 +2613,12 @@ internal sealed class DanmakuCelesteRoomHost
 
         internal Vector2 Size { get; set; }
 
-        internal Vector2 Home { get; }
+        internal Vector2 Home { get; set; }
 
         internal float BobPhase { get; }
 
         internal bool IsEgg { get; }
+        internal EggCollectionClock Collection;
 
         internal bool Winged { get; set; }
 
@@ -2688,10 +2631,6 @@ internal sealed class DanmakuCelesteRoomHost
         internal float FlapSpeed { get; set; }
 
         internal float FlapShift { get; set; }
-
-        internal int FlyPhase { get; set; }
-
-        internal float FlyTime { get; set; }
 
         internal float FlyCueTime { get; set; }
 
@@ -2765,8 +2704,9 @@ internal sealed class DanmakuCelesteRoomHost
 
     private sealed class Falling
     {
-        internal Falling(int id, Control node, Rect2 rect)
+        internal Falling(int id, Control node, Rect2 rect, bool climbFall)
         {
+            ClimbFall = climbFall;
             Id = id;
             Node = node;
             Rect = rect;
@@ -2778,11 +2718,8 @@ internal sealed class DanmakuCelesteRoomHost
 
         internal Rect2 Rect { get; set; }
 
-        internal float Delay;
-
-        internal float Speed;
-
-        internal bool IsFalling;
+        internal bool ClimbFall { get; }
+        internal FallingPlatform Motion;
 
         internal bool Dead;
     }

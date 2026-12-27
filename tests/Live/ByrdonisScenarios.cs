@@ -12,6 +12,8 @@ public static partial class LiveCombatProbe
     private static bool _birdDashing, _birdRebounded, _birdWallChecked, _birdWallShot;
     private static int _movementStep;
     private static bool _crumbleGone, _crumbleBlocked, _crumbleBack;
+    private static ulong _oneEggAt;
+    private static bool _eggsSpaced, _exitEggSpaced;
     private static int _birdRound, _birdHostHp, _birdGuestHp, _birdMax;
     private static ulong _birdStart;
 
@@ -103,7 +105,7 @@ public static partial class LiveCombatProbe
         {
             if (age >= (host ? 3900UL : 4250UL))
             {
-                Check(host ? _crumbleBack : _movementStep == 7, "missing C motion or platform observations");
+                Check(host ? _crumbleBack : _movementStep == 9, "missing C motion or platform observations");
                 Place(474, 182);
                 return;
             }
@@ -127,7 +129,7 @@ public static partial class LiveCombatProbe
             {
                 Check(WallSolid(61), "host removed the guest's temporary platform");
                 if (age < 200 || age >= 1600) Stand(24, 128);
-                else if (age is >= 550 and < 750) Stand(172, 245);
+                else if (age is >= 550 and < 750) Stand(172, 249);
                 CheckBirdMotion(age, Capture);
             }
         }
@@ -148,34 +150,58 @@ public static partial class LiveCombatProbe
         else if (_birdRound == 5 && !_birdReachedGoal)
         {
             var finale = room.GetType().GetField("_finale", Instance)!.GetValue(room)!.ToString();
-            if (age >= (host ? 4100UL : 5100UL))
+            if (age >= (host ? 4550UL : 5400UL))
             {
+                if (!host && Followers() == 1) _exitEggSpaced = true;
                 if (finale == "None") Place(800, 150);
-                else _birdReachedGoal = true;
+                else
+                {
+                    Check(host || (_exitEggSpaced && Followers() == 0), "exit failed to drain two distinct eggs");
+                    _birdReachedGoal = true;
+                }
                 return;
             }
             Check(finale == "None", "finale began without the local soul");
             var speed = (Vector2)ModType("DanmakuBlueSoulGameplay").GetProperty("PhysicsSpeed", Static)!.GetValue(null)!;
             if (host && age >= 2100) Check(speed.X >= 0, "guest rebound applied to host");
             if (age < 200) Stand(16, 120);
-            else if (age < 500) Place(420, 200);
+            // Pick these in opposite orders, so a map-order loop cannot pass.
+            else if (age < 380) Place(host ? 410 : 430, 200);
+            else if (age < 580) Place(host ? 430 : 410, 200);
             else if (age < 1300)
             {
                 Stand(708, 280);
                 if (age > 1120) Check(Followers() == 2 && players[host ? 0 : 1].Creature.MaxHp == _birdMax + (host ? 4 : 0),
                     "nest failed to hold both eggs in field 193");
             }
-            else if (age < 2100)
+            else if (age < 2480)
             {
-                Stand(576, 168);
+                if (Followers() == 1 && _oneEggAt == 0)
+                {
+                    var list = (System.Collections.IList)room.GetType().GetField("_followers", Instance)!.GetValue(room)!;
+                    Check((int)ReadKin(list[0]!, "Id") == (host ? 243 : 241), "egg reward ignored pickup order");
+                    _oneEggAt = age;
+                }
+                if (!host && _oneEggAt != 0 && age - _oneEggAt < 360)
+                {
+                    Check(Followers() == 1, "egg banked in midair");
+                    Place(576, 141);
+                }
+                else Stand(576, 168);
+                if (!_eggsSpaced && Followers() == 0)
+                {
+                    Check(_oneEggAt != 0 && age - _oneEggAt >= (host ? 230UL : 420UL), "eggs paid in a batch");
+                    GD.Print($"BBT_SMOKE Byrdonis individual egg interval {age - _oneEggAt} ms");
+                    _eggsSpaced = true;
+                }
                 Check(WallSolid(), "dash wall missing before impact");
-                if (age >= 1850 && !_birdWallShot && CommandLineHelper.HasArg("bbt-byrdonis-shots"))
+                if (age >= 2300 && !_birdWallShot && CommandLineHelper.HasArg("bbt-byrdonis-shots"))
                 {
                     _birdWallShot = true;
                     Capture("wall");
                 }
             }
-            else if (!host && age < 2900)
+            else if (!host && age < 3210)
             {
                 if (!_birdDashing)
                 {
@@ -191,12 +217,12 @@ public static partial class LiveCombatProbe
                     SetBirdDash(false);
                     _birdDashing = false;
                 }
-                if (age >= 3700 && !_birdWallChecked)
+                if (age >= 4100 && !_birdWallChecked)
                 {
                     var progress = ModType("DanmakuCelesteSession").GetProperty("CurrentProgress", Static)!.GetValue(null)!;
                     Check(!WallSolid() && (bool)progress.GetType().GetMethod("IsWallBroken", Instance)!.Invoke(progress, [240])!,
                         "E wall collision or permanent flag out of sync");
-                    Check(host || _birdRebounded, "guest did not rebound on impact");
+                    Check(_eggsSpaced && (host || _birdRebounded), "missing egg spacing or guest rebound");
                     Check(players[0].Creature.MaxHp == _birdMax + 8 && players[1].Creature.MaxHp == _birdMax + 4,
                         "nest eggs were not awarded separately");
                     _birdWallChecked = true;
@@ -204,7 +230,8 @@ public static partial class LiveCombatProbe
                     GD.Print("BBT_SMOKE Byrdonis room wall=240 open eggs=2,2");
                 }
                 // Go directly from the airborne egg to the trigger, with no interim landing.
-                if (!host && age >= 4850) Place(512, 88);
+                if (!host && age >= 5180) Place(512, 88);
+                else if (!host && age >= 4990) Place(459, 200);
                 else Stand(576, 168);
             }
         }
@@ -229,17 +256,21 @@ public static partial class LiveCombatProbe
             case 0 when age >= 200: BirdKey(Key.Z, true); break;
             case 1 when age >= 310: CheckParticles("Dust", 3, "jump"); BirdKey(Key.Z, false); break;
             case 2 when age >= 750: BirdKey(Key.X, true); BirdKey(Key.Up, true); break;
-            case 3 when age >= 1080: CheckParticles("Sweat", 1, "climb"); break;
-            case 4 when age >= 1240: BirdKey(Key.Z, true); break;
-            case 5 when age >= 1400:
+            case 3 when age >= 980: CheckParticles("Sweat", 1, "climb"); break;
+            case 4 when age >= 1090: BirdKey(Key.Z, true); break;
+            case 5 when age >= 1180: BirdKey(Key.Z, false); break;
+            case 6 when age >= 1260: BirdKey(Key.Z, true); break;
+            case 7 when age >= 1400:
+                var speed = (Vector2)ModType("DanmakuBlueSoulGameplay").GetProperty("PhysicsSpeed", Static)!.GetValue(null)!;
+                Check(Math.Abs(speed.X) < 0.1f && speed.Y < 0f, "second grab jump turned into a neutral kick");
                 CheckParticles("Sweat", 3, "grip");
                 CheckParticles("Dust", 3, "edge");
                 BirdKey(Key.Z, false); BirdKey(Key.Up, false); BirdKey(Key.X, false);
                 break;
-            case 6 when age >= 2100:
+            case 8 when age >= 2100:
                 var fx = ModType("DanmakuBlueSoulMovementFx").GetProperty("Current", Static)!.GetValue(null)!;
                 Check((int)fx.GetType().GetField("_count", Instance)!.GetValue(fx)! == 0, "stale particles");
-                GD.Print("BBT_SMOKE Byrdonis jump dust, climb sweat, grip burst and cleanup");
+                GD.Print("BBT_SMOKE Byrdonis jump dust, two vertical grip jumps and cleanup");
                 break;
             default: return;
         }
@@ -264,7 +295,7 @@ public static partial class LiveCombatProbe
         var host = players[0].Creature;
         var guest = players[1].Creature;
         GD.Print($"BBT_SMOKE Byrdonis room final max={host.MaxHp},{guest.MaxHp} hp={host.CurrentHp},{guest.CurrentHp}");
-        Check(_birdWallChecked && host.MaxHp == _birdMax + 8 && guest.MaxHp == _birdMax + 6,
+        Check(_birdWallChecked && host.MaxHp == _birdMax + 8 && guest.MaxHp == _birdMax + 8,
             "exit overtook the final egg action");
     }
 

@@ -14,7 +14,7 @@ internal static class BlueSoulProbe
         foreach (var dir in new[] { 1, -1 })
         foreach (var gap in new[] { 0f, 0.01f, 0.4f, 0.99f })
         {
-            // As on the long wall in A, grip without snapping the center into contact.
+            // Fractional gaps on A's long wall must not look like real ledges.
             var soul = Start(scale, fps, dir, gap, 0);
             var climbed = false;
             for (var t = 0; t < fps * 4; t++)
@@ -42,8 +42,65 @@ internal static class BlueSoulProbe
         Solids.Clear();
         DanmakuInput.Direction = Vector2.Zero;
         DanmakuInput.Grab = false;
+        TestRepeatedClimbJump(check);
         TestMovementFx(check);
         TestDashWalls(check);
+    }
+
+    private static void TestRepeatedClimbJump(Action<bool, string> check)
+    {
+        using var scope = new SoulSimulation().Enter();
+        int cases = 0;
+        foreach (int dir in new[] { 1, -1 })
+        foreach (int fps in new[] { 60, 30, 100, 144 })
+        foreach (float scale in new[] { 1f, 1.65f, 2.5f })
+        foreach (float gap in new[] { 0f, 0.4f, 1.55f })
+        foreach (bool toward in new[] { false, true })
+        {
+            DanmakuInput.Jump = false;
+            var soul = Start(scale, fps, dir, gap, 0);
+            DanmakuInput.Direction = new Vector2(toward ? dir : 0, -1);
+            Blue.Tick(soul, 1d / fps);
+            for (int jump = 1; jump <= 4; jump++)
+            {
+                for (int frame = 0; frame < fps / 6; frame++)
+                {
+                    DanmakuInput.Jump = frame < fps / 6 - 1;
+                    Blue.Tick(soul, 1d / fps);
+                }
+                float x = soul.Node.Position.X / scale;
+                if (DanmakuBlueSoulMovementFx.GripBursts != jump || Math.Abs(x - (216 - dir * 4)) > 1.001f
+                    || Blue.PhysicsSpeed.Y >= 0)
+                    throw new InvalidOperationException($"Climb jump #{jump} dir={dir} fps={fps} scale={scale} gap={gap} toward={toward} x={x} speed={Blue.PhysicsSpeed / scale}");
+            }
+            cases++;
+        }
+        check(cases == 144, "four successive climb jumps while rising, with and without wall input (144 cases)");
+        foreach (int dir in new[] { -1, 1 })
+        {
+            var soul = Start(1, 60, dir, 0, 0);
+            DanmakuInput.Direction = Vector2.Up;
+            Blue.Tick(soul, 1d / 60);
+            DanmakuInput.Jump = true;
+            Blue.Tick(soul, 1d / 60);
+            check(Blue.PhysicsSpeed.IsEqualApprox(new(0, -105)), "vertical grip jump has no outward bias");
+            DanmakuInput.Jump = false;
+            DanmakuInput.Direction = new(-dir, 0);
+            Blue.Tick(soul, 1d / 60);
+            check(Blue.PhysicsSpeed.X * -dir > 100, "deliberate reversal inside boost window kicks away");
+            soul = Start(1, 60, dir, 0, 0);
+            DanmakuInput.Direction = Vector2.Up;
+            DanmakuInput.Grab = false;
+            Blue.PhysicsSpeed = Vector2.Up * 40;
+            DanmakuInput.Jump = true;
+            Blue.Tick(soul, 1d / 60);
+            check(Blue.PhysicsSpeed.X == -dir * 130 && DanmakuBlueSoulMovementFx.GripBursts == 0,
+                "releasing grab still allows neutral wall jumps");
+            DanmakuInput.Jump = false;
+        }
+        DanmakuInput.Jump = false;
+        DanmakuInput.Direction = Vector2.Zero;
+        DanmakuInput.Grab = false;
     }
 
     private static void TestMovementFx(Action<bool, string> check)

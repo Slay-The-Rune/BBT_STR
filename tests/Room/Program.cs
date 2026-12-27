@@ -230,6 +230,7 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     "plow stars launch in staggered mirrored pairs");
 
 BlueSoulProbe.Run(Check);
+CelesteTimingProbe.Run(Check);
 var wallTest = new Course(map, nest, new Vector2(576, 168), new Vector2(652, 162), null);
 var walkOnly = Planner.Search(wallTest, 1, 2, [new("R", 90)], true);
 Check(walkOnly.Outcome == "budget" && walkOnly.Trace[^1].X <= 596.01f, "BQ upper shortcut rejects walking");

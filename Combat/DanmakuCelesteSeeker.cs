@@ -320,8 +320,9 @@ internal sealed class DanmakuCelesteSeeker
             return;
         }
 
-        DanmakuBlueSoulGameplay.SeekerPointBounce(_pos, player);
-        _speed = Direction(_pos - player, 100f);
+        var source = bounce.GetCenter();
+        DanmakuBlueSoulGameplay.SeekerPointBounce(source, player);
+        _speed = Direction(source - player, 100f);
         StartWiggler();
     }
 
@@ -1013,7 +1014,7 @@ internal sealed class DanmakuCelesteSeeker
         return Vector2.Right.Rotated(current + delta) * length;
     }
 
-    private static bool SegmentHits(Vector2 from, Vector2 to, Rect2 solid)
+    internal static bool SegmentHits(Vector2 from, Vector2 to, Rect2 solid)
     {
         var dx = to.X - from.X;
         var dy = to.Y - from.Y;

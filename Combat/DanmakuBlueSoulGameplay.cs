@@ -34,6 +34,7 @@ internal static class DanmakuBlueSoulGameplay
         internal float VarJumpTimer;
         internal float VarJumpSpeed;
         internal bool AutoJump;
+        internal float AutoJumpTimer;
         internal float DashCooldownTimer;
         internal float DashRefillCooldownTimer;
         internal float DashAttackTimer;
@@ -50,11 +51,15 @@ internal static class DanmakuBlueSoulGameplay
         internal bool Ducking;
         internal float WallSpeedRetentionTimer;
         internal float WallSpeedRetained;
-        internal float MaxFall = DanmakuBlueSoulGameplay.MaxFall;
+        internal float MaxFall = DanmakuBlueSoulGameplay.MaxFall * FeelScale;
         internal float WallSlideTimer = WallSlideTime;
         internal float JumpBufferTimer;
         internal bool JumpWasDown;
         internal bool DashWasDown;
+        internal float DashBufferTimer;
+        internal float BoostTimer;
+        internal Vector2 BoostCenter;
+        internal bool RedBoost;
         internal int Facing = 1;
         internal int ForceMoveX;
         internal float ForceMoveXTimer;
@@ -98,6 +103,20 @@ internal static class DanmakuBlueSoulGameplay
     private const float CeilingVarJumpGrace = 0.05f;
     /// <summary>向上撞角时左右试探像素数（Celeste <c>UpwardCornerCorrection</c>）。</summary>
     private const int UpwardCornerCorrection = 4;
+    private const int DashingUpwardCornerCorrection = 5;
+    private const int SuperWallJumpCheckDist = 5;
+    private const int DashHJumpThruNudge = 6;
+    private const float JumpThruAssistSpeed = -40f;
+    private const int DuckCorrectCheck = 4;
+    private const float DuckCorrectSlide = 50f;
+    private const float BoostMoveSpeed = 80f;
+    private const float BoostTime = 0.25f;
+    private const float BounceAutoJumpTime = 0.1f;
+    private const float BounceSpeed = -140f;
+    private const float SuperBounceSpeed = -185f;
+    private const float ReboundSpeedX = 120f;
+    private const float ReboundSpeedY = -120f;
+    private const float ReboundVarJumpTime = 0.15f;
 
     private const float WallJumpCheckDist = 3f;
     private const float WallJumpForceTime = 0.16f;
@@ -151,7 +170,7 @@ internal static class DanmakuBlueSoulGameplay
     private const float DodgeSlideSpeedMult = 1.2f;
     private const float DashTrailInterval = 0.08f;
 
-    private const float JumpBufferTime = 0.1f;
+    private const float InputBufferTime = 0.08f;
 
     private const int DefaultMaxDashes = 2;
 
@@ -159,10 +178,13 @@ internal static class DanmakuBlueSoulGameplay
     {
         Normal,
         Climb,
+        Boost,
         Dash,
     }
 
-    private static bool DashAttacking => Data.DashAttackTimer > 0f;
+    internal static bool InBooster => Data.State == State.Boost;
+    private static bool RedDash => Data.RedBoost && Data.State == State.Dash;
+    private static bool DashAttacking => Data.DashAttackTimer > 0f || RedDash;
 
     private static bool IsTired => CheckStamina < ClimbTiredThreshold;
 
@@ -195,10 +217,12 @@ internal static class DanmakuBlueSoulGameplay
 
     internal static void SetWorldScale(float scale)
     {
-        WorldScale = scale > 0.01f ? scale : FeelScale;
+        var next = scale > 0.01f ? scale : FeelScale;
+        Data.MaxFall *= next / WorldScale;
+        WorldScale = next;
     }
 
-    internal static void ResetWorldScale() => WorldScale = FeelScale;
+    internal static void ResetWorldScale() => SetWorldScale(FeelScale);
 
     internal static void SetMaxDashes(int count)
     {
@@ -218,95 +242,95 @@ internal static class DanmakuBlueSoulGameplay
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: true);
     }
 
-    internal static void Launch(Vector2 celesteSpeed)
+    internal static void EnterBooster(Vector2 center, bool red)
     {
-        Data.Speed = new Vector2(S(celesteSpeed.X), S(celesteSpeed.Y));
-        Data.State = State.Normal;
+        Data.State = State.Boost;
+        Data.Speed = Vector2.Zero;
+        Data.BoostCenter = center;
+        Data.BoostTimer = BoostTime;
+        Data.RedBoost = red;
+        Data.DashAttackTimer = Data.VarJumpTimer = Data.WallBoostTimer = Data.ForceMoveXTimer = 0f;
+        Data.WallSpeedRetentionTimer = 0f;
+        Data.Stamina = ClimbMaxStamina;
         RefillDash();
-        DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: true);
     }
 
-    /// <summary>踩异鸟。对齐 <c>Player.Bounce</c>：竖直 -140，补冲刺。</summary>
+    private static void TickBooster(DanmakuSoul soul, float dt)
+    {
+        Data.BoostTimer -= dt;
+        bool release = Data.BoostTimer <= 0.00001f || Data.DashBufferTimer > 0f;
+        var bounds = soul.GetMovementBoundsInNode();
+        var center = Data.BoostCenter - bounds.GetCenter();
+        var target = release ? center : soul.Node.Position.MoveToward(center + ReadMove() * S(3f), S(BoostMoveSpeed) * dt);
+        if (IsMovementPositionFree(target.X, target.Y, bounds, Data.AllowedBounds))
+            soul.Node.Position = target;
+        if (release) BeginDash(soul, fromBooster: true);
+    }
+
+    private static void StartBounce(float vy, float variable, float autoTime = 0f)
+    {
+        Data.State = State.Normal;
+        Data.OnGround = false;
+        Data.JumpGraceTimer = 0f;
+        Data.DashAttackTimer = 0f;
+        Data.WallSlideTimer = WallSlideTime;
+        Data.WallBoostTimer = Data.WallSpeedRetentionTimer = 0f;
+        Data.ForceMoveXTimer = 0f;
+        Data.AutoJump = true;
+        Data.AutoJumpTimer = autoTime;
+        Data.VarJumpTimer = variable;
+        Data.VarJumpSpeed = Data.Speed.Y = S(vy);
+    }
+
     internal static void SeekerBounce()
     {
-        Data.Speed.Y = S(-140f);
-        Data.VarJumpSpeed = Data.Speed.Y;
-        Data.VarJumpTimer = 0.2f;
-        Data.AutoJump = true;
-        Data.State = State.Normal;
-        Data.DashAttackTimer = 0f;
+        StartBounce(BounceSpeed, VarJumpTime, BounceAutoJumpTime);
         Data.Stamina = ClimbMaxStamina;
         RefillDash();
     }
 
-    /// <summary>撞上晕眩的异鸟。对齐 <c>Player.PointBounce</c>。</summary>
     internal static void SeekerPointBounce(Vector2 fromCeleste, Vector2 playerCeleste)
     {
-        var away = playerCeleste - fromCeleste;
-        if (away.LengthSquared() < 0.01f)
-            away = Vector2.Up;
-        away = away.Normalized() * 200f;
-        away.X *= 1.2f;
-        if (Mathf.Abs(away.X) < 120f)
-            away.X = Mathf.Sign(away.X == 0f ? -1f : away.X) * 120f;
-
-        Data.Speed = new Vector2(S(away.X), S(away.Y));
+        var away = (playerCeleste - fromCeleste).Normalized();
+        if (away.Y is > -0.2f and <= 0.4f) away.Y = -0.2f;
+        away *= 220f;
+        away.X *= 1.5f;
+        if (Mathf.Abs(away.X) < 100f)
+            away.X = (away.X == 0f ? -Data.Facing : Mathf.Sign(away.X)) * 100f;
+        Data.Speed = away * WorldScale;
         Data.State = State.Normal;
         Data.Stamina = ClimbMaxStamina;
         RefillDash();
     }
 
-    /// <summary>地板弹簧。对齐 <c>Player.SuperBounce</c>：竖直 -185，水平清零，补冲刺。</summary>
     internal static void SuperBounce()
     {
+        StartBounce(SuperBounceSpeed, VarJumpTime);
         Data.Speed.X = 0f;
-        Data.Speed.Y = S(-185f);
-        Data.VarJumpSpeed = Data.Speed.Y;
-        Data.VarJumpTimer = 0.2f;
-        Data.AutoJump = true;
-        Data.State = State.Normal;
-        Data.DashAttackTimer = 0f;
         Data.Stamina = ClimbMaxStamina;
         RefillDash();
     }
 
-    /// <summary>墙弹簧。对齐 <c>Player.SideBounce</c>：已比 240 更快且同向则不弹。</summary>
     internal static bool SideBounce(int dir)
     {
-        if (dir == 0)
-            dir = 1;
-
+        if (dir == 0) dir = 1;
         if (Mathf.Abs(Data.Speed.X) > S(240f) && Math.Sign(Data.Speed.X) == dir)
             return false;
 
+        StartBounce(BounceSpeed, VarJumpTime);
         Data.Speed.X = S(240f * dir);
-        Data.Speed.Y = S(-140f);
-        Data.VarJumpSpeed = Data.Speed.Y;
-        Data.VarJumpTimer = 0.2f;
-        Data.AutoJump = true;
-        Data.State = State.Normal;
         Data.ForceMoveX = dir;
         Data.ForceMoveXTimer = 0.3f;
-        Data.DashAttackTimer = 0f;
         Data.Stamina = ClimbMaxStamina;
         RefillDash();
         return true;
     }
 
-    /// <summary>冲刺块反弹。对齐 <c>Player.Rebound</c>。</summary>
     internal static void Rebound(int direction)
     {
-        Data.OnGround = false;
-        Data.JumpGraceTimer = 0f;
-        Data.WallSpeedRetentionTimer = 0f;
+        StartBounce(ReboundSpeedY, ReboundVarJumpTime);
         Data.DashRefillCooldownTimer = 0f;
-        Data.Speed.X = S(120f * direction);
-        Data.Speed.Y = S(-120f);
-        Data.VarJumpSpeed = Data.Speed.Y;
-        Data.VarJumpTimer = 0.15f;
-        Data.AutoJump = true;
-        Data.State = State.Normal;
-        Data.DashAttackTimer = 0f;
+        Data.Speed.X = S(ReboundSpeedX * direction);
         RefillDash();
     }
 
@@ -363,11 +387,15 @@ internal static class DanmakuBlueSoulGameplay
         Data.Ducking = false;
         Data.WallSpeedRetentionTimer = 0f;
         Data.WallSpeedRetained = 0f;
-        Data.MaxFall = MaxFall;
+        Data.MaxFall = S(MaxFall);
+        Data.AutoJumpTimer = 0f;
+        Data.DashBufferTimer = 0f;
         Data.WallSlideTimer = WallSlideTime;
         Data.JumpBufferTimer = 0f;
         Data.JumpWasDown = false;
         Data.DashWasDown = false;
+        Data.RedBoost = false;
+        Data.BoostTimer = 0f;
         Data.Facing = 1;
         Data.ForceMoveX = 0;
         Data.ForceMoveXTimer = 0f;
@@ -396,7 +424,7 @@ internal static class DanmakuBlueSoulGameplay
         soul.SetPhysicsDucking(Data.Ducking);
         Data.AllowedBounds = soul.GetAllowedNodePositionRect();
 
-        ReadJumpBuffer();
+        ReadButtons(dt);
         DanmakuBlueSoulDashFx.Tick(dt);
         DanmakuBlueSoulMovementFx.Tick(dt, IsClimbing);
         DanmakuBlueSoulDashFx.TickJumpRipples(soul, dt);
@@ -417,6 +445,10 @@ internal static class DanmakuBlueSoulGameplay
 
         switch (Data.State)
         {
+            case State.Boost:
+                TickBooster(soul, dt);
+                SyncDashVisual(soul);
+                return;
             case State.Dash:
                 TickDash(soul, dt);
                 break;
@@ -437,6 +469,15 @@ internal static class DanmakuBlueSoulGameplay
 
         soul.SetPhysicsDucking(Data.Ducking);
         Data.AllowedBounds = soul.GetAllowedNodePositionRect();
+        if (!Data.OnGround && Data.Speed.Y <= 0f && (!IsClimbing || Data.LastClimbMove < 0)
+            && DanmakuParkourSolids.JumpThruNudge(soul.GetMovementWorldRect(), float.MaxValue) > 0f)
+        {
+            float dy = S(JumpThruAssistSpeed) * dt;
+            var pos = soul.Node.Position;
+            if (!DashCorrectionBlocked(soul, dy)
+                && IsMovementPositionFree(pos.X, pos.Y + dy, soul.GetMovementBoundsInNode(), Data.AllowedBounds))
+                soul.Node.Position += Vector2.Down * dy;
+        }
         TryDashFloorSnap(soul);
 
         // Celeste：下落且能起身则取消蹲姿（在 MoveH/V 之前）。
@@ -449,7 +490,10 @@ internal static class DanmakuBlueSoulGameplay
         MoveAndCollide(soul, dt);
 
         if (Data.OnGround && !Data.WasOnGround)
+        {
             TryConsumeJumpBuffer(soul);
+            if (Data.Speed.Y < 0f) Data.OnGround = false;
+        }
 
         if (Data.OnGround && Data.State != State.Climb)
         {
@@ -499,8 +543,11 @@ internal static class DanmakuBlueSoulGameplay
             Data.DashRefillCooldownTimer = Mathf.Max(0f, Data.DashRefillCooldownTimer - dt);
         if (Data.DashAttackTimer > 0f)
             Data.DashAttackTimer = Mathf.Max(0f, Data.DashAttackTimer - dt);
-        if (Data.JumpBufferTimer > 0f)
-            Data.JumpBufferTimer = Mathf.Max(0f, Data.JumpBufferTimer - dt);
+        if (Data.AutoJumpTimer > 0f)
+        {
+            Data.AutoJumpTimer = Data.AutoJump ? Mathf.Max(0f, Data.AutoJumpTimer - dt) : 0f;
+            if (Data.AutoJumpTimer == 0f) Data.AutoJump = false;
+        }
         if (Data.ForceMoveXTimer > 0f)
             Data.ForceMoveXTimer = Mathf.Max(0f, Data.ForceMoveXTimer - dt);
 
@@ -511,7 +558,7 @@ internal static class DanmakuBlueSoulGameplay
             if (GetMoveX() == Data.WallBoostDir)
             {
                 Data.Speed.X = S(WallJumpHSpeed) * Data.WallBoostDir;
-                Data.Stamina += ClimbJumpCost;
+                Data.Stamina = Mathf.Min(ClimbMaxStamina, Data.Stamina + ClimbJumpCost);
                 Data.WallBoostTimer = 0f;
             }
         }
@@ -535,12 +582,13 @@ internal static class DanmakuBlueSoulGameplay
         Data.LastAim = aim.LengthSquared() > 1.5f ? aim.Normalized() : aim;
     }
 
-    private static void ReadJumpBuffer()
+    private static void ReadButtons(float dt)
     {
-        var jumpDown = IsJumpHeld();
-        if (jumpDown && !Data.JumpWasDown)
-            Data.JumpBufferTimer = JumpBufferTime;
-        Data.JumpWasDown = jumpDown;
+        bool jump = IsJumpHeld(), dash = IsDashHeld();
+        Data.JumpBufferTimer = jump && !Data.JumpWasDown ? InputBufferTime : Mathf.Max(0f, Data.JumpBufferTimer - dt);
+        Data.DashBufferTimer = dash && !Data.DashWasDown ? InputBufferTime : Mathf.Max(0f, Data.DashBufferTimer - dt);
+        Data.JumpWasDown = jump;
+        Data.DashWasDown = dash;
     }
 
     private static int GetMoveX()
@@ -565,6 +613,9 @@ internal static class DanmakuBlueSoulGameplay
             return false;
 
         var wallDist = S(WallJumpCheckDist);
+        if (DashAttacking && Data.DashDir == Vector2.Up
+            && !DanmakuParkourSolids.SpikesBeside(soul.GetMovementWorldRect(), dir, S(SuperWallJumpCheckDist)))
+            wallDist = S(SuperWallJumpCheckDist);
         var pos = soul.Node.Position;
         if (soul.HasPolygonPlayable)
         {
@@ -593,8 +644,7 @@ internal static class DanmakuBlueSoulGameplay
     }
 
     /// <summary>
-    /// 蔚蓝 <c>ClimbCheck</c>：碰撞箱朝墙移 1 像素后是否碰到实心。
-    /// 抓墙不把人吸到墙上。
+    /// 抓墙可从两像素内开始，随后只向墙靠到一像素内。
     /// </summary>
     private static bool ClimbCheck(DanmakuSoul soul, int dir, float yAddPx = 0f)
     {
@@ -603,7 +653,7 @@ internal static class DanmakuBlueSoulGameplay
 
         var movement = soul.GetMovementBoundsInNode();
         return DanmakuParkourSolids.IntersectsMovement(
-            soul.Node.Position + new Vector2(S(dir), S(yAddPx)),
+            soul.Node.Position + new Vector2(S(dir * ClimbCheckDist), S(yAddPx)),
             movement);
     }
 
@@ -612,7 +662,9 @@ internal static class DanmakuBlueSoulGameplay
 
     private static void TickNormal(DanmakuSoul soul, float dt)
     {
-        // 抓墙进入 Climb（对齐 NormalUpdate）
+        var moveX = GetMoveX();
+        if (moveX != 0) Data.Facing = moveX;
+        // Hold the original facing during Climb, but turn before testing a new grab.
         if (IsGrabHeld() && !IsTired && !(Data.OnGround && GetMoveY() == 1))
         {
             if (Data.Speed.Y >= 0f && Math.Sign(Data.Speed.X) != -Data.Facing)
@@ -649,16 +701,15 @@ internal static class DanmakuBlueSoulGameplay
             return;
         }
 
-        var moveX = GetMoveX();
-        if (moveX != 0)
-            Data.Facing = moveX;
-
         var moveY = GetMoveY();
         var crouchHeld = Data.OnGround && moveY == 1 && Data.Speed.Y >= 0f;
         if (crouchHeld)
             Data.Ducking = true;
-        else if (Data.Ducking && Data.OnGround && moveY != 1 && CanUnDuck(soul))
-            Data.Ducking = false;
+        else if (Data.Ducking && Data.OnGround && moveY != 1)
+        {
+            if (CanUnDuck(soul)) Data.Ducking = false;
+            else if (Data.Speed.X == 0f) SlideOutOfDuck(soul, dt);
+        }
 
         if (Data.Ducking && Data.OnGround)
         {
@@ -686,7 +737,7 @@ internal static class DanmakuBlueSoulGameplay
             // 对齐：朝墙按住 或 无水平输入但按住抓墙，且未下蹲快落
             if ((moveX == Data.Facing || (moveX == 0 && IsGrabHeld())) && moveY != 1)
             {
-                if (Data.Speed.Y >= 0f && Data.WallSlideTimer > 0f && FacingWallContact() && CanUnDuck(soul))
+                if (Data.Speed.Y >= 0f && Data.WallSlideTimer > 0f && (SolidOnePixelBeside(soul, Data.Facing) || (!IgnoreArenaBounds && FacingWallContact())) && CanUnDuck(soul))
                 {
                     Data.Ducking = false;
                     wallSlideDir = Data.Facing;
@@ -723,6 +774,8 @@ internal static class DanmakuBlueSoulGameplay
 
     private static void BeginClimb(DanmakuSoul soul)
     {
+        if (!SolidOnePixelBeside(soul, Data.Facing))
+            soul.Node.Position += Vector2.Right * S(Data.Facing);
         Data.State = State.Climb;
         Data.Ducking = false;
         Data.WallSpeedRetentionTimer = 0f;
@@ -753,9 +806,11 @@ internal static class DanmakuBlueSoulGameplay
         if (Data.JumpBufferTimer > 0f && CanUnDuck(soul))
         {
             var moveX = GetMoveX();
-            DanmakuBlueSoulMovementFx.GripJump(soul, Data.Facing);
             if (moveX == -Data.Facing)
+            {
+                DanmakuBlueSoulMovementFx.GripJump(soul, Data.Facing);
                 DoWallJump(soul, -Data.Facing);
+            }
             else
                 DoClimbJump(soul);
 
@@ -795,7 +850,8 @@ internal static class DanmakuBlueSoulGameplay
             {
                 target = ClimbUpSpeed;
                 // 蔚蓝只在手已经越过墙沿（SlipCheck(-1)）时，才让 LedgeBlocker 停住上爬。
-                if (SolidAboveHead(soul) || (LedgeHopBlocked(soul) && SlipCheck(soul, -1f)))
+                if (DanmakuParkourSolids.IntersectsMovement(soul.Node.Position + Vector2.Up * S(1f), soul.GetMovementBoundsInNode())
+                    || ((SolidAboveHead(soul) || LedgeHopBlocked(soul)) && SlipCheck(soul, -1f)))
                 {
                     if (Data.Speed.Y < 0f)
                         Data.Speed.Y = 0f;
@@ -897,11 +953,11 @@ internal static class DanmakuBlueSoulGameplay
     /// </summary>
     private static bool SolidAboveHead(DanmakuSoul soul)
     {
-        const float clearance = 8f;
+        const float clearance = 6f;
         var movement = soul.GetMovementBoundsInNode();
         var world = new Rect2(soul.Node.Position + movement.Position, movement.Size);
         var height = S(clearance);
-        var above = new Rect2(world.Position.X + 1f, world.Position.Y - height, Mathf.Max(1f, world.Size.X - 2f), height);
+        var above = new Rect2(world.Position.X + 0.001f, world.Position.Y - height, world.Size.X - 0.002f, height);
         return DanmakuParkourSolids.IntersectsBlocking(above);
     }
 
@@ -959,21 +1015,23 @@ internal static class DanmakuBlueSoulGameplay
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
-        Data.Stamina -= ClimbJumpCost;
-        Data.WallBoostDir = -Data.Facing;
-        Data.WallBoostTimer = ClimbJumpBoostTime;
+        if (!Data.OnGround)
+        {
+            Data.Stamina = Mathf.Max(0f, Data.Stamina - ClimbJumpCost);
+            DanmakuBlueSoulMovementFx.GripJump(soul, Data.Facing);
+        }
 
         Data.VarJumpTimer = VarJumpTime;
         Data.AutoJump = false;
         Data.DashAttackTimer = 0f;
         Data.WallSlideTimer = WallSlideTime;
-
-        if (GetMoveX() == 0)
-        {
-            // 纯攀爬跳：竖直为主，略带离墙
-            Data.Speed.X = S(JumpHBoost) * -Data.Facing * 0.25f;
-        }
-
+        Data.WallSpeedRetentionTimer = 0f;
+        // No outward impulse on a vertical grip jump. A deliberate reversal
+        // during the boost window is the only way to convert it into a kick.
+        int move = GetMoveX();
+        Data.WallBoostDir = -Data.Facing;
+        Data.WallBoostTimer = move == 0 && !Data.OnGround ? ClimbJumpBoostTime : 0f;
+        Data.Speed.X += S(JumpHBoost) * move;
         Data.Speed.Y = S(JumpSpeed);
         Data.VarJumpSpeed = Data.Speed.Y;
         DanmakuBlueSoulMovementFx.Jump(soul, -Data.Facing);
@@ -995,22 +1053,25 @@ internal static class DanmakuBlueSoulGameplay
         if (!CanUnDuck(soul))
             return;
 
-        if (WallJumpCheck(soul, 1))
-        {
-            if (DashAttacking && Data.DashDir.X == 0f && Data.DashDir.Y < 0f)
-                DoSuperWallJump(soul, -1);
-            else
-                DoWallJump(soul, -1);
-            return;
-        }
+        TryWallJump(soul, inDash: false);
+    }
 
-        if (WallJumpCheck(soul, -1))
-        {
-            if (DashAttacking && Data.DashDir.X == 0f && Data.DashDir.Y < 0f)
-                DoSuperWallJump(soul, 1);
-            else
-                DoWallJump(soul, 1);
-        }
+    private static bool TryWallJump(DanmakuSoul soul, bool inDash)
+    {
+        int wall = WallJumpCheck(soul, 1) ? 1 : WallJumpCheck(soul, -1) ? -1 : 0;
+        if (wall == 0) return false;
+
+        // A second jump can arrive during ascent, before the next Climb state.
+        // During an active up-dash the super wall jump has priority instead.
+        bool super = DashAttacking && Data.DashDir.X == 0f && Data.DashDir.Y < 0f;
+        if (!(inDash && super) && Data.Facing == wall && IsGrabHeld() && Data.Stamina > 0f
+            && GetMoveX() != -wall)
+            DoClimbJump(soul);
+        else if (super)
+            DoSuperWallJump(soul, -wall);
+        else
+            DoWallJump(soul, -wall);
+        return true;
     }
 
     private static void TryConsumeJumpBuffer(DanmakuSoul soul)
@@ -1117,18 +1178,16 @@ internal static class DanmakuBlueSoulGameplay
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: true);
     }
 
-    private static bool CanStartDash()
-    {
-        var dashDown = IsDashHeld();
-        var pressed = dashDown && !Data.DashWasDown;
-        Data.DashWasDown = dashDown;
-        return pressed && Data.DashCooldownTimer <= 0f && Data.Dashes > 0;
-    }
+    private static bool CanStartDash() =>
+        Data.DashBufferTimer > 0f && Data.DashCooldownTimer <= 0f && Data.Dashes > 0;
 
-    private static void BeginDash(DanmakuSoul soul)
+    private static void BeginDash(DanmakuSoul soul, bool fromBooster = false)
     {
+        if (!fromBooster) Data.RedBoost = false;
+        Data.DashBufferTimer = 0f;
+        Data.AutoJumpTimer = 0f;
         Data.WasDashB = Data.Dashes == 2;
-        Data.Dashes = Math.Max(0, Data.Dashes - 1);
+        if (!fromBooster) Data.Dashes = Math.Max(0, Data.Dashes - 1);
 
         Data.DashStartedOnGround = Data.OnGround;
         Data.DashCooldownTimer = DashCooldown;
@@ -1159,11 +1218,25 @@ internal static class DanmakuBlueSoulGameplay
 
     private static void TickDash(DanmakuSoul soul, float dt)
     {
+        if (RedDash && CanStartDash())
+        {
+            BeginDash(soul);
+            return;
+        }
         if (Data.DashAwaitFirstFrame)
         {
             Data.DashAwaitFirstFrame = false;
             ApplyDashSpeedFromAim(soul);
             Data.DashTrailTimer = DashTrailInterval;
+        }
+
+        if (Data.DashDir.Y == 0f)
+        {
+            float lift = DanmakuParkourSolids.JumpThruNudge(soul.GetMovementWorldRect(), S(DashHJumpThruNudge));
+            var pos = soul.Node.Position;
+            if (lift > 0 && IsMovementPositionFree(pos.X, pos.Y - lift, soul.GetMovementBoundsInNode(), Data.AllowedBounds)
+                && !DashCorrectionBlocked(soul, -lift))
+                soul.Node.Position = pos + Vector2.Up * lift;
         }
 
         if (Data.JumpBufferTimer > 0f && CanUnDuck(soul))
@@ -1175,37 +1248,10 @@ internal static class DanmakuBlueSoulGameplay
                 return;
             }
 
-            if (Data.DashDir.X == 0f && Data.DashDir.Y < 0f)
+            if (TryWallJump(soul, inDash: true))
             {
-                if (WallJumpCheck(soul, 1))
-                {
-                    DoSuperWallJump(soul, -1);
-                    EndDash(soul, applyEndSpeed: false);
-                    return;
-                }
-
-                if (WallJumpCheck(soul, -1))
-                {
-                    DoSuperWallJump(soul, 1);
-                    EndDash(soul, applyEndSpeed: false);
-                    return;
-                }
-            }
-            else
-            {
-                if (WallJumpCheck(soul, 1))
-                {
-                    DoWallJump(soul, -1);
-                    EndDash(soul, applyEndSpeed: false);
-                    return;
-                }
-
-                if (WallJumpCheck(soul, -1))
-                {
-                    DoWallJump(soul, 1);
-                    EndDash(soul, applyEndSpeed: false);
-                    return;
-                }
+                EndDash(soul, applyEndSpeed: false);
+                return;
             }
         }
 
@@ -1224,6 +1270,7 @@ internal static class DanmakuBlueSoulGameplay
         if (Data.DashDir != Vector2.Zero)
             DanmakuBlueSoulDashFx.TickDashStreaks(soul, Data.DashDir, dt, Data.WasDashB);
 
+        if (RedDash) return;
         Data.DashTimer -= dt;
         if (Data.DashTimer <= 0f)
             EndDash(soul, applyEndSpeed: true);
@@ -1259,10 +1306,9 @@ internal static class DanmakuBlueSoulGameplay
 
         Data.State = State.Normal;
         Data.DashAwaitFirstFrame = false;
+        if (!applyEndSpeed) return;
         Data.AutoJump = true;
-
-        if (!applyEndSpeed)
-            return;
+        Data.AutoJumpTimer = 0f;
 
         if (Data.DashDir.Y <= 0f)
             Data.Speed = Data.DashDir * S(EndDashSpeed);
@@ -1445,9 +1491,13 @@ internal static class DanmakuBlueSoulGameplay
         var movementWorld = new Rect2(next + movementInNode.Position, movementInNode.Size);
         DanmakuParkourSolids.ProbeWallContacts(movementWorld, wallDist, ref Data.AgainstLeftWall, ref Data.AgainstRightWall);
         DanmakuParkourSolids.ProbeVerticalContacts(movementWorld, 0.5f, ref Data.OnGround, ref Data.AgainstCeiling);
-        if (slippedDashCorner && !IsOnGroundAt(next.X, next.Y, movementInNode, allowed))
+        // A short upward step may still be inside the floor probe. Treating
+        // it as grounded freezes gravity and incorrectly renews jump grace.
+        if (speedY < 0f || (slippedDashCorner && !IsOnGroundAt(next.X, next.Y, movementInNode, allowed)))
             Data.OnGround = false;
 
+        if (RedDash && ((speedXBefore != 0 && speedX == 0) || (speedYIncoming != 0 && speedY == 0)))
+            EndDash(soul, applyEndSpeed: false);
         Data.Speed = new Vector2(speedX, speedY);
         soul.Node.Position = next;
     }
@@ -1501,6 +1551,15 @@ internal static class DanmakuBlueSoulGameplay
         Data.WallSpeedRetentionTimer = WallSpeedRetentionTime;
     }
 
+    private static bool DashCorrectionBlocked(DanmakuSoul soul, float dy)
+    {
+        var host = SoulSimulation.IsPractice ? null : DanmakuCelesteRoomHost.Active;
+        if (host == null) return false;
+        var hit = soul.GetHurtboxWorldRect();
+        hit.Position += Vector2.Down * dy;
+        return host.OverlapsLedgeBlocker(hit);
+    }
+
     /// <summary>水平冲刺且 <c>DashDir.Y == 0</c> 时，脚下 3 格内有地面则吸附（Celeste <c>DashVFloorSnapDist</c>）。</summary>
     private static void TryDashFloorSnap(DanmakuSoul soul)
     {
@@ -1508,6 +1567,7 @@ internal static class DanmakuBlueSoulGameplay
             return;
 
         var snap = S(DashVFloorSnapDist);
+        if (DashCorrectionBlocked(soul, snap)) return;
         var pos = soul.Node.Position;
         var movement = soul.GetMovementBoundsInNode();
         var allowed = Data.AllowedBounds;
@@ -1634,6 +1694,21 @@ internal static class DanmakuBlueSoulGameplay
         return false;
     }
 
+    private static void SlideOutOfDuck(DanmakuSoul soul, float dt)
+    {
+        var pos = soul.Node.Position;
+        var standing = soul.GetStandingMovementBoundsInNode();
+        var allowed = soul.GetAllowedNodePositionRectFor(standing);
+        for (int i = DuckCorrectCheck; i > 0; i--)
+        for (int dir = 1; dir >= -1; dir -= 2)
+        {
+            if (!IsMovementPositionFree(pos.X + S(dir * i), pos.Y, standing, allowed)) continue;
+            var next = pos.X + dir * Mathf.Min(S(i), S(DuckCorrectSlide) * dt);
+            if (DuckFreeAt(soul, next, pos.Y)) soul.Node.Position = new Vector2(next, pos.Y);
+            return;
+        }
+    }
+
     private static bool CanUnDuck(DanmakuSoul soul)
     {
         if (!Data.Ducking)
@@ -1710,7 +1785,9 @@ internal static class DanmakuBlueSoulGameplay
         Rect2 movementInNode,
         Rect2 allowed)
     {
-        for (var i = 1; i <= UpwardCornerCorrection; i++)
+        var distance = DashAttacking && Mathf.Abs(Data.Speed.X) < S(0.01f)
+            ? DashingUpwardCornerCorrection : UpwardCornerCorrection;
+        for (var i = 1; i <= distance; i++)
         {
             var testX = x + dir * i * step;
             var testY = y - step;

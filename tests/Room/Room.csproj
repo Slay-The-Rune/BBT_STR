@@ -17,6 +17,8 @@
         <Compile Include="../../Combat/Celeste/CelesteRoomExitTracker.cs" />
         <Compile Include="../../Combat/Celeste/CelesteRoomProgress.cs" />
         <Compile Include="../../Combat/Celeste/CrumbleState.cs" />
+        <Compile Include="../../Combat/Celeste/EggCollectionClock.cs" />
+        <Compile Include="../../Combat/Celeste/FallingPlatform.cs" />
         <Compile Include="../../Combat/Celeste/CelesteSpawnPlacement.cs" />
         <Compile Include="../../Combat/Celeste/ByrdonisLesson.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastGeometry.cs" />
