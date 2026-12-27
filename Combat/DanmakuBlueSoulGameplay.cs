@@ -296,6 +296,10 @@ internal static class DanmakuBlueSoulGameplay
     /// <summary>冲刺块反弹。对齐 <c>Player.Rebound</c>。</summary>
     internal static void Rebound(int direction)
     {
+        Data.OnGround = false;
+        Data.JumpGraceTimer = 0f;
+        Data.WallSpeedRetentionTimer = 0f;
+        Data.DashRefillCooldownTimer = 0f;
         Data.Speed.X = S(120f * direction);
         Data.Speed.Y = S(-120f);
         Data.VarJumpSpeed = Data.Speed.Y;
@@ -1306,6 +1310,10 @@ internal static class DanmakuBlueSoulGameplay
 
         if (Math.Abs(speedXBefore) > 0.01f && Mathf.IsEqualApprox(speedX, 0f))
         {
+            if (DashAttacking && speedXBefore * Data.DashDir.X > 0f
+                && TryDashWall(soul, new Vector2(nextX, yAfterX), movementInNode, Vector2.Right * Math.Sign(speedXBefore)))
+                return;
+
             if (TryDashHorizontalCorner(
                     soul,
                     ref nextX,
@@ -1352,6 +1360,10 @@ internal static class DanmakuBlueSoulGameplay
             ref speedY,
             ref Data.OnGround,
             ref Data.AgainstCeiling);
+
+        if (DashAttacking && speedYIncoming * Data.DashDir.Y > 0f && Mathf.IsZeroApprox(speedY)
+            && TryDashWall(soul, new Vector2(nextX, nextY), movementInNode, Vector2.Down * Math.Sign(speedYIncoming)))
+            return;
 
         // Celeste OnCollideV：向上撞角修正；失败才清速度 / 按 CeilingVarJumpGrace 切变跳
         if (wasGoingUp && Data.AgainstCeiling)
@@ -1427,6 +1439,15 @@ internal static class DanmakuBlueSoulGameplay
 
         Data.Speed = new Vector2(speedX, speedY);
         soul.Node.Position = next;
+    }
+
+    private static bool TryDashWall(DanmakuSoul soul, Vector2 position, Rect2 bounds, Vector2 direction)
+    {
+        if (!DanmakuParkourSolids.TryDashImpact(new Rect2(position + bounds.Position, bounds.Size), direction))
+            return false;
+        soul.Node.Position = position;
+        Rebound(-(int)direction.X);
+        return true;
     }
 
     /// <summary>Celeste <c>WallSpeedRetention</c>：撞墙后短时若前方 1 格变空则还原水平速度。</summary>

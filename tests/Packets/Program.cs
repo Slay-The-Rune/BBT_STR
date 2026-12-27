@@ -84,6 +84,9 @@ var byrdonis = Construct("DanmakuBulletCastKey", firstRoom, 1, 3u, 56, 0, 0u);
 var egg = Construct("DanmakuBulletKey", byrdonis, 18UL, 21u, (byte)0, 0u);
 CheckPacket("Byrdonis egg with pickup id", Construct("DanmakuBulletResolveNetAction", egg, 1, 3u, 0, 0,
     Enum.Parse(Find("DanmakuHitEffect"), "ByrdonisEgg"), false, false));
+var wall = Construct("DanmakuBulletKey", byrdonis, 19UL, 240u, (byte)0, 0u);
+CheckPacket("shared Byrdonis dash wall", Construct("DanmakuBulletResolveNetAction", wall, 1, 3u, 0, 0,
+    Enum.Parse(Find("DanmakuHitEffect"), "ByrdonisDashWall"), false, true));
 CheckPacket("late hit with full-width bullet identity and restoration count",
     Construct("DanmakuBulletResolveNetAction", bolt, 4, 70_002u, 11, 2, effect, true, false));
 

@@ -113,6 +113,8 @@ internal sealed class DanmakuCelesteRoomHost
     private readonly List<bool> _edgeCovered = [];
 
     private float _eggBankTimer;
+    private Task _banking = Task.CompletedTask;
+    private Vector2? _pendingExit;
 
     private float _followTime;
 
@@ -216,10 +218,10 @@ internal sealed class DanmakuCelesteRoomHost
             field.UnregisterGrazeTarget(target);
     }
 
-    private static bool AllLivingPlayers(Func<ulong, bool> ready)
+    private bool AllLivingPlayers(Func<ulong, bool> ready)
     {
         var state = CombatManager.Instance?.DebugOnlyGetState();
-        if (state == null)
+        if (state == null || _pendingExit.HasValue || !_banking.IsCompleted)
             return false;
 
         var any = false;
@@ -247,13 +249,15 @@ internal sealed class DanmakuCelesteRoomHost
     internal Task TickAsync(DanmakuArena arena, MonsterModel enemy, int damagePerBullet, float dt)
     {
         DanmakuSoulPositionSync.ApplyRoomExits(this);
+        FlushExit(arena);
         if (_finale != FinalePhase.None)
         {
             TickFinale(arena, enemy, dt);
             return Task.CompletedTask;
         }
 
-        if (TryBeginFinale(arena))
+        TickBreakables(arena, enemy, dt);
+        if (TryBeginFinale(arena, enemy))
         {
             TickFinale(arena, enemy, dt);
             return Task.CompletedTask;
@@ -272,7 +276,6 @@ internal sealed class DanmakuCelesteRoomHost
         TickPickups(arena, enemy, dt);
         TickSprings(arena, dt);
         TickWallSprings(arena, dt);
-        TickBreakables(arena, dt);
         _terrain.TickExitGates(arena.LocalSoul, dt);
         TickSeekerBarriers(dt);
         TickTracks(dt);
@@ -405,10 +408,11 @@ internal sealed class DanmakuCelesteRoomHost
                 AddWallSpring(entity, -1);
                 break;
             case "dashBlock":
-                AddBreakable(entity, entity.Raw.AttrBool("canDash"), entity.Raw.AttrBool("permanent"));
+                if (DanmakuCelesteSession.CurrentProgress?.IsWallBroken(entity.Id) != true)
+                    AddBreakable(entity, entity.Raw.AttrBool("canDash", true), entity.Raw.AttrBool("permanent", true));
                 break;
             case "templeCrackedBlock":
-                AddBreakable(entity, rebound: false, permanent: true);
+                AddBreakable(entity, canDash: false, permanent: true);
                 break;
             case "exitBlock":
                 _terrain.AddExitGate(entity, EntityRect(entity));
@@ -627,6 +631,17 @@ internal sealed class DanmakuCelesteRoomHost
         _exits.ConfirmExit(sender, roomPoint, DanmakuCelesteSession.CurrentProgress);
     }
 
+    // Keep the room current on every peer until our own final pickup / wall
+    // action has come back through the ordered queue. Exits use a separate stream.
+    private void FlushExit(DanmakuArena arena)
+    {
+        if (_pendingExit is not { } point || !_banking.IsCompleted
+            || DanmakuBulletNetworkState.HasPending(CombatManager.Instance?.DebugOnlyGetState()))
+            return;
+        DanmakuSoulPositionSync.SendRoomExit(arena, point);
+        _pendingExit = null;
+    }
+
     private void RecordExits(DanmakuArena arena, MonsterModel enemy, int damage, float dt)
     {
         _exits.Advance(dt);
@@ -639,7 +654,8 @@ internal sealed class DanmakuCelesteRoomHost
         if (result == CelesteRoomExitResult.NextRoom)
         {
             soul.SetInputEnabled(false);
-            DanmakuSoulPositionSync.SendRoomExit(arena, center / _scale);
+            _pendingExit = center / _scale;
+            FlushExit(arena);
         }
         if (result != CelesteRoomExitResult.Void)
             return;
@@ -751,14 +767,15 @@ internal sealed class DanmakuCelesteRoomHost
                 carryingEgg = true;
         }
 
-        if (!carryingEgg)
+        var body = soul.GetMovementWorldRect();
+        if (!carryingEgg || _room.BlocksEggBank(body, _scale))
         {
             _eggBankTimer = 0f;
             return;
         }
 
         var grounded = DanmakuParkourSolids.IsSolidBelow(soul.Node.Position, soul.GetMovementBoundsInNode(), 2f);
-        if (grounded && !DanmakuParkourSolids.TryGetDynamicBelow(soul.GetMovementWorldRect(), 2f, out _))
+        if (grounded && !DanmakuParkourSolids.TryGetDynamicBelow(body, 2f, out _))
             _eggBankTimer += dt;
         else
             _eggBankTimer = 0f;
@@ -766,8 +783,14 @@ internal sealed class DanmakuCelesteRoomHost
         if (_eggBankTimer < 0.18f)
             return;
 
+        BankCarriedEggs(soul, enemy);
+    }
+
+    private void BankCarriedEggs(DanmakuSoul soul, MonsterModel enemy)
+    {
         _eggBankTimer = 0f;
         var creature = TryGetCreature(soul.BoundPlayerNetId ?? 0);
+        if (creature is not { IsDead: false }) return;
         var bankedEgg = false;
         foreach (var egg in _eggs)
         {
@@ -777,8 +800,10 @@ internal sealed class DanmakuCelesteRoomHost
             ConsumePickup(egg);
             DanmakuCelesteSession.MarkCollected(egg.Id);
             bankedEgg = true;
-            if (creature != null)
-                TaskHelper.RunSafely(DanmakuBulletResolveAction.BankEggAsync(creature, enemy, egg.Id));
+            var award = DanmakuBulletResolveAction.BankEggAsync(creature, enemy, egg.Id);
+            TaskHelper.RunSafely(award);
+            if (!award.IsCompleted)
+                _banking = _banking.IsCompleted ? award : Task.WhenAll(_banking, award);
         }
 
         if (bankedEgg)
@@ -831,6 +856,7 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void ReleaseCarriedEggs()
     {
+        _eggBankTimer = 0f;
         foreach (var egg in _eggs)
         {
             if (!egg.IsEgg || !egg.Following || egg.Consumed || !GodotObject.IsInstanceValid(egg.Node))
@@ -868,7 +894,7 @@ internal sealed class DanmakuCelesteRoomHost
         }
     }
 
-    private bool TryBeginFinale(DanmakuArena arena)
+    private bool TryBeginFinale(DanmakuArena arena, MonsterModel enemy)
     {
         if (_completeAreas.Count == 0 || VictoryPending)
             return false;
@@ -881,9 +907,13 @@ internal sealed class DanmakuCelesteRoomHost
             foreach (var area in _completeAreas)
             {
                 if (!body.Intersects(area)) continue;
+                // A dash can reach the finish before the normal landing timer.
+                if (!_room.BlocksEggBank(body, _scale))
+                    BankCarriedEggs(soul, enemy);
                 _atGoal.Add(id);
                 soul.SetInputEnabled(false);
-                DanmakuSoulPositionSync.SendRoomExit(arena, area.GetCenter() / _scale);
+                _pendingExit = area.GetCenter() / _scale;
+                FlushExit(arena);
                 break;
             }
         }
@@ -1398,51 +1428,56 @@ internal sealed class DanmakuCelesteRoomHost
         soul.Node.Position += new Vector2(dx, dy);
     }
 
-    private void AddBreakable(CelesteEntity entity, bool rebound, bool permanent)
+    private void AddBreakable(CelesteEntity entity, bool canDash, bool permanent)
     {
         var rect = EntityRect(entity, 8f, 8f);
         var node = _terrain.AddGrowtangle(rect, $"Break_{entity.Id}");
-        DanmakuParkourSolids.SetDynamic(entity.Id, rect);
-        _breakables.Add(new Breakable(entity.Id, node, rect, rebound, permanent));
+        if (canDash) DanmakuParkourSolids.SetDashWall(entity.Id, rect);
+        else DanmakuParkourSolids.SetDynamic(entity.Id, rect);
+        _breakables.Add(new Breakable(entity.Id, node, rect, entity.Name == "templeCrackedBlock", permanent));
     }
 
-    private void TickBreakables(DanmakuArena arena, float dt)
+    internal void ConfirmDashWall(CelesteRoom room, int id)
     {
+        if (!ReferenceEquals(room, _room)) return;
+        foreach (var block in _breakables)
+            if (block.Id == id && !block.Gone && !block.Cracked && block.Permanent)
+                RemoveBlock(block);
+    }
+
+    private static void RemoveBlock(Breakable block)
+    {
+        block.Gone = true;
+        block.Respawn = 0;
+        block.Node.Visible = false;
+        DanmakuParkourSolids.RemoveDynamic(block.Id);
+    }
+
+    private void TickBreakables(DanmakuArena arena, MonsterModel enemy, float dt)
+    {
+        if (_breakables.Count == 0) return;
         var soul = arena.LocalSoul;
         var body = soul != null && GodotObject.IsInstanceValid(soul.Node)
             ? soul.GetMovementWorldRect()
             : default;
-        var dashing = DanmakuBlueSoulGameplay.IsDashing;
+        while (DanmakuParkourSolids.TakeDashImpact(out var id))
+        {
+            var wall = _breakables.Find(b => b.Id == id);
+            if (wall == null || wall.Gone) continue;
+            RemoveBlock(wall);
+            if (wall.Permanent && soul?.BoundPlayerNetId is ulong player && TryGetCreature(player) is { } target)
+                DanmakuBulletResolveAction.BreakDashWall(target, enemy, id);
+        }
         foreach (var block in _breakables)
         {
-            if (block.Gone)
-            {
-                if (block.Permanent)
-                    continue;
-
-                block.Respawn += dt;
-                if (block.Respawn < 0.8f || body.Intersects(block.Rect))
-                    continue;
-
-                block.Gone = false;
-                block.Respawn = 0f;
-                block.Node.Visible = true;
-                DanmakuParkourSolids.SetDynamic(block.Id, block.Rect);
+            if (!block.Gone || block.Permanent) continue;
+            block.Respawn += dt;
+            if (block.Respawn < 0.8f || body.Intersects(block.Rect))
                 continue;
-            }
-
-            if (!dashing || !body.Intersects(block.Rect))
-                continue;
-
-            block.Gone = true;
+            block.Gone = false;
             block.Respawn = 0f;
-            block.Node.Visible = false;
-            DanmakuParkourSolids.RemoveDynamic(block.Id);
-            if (!block.Rebound)
-                continue;
-
-            var away = body.GetCenter().X < block.Rect.GetCenter().X ? -1 : 1;
-            DanmakuBlueSoulGameplay.Rebound(away);
+            block.Node.Visible = true;
+            DanmakuParkourSolids.SetDashWall(block.Id, block.Rect);
         }
     }
 
@@ -2046,12 +2081,9 @@ internal sealed class DanmakuCelesteRoomHost
             var body = seeker.BodyWorld;
             foreach (var block in _breakables)
             {
-                if (!block.Permanent || block.Gone || !body.Intersects(block.Rect))
+                if (!block.Cracked || block.Gone || !body.Intersects(block.Rect))
                     continue;
-
-                block.Gone = true;
-                block.Node.Visible = false;
-                DanmakuParkourSolids.RemoveDynamic(block.Id);
+                RemoveBlock(block);
             }
         }
     }
@@ -2378,12 +2410,12 @@ internal sealed class DanmakuCelesteRoomHost
 
     private sealed class Breakable
     {
-        internal Breakable(int id, Control node, Rect2 rect, bool rebound, bool permanent)
+        internal Breakable(int id, Control node, Rect2 rect, bool cracked, bool permanent)
         {
             Id = id;
             Node = node;
             Rect = rect;
-            Rebound = rebound;
+            Cracked = cracked;
             Permanent = permanent;
         }
 
@@ -2393,7 +2425,7 @@ internal sealed class DanmakuCelesteRoomHost
 
         internal Rect2 Rect { get; }
 
-        internal bool Rebound { get; }
+        internal bool Cracked { get; }
 
         internal bool Permanent { get; }
 

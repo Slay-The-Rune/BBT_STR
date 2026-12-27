@@ -14,6 +14,8 @@ internal static class DanmakuParkourSolids
         internal readonly List<Rect2> Solids = [];
         internal readonly List<Rect2> JumpThrus = [];
         internal readonly Dictionary<int, Rect2> Dynamics = [];
+        internal readonly HashSet<int> DashWalls = [];
+        internal readonly Queue<int> DashImpacts = [];
         internal readonly Dictionary<int, Rect2> Seals = [];
     }
 
@@ -26,6 +28,8 @@ internal static class DanmakuParkourSolids
         Data.Solids.Clear();
         Data.JumpThrus.Clear();
         Data.Dynamics.Clear();
+        Data.DashWalls.Clear();
+        Data.DashImpacts.Clear();
         Data.Seals.Clear();
     }
 
@@ -74,7 +78,40 @@ internal static class DanmakuParkourSolids
         Data.Dynamics[id] = solid;
     }
 
-    internal static void RemoveDynamic(int id) => Data.Dynamics.Remove(id);
+    internal static void SetDashWall(int id, Rect2 rect)
+    {
+        SetDynamic(id, rect);
+        Data.DashWalls.Add(id);
+    }
+
+    internal static void RemoveDynamic(int id)
+    {
+        Data.Dynamics.Remove(id);
+        Data.DashWalls.Remove(id);
+    }
+
+    // Called after the axis solver stops motion, before corner correction. The
+    // player is flush with the nearest blocking face and no longer overlaps it.
+    internal static bool TryDashImpact(Rect2 body, Vector2 direction)
+    {
+        var state = Data;
+        if (state.DashWalls.Count == 0) return false;
+        var probe = new Rect2(body.Position + direction * 0.05f, body.Size);
+        int? hit = null;
+        foreach (var id in state.DashWalls)
+            if (state.Dynamics.TryGetValue(id, out var wall) && probe.Intersects(wall)
+                && !body.Intersects(wall) && (hit == null || id < hit))
+                hit = id;
+        if (hit is not { } found) return false;
+
+        RemoveDynamic(found);
+        // The room tick owns the cast context for network actions. Movement
+        // cannot rely on its AsyncLocal being available in the input callback.
+        state.DashImpacts.Enqueue(found);
+        return true;
+    }
+
+    internal static bool TakeDashImpact(out int id) => Data.DashImpacts.TryDequeue(out id);
 
     internal static bool TryGetDynamic(int id, out Rect2 solid) => Data.Dynamics.TryGetValue(id, out solid);
 

@@ -67,13 +67,33 @@ Check(!peerExits.ConfirmExit(100, new Vector2(float.NaN, 186), peerProgress)
     && !peerExits.HasExited(200), "an early exit cannot advance the other player's room or tutorial");
 Check(peerProgress.TryBankEgg(200, 21) && !peerProgress.TryBankEgg(200, 21)
     && peerProgress.TryBankEgg(100, 21) && !peerProgress.TryBankEgg(200, 591)
-    && !peerProgress.TryBankEgg(200, 83), "eggs are per player, once only and limited to the active room");
+    && !peerProgress.TryBankEgg(200, 65), "eggs are per player, once only and limited to the active room");
 Check(peerExits.ConfirmExit(200, new Vector2(570, 182), peerProgress), "second exit accepted");
 peerExits.Commit(peerProgress);
 Check(peerProgress.Room == roomB && peerProgress.TryGetSpawnLocal(100, out var peerSpawn)
     && peerSpawn == new Vector2(14, 90) && peerProgress.TryGetSpawnLocal(200, out var ownSpawn)
     && ownSpawn == new Vector2(14, 86) && !peerProgress.TryBankEgg(200, 35)
-    && peerProgress.TryBankEgg(200, 83), "commit preserves distinct landing heights and changes the egg set");
+    && !peerProgress.TryBankEgg(200, 65), "commit preserves distinct landing heights and B has no eggs");
+peerProgress.EnterRoom("C");
+Check(peerProgress.TryBankEgg(200, 65) && !peerProgress.TryBreakWall(240), "C has the winged egg, not the E wall");
+peerProgress.EnterRoom("D");
+var island = peerProgress.Room;
+peerProgress.EnterRoom("E");
+var nest = peerProgress.Room;
+Check(island.EggBlockFields.SequenceEqual([new Rect2(264, 40, 80, 136)])
+    && nest.EggBlockFields.SequenceEqual([new Rect2(264, 176, 464, 136)]),
+    "BQ fields belong to the island and nest they actually cover");
+foreach (float scale in new[] { 1f, 2f, 2.5f })
+{
+    Rect2 Body(float x, float y) => new((x-4)*scale, (y-11)*scale, 8*scale, 11*scale);
+    Check(island.BlocksEggBank(Body(304,168), scale) && !island.BlocksEggBank(Body(552,168), scale)
+        && nest.BlocksEggBank(Body(416,272), scale) && nest.BlocksEggBank(Body(692,208), scale)
+        && !nest.BlocksEggBank(Body(692,176), scale) && !nest.BlocksEggBank(Body(750,176), scale),
+        $"body overlap blocks banking, standing on the rim permits it at scale {scale}");
+}
+Check(!peerProgress.TryBreakWall(241) && peerProgress.TryBreakWall(240) && !peerProgress.TryBreakWall(240)
+    && peerProgress.IsWallBroken(240) && !new CelesteRoomProgress(map).IsWallBroken(240),
+    "only a current permanent dash wall opens, once per battle");
 
 progress.Keys += 2;
 progress.MarkCollected(17);
@@ -210,6 +230,12 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     "plow stars launch in staggered mirrored pairs");
 
 BlueSoulProbe.Run(Check);
+var wallTest = new Course(map, nest, new Vector2(576, 168), new Vector2(652, 162), null);
+var walkOnly = Planner.Search(wallTest, 1, 2, [new("R", 90)], true);
+Check(walkOnly.Outcome == "budget" && walkOnly.Trace[^1].X <= 596.01f, "BQ upper shortcut rejects walking");
+var dashThrough = Planner.Search(wallTest, 1, 2, [new("RX", 8), new("R", 105)], true);
+Check(dashThrough.Outcome == "goal" && dashThrough.Trace.Any(s => s.Platforms[^1] < 0)
+    && dashThrough.Trace.Max(s => s.X) > 624, "BQ upper shortcut opens on dash and stays open");
 LabProbe.Run(Check);
 await BeastPlowSessionProbe.RunAsync(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

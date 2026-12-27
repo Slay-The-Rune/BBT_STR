@@ -34,7 +34,8 @@ internal sealed class Course
     internal int Drops { get; private set; }
     internal int Springs { get; private set; }
 
-    internal record Platform(int Id, Rect2 Box, bool Falling);
+    internal record Platform(int Id, Rect2 Box, bool Falling, bool DashWall = false,
+        bool CanDash = false, bool Permanent = false);
     internal struct BlockState { internal float Timer, Speed, Offset; internal int Phase; }
     internal record Snapshot(object BlueState, Vector2 Position, Vector2 Camera, int Frame, float PadLock,
         BlockState[] Timers, DanmakuCelesteSeeker[] Birds, int Stomps, int Drops, int Springs, bool Ground);
@@ -73,7 +74,11 @@ internal sealed class Course
             var d = 3 * Scale;
             switch (e.Name)
             {
-                case "player" or "jumpThru" or "fakeWall" or "strawberry" or "seeker" or "exitBlock": break;
+                case "player" or "jumpThru" or "fakeWall" or "strawberry" or "seeker" or "exitBlock" or "blockField": break;
+                case "dashBlock":
+                    _blocks.Add(new(e.Id, new(a, new(w, h)), false, true,
+                        e.Raw.AttrBool("canDash", true), e.Raw.AttrBool("permanent", true)));
+                    break;
                 case "seekerBarrier": _barriers.Add(new(a, new(w, h))); break;
                 case "crumbleBlock" or "fallingBlock":
                     _blocks.Add(new(e.Id, new(a, new(w, h)), e.Name == "fallingBlock")); break;
@@ -185,6 +190,7 @@ internal sealed class Course
             var b = _blocks[i];
             var timer = _timers[i];
             if (timer.Phase >= 2) Solids.RemoveDynamic(b.Id);
+            else if (b.CanDash) Solids.SetDashWall(b.Id, b.Box);
             else Solids.SetDynamic(b.Id, new(b.Box.Position + Vector2.Down * timer.Offset, b.Box.Size));
         }
     }
@@ -192,6 +198,11 @@ internal sealed class Course
     private void UpdateBlocks(Rect2 body)
     {
         if (_blocks.Count == 0) return;
+        while (Solids.TakeDashImpact(out var id))
+        {
+            int index = _blocks.FindIndex(block => block.Id == id && block.CanDash);
+            _timers[index] = new BlockState { Phase = 2 };
+        }
         bool on = Solids.TryGetDynamicBelow(body, 2, out int under);
         int beside = 0;
         bool grip = Blue.IsClimbing && Solids.TryGetDynamicBeside(body, Blue.Facing, 3, out beside);
@@ -199,6 +210,12 @@ internal sealed class Course
         {
             var b = _blocks[i];
             ref var t = ref _timers[i];
+            if (b.DashWall)
+            {
+                if (!b.Permanent && t.Phase == 2 && (t.Timer += Dt) >= 0.8f && !body.Intersects(b.Box))
+                    t = default;
+                continue;
+            }
             if (b.Falling)
             {
                 if (t.Phase == 2) continue;

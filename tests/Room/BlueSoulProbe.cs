@@ -42,6 +42,53 @@ internal static class BlueSoulProbe
         Solids.Clear();
         DanmakuInput.Direction = Vector2.Zero;
         DanmakuInput.Grab = false;
+        TestDashWalls(check);
+    }
+
+    private static void TestDashWalls(Action<bool, string> check)
+    {
+        using var scope = new SoulSimulation().Enter();
+        int cases = 0;
+        foreach (float scale in new[] { 1f, 2f, 2.5f })
+        foreach (int fps in new[] { 30, 60, 120, 144 })
+        foreach (var direction in new[] { Vector2.Right, Vector2.Left, Vector2.Up, Vector2.Down })
+        foreach (bool dash in new[] { true, false })
+        {
+            Blue.Reset();
+            Blue.IgnoreArenaBounds = true;
+            Blue.SetWorldScale(scale);
+            Blue.SetMaxDashes(1);
+            Solids.Clear();
+            Solids.SetDashWall(240, new Rect2(600 * scale, 136 * scale, 24 * scale, 32 * scale));
+            var soul = new DanmakuSoul();
+            soul.SetMovementFeet((direction.X == 0 ? new Vector2(612, direction.Y < 0 ? 190 : 124)
+                : new Vector2(direction.X > 0 ? 576 : 648, 151)) * scale);
+            DanmakuInput.Direction = direction;
+            DanmakuInput.Jump = DanmakuInput.Dash = false;
+            Blue.Tick(soul, 1d / fps);
+            DanmakuInput.Dash = dash;
+            bool broke = false;
+            for (int i = 0; i < fps / 2; i++)
+            {
+                Blue.Tick(soul, 1d / fps);
+                if (!Solids.TakeDashImpact(out var id)) continue;
+                if (id != 240 || broke || Blue.Dashes != 1 || Blue.IsDashing ||
+                    Blue.PhysicsSpeed.Y >= 0 || direction.X * Blue.PhysicsSpeed.X > 0)
+                    throw new InvalidOperationException("Bad dash wall rebound or duplicate hit");
+                broke = true;
+            }
+            if (broke != dash || Solids.TryGetDynamic(240, out _) == dash)
+                throw new InvalidOperationException($"Wall mismatch scale={scale} fps={fps} dir={direction} dash={dash}");
+            cases++;
+        }
+        check(cases == 96, "dash-only contact, recoil and removal on four faces at 3 scales and 4 frame rates");
+        Solids.SetDashWall(10, new Rect2(80, 0, 8, 24));
+        check(!Solids.TryDashImpact(new Rect2(72, 0, 8, 11), Vector2.Left)
+            && !Solids.TryDashImpact(new Rect2(72, 24, 8, 11), Vector2.Right),
+            "moving away and corner-only contact cannot break a wall");
+        Solids.Clear();
+        DanmakuInput.Direction = Vector2.Zero;
+        DanmakuInput.Dash = false;
     }
 
     private static DanmakuSoul Start(float scale, int fps, int dir, float gap, int top)

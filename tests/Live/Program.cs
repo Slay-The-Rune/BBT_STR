@@ -290,6 +290,7 @@ public static partial class LiveCombatProbe
             Check(_phases == 5 && _birdRound == 5 && _birdReachedGoal, "Byrdonis won before the last room");
             Check(ModType("DanmakuCelesteSession").GetProperty("CurrentProgress", Static)!.GetValue(null) == null,
                 "room progress survived victory");
+            CheckBirdRewards(_observed!);
             GD.Print("BBT_SMOKE Byrdonis room cleared E");
             CompleteEncounter(encounter, _observed!);
             return;

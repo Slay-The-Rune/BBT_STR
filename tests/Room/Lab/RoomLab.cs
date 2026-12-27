@@ -86,6 +86,7 @@ internal static class RoomLab
                     room.Name, room.Width, room.Height, c.Omitted, Runs = runs,
                     Profile = ReferenceStudy.Measure("目标", map.SourceName, room),
                     Start = new[] { c.Start.X, c.Start.Y }, Goal = new[] { c.Goal.X, c.Goal.Y },
+                    EggFields = room.EggBlockFields.Select(r => new[] { r.Position.X, r.Position.Y, r.Size.X, r.Size.Y }),
                     Terrain = CelesteMap.MeshSolids(room.Solids, 8)
                         .Select(r => new[] { r.Position.X, r.Position.Y, r.Size.X, r.Size.Y }),
                     Entities = room.Entities.Concat(room.Triggers).Select(e => new { e.Name, e.X, e.Y, e.Width, e.Height })

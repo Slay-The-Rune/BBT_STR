@@ -131,6 +131,8 @@ namespace BBT_STR.Combat.Patterns {
 }
 namespace BBT_STR.Combat {
     internal static class DanmakuCelesteSession {
+        internal static readonly List<int> Walls = [];
+        internal static void ConfirmDashWall(int id) => Walls.Add(id);
         internal static readonly List<(Creature Target, int Egg)> Rewards = [];
         internal static Task AwardEggAsync(Creature target, int entityId) {
             Rewards.Add((target, entityId));

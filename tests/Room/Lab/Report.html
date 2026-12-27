@@ -61,7 +61,7 @@ details p{margin:10px 0}.row .small{max-width:760px}
   <div class="row"><h2 id="title"></h2><div class="tabs" id="modes"></div></div>
   <div class="stats" id="stats"></div>
   <canvas id="canvas" aria-label="路线、蓝魂和异鸟位置"></canvas>
-  <div class="legend"><span style="--dot:#29a89e">脚底轨迹</span><span style="--dot:#e45b66">刺</span><span style="--dot:#e8ad4a">碎台</span><span style="--dot:#886dd9">异鸟</span><span style="--dot:#5192ef">灵魂</span></div>
+  <div class="legend"><span style="--dot:#29a89e">脚底轨迹</span><span style="--dot:#e45b66">刺</span><span style="--dot:#e8ad4a">碎台</span><span style="--dot:#886dd9">异鸟</span><span style="--dot:#5192ef">灵魂</span><span style="--dot:#b67ce0">冲刺墙</span><span style="--dot:#c37657">鸟蛋暂不结算</span></div>
   <div class="bar"><button class="primary" id="play">播放</button><button id="prev" aria-label="上一帧">−</button><input id="seek" type="range" min="0" value="0" aria-label="逐帧回放"><button id="next" aria-label="下一帧">＋</button><select id="speed" aria-label="倍速"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select><output id="time"></output></div>
   <div id="live"></div>
   <div class="row" style="margin-top:10px"><h3>能否松手停一秒</h3><span class="muted" id="restCount"></span></div>
@@ -170,6 +170,7 @@ function draw(){
  for(let y=0;y<r.Height;y+=8)box(0,y,r.Width,.4,'#213948');
  for(const [x,y,w,h] of r.Terrain)box(x,y,w,h,'#446075');
  for(let i=0;i<r.Terrain.length;i++){const [x,y,w,h]=r.Terrain[i];box(x,y,w,.8,'#7896a7')}
+ for(const [x,y,w,h] of r.EggFields)box(x,y,w,h,'#c3765738');
  let bi=0,si=0;
  for(const {Name:n,X:x,Y:y,Width:w,Height:h} of r.Entities){
   if(n==='spinner')dot(x,y,5.7,'#ef6675');
@@ -184,9 +185,10 @@ function draw(){
   if(n==='seeker'){
    const [u,v]=p?.Birds[si++]||[x,y];dot(u,v,8,'#ba9aff');box(u-5,v-8,10,2,'#f1e7ff');
   }
-  if(n==='crumbleBlock'||n==='fallingBlock'){
+  if(n==='crumbleBlock'||n==='fallingBlock'||n==='dashBlock'){
    const offset=p?.Platforms[bi++]??0;
-   if(offset>=0){box(x,y+offset,w,h||8,'#e8ad4a');for(let k=8;k<w;k+=8)box(x+k,y+offset,.9,h||8,'#885933')}
+   if(n==='dashBlock'){if(offset>=0)box(x,y,w,h,'#b67ce0')}
+   else if(offset>=0){box(x,y+offset,w,h||8,'#e8ad4a');for(let k=8;k<w;k+=8)box(x+k,y+offset,.9,h||8,'#885933')}
   }
  }
  const [gx,gy]=r.Goal;box(gx-1,gy-10,2,20,'#a1f8a5');box(gx+1,gy-10,8,7,'#a1f8a5');

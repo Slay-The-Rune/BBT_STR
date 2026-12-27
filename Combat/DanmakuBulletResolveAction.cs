@@ -138,6 +138,26 @@ internal static class DanmakuBulletResolveAction
         return Task.CompletedTask;
     }
 
+    internal static void BreakDashWall(Creature target, MonsterModel attacker, int entityId)
+    {
+        if (!UsesActionQueue)
+        {
+            DanmakuCelesteSession.ConfirmDashWall(entityId);
+            return;
+        }
+
+        if (RunManager.Instance is { NetService.IsConnected: true } run
+            && target.Player is { } player && LocalContext.IsMe(player)
+            && target.CombatState is { } combat && attacker.Creature.CombatId is uint attackerId
+            && DanmakuBulletNetworkState.PatternEmission is { } emission)
+        {
+            // Unlike an egg this is one shared change, even on simultaneous dashes.
+            var key = emission.Contact("byrdonis.dashBlock", (uint)entityId);
+            TryEnqueue(run, combat, player, attacker, new DanmakuBulletResolveNetAction(
+                key, combat.RoundNumber, attackerId, 0, 0, DanmakuHitEffect.ByrdonisDashWall, false, true));
+        }
+    }
+
     private static bool TryEnqueue(
         RunManager run, ICombatState combat, Player player, MonsterModel attacker, DanmakuBulletResolveNetAction hit)
     {
@@ -171,6 +191,17 @@ internal static class DanmakuBulletResolveAction
 
         var network = DanmakuBulletNetworkState.For(combat);
         var target = owner.Creature;
+        if (hit.Effect == DanmakuHitEffect.ByrdonisDashWall)
+        {
+            var cast = hit.Bullet.Cast;
+            if (hit.Round == combat.RoundNumber && cast.Round == hit.Round && cast.Caster == hit.Attacker
+                && hit.SafeConsume && hit.Damage == 0 && hit.Constrict == 0
+                && Patterns.DanmakuCelesteMapPattern.IsMapPattern(cast.Pattern)
+                && network.TryApply(hit.Bullet, hit.Round, owner.NetId, consumes: true))
+                DanmakuCelesteSession.ConfirmDashWall((int)hit.Bullet.Ordinal);
+            return;
+        }
+
         if (!network.TryApply(hit.Bullet, hit.Round, owner.NetId, hit.Consumes))
             return;
 

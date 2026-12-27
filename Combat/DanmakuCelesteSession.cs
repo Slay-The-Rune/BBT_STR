@@ -82,6 +82,12 @@ internal static class DanmakuCelesteSession
 
     internal static bool IsCollected(int entityId) => _progress?.IsCollected(entityId) == true;
 
+    internal static void ConfirmDashWall(int entityId)
+    {
+        if (_progress != null && _progress.TryBreakWall(entityId))
+            DanmakuCelesteRoomHost.Active?.ConfirmDashWall(_progress.Room, entityId);
+    }
+
     internal static void MarkCollected(int entityId) => _progress?.MarkCollected(entityId);
 
     internal static bool IsLockOpen(int entityId) => _progress?.IsLockOpen(entityId) == true;

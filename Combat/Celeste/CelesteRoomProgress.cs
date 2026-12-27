@@ -11,6 +11,7 @@ internal sealed class CelesteRoomProgress(CelesteMap map)
     private readonly HashSet<int> _collected = [];
     private readonly HashSet<(ulong Player, int Entity)> _bankedEggs = [];
     private readonly HashSet<int> _openedLocks = [];
+    private readonly HashSet<(string Room, int Entity)> _brokenWalls = [];
     private int _keys;
 
     internal CelesteMap Map { get; } = map;
@@ -56,6 +57,11 @@ internal sealed class CelesteRoomProgress(CelesteMap map)
     internal bool TryBankEgg(ulong player, int entityId) =>
         Room.Entities.Any(e => e.Name == "strawberry" && e.Id == entityId)
         && _bankedEggs.Add((player, entityId));
+    internal bool TryBreakWall(int entityId) =>
+        Room.Entities.Any(e => e.Name == "dashBlock" && e.Id == entityId
+            && e.Raw.AttrBool("canDash", true) && e.Raw.AttrBool("permanent", true))
+        && _brokenWalls.Add((Room.Name, entityId));
+    internal bool IsWallBroken(int entityId) => _brokenWalls.Contains((Room.Name, entityId));
     internal bool IsCollected(int entityId) => _collected.Contains(entityId);
     internal void MarkCollected(int entityId) => _collected.Add(entityId);
     internal bool IsLockOpen(int entityId) => _openedLocks.Contains(entityId);
