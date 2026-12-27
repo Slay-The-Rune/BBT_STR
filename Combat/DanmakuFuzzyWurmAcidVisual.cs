@@ -96,11 +96,11 @@ internal static class DanmakuFuzzyWurmAcidVisual
             await CreatureCmd.TriggerAnim(enemy.Creature, "Attack", waitTime: 0f);
 
             // 蓄力/喷射段：不 Suppress，让嘴边酸液与喷雾正常播。
-            var startMsec = Time.GetTicksMsec();
+            var startMsec = DanmakuTimeStopController.WorldMsec;
             var timeoutMsec = (ulong)Mathf.RoundToInt(fallbackLaunchSeconds * 1000f);
             while (!launchTcs.Task.IsCompleted)
             {
-                if (Time.GetTicksMsec() - startMsec >= timeoutMsec)
+                if (DanmakuTimeStopController.WorldMsec - startMsec >= timeoutMsec)
                     break;
 
                 await DanmakuFrameWait.NextClampedDeltaAsync();
@@ -178,9 +178,9 @@ internal static class DanmakuFuzzyWurmAcidVisual
         MegaSprite? spine,
         float postLaunchSuppressSeconds)
     {
-        var postStart = Time.GetTicksMsec();
+        var postStart = DanmakuTimeStopController.WorldMsec;
         var postMs = (ulong)Mathf.RoundToInt(Mathf.Max(postLaunchSuppressSeconds, 0f) * 1000f);
-        while (Time.GetTicksMsec() - postStart < postMs)
+        while (DanmakuTimeStopController.WorldMsec - postStart < postMs)
         {
             if (!GodotObject.IsInstanceValid(creatureNode))
                 return;

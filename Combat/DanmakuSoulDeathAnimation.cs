@@ -142,7 +142,7 @@ internal static partial class DanmakuSoulDeathAnimation
     private static void PrepareRedDeathAppearance(DanmakuSoul soul)
     {
         DanmakuTimeStopController.ForceEnd();
-        DanmakuCyanSoulGameplay.ClearTimeStopIntroGhosts();
+        DanmakuCyanSoulGameplay.ClearEffects();
         DanmakuYellowSoulGameplay.ClearVisualsForDeath();
         DanmakuOrangeSoulGameplay.ClearVisualsForDeath();
         DanmakuBlueSoulDashFx.Reset();

@@ -129,13 +129,6 @@ internal static class DanmakuSoulPositionSync
         Tick(phase, arena, delta);
     }
 
-    /// <summary>时停期间 SceneTree 暂停时由 Always 宿主调用。</summary>
-    internal static void TickWhileTimeStopped(double delta)
-    {
-        if (_phase is { } phase && GetActiveArena(phase) is { } arena)
-            Tick(phase, arena, delta);
-    }
-
     private static void Tick(DanmakuNetworkPhase phase, DanmakuArena arena, double delta)
     {
         EnsureNetHandlerRegistered();

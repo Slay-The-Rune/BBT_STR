@@ -12,6 +12,8 @@ internal static class DanmakuCyanSoulAssets
     /// <summary>有时停次数用 0；用尽用 2。</summary>
     internal static Texture2D? HeartForCharges(int charges)
     {
+        // Cache the engraved textures before the player can trigger the intro.
+        if (charges > 0) CyanPocketWatch.Prepare();
         var frame = charges > 0 ? 0 : 2;
         return Load($"{Root}/cyanheart_{frame}.png")
                ?? Load($"{Root}/cyanheart_0.png");

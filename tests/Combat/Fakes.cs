@@ -129,7 +129,19 @@ namespace MegaCrit.Sts2.Core.Multiplayer.Game {
 namespace MegaCrit.Sts2.Core.Runs {
     public readonly record struct RunLocation(int Id);
     public sealed record RunState(RunLocation RunLocation) { public List<Player> Players { get; } = []; }
+    public sealed class FakeRunLobby(params ulong[] players)
+    {
+        public HashSet<ulong> PlayerIds { get; } = [.. players];
+        public event Action<ulong>? RemotePlayerDisconnected;
+        public bool Listening => RemotePlayerDisconnected != null;
+        public void Drop(ulong id)
+        {
+            PlayerIds.Remove(id);
+            RemotePlayerDisconnected?.Invoke(id);
+        }
+    }
     public sealed class RunManager(INetGameService service, RunLocation location) {
+        public FakeRunLobby? RunLobby { get; set; }
         private readonly RunState _state = new(location);
         public static RunManager? Instance { get; set; }
         public INetGameService NetService => service;

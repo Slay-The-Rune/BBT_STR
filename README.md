@@ -12,6 +12,22 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
+### Cyan SOUL
+
+To practice, choose **Cyan** in the touch layout editor and press **Test**. Tap **Z** to freeze the field. The first release is safe. Move within 60 px of a pearl to mark it with a diamond. Hold **Z** again and steer in eight directions. Release to cut, or press **X** while aiming to cancel. Holding X before aiming lets you approach slowly. A quick tap uses your last movement direction.
+
+The solid arrow shows the first hit. The dotted arrows show how it branches. In the practice layout, try aiming up and then right from the same pearl before releasing. The counter changes from eight to four. A flashing orange marker warns you about an unsafe landing.
+
+A cut can chain up to **20 hits** when enough targets are in range. Aim to preview the total. When you release, the first pearl moves a short distance and hangs in place. As time returns, the other pearls keep moving along their paths and the first pearl chases its target. The field accelerates from 12% to full speed over 0.45 seconds. You can move at full speed throughout the transition.
+
+Each impact holds the arena for one combat frame (1/30 second). Pearls that break together share one pause. Each hit sends a wave through the rim and punches the counter up, switching to rainbow colours at **12**. The rim returns to its usual colour after two seconds of play.
+
+Listen for the escapement click as the cut locks in. A short inward rush signals that time is about to resume. The sound gets rougher with each impact, with accents every four hits. The final crash lands when the last pearl breaks, even if the counter is still catching up. Rapid cuts share the available volume, with priority given to your own blade.
+
+The party shares one stop per phase. After the 1.9-second opening effect, each player has **four seconds** and two cuts. The pocket watch makes two complete swings during that time. A teammate can invalidate a route by cutting through it first. Aim again with the unused knife. The temporary blade is available regardless of your Toy Knife collection.
+
+The knife on the watch runs backwards from XII. One of the four cyan arcs goes dark each second, so you can read the remaining time even when the arena covers the centre. Each confirmed cut advances the gears by a tooth. When the blade returns to XII, the last light flows into the arena rim.
+
 ## Touch controls
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
@@ -54,7 +70,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-Version 1.0.22 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Earlier builds use a different network format.
+The aqua-redo preview (1.0.23-aqua.11) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 
@@ -71,7 +87,7 @@ Use `Solo` for settings, content and retry, `Migration` for cross-process saves,
 Close the game, clone the repository, and set `$game` to your own installation directory.
 
 ```powershell
-git clone --branch RR https://github.com/Slay-The-Rune/BBT_STR.git
+git clone --branch aqua-redo https://github.com/Slay-The-Rune/BBT_STR.git
 Set-Location BBT_STR
 
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'

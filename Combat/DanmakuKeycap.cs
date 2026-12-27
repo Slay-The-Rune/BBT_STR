@@ -13,9 +13,15 @@ internal sealed class DanmakuKeycap
     internal float Width { get; }
 
     internal DanmakuKeycap(string caption, TouchAction action)
+        : this(DanmakuArenaHost.TouchPad != null ? TouchPadView.Label(action) : caption)
+    {
+    }
+
+    // Inline lessons can supply the exact label already resolved for the
+    // active touch layout, including a player's custom button name.
+    internal DanmakuKeycap(string caption)
     {
         var touch = DanmakuArenaHost.TouchPad != null;
-        if (touch) caption = TouchPadView.Label(action);
         var font = touch ? TouchPadView.ButtonFont : ThemeDB.FallbackFont;
         var size = caption.Length == 1 ? 46 : 40;
         var textWidth = font.GetStringSize(caption, fontSize: size).X;

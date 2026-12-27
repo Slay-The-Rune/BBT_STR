@@ -137,7 +137,7 @@ internal static partial class DanmakuSlimeTacklePattern
             {
                 var hop = ResolveHop(enemy);
                 await SlideToFloorAsync(creatureNode, visuals, bounds, enemy, hop);
-                await RunSoloHopLoopAsync(arena, field, bounds, visuals, enemy, hop, Time.GetTicksMsec());
+                await RunSoloHopLoopAsync(arena, field, bounds, visuals, enemy, hop, DanmakuTimeStopController.WorldMsec);
             }
         }
         finally
@@ -457,7 +457,7 @@ internal static partial class DanmakuSlimeTacklePattern
     }
 
     private static float ElapsedSeconds(ulong startMsec) =>
-        (Time.GetTicksMsec() - startMsec) / 1000f;
+        (DanmakuTimeStopController.WorldMsec - startMsec) / 1000f;
 
     private static bool IsFieldActive(DanmakuBulletField field) =>
         DanmakuArenaHost.Arena?.BulletField == field;

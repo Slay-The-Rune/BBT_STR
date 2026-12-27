@@ -3,8 +3,26 @@ namespace BBT_STR.Combat;
 /// <summary>弹幕与判定点交互能力（伤害 / 擦弹 / 缩小）。</summary>
 internal static class DanmakuBulletParticipation
 {
+    // Explicit opt-in: an invisible contact, warning, laser or new boss mechanic must
+    // never become a relay just because its implementation uses a destructible hitbox.
+    internal static bool CanCut(DanmakuBullet b) =>
+        !b.Consumed && !b.Indestructible && !b.GrayMasked && b.FogmogContact == null &&
+        b.FadeOutElapsed == null && CanDealDamage(b) && b.TypeId switch
+        {
+            CyanTargets.Pearl or DanmakuKnifeFanBullet.TypeId or DanmakuAcidGoopBullet.TypeId
+                or DanmakuFlyconidSporeBullet.TypeId or DanmakuMaggotBullet.TypeId
+                or DanmakuVantomInkDotBullet.TypeId or DanmakuInkletBallBullet.TypeId
+                or DanmakuCeremonialBeastDeathStarBullet.TypeId or DanmakuCeremonialBeastCryStarBullet.TypeId
+                or DanmakuBulletResolveNetAction.WeakSpitTypeId or Patterns.DanmakuBowlbugHoneyPattern.BulletType
+                or Patterns.DanmakuSpinyToadLickPattern.SpitTypeId or DanmakuSpinyToadSpike.TypeId
+                or Patterns.DanmakuTunnelerBitePattern.DirtType or Patterns.DanmakuMyteProjectiles.DebrisTypeId
+                or Patterns.DanmakuMyteProjectiles.DropTypeId or "purple_track_shot" => true,
+            DanmakuSlimeGoopBullet.TypeId => b.SlimeGoopRuntime is { Landed: false },
+            _ => false,
+        };
+
     internal static bool CanDealDamage(DanmakuBullet bullet) =>
-        bullet.TypeId switch
+        !bullet.CyanReserved && bullet.TypeId switch
         {
             DanmakuKnifeFanBullet.TypeId => DanmakuKnifeFanBullet.CanDamage(bullet),
             DanmakuShrinkWaveBullet.TypeId => false,
@@ -34,7 +52,7 @@ internal static class DanmakuBulletParticipation
 
     internal static bool CanGraze(DanmakuBullet bullet)
     {
-        if (bullet.GrazePoints <= 0f || bullet.Consumed)
+        if (bullet.GrazePoints <= 0f || bullet.Consumed || bullet.CyanReserved)
             return false;
 
         return bullet.TypeId switch

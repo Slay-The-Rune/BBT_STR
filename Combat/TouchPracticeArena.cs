@@ -7,6 +7,7 @@ internal sealed partial class SoulSimulation
     internal required DanmakuArena Arena { get; init; }
     internal required DanmakuSoul Soul { get; init; }
     internal required DanmakuTouchPad Pad { get; init; }
+    internal required TextureRect PracticeView { get; init; }
     internal required DanmakuSoulColor Color { get; init; }
     internal static DanmakuArena? CurrentArena => Practice?.Arena ?? DanmakuArenaHost.Arena;
 }
@@ -70,7 +71,7 @@ internal sealed class TouchPracticeArena : IDisposable
             _session = new SoulSimulation
             {
                 Arena = DanmakuArena.CreateFrame(), Soul = DanmakuSoul.Create(),
-                Pad = pad, Color = config.SoulColor!.Value,
+                Pad = pad, Color = config.SoulColor!.Value, PracticeView = Node,
             };
             _view.AddChild(_session.Arena.Node);
         }
@@ -83,13 +84,17 @@ internal sealed class TouchPracticeArena : IDisposable
         // result between the editor toolbar and the touch controls.
         _view.Size = (Vector2I)Node.GetViewportRect().Size.Round();
         DanmakuArenaOpenLayout.Apply(arena, config);
-        _view.Size = (Vector2I)arena.OuterSize.Ceil();
-        arena.Node.Position = Vector2.Zero;
+        // The cyan counter and blade can extend past the glass. Reserve that space
+        // in the isolated viewport while keeping the playfield centered on screen.
+        var margin = mode == TouchMode.Cyan ? new Vector2(56, 72) : Vector2.Zero;
+        var extent = arena.OuterSize + margin * 2;
+        _view.Size = (Vector2I)extent.Ceil();
+        arena.Node.Position = margin;
         arena.Node.TextureFilter = CanvasItem.TextureFilterEnum.Nearest;
         var scale = Mathf.Min(layout.Scale, Mathf.Min(
-            (layout.Area.Size.X - 100 * layout.Scale) / arena.OuterSize.X,
-            (layout.Area.Size.Y - 560 * layout.Scale) / arena.OuterSize.Y));
-        Node.Size = (arena.OuterSize * scale).Round();
+            (layout.Area.Size.X - 100 * layout.Scale) / extent.X,
+            (layout.Area.Size.Y - 560 * layout.Scale) / extent.Y));
+        Node.Size = (extent * scale).Round();
         Node.Position = (layout.Area.GetCenter() - Node.Size / 2 - Vector2.Down * (30 * layout.Scale)).Round();
 
         if (rebuild) arena.AttachPracticeSoul(soul);
@@ -122,6 +127,7 @@ internal sealed class TouchPracticeArena : IDisposable
         }
         soul.ResetToCenter();
         soul.StampActiveSoulColor();
+        if (mode == TouchMode.Cyan) CyanTargets.Practice(arena, soul);
         if (mode == TouchMode.Orange) DanmakuOrangeSoulGameplay.PlaceLogicPosition(soul);
         soul.TickLocalControls(0, Time.GetTicksMsec());
     }
@@ -133,7 +139,14 @@ internal sealed class TouchPracticeArena : IDisposable
         if (DanmakuTimeStopController.IsActive)
             DanmakuTimeStopController.Advance(session.Arena, dt);
         else
-            session.Soul.TickLocalControls(dt, Time.GetTicksMsec());
+        {
+            var cyan = session.Color == DanmakuSoulColor.Cyan;
+            var input = cyan ? DanmakuCyanSoulGameplay.ImpactScale(forSoul: true) : 1;
+            if (input == 0) return;
+            session.Soul.TickLocalControls(dt * input, Time.GetTicksMsec());
+            if (cyan && DanmakuCyanSoulGameplay.Cuts is { } cuts)
+                cuts.TickTail(dt * cuts.ImpactScale(forSoul: false));
+        }
         if (session.Color == DanmakuSoulColor.Green)
             DanmakuGreenSoulGameplay.TickShield(session.Soul, dt);
     }
@@ -148,6 +161,7 @@ internal sealed class TouchPracticeArena : IDisposable
     {
         if (_session == null) return;
         using var scope = _session.Enter();
+        if (_session.Color == DanmakuSoulColor.Cyan) DanmakuCyanSoulGameplay.Reset();
         DanmakuYellowSoulSounds.StopChargeBed();
         DanmakuOrangeSoulSounds.StopChargeLoop();
     }

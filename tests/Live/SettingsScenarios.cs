@@ -200,7 +200,8 @@ public static partial class LiveCombatProbe
         Press("TestLayout");
         await Frames(2);
         GD.Print($"BBT_SMOKE practice reset: {origin} -> {heart.Position}, size={heart.Size}");
-        Check(heart.Position == origin, $"practice did not reset {origin} -> {heart.Position}");
+        // Control offsets can round by a few ULPs when a real viewport is resized.
+        Check(heart.Position.DistanceTo(origin) < 0.001f, $"practice did not reset {origin} -> {heart.Position}");
         Press("AddMacro");
         await Frames(3);
         await Shot("macro");
@@ -214,6 +215,42 @@ public static partial class LiveCombatProbe
             var current = editor.FindChild("NDanmakuArena", true, false) as Control;
             Check(current?.GetNodeOrNull<Control>("Interior/Soul")?.IsVisibleInTree() == true,
                 "switching layouts lost the SOUL");
+            if (current!.FindChild("CyanPracticePearl", true, false) == null) continue;
+            Press("TestLayout");
+            await Frames(3);
+            var field = current.GetNode<Control>("Interior/BulletField");
+            // The thaw effect is a ColorRect attached to the same field.
+            int Pearls() => field.GetChildren().Count(n => n.GetType() == typeof(Control));
+            Check(Pearls() == 13, "practice has the full free-choice field");
+            var stop = bounds.Position + bounds.Size * new Vector2(1 - 296f / 1920, 1 - 150f / 1080);
+            TouchAt(9,stop,true);
+            await Frames(4);
+            TouchAt(9,stop,false);
+            await Until(() => field.HasNode("CyanKnife"), "missing practice blade");
+            // The watch assembles before movement unlocks. Wait until the
+            // actual practice blade starts its reverse sweep from XII.
+            await Until(() => editor.FindChild("CounterclockwiseBlade",true,false) is Node2D { Rotation: < -0.08f },
+                "practice did not reach the watch countdown");
+            await Frames(8);
+            Check(!Frozen && !_tree.Paused && Cuts == null, "practice borrowed the combat timer");
+            Check(editor.FindChild("CyanPendulum",true,false) is Node2D { Visible: true },
+                "missing isolated pocket watch");
+            TouchAt(9,stop,true);
+            await Frames(5);
+            await Shot("cyan-practice");
+            TouchAt(9,stop,false);
+            await Frames(7);
+            Check(Pearls() == 13 && !Frozen && !_tree.Paused, "practice broke pearls before thaw");
+            await Until(() => Pearls()==5, "practice failed to slice eight after thaw");
+            Check(!current.HasNode("CyanTimeStopWave") && field.GetNodeOrNull<ColorRect>("CyanThawRim") is { Visible: true },
+                "missing practice thaw");
+            await Shot("cyan-thaw");
+            Press("TestLayout");
+            await Frames(3);
+            Check(Pearls() == 13 && !field.HasNode("CyanKnife") && !field.HasNode("CyanThawRim") && !current.HasNode("CyanTimeStopWave")
+                && editor.FindChild("CyanPendulum",true,false) == null,
+                "practice did not clear active freeze");
+            GD.Print("BBT_SMOKE Cyan practice stopped, cut eight and reset in isolation");
         }
         async Task EditAt(Vector2 point)
         {

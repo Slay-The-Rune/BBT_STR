@@ -73,7 +73,7 @@ internal static class DanmakuFuzzyWurmAcidPattern
 
         try
         {
-            var startMsec = Time.GetTicksMsec();
+            var startMsec = DanmakuTimeStopController.WorldMsec;
             var volleysFired = 0;
 
             while (volleysFired < volleyCount)
@@ -86,7 +86,7 @@ internal static class DanmakuFuzzyWurmAcidPattern
                 if (enemy.Creature.IsDead)
                     break;
 
-                var elapsed = (Time.GetTicksMsec() - startMsec) / 1000f;
+                var elapsed = (DanmakuTimeStopController.WorldMsec - startMsec) / 1000f;
                 if (elapsed >= durationSeconds)
                     break;
 
@@ -108,7 +108,7 @@ internal static class DanmakuFuzzyWurmAcidPattern
                 if (!IsBulletFieldActive(field))
                     return;
 
-                if ((Time.GetTicksMsec() - startMsec) / 1000f >= durationSeconds + 2f
+                if ((DanmakuTimeStopController.WorldMsec - startMsec) / 1000f >= durationSeconds + 2f
                     && !field.HasActiveBullets)
                     break;
 

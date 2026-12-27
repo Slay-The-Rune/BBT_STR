@@ -157,7 +157,7 @@ internal static partial class DanmakuSlimeTacklePattern
     private static TowerRendezvous OpenRendezvousLocked()
     {
         if (_openTower == null || _openTower.Closed || ElapsedSeconds(_openTower.CreatedMsec) > 2.5f)
-            _openTower = new TowerRendezvous { CreatedMsec = Time.GetTicksMsec() };
+            _openTower = new TowerRendezvous { CreatedMsec = DanmakuTimeStopController.WorldMsec };
         return _openTower;
     }
 
@@ -255,7 +255,7 @@ internal static partial class DanmakuSlimeTacklePattern
 
             DrawRidersOnTop(session);
             await MountTowerAsync(arena, field, bounds, session, baseV);
-            session.StartMsec = Time.GetTicksMsec();
+            session.StartMsec = DanmakuTimeStopController.WorldMsec;
 
             while (IsTowerAlive(field, session)
                    && ElapsedSeconds(session.StartMsec) + TowerCycleMinSeconds <= DurationSeconds)
@@ -313,7 +313,7 @@ internal static partial class DanmakuSlimeTacklePattern
             return;
 
         await DropFeetToFloorAsync(visuals, bounds);
-        var start = session.StartMsec != 0 ? session.StartMsec : Time.GetTicksMsec();
+        var start = session.StartMsec != 0 ? session.StartMsec : DanmakuTimeStopController.WorldMsec;
         await RunSoloHopLoopAsync(arena, field, bounds, visuals, enemy, ResolveHop(enemy), start);
     }
 

@@ -1666,6 +1666,9 @@ internal sealed class DanmakuSoul
         var delta = _lastSignalTickMsec == 0 ? 1.0 / 60.0 : Math.Min(0.1, (now - _lastSignalTickMsec) / 1000.0);
         _lastSignalTickMsec = now;
         if (StrControlsPanel.IsOpen) return;
+        var impactScale = DanmakuCyanSoulGameplay.ImpactScale(forSoul: true);
+        if (impactScale == 0) return;
+        delta *= impactScale;
         TickInvulnerabilityFlash(now);
         TickLocalControls(delta, now);
         TryDebugSimulateBulletHit();
@@ -1820,8 +1823,8 @@ internal sealed class DanmakuSoul
             ClampToPlayable();
     }
 
-    /// <summary>时停期间由 <see cref="DanmakuTimeStopController"/> Always 宿主驱动红魂移动。</summary>
-    internal void TickMovementDuringTimeStop(double delta)
+    /// <summary>青魂在正常时间沿用红魂的移动、慢走和场地作用。</summary>
+    internal void TickRedMovement(double delta)
     {
         if (!ScriptedMotion)
             TickMovement(delta);

@@ -1,310 +1,104 @@
 using Godot;
-using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes;
 
 namespace BBT_STR.Combat;
 
-/// <summary>
-/// 时停特效。
-/// <list type="number">
-/// <item>Z 按下瞬间：魂心 Flo Motion（涡旋吸/吐）爆发</item>
-/// <item>Lens 水波外扩为主驱动；反色/彩色化严格仅 Lens 圈内</item>
-/// <item>Lens 收回时圈外反色剥落，最后收到尽再落入灰 Hold</item>
-/// </list>
-/// </summary>
+/// <summary>Original suction, lens, negative and collapse at the original rate.</summary>
 internal static class DanmakuTimeStopFx
 {
+    internal const float IntroSeconds = 1.9f;
     private static Session Data => SoulSimulation.State<Session>();
-
+    private static readonly Lazy<Shader> Wave = new(() => new Shader { Code = WaveShaderCode });
     private sealed class Session
     {
-        internal Control? Root;
-        internal ColorRect? Wave;
+        internal ColorRect? Screen;
         internal ShaderMaterial? Material;
-        internal Control? AuraRoot;
-        internal Panel? AuraCore;
-        internal Panel? AuraOuter;
+        internal Vector2 Origin;
         internal float Elapsed;
-        internal Vector2 CenterGlobal;
-        internal bool Active;
         internal bool HoldMode;
-        internal readonly List<Debris> DebrisBits = [];
+        internal CyanPocketWatch? Watch;
     }
 
-    /// <summary>冲击段（魂不可动）；外扩/收束放慢。</summary>
-    internal const float IntroSeconds = 1.9f;
-
-    private const int DebrisCount = 48;
-
-    internal static void BeginIntro(Vector2 centerGlobal)
+    internal static void BeginIntro(Vector2 center)
     {
         End();
-        Data.Active = true;
-        Data.HoldMode = false;
-        Data.Elapsed = 0f;
-        Data.CenterGlobal = centerGlobal;
+        var parent = SoulSimulation.Practice?.Arena.Node ?? NGame.Instance as Control ?? SoulSimulation.CurrentArena?.Node;
+        if (!GodotObject.IsInstanceValid(parent)) return;
 
-        EnsureOverlay();
-        SpawnAura(centerGlobal);
-        SpawnDebris(centerGlobal);
-        SyncShader();
-        SyncAura(centerGlobal, 1f);
+        var data = Data;
+        data.Elapsed = 0;
+        data.Origin = center;
+        data.Material = new ShaderMaterial { Shader = Wave.Value };
+        data.Material.SetShaderParameter("practice", SoulSimulation.IsPractice);
+        data.Screen = new ColorRect
+        {
+            Name = "CyanTimeStopWave",
+            Material = data.Material,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ProcessMode = Node.ProcessModeEnum.Always,
+            TopLevel = true,
+            ZAsRelative = false,
+            ZIndex = 180,
+        };
+        parent!.AddChild(data.Screen);
+        data.Watch = CyanPocketWatch.Create();
+        Tick(0, false);
     }
+
+    internal static void Tick(float dt, bool blocked)
+    {
+        var data = Data;
+        if (data.Screen is not { } screen || !GodotObject.IsInstanceValid(screen)) return;
+        screen.Visible = !blocked;
+        var size = screen.GetViewportRect().Size;
+        if (size.X < 1 || size.Y < 1) return;
+        data.Elapsed += dt;
+        if (data.Watch is { } watch)
+        {
+            float time = data.HoldMode
+                ? DanmakuTimeStopController.DefaultDurationSeconds - Mathf.Max(0, DanmakuTimeStopController.SecondsLeft - dt)
+                : Mathf.Min(0, data.Elapsed - IntroSeconds);
+            watch.Tick(time,dt,blocked);
+            if (!SoulSimulation.IsPractice && data.Material != null)
+            {
+                data.Material.SetShaderParameter("watch",watch.Mask);
+                data.Material.SetShaderParameter("intake",watch.Intake);
+            }
+        }
+        if (blocked) return;
+        var resized = screen.Size != size;
+        if (resized) screen.Size = size;
+        if (!data.HoldMode || resized) SyncShader();
+    }
+
+    internal static void Strike() => Data.Watch?.Strike();
 
     internal static void EnterHoldGray()
     {
-        if (!Data.Active)
-            return;
-
         Data.HoldMode = true;
-        ClearAura();
         SyncShader();
-    }
-
-    internal static void Tick(float delta)
-    {
-        if (!Data.Active)
-            return;
-
-        if (!Data.HoldMode)
-            Data.Elapsed += delta;
-
-        UpdateCenterFromLocalSoul();
-        SyncShader();
-        TickDebris(delta);
-        if (!Data.HoldMode)
-            SyncAura(Data.CenterGlobal, AuraPulse());
     }
 
     internal static void End()
     {
-        Data.Active = false;
-        Data.HoldMode = false;
-        ClearDebris();
-        ClearAura();
-
-        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
-            Data.Root.QueueFree();
-
-        Data.Root = null;
-        Data.Wave = null;
+        if (Data.Screen is { } screen && GodotObject.IsInstanceValid(screen))
+        {
+            screen.Hide();
+            screen.QueueFree();
+        }
+        Data.Screen = null;
         Data.Material = null;
-        Data.AuraRoot = null;
-        Data.AuraCore = null;
-        Data.AuraOuter = null;
-    }
-
-    private static float AuraPulse()
-    {
-        var t = Mathf.Clamp(Data.Elapsed / IntroSeconds, 0f, 1f);
-        // Flo 爆发期光晕最亮，随后随 Lens 衰减
-        if (t < 0.14f)
-            return Mathf.Lerp(1.4f, 1.1f, t / 0.14f);
-        if (t < 0.55f)
-            return 1.05f + 0.12f * Mathf.Sin(t * 36f);
-        return Mathf.Lerp(1.05f, 0.55f, (t - 0.55f) / 0.45f);
-    }
-
-    private static void EnsureOverlay()
-    {
-        var parent = SoulSimulation.Practice?.Arena.Node ?? NGame.Instance as Control
-                     ?? SoulSimulation.CurrentArena?.GetSoulTransitionParent()
-                     ?? SoulSimulation.CurrentArena?.Node;
-        if (parent == null || !GodotObject.IsInstanceValid(parent))
-            return;
-
-        var viewport = SoulSimulation.IsPractice ? parent.Size : parent.GetViewportRect().Size;
-        if (viewport.X < 1f || viewport.Y < 1f)
-            viewport = new Vector2(1920f, 1080f);
-
-        Data.Root = new Control
-        {
-            Name = "DanmakuTimeStopFx",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            ProcessMode = Node.ProcessModeEnum.Always,
-            TopLevel = !SoulSimulation.IsPractice,
-            ZAsRelative = false,
-            ZIndex = 180,
-            Position = Vector2.Zero,
-            Size = viewport,
-        };
-        parent.AddChildSafely(Data.Root);
-        parent.MoveChildSafely(Data.Root, parent.GetChildCount() - 1);
-
-        var shader = new Shader { Code = WaveShaderCode };
-        Data.Material = new ShaderMaterial { Shader = shader };
-
-        Data.Wave = new ColorRect
-        {
-            Name = "TimeStopWave",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Color = Colors.White,
-            Position = Vector2.Zero,
-            Size = viewport,
-            Material = Data.Material,
-            ZIndex = 0,
-        };
-        Data.Root.AddChildSafely(Data.Wave);
-    }
-
-    private static void SpawnAura(Vector2 centerGlobal)
-    {
-        if (Data.Root == null)
-            return;
-
-        Data.AuraRoot = new Control
-        {
-            Name = "TimeStopAura",
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            ProcessMode = Node.ProcessModeEnum.Always,
-            ZIndex = 3,
-        };
-        Data.Root.AddChildSafely(Data.AuraRoot);
-
-        Data.AuraOuter = CreateAuraPanel("AuraOuter", 120f, Color.FromHtml("55FFFF") with { A = 0.35f });
-        Data.AuraCore = CreateAuraPanel("AuraCore", 56f, Colors.White with { A = 0.55f });
-        Data.AuraRoot.AddChildSafely(Data.AuraOuter);
-        Data.AuraRoot.AddChildSafely(Data.AuraCore);
-        SyncAura(centerGlobal, 0.4f);
-    }
-
-    private static Panel CreateAuraPanel(string name, float size, Color border)
-    {
-        var panel = new Panel
-        {
-            Name = name,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Size = new Vector2(size, size),
-            PivotOffset = new Vector2(size, size) * 0.5f,
-        };
-        var style = new StyleBoxFlat
-        {
-            BgColor = border with { A = border.A * 0.25f },
-            BorderColor = border,
-            BorderWidthLeft = 3,
-            BorderWidthTop = 3,
-            BorderWidthRight = 3,
-            BorderWidthBottom = 3,
-            CornerRadiusTopLeft = (int)(size * 0.5f),
-            CornerRadiusTopRight = (int)(size * 0.5f),
-            CornerRadiusBottomLeft = (int)(size * 0.5f),
-            CornerRadiusBottomRight = (int)(size * 0.5f),
-            AntiAliasing = true,
-            ShadowColor = border with { A = 0.45f },
-            ShadowSize = 18,
-        };
-        panel.AddThemeStyleboxOverride("panel", style);
-        return panel;
-    }
-
-    private static void SyncAura(Vector2 centerGlobal, float intensity)
-    {
-        if (Data.AuraRoot == null || !GodotObject.IsInstanceValid(Data.AuraRoot))
-            return;
-
-        Data.AuraRoot.Modulate = Colors.White with { A = Mathf.Clamp(intensity, 0f, 1.4f) };
-
-        void Place(Panel? panel, float baseSize, float scale)
-        {
-            if (panel == null || !GodotObject.IsInstanceValid(panel))
-                return;
-            var size = baseSize * scale;
-            panel.Size = new Vector2(size, size);
-            panel.PivotOffset = panel.Size * 0.5f;
-            panel.GlobalPosition = centerGlobal - panel.Size * 0.5f;
-            var r = (int)(size * 0.5f);
-            if (panel.GetThemeStylebox("panel") is StyleBoxFlat style)
-            {
-                style.CornerRadiusTopLeft = r;
-                style.CornerRadiusTopRight = r;
-                style.CornerRadiusBottomLeft = r;
-                style.CornerRadiusBottomRight = r;
-            }
-        }
-
-        var pulse = 1f + 0.08f * Mathf.Sin(Time.GetTicksMsec() * 0.02f);
-        Place(Data.AuraOuter, 130f, intensity * pulse);
-        Place(Data.AuraCore, 58f, intensity * (2f - pulse));
-    }
-
-    private static void ClearAura()
-    {
-        if (Data.AuraRoot != null && GodotObject.IsInstanceValid(Data.AuraRoot))
-            Data.AuraRoot.QueueFree();
-        Data.AuraRoot = null;
-        Data.AuraCore = null;
-        Data.AuraOuter = null;
-    }
-
-    private static void SpawnDebris(Vector2 centerGlobal)
-    {
-        if (Data.Root == null)
-            return;
-
-        var rng = new RandomNumberGenerator();
-        rng.Randomize();
-        for (var i = 0; i < DebrisCount; i++)
-        {
-            var ang = rng.Randf() * Mathf.Tau;
-            var dist = rng.RandfRange(28f, 160f);
-            var pos = centerGlobal + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * dist;
-            var vel = (pos - centerGlobal).Normalized() * rng.RandfRange(40f, 220f)
-                      + new Vector2(rng.RandfRange(-30f, 30f), rng.RandfRange(-40f, 20f));
-            var px = rng.RandfRange(2.5f, 6.5f);
-            var rect = new ColorRect
-            {
-                Name = "TimeStopDebris",
-                MouseFilter = Control.MouseFilterEnum.Ignore,
-                Color = new Color(0.08f, 0.07f, 0.1f, rng.RandfRange(0.55f, 0.95f)),
-                Size = new Vector2(px, px * rng.RandfRange(0.6f, 1.4f)),
-                ZIndex = 2,
-                ProcessMode = Node.ProcessModeEnum.Always,
-            };
-            Data.Root.AddChildSafely(rect);
-            rect.GlobalPosition = pos;
-            Data.DebrisBits.Add(new Debris(rect, vel, scatterSeconds: rng.RandfRange(0.25f, 0.55f)));
-        }
-    }
-
-    private static void TickDebris(float delta)
-    {
-        foreach (var d in Data.DebrisBits)
-            d.Tick(delta, Data.HoldMode);
-    }
-
-    private static void ClearDebris()
-    {
-        foreach (var d in Data.DebrisBits)
-        {
-            if (GodotObject.IsInstanceValid(d.Node))
-                d.Node.QueueFree();
-        }
-
-        Data.DebrisBits.Clear();
-    }
-
-    private static void UpdateCenterFromLocalSoul()
-    {
-        var arena = SoulSimulation.CurrentArena;
-        if (arena == null)
-            return;
-
-        foreach (var soul in arena.Souls)
-        {
-            if (!soul.IsBoundToLocalPlayer() || !GodotObject.IsInstanceValid(soul.Node))
-                continue;
-
-            Data.CenterGlobal = soul.GetGlobalHitboxCenter();
-            return;
-        }
+        Data.Watch?.Dispose();
+        Data.Watch = null;
+        Data.HoldMode = false;
     }
 
     private static void SyncShader()
     {
-        if (Data.Material == null || Data.Wave == null || !GodotObject.IsInstanceValid(Data.Wave))
+        if (Data.Material == null || Data.Screen == null || !GodotObject.IsInstanceValid(Data.Screen))
             return;
 
-        var size = Data.Wave.Size;
+        var size = Data.Screen.Size;
         if (size.X < 1f)
             size = new Vector2(1920f, 1080f);
 
@@ -319,7 +113,6 @@ internal static class DanmakuTimeStopFx
         float lensWidth;
         float impact;
         float invert;
-        float invert2;
         float colorize;
         float radialBlur;
         float ringBlur;
@@ -336,7 +129,6 @@ internal static class DanmakuTimeStopFx
             lensWidth = cover * 0.5f;
             impact = 0f;
             invert = 0f;
-            invert2 = 0f;
             colorize = 0f;
             radialBlur = 0f;
             ringBlur = 0f;
@@ -357,7 +149,6 @@ internal static class DanmakuTimeStopFx
             lensWidth = Mathf.Lerp(60f, 110f, u);
             impact = burst * 0.55f;
             invert = 0f;
-            invert2 = 0f;
             colorize = 0f;
             radialBlur = burst * 0.4f;
             ringBlur = burst * 0.9f;
@@ -376,9 +167,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.65f, 1.15f, ease);
             lensWidth = Mathf.Lerp(110f, 200f, ease); // 波前加宽，圈上模糊更明显
             impact = Mathf.Lerp(0.45f, 0.9f, ease);
-            invert = EaseInOut(u) * 0.85f;
-            invert2 = 0f;
-            colorize = EaseInOut(u) * 0.75f;
+            invert = ease * 0.72f;
+            colorize = ease * 0.54f;
             radialBlur = Mathf.Lerp(0.25f, 0.55f, ease);
             ringBlur = Mathf.Lerp(1.1f, 1.75f, ease);
             hold = 0f;
@@ -396,9 +186,10 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(1.15f, 0.95f, EaseOutCubic(u));
             lensWidth = Mathf.Lerp(200f, 210f, u);
             impact = Mathf.Lerp(0.9f, 0.5f, EaseOutCubic(u));
-            invert = Mathf.Lerp(0.85f, 1f, peak);
-            invert2 = 0f;
-            colorize = Mathf.Lerp(0.75f, 1f, peak);
+            // Approach the negative once. A sine pulse here used to dip and
+            // jump back to full inversion on the first frame of the collapse.
+            invert = Mathf.Lerp(0.72f, 0.88f, EaseInOut(u));
+            colorize = Mathf.Lerp(0.54f, 0.68f, EaseInOut(u));
             radialBlur = Mathf.Lerp(0.55f, 0.4f, EaseOutCubic(u));
             ringBlur = Mathf.Lerp(1.75f, 1.35f, EaseOutCubic(u));
             hold = 0f;
@@ -418,10 +209,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.95f, 0.4f, pull) + breath * 0.15f * (1f - pull);
             lensWidth = Mathf.Lerp(210f, 90f, pull);
             impact = Mathf.Lerp(0.5f, 0.18f, pull) + breath * 0.1f * (1f - pull);
-            invert = Mathf.Lerp(1f, 0.55f, pull);
-            invert2 = Mathf.Lerp(0f, 0.65f, EaseInOut(Mathf.Clamp((u - 0.2f) / 0.55f, 0f, 1f)))
-                      * (1f - pull * 0.35f);
-            colorize = Mathf.Lerp(1f, 0.4f, pull);
+            invert = Mathf.Lerp(0.88f, 0.22f, pull);
+            colorize = Mathf.Lerp(0.68f, 0.16f, pull);
             radialBlur = Mathf.Lerp(0.4f, 0.2f, pull);
             ringBlur = Mathf.Lerp(1.6f, 1.1f, pull) + breath * 0.25f * (1f - pull);
             hold = pull * pull * 0.3f;
@@ -439,9 +228,8 @@ internal static class DanmakuTimeStopFx
             lensStrength = Mathf.Lerp(0.35f, 0f, ease);
             lensWidth = Mathf.Lerp(90f, 40f, ease);
             impact = Mathf.Lerp(0.15f, 0f, ease);
-            invert = Mathf.Lerp(0.4f, 0f, ease);
-            invert2 = Mathf.Lerp(0.25f, 0f, ease);
-            colorize = Mathf.Lerp(0.3f, 0f, ease);
+            invert = Mathf.Lerp(0.22f, 0f, ease);
+            colorize = Mathf.Lerp(0.16f, 0f, ease);
             radialBlur = Mathf.Lerp(0.15f, 0f, ease);
             ringBlur = Mathf.Lerp(0.8f, 0f, ease);
             hold = Mathf.Lerp(0.3f, 1f, ease);
@@ -449,9 +237,9 @@ internal static class DanmakuTimeStopFx
             pinch = Mathf.Lerp(0.32f, 0f, ease);
         }
 
-        var localCenter = Data.CenterGlobal;
-        if (Data.Root != null && GodotObject.IsInstanceValid(Data.Root))
-            localCenter = Data.Root.GetGlobalTransformWithCanvas().AffineInverse() * Data.CenterGlobal;
+        var localCenter = Data.Origin;
+        if (Data.Screen != null && GodotObject.IsInstanceValid(Data.Screen))
+            localCenter = Data.Screen.GetGlobalTransformWithCanvas().AffineInverse() * Data.Origin;
 
         Data.Material.SetShaderParameter("center", localCenter);
         Data.Material.SetShaderParameter("flo_amount", flo);
@@ -461,7 +249,6 @@ internal static class DanmakuTimeStopFx
         Data.Material.SetShaderParameter("lens_width", lensWidth);
         Data.Material.SetShaderParameter("impact", impact);
         Data.Material.SetShaderParameter("invert_amount", invert);
-        Data.Material.SetShaderParameter("invert2_amount", invert2);
         Data.Material.SetShaderParameter("colorize", colorize);
         Data.Material.SetShaderParameter("radial_blur", radialBlur);
         Data.Material.SetShaderParameter("ring_blur", ringBlur);
@@ -470,6 +257,14 @@ internal static class DanmakuTimeStopFx
         Data.Material.SetShaderParameter("pinch", pinch);
         Data.Material.SetShaderParameter("fade_out", 0f);
         Data.Material.SetShaderParameter("resolution", size);
+        if (Data.HoldMode && SoulSimulation.CurrentArena is { } arena)
+        {
+            var field = arena.BulletField;
+            var transform = field.Node.GetGlobalTransformWithCanvas();
+            var bounds = transform * field.PlayableBounds;
+            Data.Material.SetShaderParameter("interior",new Vector4(bounds.Position.X,bounds.Position.Y,bounds.End.X,bounds.End.Y));
+            Data.Material.SetShaderParameter("border",arena.CurrentFrameThickness * transform.X.Length());
+        }
     }
 
     private static float EaseInOut(float u)
@@ -483,33 +278,6 @@ internal static class DanmakuTimeStopFx
         u = Mathf.Clamp(u, 0f, 1f);
         var inv = 1f - u;
         return 1f - inv * inv * inv;
-    }
-
-    private sealed class Debris
-    {
-        internal readonly Control Node;
-        private Vector2 _vel;
-        private float _scatterLeft;
-
-        internal Debris(Control node, Vector2 vel, float scatterSeconds)
-        {
-            Node = node;
-            _vel = vel;
-            _scatterLeft = scatterSeconds;
-        }
-
-        internal void Tick(float delta, bool frozen)
-        {
-            if (!GodotObject.IsInstanceValid(Node))
-                return;
-
-            if (frozen || _scatterLeft <= 0f)
-                return;
-
-            _scatterLeft -= delta;
-            Node.GlobalPosition += _vel * delta;
-            _vel *= 0.92f;
-        }
     }
 
     private const string WaveShaderCode =
@@ -526,7 +294,6 @@ internal static class DanmakuTimeStopFx
         uniform float lens_width = 160.0;
         uniform float impact = 0.0;
         uniform float invert_amount = 0.0;
-        uniform float invert2_amount = 0.0;
         uniform float colorize = 0.0;
         uniform float radial_blur = 0.0;
         uniform float ring_blur = 0.0;
@@ -535,151 +302,145 @@ internal static class DanmakuTimeStopFx
         uniform float pinch = 0.0;
         uniform float fade_out = 0.0;
         uniform vec2 resolution = vec2(1920.0, 1080.0);
+        uniform vec4 interior;
+        uniform float border;
+        uniform vec3 watch;
+        uniform float intake;
+        uniform bool practice;
 
         vec2 to_uv(vec2 pixel) {
-        	return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
+            return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
         }
 
         // AE CC Flo Motion 近似：knot 处吸/吐 + 轻涡旋，falloff 控制浓度
         vec2 apply_flo(vec2 pixel, vec2 dir, float dist) {
-        	float scale = max(flo_scale, 8.0);
-        	float fall = scale / (dist + scale);
-        	fall = fall * fall; // 中心更浓
-        	float amt = flo_amount * fall;
-        	// 正：吸（采样更外 → 画面涌向中心）；负：吐
-        	vec2 sucked = center + dir * dist * (1.0 + amt * 0.55);
-        	vec2 tang = vec2(-dir.y, dir.x);
-        	sucked += tang * amt * 18.0;
-        	return sucked;
+            float scale = max(flo_scale, 8.0);
+            float fall = scale / (dist + scale);
+            fall = fall * fall; // 中心更浓
+            float amt = flo_amount * fall;
+            // 正：吸（采样更外 → 画面涌向中心）；负：吐
+            vec2 sucked = center + dir * dist * (1.0 + amt * 0.55);
+            vec2 tang = vec2(-dir.y, dir.x);
+            sucked += tang * amt * 18.0;
+            return sucked;
         }
 
         // 圆形水波 Lens：球面鼓起 + 波前折射（无硬边圆）
         vec2 apply_lens(vec2 pixel, vec2 dir, float dist) {
-        	float front = max(lens_radius, 1.0);
-        	float width = max(lens_width, 40.0);
-        	float cover = 1.0 - smoothstep(front - width, front + width * 0.65, dist);
-        	float nd = clamp(dist / front, 0.0, 1.35);
-        	float bulge = sin(clamp(nd, 0.0, 1.0) * 3.14159265) * cover;
-        	float band = dist - front;
-        	float env = exp(-abs(band) / (width * 0.55));
-        	float water = (sin(band * 0.052) * 0.65 + sin(band * 0.11) * 0.35) * env;
-        	float warpPx = bulge * lens_strength * 90.0 + water * ripple * 48.0;
-        	float pinchAmt = pinch * cover * cover * 0.3;
-        	vec2 warped = pixel + dir * warpPx;
-        	return mix(warped, center, pinchAmt);
+            float front = max(lens_radius, 1.0);
+            float width = max(lens_width, 40.0);
+            float cover = 1.0 - smoothstep(front - width, front + width * 0.65, dist);
+            float nd = clamp(dist / front, 0.0, 1.35);
+            float bulge = sin(clamp(nd, 0.0, 1.0) * 3.14159265) * cover;
+            float band = dist - front;
+            float env = exp(-abs(band) / (width * 0.55));
+            float water = (sin(band * 0.052) * 0.65 + sin(band * 0.11) * 0.35) * env;
+            float warpPx = bulge * lens_strength * 90.0 + water * ripple * 48.0;
+            float pinchAmt = pinch * cover * cover * 0.3;
+            vec2 warped = pixel + dir * warpPx;
+            return mix(warped, center, pinchAmt);
         }
 
         vec3 sample_radial(vec2 uv, vec2 dir, float blur_amt) {
-        	vec3 acc = vec3(0.0);
-        	float wsum = 0.0;
-        	for (int i = 0; i < 9; i++) {
-        		float fi = float(i);
-        		float w = 1.0 - fi / 9.0;
-        		vec2 offOut = dir * blur_amt * 0.022 * fi;
-        		vec2 offIn = -dir * blur_amt * 0.014 * fi * (0.35 + abs(flo_amount) * 0.25);
-        		acc += texture(screen_texture, clamp(uv + offOut, vec2(0.0), vec2(1.0))).rgb * w;
-        		acc += texture(screen_texture, clamp(uv + offIn, vec2(0.0), vec2(1.0))).rgb * w * 0.55;
-        		wsum += w * 1.55;
-        	}
-        	return acc / max(wsum, 0.001);
+            vec3 acc = vec3(0.0);
+            float wsum = 0.0;
+            for (int i = 0; i < 9; i++) {
+                float fi = float(i);
+                float w = 1.0 - fi / 9.0;
+                vec2 offOut = dir * blur_amt * 0.022 * fi;
+                vec2 offIn = -dir * blur_amt * 0.014 * fi * (0.35 + abs(flo_amount) * 0.25);
+                acc += texture(screen_texture, clamp(uv + offOut, vec2(0.0), vec2(1.0))).rgb * w;
+                acc += texture(screen_texture, clamp(uv + offIn, vec2(0.0), vec2(1.0))).rgb * w * 0.55;
+                wsum += w * 1.55;
+            }
+            return acc / max(wsum, 0.001);
         }
 
-        vec3 jojo_invert(vec3 c) {
-        	vec3 inv = vec3(1.0) - c;
-        	inv = mix(inv, inv.bgr * vec3(1.15, 0.82, 0.72), 0.42);
-        	inv = (inv - 0.5) * 1.2 + 0.5;
-        	return clamp(inv, 0.0, 1.0);
+        vec3 soft_negative(vec3 c, float rim) {
+            // Reflect chroma around each pixel's own luma. Full RGB inversion
+            // turned the dark room and the black arena into a field of light.
+            float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            vec3 negative = clamp(2.0 * vec3(luma) - c, 0.0, 1.0);
+            vec3 detail = mix(c, negative, invert_amount);
+            vec3 shadows = mix(vec3(0.23, 0.062, 0.05), vec3(0.034, 0.20, 0.255), invert_amount);
+            vec3 lights = mix(vec3(0.53, 0.84, 0.92), vec3(1.0, 0.66, 0.45), invert_amount);
+            vec3 tint = mix(shadows, lights, luma);
+            // Reserve stronger colour and a short luminance reversal for the
+            // moving wave front, even when the disc covers the whole screen.
+            vec3 graded = mix(detail, tint, 0.32 + 0.29 * colorize);
+            return mix(graded, mix(lights, shadows, luma), 0.28 * rim * impact);
         }
 
-        vec3 soft_invert(vec3 c) {
-        	float lum = dot(c, vec3(0.299, 0.587, 0.114));
-        	vec3 inv = vec3(1.0) - c;
-        	inv = mix(inv, vec3(lum) * vec3(0.85, 1.05, 1.15), 0.28);
-        	inv = mix(inv, inv.gbr * vec3(0.95, 1.05, 1.12), 0.22);
-        	inv = (inv - 0.5) * 1.08 + 0.52;
-        	return clamp(inv, 0.0, 1.0);
+        vec3 stopped(vec3 pixel) {
+            float g = pow(dot(pixel, vec3(0.299,0.587,0.114)),0.85);
+            float silver = max(g*0.51,(g*0.88-0.5)*1.35+0.45);
+            return vec3(0.88,0.96,1.0)*silver + vec3(0.0,0.012,0.023);
         }
 
-        // 反色期彩色化：暖橙天空 / 冷青阴影 + 轻彩虹色散（对齐 time 负片帧）
-        vec3 apply_colorize(vec3 c, float amount) {
-        	float a = clamp(amount, 0.0, 1.0);
-        	if (a < 0.001) {
-        		return c;
-        	}
-        	float lum = dot(c, vec3(0.299, 0.587, 0.114));
-        	vec3 warm = vec3(1.12, 0.48, 0.1);
-        	vec3 cold = vec3(0.18, 0.92, 1.12);
-        	vec3 mid = vec3(0.95, 0.35, 0.85);
-        	vec3 pal = mix(warm, cold, smoothstep(0.12, 0.78, lum));
-        	pal = mix(pal, mid, smoothstep(0.35, 0.55, lum) * (1.0 - smoothstep(0.55, 0.75, lum)) * 0.35);
-        	vec3 mixed = mix(c, mix(c, pal, 0.72), a);
-        	// 饱和度上推
-        	mixed = mix(vec3(lum), mixed, 1.0 + a * 0.55);
-        	return clamp(mixed, 0.0, 1.0);
+        vec3 wave(vec2 uv) {
+            vec2 pixel = uv * resolution;
+            float dist = distance(pixel, center);
+            vec2 dir = normalize(pixel - center + vec2(0.001));
+
+            vec2 flo_px = apply_flo(pixel, dir, dist);
+            vec2 flo_dir = normalize(flo_px - center + vec2(0.001));
+            float flo_dist = distance(flo_px, center);
+            vec2 lens_px = apply_lens(flo_px, flo_dir, flo_dist);
+            vec2 sample_uv = to_uv(lens_px);
+
+            float front = max(lens_radius, 1.0);
+            float width = max(lens_width, 40.0);
+            float cover = 1.0 - smoothstep(front - width * 0.55, front + width * 0.35, dist);
+            float band = dist - front;
+            float env = exp(-abs(band) / (width * 0.55));
+            // 圈上更宽的模糊带
+            float ringEnv = exp(-abs(band) / (width * 0.95));
+
+            // 圈内轻模糊 + 波前/圈上高径向模糊
+            float blur = radial_blur * cover * 0.45 + ring_blur * ringEnv;
+            vec3 raw = texture(screen_texture, sample_uv).rgb;
+            vec3 blurred = sample_radial(sample_uv, dir, blur);
+            float blurMix = clamp(cover * 0.35 + ringEnv * clamp(ring_blur, 0.0, 2.0) * 0.85 + abs(flo_amount) * 0.2, 0.0, 1.0);
+            vec3 base = mix(raw, blurred, blurMix);
+
+            vec2 ch = dir * ((impact * 0.007 + abs(flo_amount) * 0.004 + ripple * env * 0.004) * cover);
+            float cr = texture(screen_texture, clamp(sample_uv + ch, vec2(0.0), vec2(1.0))).r;
+            float cb = texture(screen_texture, clamp(sample_uv - ch, vec2(0.0), vec2(1.0))).b;
+            base.rb = mix(base.rb, vec2(cr, cb), impact * 0.32 * cover);
+            vec3 graded = soft_negative(base, env);
+
+            // 圈外 = 原画面；圈内 = 分级+反色
+            vec3 introColor = mix(raw, graded, cover);
+            introColor += env * vec3(0.4, 0.92, 1.0) * ripple * 0.075 * cover * (1.0 - hold);
+            float floFlash = abs(flo_amount) * exp(-dist / max(flo_scale, 1.0));
+            introColor += vec3(0.55, 1.0, 1.05) * floFlash * 0.10 * (1.0 - hold);
+
+            return mix(introColor,stopped(raw),hold);
         }
 
         void fragment() {
-        	vec2 pixel = UV * resolution;
-        	float dist = distance(pixel, center);
-        	vec2 dir = normalize(pixel - center + vec2(0.001));
-
-        	vec2 flo_px = apply_flo(pixel, dir, dist);
-        	vec2 flo_dir = normalize(flo_px - center + vec2(0.001));
-        	float flo_dist = distance(flo_px, center);
-        	vec2 lens_px = apply_lens(flo_px, flo_dir, flo_dist);
-        	vec2 sample_uv = to_uv(lens_px);
-
-        	float front = max(lens_radius, 1.0);
-        	float width = max(lens_width, 40.0);
-        	float cover = 1.0 - smoothstep(front - width * 0.55, front + width * 0.35, dist);
-        	float band = dist - front;
-        	float env = exp(-abs(band) / (width * 0.55));
-        	// 圈上更宽的模糊带
-        	float ringEnv = exp(-abs(band) / (width * 0.95));
-
-        	// 圈内轻模糊 + 波前/圈上高径向模糊
-        	float blur = radial_blur * cover * 0.45 + ring_blur * ringEnv;
-        	vec3 raw = texture(screen_texture, sample_uv).rgb;
-        	vec3 blurred = sample_radial(sample_uv, dir, blur);
-        	float blurMix = clamp(cover * 0.35 + ringEnv * clamp(ring_blur, 0.0, 2.0) * 0.85 + abs(flo_amount) * 0.2, 0.0, 1.0);
-        	vec3 base = mix(raw, blurred, blurMix);
-        	float lum = dot(base, vec3(0.299, 0.587, 0.114));
-
-        	vec3 cold = vec3(0.22, 0.95, 1.05);
-        	vec3 warm = vec3(1.05, 0.30, 0.10);
-        	vec3 graded = mix(warm * (1.0 - lum), cold * (0.42 + lum), clamp(lum * 1.4, 0.0, 1.0));
-        	graded = mix(base, graded, 0.8);
-        	graded = (graded - 0.5) * (1.35 + impact) + 0.5;
-
-        	vec2 ch = dir * ((impact * 0.007 + abs(flo_amount) * 0.004 + ripple * env * 0.004) * cover);
-        	float cr = texture(screen_texture, clamp(sample_uv + ch, vec2(0.0), vec2(1.0))).r;
-        	float cb = texture(screen_texture, clamp(sample_uv - ch, vec2(0.0), vec2(1.0))).b;
-        	graded.r = mix(graded.r, cr, impact * 0.6 * cover);
-        	graded.b = mix(graded.b, cb, impact * 0.6 * cover);
-
-        	// 反色 / 二次反色 / 彩色化：严格乘 cover，绝不泄漏到圈外
-        	float invW = clamp(invert_amount, 0.0, 1.0) * cover;
-        	float inv2W = clamp(invert2_amount, 0.0, 1.0) * cover;
-        	graded = mix(graded, jojo_invert(graded), invW);
-        	graded = mix(graded, soft_invert(graded), inv2W);
-
-        	float colorW = clamp(colorize, 0.0, 1.0) * cover * max(invW, inv2W * 0.9);
-        	colorW = max(colorW, clamp(colorize, 0.0, 1.0) * cover * 0.25);
-        	graded = apply_colorize(graded, colorW);
-
-        	// 圈外 = 原画面；圈内 = 分级+反色
-        	vec3 introColor = mix(raw, graded, cover);
-        	introColor += env * vec3(0.4, 0.92, 1.0) * ripple * 0.12 * cover * (1.0 - hold);
-        	float floFlash = abs(flo_amount) * exp(-dist / max(flo_scale, 1.0));
-        	introColor += vec3(0.55, 1.0, 1.05) * floFlash * 0.2 * (1.0 - hold);
-
-        	float g = pow(dot(raw, vec3(0.299, 0.587, 0.114)), 0.85);
-        	vec3 gray = vec3(g * 0.88);
-        	gray = (gray - 0.5) * 1.35 + 0.45;
-
-        	// Hold 灰滤全屏；收束过程中圈外已先恢复原色再被灰吞没
-        	vec3 color = mix(introColor, gray, hold);
-        	COLOR = vec4(color, mix(1.0, 0.0, fade_out));
+            vec4 texel = texture(screen_texture, SCREEN_UV);
+            if (hold >= 0.999) {
+                // No lens sampling or blur during the hold.
+                vec2 p = SCREEN_UV * resolution;
+                vec2 outside = max(interior.xy-p,p-interior.zw);
+                float d = max(outside.x,outside.y);
+                // The practice viewport has transparent gutters for counters
+                // and spray. Keep the much larger watch visible behind them.
+                if (practice && d >= border) discard;
+                vec3 silver = stopped(texel.rgb);
+                if (watch.z > 0.0 && d > border) {
+                    float mask = 1.0-smoothstep(1.03,1.18,distance(p,watch.xy)/watch.z);
+                    vec3 c = texel.rgb;
+                    float azure = smoothstep(0.13,0.38,min(c.g,c.b)-c.r);
+                    float warm = smoothstep(0.12,0.38,c.r-c.b);
+                    float transfer = smoothstep(0.0,0.25,intake) * step(p.x,interior.x);
+                    silver = mix(silver,c,0.085*warm*mask + 0.88*azure*max(mask,transfer));
+                }
+                COLOR = d>=0.0 && d<border ? texel : vec4(silver,texel.a);
+            } else {
+                COLOR = vec4(wave(SCREEN_UV),texel.a);
+            }
         }
         """;
 }

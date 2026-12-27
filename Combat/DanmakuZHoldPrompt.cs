@@ -12,6 +12,7 @@ namespace BBT_STR.Combat;
 internal sealed class DanmakuZHoldPrompt
 {
     private const float KeyScale = 0.5f;
+    private const float MaxStretchX = 1.22f;
 
     private const float KeyTexHeight = 95f;
 
@@ -115,15 +116,22 @@ internal sealed class DanmakuZHoldPrompt
 
     /// <summary>淡出完了，可以释放。</summary>
     internal bool IsGone => _retiring && _alpha <= 0.001f;
+    internal float MaxKeyWidth => _key.Width * KeyScale * MaxStretchX;
+    internal float Opacity => _alpha;
 
     internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, bool tap = false)
     {
         var settings = DanmakuInput.GetSettings();
         var caption = DanmakuKeycap.Caption(tap ? settings.SplitSwitch : settings.OrangeCharge);
+        var key = new DanmakuKeycap(caption, tap ? TouchAction.Switch : TouchAction.Charge);
+        return Create(parent, zIndex, key, tap);
+    }
+
+    internal static DanmakuZHoldPrompt Create(Node parent, int zIndex, DanmakuKeycap key, bool tap)
+    {
         var root = new Node2D { Name = tap ? "ZTapPrompt" : "ZHoldPrompt", ZAsRelative = false, ZIndex = zIndex, Visible = false };
         parent.AddChildSafely(root);
 
-        var key = new DanmakuKeycap(caption, tap ? TouchAction.Switch : TouchAction.Charge);
         root.AddChild(key.Root);
 
         var arrow = new Node2D { Name = "ZArrow", Position = new Vector2(0f, -40f) };
@@ -291,7 +299,7 @@ internal sealed class DanmakuZHoldPrompt
             sx -= release * 0.5f;
         }
 
-        sx = Mathf.Clamp(sx, 0.84f, 1.22f);
+        sx = Mathf.Clamp(sx, 0.84f, MaxStretchX);
         sy = Mathf.Clamp(sy, 0.74f, 1.28f);
         _key.Root.Scale = new Vector2(sx, sy) * KeyScale;
         _key.Root.Position = new Vector2(0f, KeyDipPx * clampedPress);
