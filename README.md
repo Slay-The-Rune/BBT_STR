@@ -185,17 +185,19 @@ Run the regression suite from the repository root. Passing `-Sts2Path` also runs
 .\tests\run.ps1 -Sts2Path $game
 ```
 
-Run the CD Bagel scenario for a quick two-client check against the exported pack. It uses a separate copy of the game with fresh profiles. By default, it stages only Slay the Rune and the probe. Supply `-RitsuLibPath` with a library directory to test coexistence.
+Run the CD Bagel scenario for a quick two-client check against the exported pack. Use a new directory under the same test root each time. The first run caches the base game binaries and assets in `.bbt-live-cache` beside the run directory. Later runs use hard links to identical cached files. Each run has its own mods, profiles, logs and synchronization files. Supply `-RitsuLibPath` to test coexistence.
 
 ```powershell
 $probe = @{
     Sts2Path      = $game
     ModPck        = $pack
-    WorkDirectory = (Join-Path $env:TEMP ('bbt-live-' + [guid]::NewGuid().ToString('N')))
+    WorkDirectory = (Join-Path $env:TEMP ('bbt-live/run-' + [guid]::NewGuid().ToString('N')))
     Scenario      = 'Bagel'
 }
 .\tests\run-live.ps1 @probe
 ```
+
+Treat linked files as read-only. Add `-FullCopy` if you need to change game binaries or your test volume lacks hard-link support. The cache is private to the test root and never links to the Steam installation. See the [Live test guide](tests/README.md#windows-游戏双端回归) for storage details.
 
 ## Contributing
 

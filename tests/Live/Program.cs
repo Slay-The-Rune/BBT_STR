@@ -510,6 +510,12 @@ public static partial class LiveCombatProbe
         var model = ModelDb.AllRelics.Single(relic => relic.GetType().FullName == "BBT_STR.Relics.CdBagel");
         var owner = state.Players.Single(player => player.NetId == 1000);
         var relic = await RelicCmd.Obtain(model.ToMutable(), owner);
+        // The probe grants the relic locally. A faster client must not report a payout
+        // before the host has the relic and can validate its payout index.
+        var host = type == NetGameType.Host;
+        File.WriteAllText(host ? "bagel-host.ready" : "bagel-guest.ready", "ready");
+        var peer = host ? "bagel-guest.ready" : "bagel-host.ready";
+        await Until(() => File.Exists(peer), "peer did not obtain CD Bagel");
         var before = owner.Gold;
         SaveManager.Instance.SettingsSave.VolumeMaster = type == NetGameType.Client ? 0.75f : 0.2f;
         var first = relic.AfterCombatEnd(room);
