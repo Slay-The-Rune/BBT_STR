@@ -26,6 +26,7 @@ internal sealed class DanmakuBulletField
     private bool _simulationActive;
 
     private bool _simulationPaused;
+    internal Func<bool>? BlockSimulation { get; set; }
 
     /// <summary>并行 pattern 共用一场 simulation；仅首启/末关做全量清场。</summary>
     private int _simulationLeaseCount;
@@ -203,6 +204,7 @@ internal sealed class DanmakuBulletField
         _simulationLeaseCount = 0;
         _simulationActive = false;
         _simulationPaused = false;
+        BlockSimulation = null;
 
         if (_soul != null && GodotObject.IsInstanceValid(_soul.Node))
             _soul.GrazeAppear.Reset();
@@ -370,7 +372,7 @@ internal sealed class DanmakuBulletField
             DanmakuArenaShift.Tick(DanmakuArenaHost.Arena, deltaF);
 
         if (!_simulationActive
-            || _simulationPaused
+            || _simulationPaused || BlockSimulation?.Invoke() == true
             || DanmakuTimeStopController.IsActive
             || DanmakuDeathPresentationGate.IsBlocking
             || DanmakuBlueSoulGameplay.IsDashFreezeActive)
@@ -411,6 +413,7 @@ internal sealed class DanmakuBulletField
                 continue;
             }
 
+            if (data.Knowledge != null) continue; // the room-space path compensates for the moving frame
             if (data.TypeId == CyanTargets.Pearl)
             {
                 DanmakuBulletVisual.SyncFromData(bulletNode, data);
@@ -954,7 +957,8 @@ internal sealed class DanmakuBulletField
                 data.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(data.GrazePoints);
                 anyFirstGraze = true;
-                DanmakuCombatSounds.PlayGraze();
+                if (data.Knowledge is { } word) word.GrazeCue();
+                else DanmakuCombatSounds.PlayGraze();
             }
             else
             {
@@ -981,7 +985,8 @@ internal sealed class DanmakuBulletField
                 target.HasEnteredGrazeMask = true;
                 totalAwarded += DanmakuGraze.FirstEntryTp(target.GrazePoints);
                 anyFirstGraze = true;
-                DanmakuCombatSounds.PlayGraze();
+                if (target.OnFirstGraze is { } cue) cue();
+                else DanmakuCombatSounds.PlayGraze();
             }
             else
             {

@@ -194,6 +194,7 @@ internal static class DanmakuBulletResolveAction
             if (hit.ApplyDamage)
                 DanmakuInvulnerability.BeginAfterHit(player.Creature);
             run.ActionQueueSynchronizer.RequestEnqueue(new DanmakuBulletResolveGameAction(player, hit));
+            if (hit.ApplyDamage) DanmakuBulletHit.NotifyNetworkContact(attacker);
             return true;
         }
         catch

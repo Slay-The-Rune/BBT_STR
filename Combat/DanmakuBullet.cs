@@ -9,6 +9,7 @@ namespace BBT_STR.Combat;
 internal sealed class DanmakuBullet
 {
     internal required string TypeId { get; init; }
+    internal Patterns.KnowledgeWord? Knowledge { get; init; }
 
     internal required Vector2 Position { get; set; }
 

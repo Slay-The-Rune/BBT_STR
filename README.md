@@ -14,6 +14,22 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
+### Knowledge Demon
+
+During **Curse of Knowledge**, the two palms uncover the cards from top to bottom. Guide your red SOUL into one of them, or tap a card to move toward it. Contact locks in your choice with the game's card-hover sound. The hands wait for everyone still alive and connected.
+
+Choosing **Mind Rot** breaks off the top 15 percentage points of your TP meter for this fight. If you have 60% TP, you keep it. If you have 95%, the excess spills out in orange drops and you keep 85%. Other players keep their own meters. Choosing **Disintegration** leaves red and green threads drifting in the background. They cannot hurt you.
+
+On **Slap**, two arms wrap around the frame and smash it into the top bar five times. Follow the glow in the brain. Each flash sends words along diverging paths, with a different gap to dodge through. Each wave can hit you once.
+
+During **Knowledge Overwhelming**, the demon draws you into its brain. The rings open from the centre and six hands bring in the windows. The first five waves lift nine letters each from the rim. The sixth lifts the last ten. Move away from where your SOUL was when the letters took off. Each splash leaves a brush tip that follows the path you took 0.52 seconds earlier. Lead it through loose letters to erase them.
+
+When the six hands return, the last brush tip stops. Watch the coloured strokes gather around it. After 0.70 seconds it bursts into sixteen more letters. You can cross mint letters safely. A short amber stroke shows where a letter will go before it turns white and gold and can hurt you. The ink stains and trails are harmless.
+
+The attack intent shows the damage of **one hit**. Each solid letter, brush tip or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply to the letters and brush tips. As the last letters clear, move into the middle band to dodge the upper and lower squeezes. Either squeeze flings your SOUL back into the middle. Both can hurt you if you move into the second one. The three hand movements follow the music transition.
+
+When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. The watch swings out of view when time resumes. **Ponder** and subsequent moves use the original game rules.
+
 ### Cyan SOUL practice
 
 To practice, choose **Cyan** in the touch layout editor and press **Test**. Tap **Z** to freeze the field. The first release is safe. Move within 60 px of a pearl to mark it with a diamond. Hold **Z** again and steer in eight directions. Release to cut, or press **X** while aiming to cancel. Holding X before aiming lets you approach slowly. A quick tap uses your last movement direction.
@@ -72,7 +88,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-Version 1.0.23 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+Version 1.0.24-knowledge.1 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
 
@@ -95,7 +111,7 @@ Use `Solo` for settings, content and retry, `Migration` for cross-process saves,
 Close the game, clone the repository, and set `$game` to your own installation directory.
 
 ```powershell
-git clone --branch main https://github.com/Slay-The-Rune/BBT_STR.git
+git clone --branch knowledge https://github.com/Slay-The-Rune/BBT_STR.git
 Set-Location BBT_STR
 
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'

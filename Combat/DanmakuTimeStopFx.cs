@@ -15,11 +15,13 @@ internal static class DanmakuTimeStopFx
         internal ShaderMaterial? Material;
         internal Vector2 Origin;
         internal float Elapsed;
-        internal bool HoldMode;
+        internal bool HoldMode, PendingLessonWatch;
         internal CyanPocketWatch? Watch;
     }
 
-    internal static void BeginIntro(Vector2 center)
+    internal static void Prepare() => _ = Wave.Value;
+
+    internal static void BeginIntro(Vector2 center, bool timed = true)
     {
         End();
         var parent = SoulSimulation.Practice?.Arena.Node ?? NGame.Instance as Control ?? SoulSimulation.CurrentArena?.Node;
@@ -30,6 +32,7 @@ internal static class DanmakuTimeStopFx
         data.Origin = center;
         data.Material = new ShaderMaterial { Shader = Wave.Value };
         data.Material.SetShaderParameter("practice", SoulSimulation.IsPractice);
+        data.Material.SetShaderParameter("lesson", !timed);
         data.Screen = new ColorRect
         {
             Name = "CyanTimeStopWave",
@@ -41,7 +44,10 @@ internal static class DanmakuTimeStopFx
             ZIndex = 180,
         };
         parent!.AddChild(data.Screen);
-        data.Watch = CyanPocketWatch.Create();
+        // The suspended watch stays invisible for the first .44 seconds.
+        // Allocate its viewport off the contact frame of the third stroke.
+        data.PendingLessonWatch = !timed;
+        if (timed) data.Watch = CyanPocketWatch.Create();
         Tick(0, false);
     }
 
@@ -53,9 +59,15 @@ internal static class DanmakuTimeStopFx
         var size = screen.GetViewportRect().Size;
         if (size.X < 1 || size.Y < 1) return;
         data.Elapsed += dt;
+        DanmakuTimeStopSounds.TickIntro(data.Elapsed);
+        if (!blocked && data.PendingLessonWatch && data.Elapsed >= .20f)
+        {
+            data.PendingLessonWatch = false;
+            data.Watch = CyanPocketWatch.Create(suspended: true);
+        }
         if (data.Watch is { } watch)
         {
-            float time = data.HoldMode
+            float time = watch.Suspended ? data.Elapsed - IntroSeconds : data.HoldMode
                 ? DanmakuTimeStopController.DefaultDurationSeconds - Mathf.Max(0, DanmakuTimeStopController.SecondsLeft - dt)
                 : Mathf.Min(0, data.Elapsed - IntroSeconds);
             watch.Tick(time,dt,blocked);
@@ -79,6 +91,17 @@ internal static class DanmakuTimeStopFx
         SyncShader();
     }
 
+    // The lesson owns the watch once the cut is committed by all readers.
+    // Tear down the screen pass immediately so the fire can regain its colour.
+    internal static CyanPocketWatch? TakeLessonWatch()
+    {
+        var session = Data;
+        if (!session.HoldMode || session.Watch is not { Suspended: true } watch) return null;
+        watch.BeginWithdrawal();
+        session.Watch = null;
+        return watch;
+    }
+
     internal static void End()
     {
         if (Data.Screen is { } screen && GodotObject.IsInstanceValid(screen))
@@ -88,6 +111,7 @@ internal static class DanmakuTimeStopFx
         }
         Data.Screen = null;
         Data.Material = null;
+        Data.PendingLessonWatch = false;
         Data.Watch?.Dispose();
         Data.Watch = null;
         Data.HoldMode = false;
@@ -307,6 +331,7 @@ internal static class DanmakuTimeStopFx
         uniform vec3 watch;
         uniform float intake;
         uniform bool practice;
+        uniform bool lesson;
 
         vec2 to_uv(vec2 pixel) {
             return clamp(pixel / resolution, vec2(0.0), vec2(1.0));
@@ -437,7 +462,11 @@ internal static class DanmakuTimeStopFx
                     float transfer = smoothstep(0.0,0.25,intake) * step(p.x,interior.x);
                     silver = mix(silver,c,0.085*warm*mask + 0.88*azure*max(mask,transfer));
                 }
-                COLOR = d>=0.0 && d<border ? texel : vec4(silver,texel.a);
+                // An opaque hand crosses in front of the green lesson frame.
+                // Keep the frame's colour only where the frame is still visible.
+                float keep = d>=0.0 && d<border ? 1.0 : 0.0;
+                if (lesson) keep *= smoothstep(.025,.35,texel.g-max(texel.r,texel.b));
+                COLOR = vec4(mix(silver,texel.rgb,keep),texel.a);
             } else {
                 COLOR = vec4(wave(SCREEN_UV),texel.a);
             }

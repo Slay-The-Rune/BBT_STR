@@ -5,11 +5,13 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
     [switch] $ByrdonisDrop,
+    [switch] $PressureDeath,
+    [switch] $PreludeDeath,
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
@@ -70,6 +72,8 @@ $metadata = [ordered]@{
     KinReturn = [bool]$KinReturn
     CyanDrop = [bool]$CyanDrop
     ByrdonisDrop = [bool]$ByrdonisDrop
+    PressureDeath = [bool]$PressureDeath
+    PreludeDeath = [bool]$PreludeDeath
     Windowed = [bool]$Windowed
     FileHashes = [ordered]@{}
 }
@@ -98,10 +102,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis', 'Hopper')) {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     if ($Scenario -eq 'Solo') {
@@ -145,6 +149,12 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         $argsList += @('--bbt-byrdonis', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($ByrdonisDrop) { $argsList += '--bbt-byrdonis-drop' }
         if ($Windowed) { $argsList += @('--windowed', '--bbt-byrdonis-shots') }
+    }
+    if ($Scenario -eq 'Knowledge') {
+        if ($PressureDeath) { $argsList += '--bbt-pressure-death' }
+        if ($PreludeDeath) { $argsList += '--bbt-prelude-death' }
+        $argsList += @('--bbt-knowledge', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($CyanDrop) { $argsList += '--bbt-cyan-drop' }
     }
     if ($Scenario -eq 'Kin') {
         $argsList += @('--bbt-kin', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
@@ -480,7 +490,7 @@ try {
         Wait-ForLine $hostLog '^BBT_SMOKE Byrdonis host reached B after disconnect$' $hostPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
     }
-    elseif ($Scenario -eq 'Cyan' -and $CyanDrop) {
+    elseif ($Scenario -in @('Cyan','Knowledge') -and $CyanDrop) {
         Wait-ForLine $guestLog "^BBT_SMOKE $Scenario guest released mid-aim$" $guestPlayer
         Wait-ForLine $hostLog "^BBT_SMOKE $Scenario host cleared wave after disconnect$" $hostPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
@@ -519,6 +529,7 @@ try {
         $patterns = @($healthPattern, $checksumPattern)
         if ($Scenario -eq 'Hopper') { $patterns += '^BBT_SMOKE Hopper result ' }
         if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
+        if ($Scenario -eq 'Knowledge') { $patterns += '^BBT_SMOKE Knowledge result ' }
         if ($Scenario -eq 'Cyan') { $patterns += @('^BBT_SMOKE Cyan frozen ', '^BBT_SMOKE Cyan thawed ') }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')

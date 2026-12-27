@@ -22,6 +22,9 @@ internal sealed record DanmakuArenaOpenConfig
     internal float OrangeParameter { get; init; }
     internal bool InstantCeleste { get; init; }
     internal Creature? AlignCreature { get; init; }
+    internal Func<DanmakuArena, Task>? Unfold { get; init; }
+    internal Func<DanmakuArena, Task>? Fold { get; init; }
+    internal Func<bool>? WaitingForPlayers { get; init; }
 
     internal static DanmakuArenaOpenConfig Default { get; } = new();
     internal static DanmakuArenaOpenConfig Custom(Vector2 size, bool allowThinHeight = false,

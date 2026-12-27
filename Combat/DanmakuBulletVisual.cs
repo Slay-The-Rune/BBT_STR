@@ -10,6 +10,7 @@ internal static class DanmakuBulletVisual
         data.TypeId switch
         {
             CyanTargets.Pearl => CyanTargets.CreateVisual(data),
+            Patterns.KnowledgeWord.Kind => data.Knowledge!.Create(data),
             Patterns.DanmakuFogmogChargePattern.ChargeTypeId
                 or DanmakuLouseWebHit.TypeId
                 or Patterns.DanmakuLousePouncePattern.ContactTypeId => CreateInvisible(data),

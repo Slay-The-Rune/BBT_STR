@@ -8,7 +8,7 @@ namespace BBT_STR.Combat;
 /// <summary>
 /// Deltarune 式 TP 条：空条 tensionbar；稳定填充 filling_0；增减过渡 filling_2 / filling_1。
 /// </summary>
-internal sealed class DanmakuTpBar
+internal sealed partial class DanmakuTpBar
 {
     internal const string NodeName = "DanmakuTpBar";
 
@@ -187,6 +187,7 @@ internal sealed class DanmakuTpBar
 
         var bar = new DanmakuTpBar(node);
         bar.BuildVisualTree();
+        bar.AttachBreak();
         var target = DanmakuTensionPoints.FillFraction;
         bar._stableFraction = target;
         bar._edgeFraction = target;
@@ -531,6 +532,7 @@ internal sealed class DanmakuTpBar
 
     private void OnTensionChanged()
     {
+        RefreshLimit(true);
         var target = DanmakuTensionPoints.FillFraction;
         if (target > _edgeFraction + FractionEpsilon)
             _transitionKind = TransitionKind.Gain;
@@ -547,6 +549,7 @@ internal sealed class DanmakuTpBar
         }
 
         var delta = (float)Node.GetProcessDeltaTime();
+        TickBreak(delta);
         TickFillAnimation(delta);
         _entangleFx.Tick(delta);
         _previewClock += delta;
@@ -600,7 +603,7 @@ internal sealed class DanmakuTpBar
     private void UpdateVisuals(bool force = false)
     {
         var displayPercent = DanmakuTensionPoints.DisplayPercent;
-        var isFull = DanmakuTensionPoints.IsFull;
+        var isFull = DanmakuTensionPoints.IsFull && DanmakuTensionPoints.LimitFraction >= 1f;
         if (force || isFull != _lastLabelFull || (!isFull && displayPercent != _lastDisplayPercent))
         {
             _lastDisplayPercent = displayPercent;
@@ -640,7 +643,7 @@ internal sealed class DanmakuTpBar
 
         _stableFillSprite.Modulate = Colors.White;
 
-        var markerFraction = Mathf.Clamp(_edgeFraction, 0f, 1f);
+        var markerFraction = Mathf.Clamp(_edgeFraction, 0f, DanmakuTensionPoints.LimitFraction);
         var stableHeight = Mathf.Clamp(_stableFraction, 0f, markerFraction);
         var transitionHeight = markerFraction - stableHeight;
 
@@ -953,7 +956,8 @@ internal sealed class DanmakuTpBar
     /// <summary>条顶向下显示空条 [topFraction, topFraction + spanFraction]（fraction 自底计）。</summary>
     private void ApplyTopSegmentClip(Control clip, TextureRect sprite, float topFraction, float spanFraction)
     {
-        var height = spanFraction * BarSize.Y;
+        var missing = 1f - DanmakuTensionPoints.LimitFraction;
+        var height = (spanFraction - missing) * BarSize.Y;
         if (height <= 0.5f)
         {
             clip.Visible = false;
@@ -962,8 +966,8 @@ internal sealed class DanmakuTpBar
 
         clip.Visible = true;
         clip.Size = new Vector2(BarSize.X, height);
-        clip.Position = new Vector2(_barOrigin.X, _barOrigin.Y);
-        sprite.Position = Vector2.Zero;
+        clip.Position = _barOrigin + Vector2.Down * (missing * BarSize.Y);
+        sprite.Position = Vector2.Up * (missing * BarSize.Y);
         sprite.Size = BarSize;
     }
 

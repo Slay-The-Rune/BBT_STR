@@ -217,6 +217,8 @@ internal static class DanmakuCombatSounds
 
     internal static void PlaySoulHurt() => PlaySound(HurtPath);
 
+    internal static void PlayPressureHurt() => PlaySound(HurtPath, volumeMultiplier: .58f);
+
     internal static void PlayGraze() => PlaySound(GrazePath);
 
     internal static void PlayIceShock() => PlaySound(Path.Combine(ModAudiosDir, "sounds", "snd_icespell.ogg"));

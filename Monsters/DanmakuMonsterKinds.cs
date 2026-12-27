@@ -58,6 +58,7 @@ internal static class DanmakuMonsterKinds
             Byrdonis => true,
             Inklet => true,
             CeremonialBeast => true,
+            KnowledgeDemon => Patches.KnowledgeOpening.Supported && monster.CombatState?.Encounter is KnowledgeDemonBoss,
             AxeRubyRaider => true,
             AssassinRubyRaider => true,
             BruteRubyRaider => true,

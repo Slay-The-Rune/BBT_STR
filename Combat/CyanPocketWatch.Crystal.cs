@@ -19,6 +19,7 @@ internal sealed partial class CyanPocketWatch
         uniform vec4 quarters;
         uniform float strike;
         uniform float release_phase;
+        uniform float thaw_silver = 0.0;
         uniform bool practice;
         uniform vec4 figures[8];
         uniform int figure_count;
@@ -121,11 +122,12 @@ internal sealed partial class CyanPocketWatch
                 shadow = max(shadow,1.0-smoothstep(0.65,1.55,radius));
             }
             final_color.rgb *= 1.0 - 0.53*shadow;
-            if (practice) {
+            if (practice || thaw_silver > 0.0) {
                 vec3 col = final_color.rgb;
                 float accent = smoothstep(0.13,0.38,min(col.g,col.b)-col.r);
                 vec3 cool = vec3(0.79,0.87,0.92)*dot(col, vec3(0.299,0.587,0.114));
-                final_color.rgb = mix(cool,col,0.10+0.8*accent);
+                vec3 silver = mix(cool,col,0.10+0.8*accent);
+                final_color.rgb = practice ? silver : mix(col,silver,thaw_silver);
             }
             COLOR = vec4(final_color.rgb,final_color.a*opacity);
         }

@@ -238,8 +238,8 @@ internal static class DanmakuPhase
     // opening, or a concurrent timed move, without timing out an open map.
     private static bool CountsAgainstMoveLimit(Phase phase) =>
         phase.RunningMoves > 0 && !PausesBudget
-        && !(phase.RunningMoves == 1 && phase.OpenConfig.Layout == DanmakuArenaLayout.Celeste
-            && phase.Ready.Task.IsCompletedSuccessfully);
+        && !(phase.RunningMoves == 1 && (phase.OpenConfig.WaitingForPlayers?.Invoke() == true ||
+            phase.OpenConfig.Layout == DanmakuArenaLayout.Celeste && phase.Ready.Task.IsCompletedSuccessfully));
 
     private static async Task WatchMovesAsync(Phase phase)
     {
