@@ -19,7 +19,7 @@ using MegaCrit.Sts2.Core.Saves;
 using Process = System.Diagnostics.Process;
 
 [ModInitializer(nameof(Initialize))]
-public static class LiveCombatProbe
+public static partial class LiveCombatProbe
 {
     const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
     static readonly Vector2I Resolution = new(1920, 1080);
@@ -65,11 +65,15 @@ public static class LiveCombatProbe
                 _ => throw new ArgumentException("Expected QA_AUTO=kin or none")
             };
             if (Env("INPUTS") is { Length: > 0 } file) LoadInputs(file);
-            tree.Root.Unfocusable = true;
-            tree.Root.Position = new Vector2I(-5000, -4500);
+            if (!Interactive)
+            {
+                tree.Root.Unfocusable = true;
+                tree.Root.Position = new Vector2I(-5000, -4500);
+            }
             mod = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "BBT_STR");
             InstallHooks();
-            encoder = new LosslessEncoder(Env("FF"), Env("OUT"));
+            if (BirdMode) InstallBird();
+            if (!Interactive) encoder = new LosslessEncoder(Env("FF"), Env("OUT"));
             tree.ProcessFrame += Tick;
             RenderingServer.FramePostDraw += Take;
             GD.Print("QA start " + encounter);
@@ -111,7 +115,7 @@ public static class LiveCombatProbe
             {
                 if (++menuFrames < 30 || NAssetLoader.Instance.IsProcessing()) return;
                 menuOpened = true;
-                tree.Root.Position = new Vector2I(-5000, -4500);
+                if (!Interactive) tree.Root.Position = new Vector2I(-5000, -4500);
                 var submenu = menu.OpenSingleplayerSubmenu();
                 submenu.GetType().GetMethod("OpenCharacterSelect", Flags)!.Invoke(submenu, [null]);
                 return;
@@ -135,11 +139,13 @@ public static class LiveCombatProbe
                 $"fight {encounter} {seed}", inCombat: state != null));
             return;
         }
+        if (Interactive && StudioStep()) return;
         if (turn > 0)
         {
             var health = local.Creature.CurrentHp;
             if (health != hp) GD.Print($"QA hp {turn} {frame} {health} {hp}");
             hp = health;
+            if (BirdMode && BirdStep(combat.IsInProgress, health, local.Creature.MaxHp)) return;
             if (!combat.IsInProgress || health <= 0)
                 throw new InvalidOperationException($"Combat ended early on turn {turn}, hp {hp}");
             HideOverlays();
@@ -153,9 +159,10 @@ public static class LiveCombatProbe
             || manager.ActionQueueSynchronizer.CombatState != ActionSynchronizerCombatState.PlayPhase
             || local.PlayerCombatState.TurnNumber <= turn || tail > 0) return;
 
+        if (BirdMode && !ReadyForRoom()) return;
         if (turn == 0)
         {
-            tree.Root.Size = Resolution;
+            if (!Interactive) tree.Root.Size = Resolution;
             HideOverlays();
             GD.Print("QA lineup " + string.Join(", ", state.Enemies.Select(e => e.Monster?.GetType().Name)));
         }
@@ -169,6 +176,7 @@ public static class LiveCombatProbe
         hp = local.Creature.CurrentHp;
         if (local.PlayerCombatState.TurnNumber > limit) { Stop(); return; }
         turn = local.PlayerCombatState.TurnNumber;
+        if (BirdMode) BeginRoom();
         frame = 0;
         SetKeys([]);
         if (turn <= overrides.Length && overrides[turn - 1] is > 0 and var dm)
@@ -235,6 +243,11 @@ public static class LiveCombatProbe
 
     static void Take()
     {
+        if (Interactive)
+        {
+            if (!closing) PaceStudio();
+            return;
+        }
         if (closing || turn == 0) return;
         try
         {
@@ -285,7 +298,7 @@ public static class LiveCombatProbe
                 GD.Print($"FILM END {counter} rc={rc}");
                 if (rc != 0) throw new IOException($"FFmpeg failed ({rc}). See encoder.log");
             }
-            if (counter == 0) throw new InvalidOperationException("No danmaku frames captured");
+            if (counter == 0 && !Interactive) throw new InvalidOperationException("No danmaku frames captured");
         }
         catch (Exception ex) { failure ??= ex; }
         foreach (var key in Inputs.Keys)
@@ -346,6 +359,7 @@ public static class LiveCombatProbe
     // Record accepted hits even when armor or a zero-damage preview keeps HP unchanged.
     static void ResolvedHit()
     {
+        if (BirdMode && !closing) BirdContact();
         if (turn > 0 && !closing) GD.Print($"QA contact {turn} {frame}");
     }
 

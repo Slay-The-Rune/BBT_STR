@@ -35,6 +35,26 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def bird_version(game, seed):
+    mod = game/"mods"/"BBT_STR"
+    return dict(schema=1, seed=seed, game=sha(game/DATA/"sts2.dll"),
+                dll=sha(mod/"BBT_STR.dll"), pck=sha(mod/"BBT_STR.pck"))
+
+
+def bird_route(rooms):
+    check(isinstance(rooms, list) and 1 <= len(rooms) <= 5, "Invalid Byrdonis room count")
+    for name,r in zip("ABCDE", rooms):
+        check(isinstance(r,dict) and r.get("Room") == name and isinstance(r.get("Steps"),list)
+              and r["Steps"] and isinstance(r.get("Hits"),list) and type(r.get("HalfSpeed")) is bool
+              and all(type(r.get(key)) is int for key in ("Health","MaxHealth")),
+              f"Invalid or missing Byrdonis room {name}")
+        check(all(isinstance(step,list) and len(step) == 3 and all(type(n) is int for n in step)
+                  and 0 <= step[0] <= 127 for step in r["Steps"])
+              and all(type(hit) is int and 0 <= hit <= len(r["Steps"]) for hit in r["Hits"]),
+              f"Invalid input or contact in room {name}")
+    return rooms
+
+
 def options():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--check", action="store_true", help="Inspect dependencies without launching the game")
@@ -42,7 +62,7 @@ def options():
     p.add_argument("--turns", type=int, help="Player turns to play. Default 12 for Kin, otherwise 1")
     p.add_argument("--seed", type=int, default=20261121)
     p.add_argument("--auto", choices=("kin", "none"), help="Defaults to kin only for THE_KIN_BOSS")
-    p.add_argument("--inputs", type=Path, help="JSON array of turn, frame, keys records")
+    p.add_argument("--inputs", type=Path, help="JSON turn/frame/keys events or a Byrdonis studio route.json")
     p.add_argument("--dm", help="Optional per-turn preview IDs, separated by commas. 0 keeps natural moves")
     p.add_argument("--difficulty", type=int, default=1, help="Only for --dm")
     p.add_argument("--skip-empty", default="", help="Expected non-danmaku player turns, comma separated")
@@ -62,6 +82,20 @@ def options():
         p.error("pass --encounter and --out, or --check")
     a.encounter = (a.encounter or KIN).upper()
     check(re.fullmatch("[A-Z0-9_]+", a.encounter), "Invalid encounter ID")
+    a.route = None
+    inputs = read(a.inputs) if a.inputs else []
+    check(isinstance(inputs, list), "Inputs must be an array")
+    if inputs and isinstance(inputs[0],dict) and "Steps" in inputs[0]:
+        check(a.encounter == "BYRDONIS_ELITE" and not a.dm and not a.skip_empty
+              and a.auto != "kin" and a.perfect is None, "A recorded route requires natural Byrdonis turns")
+        a.version = read(a.inputs.with_name("version.json"))
+        a.route = bird_route(inputs)
+        if a.turns is None:
+            a.turns = len(a.route)
+        check(a.turns == len(a.route), "Use the same number of turns as the recorded route")
+        inputs = []
+        if a.timeout is None:
+            a.timeout = 150 + 90*a.turns + sum(len(t["Steps"]) for t in a.route)//10
     if a.turns is None:
         a.turns = 12 if a.encounter == KIN else 1
     check(a.turns > 0 and a.difficulty >= 0 and 0 <= a.seed < 2**64, "Invalid count, difficulty or seed")
@@ -82,8 +116,7 @@ def options():
         check(len(a.titles) == a.turns and all(s.strip() for s in a.titles), "Supply one title per turn")
     else:
         a.titles = KIN_TITLES[:a.turns] if a.encounter == KIN and a.turns <= 12 and not any(a.dm) else ()
-    a.inputs = read(a.inputs) if a.inputs else []
-    check(isinstance(a.inputs, list), "Inputs must be an array")
+    a.inputs = inputs
     last = (0, -1)
     for r in a.inputs:
         check(isinstance(r, dict) and set(r)=={"turn", "frame", "keys"}, f"Invalid event: {r}")
@@ -175,32 +208,44 @@ def stage(game, ritsu, work):
     return clone
 
 
-def record(a, work, game, ff):
+def record(a, work, game, ff, *, studio=None, bindings=None):
+    interactive = studio and studio["BIRD"] != "render"
     profile = work/"app"/PROFILE
     profile.mkdir(parents=True)
     (work/"local").mkdir()
     dump(profile/"settings.save", dict(schema_version=8, seen_ea_disclaimer=True, skip_intro_logo=True,
         mod_settings={"mods_enabled": True}, volume_master=0.0, volume_bgm=0.0, volume_ambience=0.0,
         fullscreen=False, fps_limit=60, limit_fps_in_background=False))
+    if bindings is not None:
+        controls = profile/"mod_data"/"BBT_STR"/"danmaku_settings.json"
+        controls.parent.mkdir(parents=True, exist_ok=True)
+        dump(controls, bindings)
     dump(work/"inputs.json", a.inputs)
     env = {k:v for k,v in os.environ.items() if not k.upper().startswith("QA_")}
     env.update(APPDATA=str(work/"app"), LOCALAPPDATA=str(work/"local"),
                QA_OUT=str(work), QA_FF=str(ff), QA_FIGHT=a.encounter, QA_LIMIT=str(a.turns),
                QA_SEED=str(a.seed), QA_AUTO=a.auto, QA_DMS=",".join(map(str,a.dm)),
                QA_HARD=str(a.difficulty), QA_INPUTS=str(work/"inputs.json") if a.inputs else "")
+    if studio:
+        env.update({"QA_"+k:str(v) for k,v in studio.items()})
     log = work/"game.log"
     driver = ["--rendering-method", "gl_compatibility"] if a.driver=="gl" else ["--rendering-driver", a.driver]
     cmd = [game/EXE, "--force-steam=off", "--audio-driver", "Dummy", *driver,
            "--fixed-fps", "60", "--max-fps", "60", "--resolution", "1920x1080", "--log-file", log]
-    startup = subprocess.STARTUPINFO()
-    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    startup.wShowWindow = subprocess.SW_HIDE
+    startup = None
+    if interactive:
+        cmd[cmd.index("1920x1080")] = "1280x720"
+        cmd += ["--windowed", "--disable-vsync"]
+    else:
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
     until = time.monotonic() + (a.timeout or 150+90*a.turns)
     with subprocess.Popen(cmd, cwd=game, env=env, startupinfo=startup) as proc:
         try:
             last = 0
             while proc.poll() is None:
-                if time.monotonic() > until:
+                if time.monotonic() > until and not interactive:
                     raise TimeoutError("Isolated game timed out. Check loading and the encounter ID")
                 if log.exists():
                     lines = log.read_text("utf-8-sig", errors="replace")
@@ -211,16 +256,23 @@ def record(a, work, game, ff):
                     failure = re.search(r"^(?:QA FAIL|FILM ERROR).*", lines, re.M)
                     if failure:
                         raise RuntimeError(failure[0])
-                time.sleep(1)
+                    if interactive and "STUDIO begin" in lines:
+                        # The player may spend as long as needed on an attempt.
+                        proc.wait()
+                        break
+                time.sleep(.25 if interactive else 1)
         finally:
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+    lines = log.read_text("utf-8-sig", errors="replace") if log.exists() else ""
+    if studio and (failure := re.search(r"^QA FAIL.*", lines, re.M)):
+        raise RuntimeError(failure[0])
     check(proc.returncode == 0, f"Isolated game exited {proc.returncode}")
-    return log.read_text("utf-8-sig", errors="replace")
+    return lines
 
 
-def export(a, work, game, ff, log):
+def export(a, work, game, ff, log, *, route=None):
     unused = re.findall(r"^QA unused .*$", log, re.M)
     check(not unused, "Unused commands: " + ", ".join(unused[:8]))
     applied = [tuple(map(int,v)) for v in re.findall(r"^QA applied (\d+) (\d+) (\d+)", log, re.M)]
@@ -245,6 +297,14 @@ def export(a, work, game, ff, log):
     name = f"{a.encounter.lower().replace('_','-')}-1080p60"
     dest = work/"deliver"
     dest.mkdir()
+    if route is not None:
+        rooms = re.findall(r"^STUDIO verified ([A-E]) ", log, re.M)
+        check(rooms == [r["Room"] for r in route], "Missing verified room exits")
+        report.update(controls="byrdonis-replay", rooms=[
+            dict(room=r["Room"], steps=len(r["Steps"]), hits=r["Hits"], half_speed=r["HalfSpeed"])
+            for r in route])
+        dump(dest/"route.json", route)
+        dump(dest/"version.json", bird_version(game, a.seed))
     video = dest/(name+"-silent.mp4")
     sound = None
     audio_error = False
@@ -295,8 +355,13 @@ def main():
         game = stage(source, ritsu, work)
         check(sha(game/"mods/BBT_STR/BBT_STR.dll") == sha(source/"mods/BBT_STR/BBT_STR.dll"),
               "Installed DLL changed during staging")
-        log = record(a, work, game, ff)
-        export(a, work, game, ff, log)
+        studio = None
+        if a.route:
+            check(bird_version(game, a.seed) == a.version, "Byrdonis game, seed or mod version mismatch")
+            dump(work/"route.json", a.route)
+            studio = dict(BIRD="render", ROUTE=work/"route.json")
+        log = record(a, work, game, ff, studio=studio)
+        export(a, work, game, ff, log, route=a.route)
     except Exception:
         for file in ("game.log", "encoder.log"):
             if (work/file).exists():

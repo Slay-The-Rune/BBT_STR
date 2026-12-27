@@ -1,6 +1,6 @@
 ---
 name: sts2-danmaku-capture
-description: 在 Windows 上完成或返工杀戮尖塔 2 的 Slay the Rune（BBT_STR）弹幕后，录制实机回合供玩家审查、展示或制作宣传素材。也用于指定遭遇、弹幕编号、按键路线、完美格挡和 1080p60 纯净录屏请求。
+description: 在 Windows 上录制杀戮尖塔 2 的 Slay the Rune（BBT_STR）弹幕回合。支持多尼斯异鸟蓝魂真人操作、分房保存与自动出片，也用于指定遭遇、弹幕编号、按键路线、完美格挡和 1080p60 纯净录屏请求。
 ---
 
 # 弹幕实机录制
@@ -15,6 +15,7 @@ description: 在 Windows 上完成或返工杀戮尖塔 2 的 Slay the Rune（BB
 
 ```powershell
 $skill = Join-Path $PWD '.agents/skills/sts2-danmaku-capture'
+if (!(Test-Path -LiteralPath $skill)) { $skill = Join-Path $HOME '.codex/skills/sts2-danmaku-capture' }
 $record = Join-Path $skill 'scripts/capture.py'
 python $record --check
 ```
@@ -22,6 +23,8 @@ python $record --check
 若依赖缺失、游戏不在默认位置、需要输入路线或重录，读 [录制与排错](references/recording.md)。预检通过后继续执行，不停在计划或命令示例。
 
 ## 录制
+
+多尼斯异鸟需要玩家亲自操作或重录房间时，双击技能目录下的 `Byrdonis.cmd`，详见[真人录制](references/recording.md#多尼斯异鸟真人录制)。已有保存路线时可用 `python "$skill/scripts/byrdonis.py" --render` 从同一项目导出。使用同一份 `--game` 和 `--out`。也可将带有同目录 `version.json` 的 `route.json` 交给 `capture.py --encounter BYRDONIS_ELITE --inputs`，工具会识别蓝魂动作步并核对版本。
 
 普通遭遇可先试拍一回合，检查画面并按动作调整按键。下面两个例子只运行与任务匹配的一个，替换输出目录和遭遇参数。
 

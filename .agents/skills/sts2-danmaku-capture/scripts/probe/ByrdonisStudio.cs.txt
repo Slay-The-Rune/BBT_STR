@@ -1,0 +1,199 @@
+using System.Text.Json;
+using Godot;
+
+public static partial class LiveCombatProbe
+{
+    enum Screen { Menu, Running, Review, Done }
+    static Screen screen;
+    static int selected;
+    static bool watching, slow, draft;
+    static Label status = null!, help = null!;
+    static Key pressed;
+    static string Project => Env("PROJECT");
+    static string Saved => Path.Combine(Project, "route.json");
+    static string Draft => Path.Combine(Project, "draft.json");
+
+    static void OpenStudio()
+    {
+        if (StudioMode is not ("menu" or "record" or "watch"))
+            throw new InvalidDataException("Unknown studio action");
+        selected = int.Parse(Env("ROOM"));
+        watching = StudioMode == "watch";
+        slow = Env("SLOW") == "1";
+        draft = Env("DRAFT") == "1";
+        screen = StudioMode == "menu" ? Screen.Menu : Screen.Running;
+        var window = tree.Root;
+        window.Title = "多尼斯异鸟  ·  蓝魂录制";
+        window.WindowInput += e =>
+        {
+            if (e is not InputEventKey k || k.Keycode is not (Key.F5 or Key.F6 or Key.F7 or Key.F8 or Key.F9
+                or Key.Tab or >= Key.Key1 and <= Key.Key5)) return;
+            window.SetInputAsHandled();
+            if (k.Pressed && !k.Echo) pressed = k.Keycode;
+        };
+        var layer = new CanvasLayer { Layer = 110 };
+        window.CallDeferred(Node.MethodName.AddChild, layer);
+        var strip = new ColorRect
+        {
+            Color = new Color("0d1828f5"), MouseFilter = Control.MouseFilterEnum.Ignore,
+            AnchorRight = 1, OffsetBottom = 94
+        };
+        layer.AddChild(strip);
+        var font = new SystemFont { FontNames = ["Microsoft YaHei UI", "Microsoft YaHei", "SimHei"] };
+        Label Line(int y, int size, string color)
+        {
+            var label = new Label
+            {
+                AnchorRight = 1, OffsetTop = y, HorizontalAlignment = HorizontalAlignment.Center,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            label.AddThemeFontOverride("font", font);
+            label.AddThemeFontSizeOverride("font_size", size);
+            label.AddThemeColorOverride("font_color", new Color(color));
+            strip.AddChild(label);
+            return label;
+        }
+        status = Line(6, 28, "74edff");
+        help = Line(49, 23, "ffffff");
+        status.Text = "多尼斯异鸟   /   正在准备隔离战斗";
+        help.Text = "自动进入第一回合，请稍候";
+    }
+
+    static void PaceStudio()
+    {
+        // --fixed-fps decouples game time from playback speed. Only delay presentation.
+        var now = (long)Time.GetTicksUsec();
+        if (screen == Screen.Running && turn < selected)
+        {
+            target = 0;
+            return;
+        }
+        if (target == 0 || now > target + 50000) target = now;
+        target += slow && screen == Screen.Running ? 33333 : 16667;
+        if (target - now > 1500) Thread.Sleep((int)((target - now - 500) / 1000));
+    }
+
+    static void Restart(string action, int room)
+    {
+        var request = new { action, room, slow, draft = draft && action == "watch" };
+        File.WriteAllText(Path.Combine(Env("OUT"), "request.json"), JsonSerializer.Serialize(request));
+        GD.Print($"STUDIO restart {action} {room}");
+        Stop();
+    }
+
+    static void WriteRoute(string path, List<RoomTake> takes)
+    {
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(takes));
+        File.Move(path + ".tmp", path, true);
+    }
+
+    static void FinishTake()
+    {
+        if (!watching)
+        {
+            // Do not discard later rooms until the player accepts the new branch.
+            WriteRoute(Draft, [..route.Take(turn-1), run]);
+            draft = true;
+        }
+        screen = Screen.Review;
+        GD.Print($"STUDIO review {turn}");
+    }
+
+    static void AcceptTake()
+    {
+        if (draft)
+        {
+            List<RoomTake> accepted = [..route.Take(turn-1), expected ?? run];
+            if (File.Exists(Saved))
+            {
+                string archive = Path.Combine(Project, "history");
+                Directory.CreateDirectory(archive);
+                File.Copy(Saved, Path.Combine(archive, $"{DateTime.Now:yyyyMMdd-HHmmss-fffffff}.json"));
+            }
+            WriteRoute(Saved, accepted);
+            route = accepted;
+            draft = false;
+            GD.Print($"STUDIO saved {turn}");
+        }
+        watching = false;
+        selected = Math.Min(5, turn + 1);
+        screen = turn == 5 ? Screen.Done : Screen.Menu;
+    }
+
+    static void StartSelected(bool preview)
+    {
+        if (preview && route.Count < selected) return;
+        if (turn >= selected)
+        {
+            Restart(preview ? "watch" : "record", selected);
+            return;
+        }
+        watching = preview;
+        screen = Screen.Running;
+    }
+
+    static bool ReadyForRoom()
+    {
+        if (turn > 0 && !checkedRoom)
+            throw new InvalidDataException($"No verified exit in {run.Room}");
+        return !Interactive || screen == Screen.Running;
+    }
+
+    static bool StudioStep()
+    {
+        var key = pressed;
+        pressed = Key.None;
+        if (key == Key.Tab) slow = !slow;
+        if (screen == Screen.Running)
+        {
+            if (!retry && key == Key.F6 && turn == selected) RetryRoom();
+            if (retry)
+            {
+                status.Text = $"正在恢复 {Room(selected)} 房入口";
+                help.Text = previewTake != null ? "准备回放" : "准备重新录制";
+                return true;
+            }
+            if (turn == 0 && selected == 1)
+            {
+                status.Text = "正在准备 A 房";
+                help.Text = "无需操作，等待蓝魂出现";
+            }
+            else if (turn < selected)
+            {
+                status.Text = $"正在恢复 {Room(selected)} 房入口    /    快进已保存的路线    {Room(Math.Max(turn,1))}";
+                help.Text = "无需操作，进入目标房间后接管";
+            }
+            else
+            {
+                var mode = watching ? "回放" : "录制";
+                status.Text = $"{Room(selected)} 房   /   {mode}     ·     {run.Steps.Count/60.0:0.00} 秒     ·     生命 {hp}     ·     受击 {run.Hits.Count}     ·     {(slow ? "½ 速" : "正常速度")}";
+                help.Text = "F6   重试本房        Tab   切换半速        通过出口后确认保存";
+            }
+            return closing;
+        }
+
+        if (screen == Screen.Review)
+        {
+            status.Text = $"{Room(turn)} 房   /   {(watching ? "回放完成" : "到达出口")}     ·     {run.Steps.Count/60.0:0.00} 秒     ·     受击 {run.Hits.Count}";
+            string save = draft ? (route.Count > turn ? "保存新路线，旧版归档" : "保存") : "继续";
+            help.Text = $"F7   {save}       F6   重录       F8   回放       F9   {(draft ? "保存并" : "")}出片";
+            if (key == Key.F6) RetryRoom();
+            if (key == Key.F8) RetryRoom(preview: true);
+            if (key == Key.F7 || key == Key.F9) AcceptTake();
+        }
+        else
+        {
+            if (key is >= Key.Key1 and <= Key.Key5)
+                selected = Math.Min(1 + (int)key - (int)Key.Key1, route.Count + 1);
+            string rooms = string.Join("      ", Enumerable.Range(1,5).Select(i =>
+                $"{(i == selected ? "▶ " : "")}{Room(i)}  {(i <= route.Count ? $"已存 · 受击 {route[i-1].Hits.Count}" : i == route.Count + 1 ? "待录" : "—")}"));
+            status.Text = rooms;
+            help.Text = $"1–5   选房      F5   {(selected <= route.Count ? "重录" : "开始")}      Tab   {(slow ? "半速" : "正常速度")}"
+                + (selected <= route.Count ? "      F8   回放" : "") + (route.Count > 0 ? $"      F9   导出 {route.Count} 房" : "");
+            if (key == Key.F5 || key == Key.F6) StartSelected(false);
+            if (key == Key.F8) StartSelected(true);
+        }
+        if (key == Key.F9 && route.Count > 0) Restart("render", route.Count);
+        return closing || screen != Screen.Running;
+    }
+}

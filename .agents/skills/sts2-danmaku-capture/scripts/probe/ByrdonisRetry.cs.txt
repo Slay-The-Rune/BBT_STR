@@ -1,0 +1,114 @@
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Runs;
+using System.Reflection;
+
+public static partial class LiveCombatProbe
+{
+    // Studio only. A retry discards the entire current attempt. The exporter never
+    // installs this hook: it has to pass from the first combat turn without resets.
+    static bool retry, restarting, canRetry;
+    static RoomTake? previewTake;
+    static MethodInfo runner = null!;
+    static object? entrance;
+    static int initialHp, initialMax;
+    static void EnableRetry(Harmony h)
+    {
+        runner = Method("Patterns.DanmakuCelesteMapPattern", "RunAsync");
+        h.Patch(runner, postfix: new HarmonyMethod(typeof(LiveCombatProbe).GetMethod(nameof(Wrap), Flags)!));
+    }
+
+    static void RememberStart()
+    {
+        var player = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState()!)!.Creature;
+        initialHp = player.CurrentHp;
+        initialMax = player.MaxHp;
+        entrance = CopyProgress(StaticProp("DanmakuCelesteSession", "CurrentProgress")!);
+    }
+
+    // Only the session's collections are mutable. Map data and room geometry are shared.
+    static object CopyProgress(object source)
+    {
+        var copy = typeof(object).GetMethod("MemberwiseClone", Flags)!.Invoke(source, null)!;
+        foreach (var field in source.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic))
+        {
+            if (!field.FieldType.IsGenericType) continue;
+            var kind = field.FieldType.GetGenericTypeDefinition();
+            if (kind == typeof(Dictionary<,>) || kind == typeof(HashSet<>))
+                field.SetValue(copy, Activator.CreateInstance(field.FieldType, field.GetValue(source)));
+        }
+        return copy;
+    }
+
+    static void RetryRoom(bool preview = false)
+    {
+        var host = StaticProp("DanmakuCelesteRoomHost", "Active");
+        if (!canRetry || (turn == 5 && (roomEnded || host == null || Field(host, "_finale")!.ToString() != "None")))
+        {
+            Restart(preview ? "watch" : "record", selected);
+            return;
+        }
+        previewTake = preview ? expected ?? run : null;
+        retry = true;
+        screen = Screen.Running;
+    }
+
+    static void Wrap(object __0, int __1, ref Task __result)
+    {
+        if (!restarting && turn == selected)
+            __result = PracticeLoop(__result, __0, __1);
+    }
+
+    static async Task PracticeLoop(Task current, object monster, int damage)
+    {
+        canRetry = true;
+        try
+        {
+            while (true)
+            {
+                await current;
+                if (turn == 5 && roomEnded)
+                {
+                    if (retry) Restart("record", turn);
+                    return;
+                }
+                while (!closing && roomEnded && turn == selected && !retry)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                if (closing || !retry) return;
+                var soul = Prop(StaticProp("DanmakuArenaHost", "Arena")!, "LocalSoul")!;
+                Method("DanmakuSoul", "SetInputEnabled").Invoke(soul, [false]);
+                // Drain pending visual effects and queued rewards before restoring the entrance.
+                for (int i = 0; i < 30 && !closing; i++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                if (closing) return;
+                var player = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState()!)!.Creature;
+                if (player.IsDead)
+                {
+                    Restart("record", turn);
+                    return;
+                }
+                if (player.MaxHp != initialMax) player.SetMaxHpInternal(initialMax);
+                if (player.CurrentHp != initialHp) player.SetCurrentHpInternal(initialHp);
+                CombatType("DanmakuCelesteSession").GetField("_progress",Flags)!.SetValue(null, CopyProgress(entrance!));
+                Method("DanmakuInvulnerability", "Clear").Invoke(null, null);
+                var scale = StaticProp("DanmakuBlueSoulGameplay", "WorldScale");
+                Method("DanmakuBlueSoulGameplay", "Reset").Invoke(null, null);
+                Method("DanmakuBlueSoulGameplay", "SetWorldScale").Invoke(null, [scale]);
+                Method("DanmakuSoul", "SetPhysicsDucking").Invoke(soul, [false]);
+                Method("DanmakuSoul", "SetInputEnabled").Invoke(soul, [true]);
+                watching = previewTake != null;
+                draft &= watching;
+                retry = false;
+                restarting = true;
+                BeginRoom();
+                previewTake = null;
+                GD.Print($"STUDIO retry {turn}");
+                current = (Task)runner.Invoke(null, [monster,damage])!;
+                restarting = false;
+            }
+        }
+        catch (Exception ex) { Stop(ex); }
+        finally { canRetry = false; }
+    }
+}

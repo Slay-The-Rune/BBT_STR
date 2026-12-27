@@ -29,6 +29,7 @@ _CLIPS = frozenset("""
     blue_jump.wav blue_jump_wall_left.wav blue_jump_wall_right.wav spring.wav
     blue_dash_pink_left.wav blue_dash_pink_right.wav blue_dash_red_left.wav
     blue_dash_red_right.wav platform_disintegrate.wav egg_touch.wav
+    egg_get_1000.wav egg_laugh.wav egg_flyaway.wav secret_revealed.wav thing_booped.wav
     egg_wingflap_01.wav egg_wingflap_02.wav egg_wingflap_03.wav
     ceremonial_beast_star_spawn_164.wav ceremonial_beast_star_fly_165_rtl.wav
 """.split())

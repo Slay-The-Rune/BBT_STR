@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="Byrdonis*.cs" />
     <None Update="mod_manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="0Harmony" HintPath="$(GameData)/0Harmony.dll" Private="false" />
     <Reference Include="sts2" HintPath="$(GameData)/sts2.dll" Private="false" />

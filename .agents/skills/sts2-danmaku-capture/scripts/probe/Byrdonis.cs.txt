@@ -1,0 +1,188 @@
+using System.Reflection;
+using System.Text.Json;
+using Godot;
+using HarmonyLib;
+
+public static partial class LiveCombatProbe
+{
+    // One sample per local blue SOUL update, including buffered input during dash freeze.
+    // All coordinates are local to the scrolling map, in 1/16 of a world pixel.
+    sealed class RoomTake
+    {
+        public string Room { get; set; } = "";
+        public List<int[]> Steps { get; set; } = [];
+        public List<int> Hits { get; set; } = [];
+        public decimal Health { get; set; }
+        public decimal MaxHealth { get; set; }
+        public bool HalfSpeed { get; set; }
+    }
+
+    static readonly string StudioMode = Env("BIRD");
+    static bool BirdMode => StudioMode != "";
+    static bool Interactive => BirdMode && StudioMode != "render";
+    static readonly string[] Actions = ["MoveLeft", "MoveRight", "MoveUp", "MoveDown", "Jump", "Dash", "Grab"];
+    static readonly Dictionary<object, int> ActionBits = new(ReferenceEqualityComparer.Instance);
+    static List<RoomTake> route = [];
+    static RoomTake run = new();
+    static RoomTake? expected;
+    static MethodInfo body = null!, isHeld = null!;
+    static int bits, birdNumber, closeWait;
+    static bool injecting, roomEnded, checkedRoom;
+    static string? divergence;
+    static string Room(int number) => ((char)('A' + number - 1)).ToString();
+
+    static void InstallBird()
+    {
+        if (encounter != "BYRDONIS_ELITE" || limit > 5 || Manual.Count != 0 || autoKin ||
+            overrides.Any(i => i != 0))
+            throw new InvalidDataException("Byrdonis requires a natural solo encounter");
+        var file = Env("ROUTE");
+        if (File.Exists(file))
+            route = JsonSerializer.Deserialize<List<RoomTake>>(File.ReadAllText(file))!;
+        if (route.Count > 5 || (!Interactive && route.Count != limit) ||
+            route.Where((r,i) => r.Room != Room(i+1) || r.Steps.Count == 0 ||
+                r.Steps.Any(p => p.Length != 3 || p[0] is < 0 or > 127)).Any())
+            throw new InvalidDataException("Invalid route. Restore an earlier take.");
+        var h = new Harmony("BBT.byrdonis.studio");
+        HarmonyMethod Hook(string name) => new(typeof(LiveCombatProbe).GetMethod(name, Flags)!);
+        h.Patch(Method("DanmakuBlueSoulGameplay", "Tick"), prefix: Hook(nameof(Sample)), postfix: Hook(nameof(Track)));
+        h.Patch(Method("DanmakuInput", "IsAnyHeld"), prefix: Hook(nameof(ReadAction)));
+        h.Patch(Method("DanmakuCelesteRoomHost", "AllLivingExited"), postfix: Hook(nameof(ExitRoom)));
+        h.Patch(Method("DanmakuCelesteRoomHost", "TickAsync"), postfix: Hook(nameof(CheckFinale)));
+        h.Patch(Method("DanmakuTimeStopController", "WorldTime"), prefix: Hook(nameof(WorldClock)));
+        h.Patch(Method("DanmakuCelesteSeeker", "Create"), postfix: Hook(nameof(SeedPatrol)));
+        h.Patch(Method("DanmakuBlueSoulSounds", "PlayOneShot"), prefix: Hook(nameof(BlueSound)));
+        body = Method("DanmakuSoul", "GetMovementWorldRect");
+        isHeld = Method("DanmakuInput", "IsAnyHeld");
+        if (Interactive)
+        {
+            EnableRetry(h);
+            OpenStudio();
+        }
+    }
+
+    static void BlueSound(string __0) => Sfx(__0, 1, 1);
+
+    // Keep real-time invulnerability on the same clock as 60 Hz simulation, including half-speed.
+    static void WorldClock(ref ulong __0) => __0 = Engine.GetProcessFrames() * 1000 / 60;
+
+    static void SeedPatrol(object __result)
+    {
+        var rng = (RandomNumberGenerator)Field(__result, "_rng")!;
+        rng.Seed = seed + (ulong)(turn * 4096 + ++birdNumber);
+    }
+
+    static void BeginRoom()
+    {
+        run = new() { Room = Room(turn) };
+        if (Interactive && !restarting) RememberStart();
+        expected = previewTake ?? (!Interactive || turn < selected || watching ? route[turn-1] : null);
+        injecting = expected != null;
+        roomEnded = checkedRoom = false;
+        bits = birdNumber = closeWait = 0;
+        divergence = null;
+        var settings = Method("DanmakuInput", "GetSettings").Invoke(null, null)!;
+        ActionBits.Clear();
+        for (int i = 0; i < Actions.Length; i++)
+            ActionBits.Add(Prop(settings, Actions[i])!, 1 << i);
+        GD.Print($"STUDIO begin {run.Room} {(injecting ? "replay" : "record")}");
+    }
+
+    static bool ReadAction(object? __0, ref bool __result)
+    {
+        if (!injecting || __0 == null || !ActionBits.TryGetValue(__0, out var bit)) return true;
+        __result = (bits & bit) != 0;
+        return false;
+    }
+
+    static void Sample()
+    {
+        if (closing || turn == 0 || roomEnded) return;
+        bits = 0;
+        if (expected != null)
+        {
+            if (run.Steps.Count >= expected.Steps.Count)
+                divergence ??= "additional movement after end of route";
+            else bits = expected.Steps[run.Steps.Count][0];
+        }
+        else
+        {
+            foreach (var (binding, bit) in ActionBits)
+                if ((bool)isHeld.Invoke(null, [binding])!) bits |= bit;
+            run.HalfSpeed |= slow;
+        }
+    }
+
+    static void Track(object __0)
+    {
+        if (closing || turn == 0 || roomEnded) return;
+        var center = ((Rect2)body.Invoke(__0, null)!).GetCenter();
+        int x = Mathf.RoundToInt(center.X * 16), y = Mathf.RoundToInt(center.Y * 16);
+        int n = run.Steps.Count;
+        if (expected != null && n < expected.Steps.Count)
+        {
+            var point = expected.Steps[n];
+            if (Math.Abs((long)point[1]-x) > 1 || Math.Abs((long)point[2]-y) > 1)
+                divergence ??= $"step {n} expected ({point[1]},{point[2]}), got ({x},{y})";
+        }
+        run.Steps.Add([bits,x,y]);
+    }
+
+    static void BirdContact() => run.Hits.Add(run.Steps.Count);
+
+    static void ExitRoom(ref bool __result)
+    {
+        if (retry && !roomEnded)
+        {
+            // End the discarded practice attempt through the runner's normal finally block.
+            __result = true;
+            return;
+        }
+        if (!__result) return;
+        var progress = StaticProp("DanmakuCelesteSession", "CurrentProgress")!;
+        if (turn >= 5 || (string)Prop(Prop(progress,"Room")!, "Name")! != Room(turn+1))
+            divergence ??= "unexpected exit";
+        roomEnded = true;
+    }
+
+    static void CheckFinale(object __instance)
+    {
+        if (turn == 5 && (bool)Prop(__instance, "VictoryPending")!) roomEnded = true;
+    }
+
+    static bool BirdStep(bool inCombat, decimal health, decimal maxHealth)
+    {
+        if (retry) return true;
+        if (divergence != null) throw new InvalidDataException($"Room {run.Room} diverged: {divergence}");
+        if (Interactive && health <= 0)
+        {
+            if (injecting) throw new InvalidDataException($"Room {run.Room} replay ended in death");
+            Restart("record", turn);
+            return true;
+        }
+        if (!roomEnded)
+        {
+            if (injecting && run.Steps.Count == expected!.Steps.Count && ++closeWait > 600)
+                throw new InvalidDataException($"Room {run.Room} did not reach its exit");
+            return false;
+        }
+        if (!checkedRoom)
+        {
+            if (run.Steps.Count == 0 || health <= 0)
+                throw new InvalidDataException("Empty room or death");
+            run.Health = health;
+            run.MaxHealth = maxHealth;
+            if (expected != null && (run.Steps.Count != expected.Steps.Count ||
+                !run.Hits.SequenceEqual(expected.Hits) || health != expected.Health || maxHealth != expected.MaxHealth))
+                throw new InvalidDataException($"Room {run.Room} end mismatch: {run.Steps.Count} steps, " +
+                    $"{run.Hits.Count} hits, HP {health}/{maxHealth}");
+            GD.Print($"STUDIO verified {run.Room} steps {run.Steps.Count} hits {run.Hits.Count} hp {health}/{maxHealth}");
+            checkedRoom = true;
+            if (Interactive && turn == selected) FinishTake();
+        }
+        if (turn != 5) return false;
+        // E wins inside the pattern. There is no sixth player turn to signal the cut.
+        if (!Interactive && !inCombat && tail == 0 && !InShot().Active) Stop();
+        return true;
+    }
+}
