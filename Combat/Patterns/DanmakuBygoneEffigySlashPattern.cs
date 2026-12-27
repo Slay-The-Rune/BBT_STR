@@ -2,6 +2,9 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Godot;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
 using MegaCrit.Sts2.Core.Random;
 
 namespace BBT_STR.Combat.Patterns;
@@ -61,6 +64,9 @@ internal static class DanmakuBygoneEffigySlashPattern
     private const float WindmillSettleSeconds = 0.35f;
 
     private const float WindmillCooldownSeconds = 0.12f;
+
+    // 原版 BygoneEffigy.SlashMove 从启动 Attack 到命中的时间。
+    private const float SlashLeadSeconds = 0.1f;
 
     private static readonly ConditionalWeakTable<MonsterModel, WaveCounter> WaveCounters = new();
 
@@ -233,6 +239,11 @@ internal static class DanmakuBygoneEffigySlashPattern
 
             var dt = await DanmakuFrameWait.NextDeltaAsync();
 
+            // 将原版闪身前摇放在预警末尾，不延后刀光和判定。
+            const float launchAt = AimSeconds - SlashLeadSeconds;
+            if (aimElapsed < launchAt && aimElapsed + dt >= launchAt)
+                PlayTeleportSlash(enemy, rapid: false);
+
             var frame = dt * StagesPerSecond;
             aimDirection += rotationSpeed * spin * frame;
             if (dualOppositeAim)
@@ -345,6 +356,7 @@ internal static class DanmakuBygoneEffigySlashPattern
             if (!IsBulletFieldActive(field))
                 return;
 
+            PlayTeleportSlash(enemy, rapid: slash + 1 < WindmillSlashCount);
             DanmakuCombatSounds.PlayKnightCut();
             DanmakuCombatSounds.PlaySlashFirework();
 
@@ -406,6 +418,38 @@ internal static class DanmakuBygoneEffigySlashPattern
             SpawnSlashBeam(field, fx, rng, enemy, damagePerBullet, aim, angles[i]);
             await TickFxFrame(field, arena, fx, rng);
         }
+    }
+
+    private static void PlayTeleportSlash(MonsterModel enemy, bool rapid)
+    {
+        if (enemy is not BygoneEffigy || enemy.Creature.IsDead
+            || enemy.Creature.GetCreatureNode() is not { HasSpineAnimation: true } actor)
+            return;
+
+        // 与原版 SlashMove 一样，用最左侧玩家定位攻击骨骼。闪出、挥镰和归位都由 Attack 播放。
+        var target = actor.GetSpecialNode<Node2D>("Visuals/SpineBoneNode");
+        var player = enemy.CombatState?.PlayerCreatures
+            .Select(creature => creature.GetCreatureNode())
+            .Where(node => node != null)
+            .MinBy(node => node!.GlobalPosition.X);
+        if (target != null && player != null)
+        {
+            var x = player.GlobalPosition.X + 1500f * actor.Visuals.Scale.X;
+            target.GlobalPosition = new Vector2(x, target.GlobalPosition.Y);
+        }
+
+        NCombatRoom.Instance?.RadialBlur(VfxPosition.Left);
+        actor.SetAnimationTrigger("Attack");
+        if (!rapid)
+            return;
+
+        // 风车下一刀在 0.08s 后到来。压缩整个瞬移动作，末刀仍按原速收势。
+        using var track = actor.SpineAnimation.GetCurrentTrack();
+        if (track?.GetAnimationName() != "attack")
+            return;
+
+        track.SetMixDuration(0f);
+        track.SetTimeScale(track.GetAnimationEnd() / WindmillSlashIntervalSeconds);
     }
 
     private static void SpawnSlashBeam(

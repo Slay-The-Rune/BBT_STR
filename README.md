@@ -6,13 +6,15 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 ## Controls
 
-Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and ally opacity. The layout editor saves separately.
+Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and display settings. The layout editor saves separately.
+
+Every character starts with the same red heart, regardless of map pen color. Under **Danmaku Display → Red SOUL Color**, adjust the RGB sliders and check the heart preview. Very dark colors get a white outline. The **Reset** button beside the preview restores red without changing your controls. This cosmetic setting affects only your own red SOUL on this device. If you save during a pattern, the change takes effect in the next arena.
 
 Hold **X** to move slowly, press **Z** to switch between split SOULs and press **H** to show or hide your allies' SOULs locally. Yellow fire, yellow charge and orange charge have independent bindings. Older settings start with your existing fire keys for all three. Keep a shared key to tap for a shot or hold and release for a charged shot. On touchscreens, the yellow Fire button still does both.
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
-### Cyan SOUL
+### Cyan SOUL practice
 
 To practice, choose **Cyan** in the touch layout editor and press **Test**. Tap **Z** to freeze the field. The first release is safe. Move within 60 px of a pearl to mark it with a diamond. Hold **Z** again and steer in eight directions. Release to cut, or press **X** while aiming to cancel. Holding X before aiming lets you approach slowly. A quick tap uses your last movement direction.
 
@@ -70,7 +72,13 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.11) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players. Use this build on every peer to keep the impact timing in sync.
+Version 1.0.23 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+
+Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
+
+Hold Grab and tap Jump again while rising to chain vertical climb jumps. Jumping with no horizontal input keeps the SOUL close to the wall. Press away during the next 0.2 seconds to convert the jump into a wall kick. After 0.3 seconds of following, eggs settle in pickup order on safe ground, one at a time. The first takes about 0.15 seconds, with about 0.3 seconds between subsequent eggs. A room exit waits for the remaining rewards and multiplayer confirmations.
+
+Crumbling platforms react separately to each player. Stepping on one starts a brief warning. It falls after 0.2 seconds if you hop off immediately, after 0.6 seconds if you stay on top, or after 1 second if you grab its side first. Once broken, it waits at least 2 seconds and returns when the space is clear. Blue SOUL jumps kick up dust. Sweat appears while gripping or climbing a wall and sprays outward on a grip jump.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 
@@ -87,7 +95,7 @@ Use `Solo` for settings, content and retry, `Migration` for cross-process saves,
 Close the game, clone the repository, and set `$game` to your own installation directory.
 
 ```powershell
-git clone --branch aqua-redo https://github.com/Slay-The-Rune/BBT_STR.git
+git clone --branch main https://github.com/Slay-The-Rune/BBT_STR.git
 Set-Location BBT_STR
 
 $game = 'C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'

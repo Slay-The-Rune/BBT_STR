@@ -4,17 +4,6 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// Celeste 尖刺方向（贴图尖端朝向）。
-/// </summary>
-internal enum DanmakuCelesteSpikeDir
-{
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-/// <summary>
 /// 蓝魂跑酷课程：实心平台 + 可擦弹尖刺。尺寸对齐 <see cref="DanmakuBlueSoulGameplay.FeelScale"/>。
 /// <para>
 /// Celeste：一格 8px，玛德琳判定约 8×11。蓝魂判定 16×16、贴图 40×40、FeelScale=2.5 →
@@ -44,7 +33,7 @@ internal sealed class DanmakuBlueSoulParkourCourse
 
     private readonly List<DanmakuGrazeTarget> _grazeTargets = [];
 
-    private readonly List<SpikeHazard> _spikes = [];
+    private readonly List<CelesteSpike> _spikes = [];
 
     private DanmakuBlueSoulParkourCourse(Control root) => _root = root;
 
@@ -81,10 +70,11 @@ internal sealed class DanmakuBlueSoulParkourCourse
     }
 
     /// <summary>与灵魂判定重叠的尖刺伤害盒（擦弹另走 GrazeTarget）。</summary>
-    internal IEnumerable<Rect2> EnumerateDamageHitboxes()
+    internal IEnumerable<Rect2> EnumerateDamageHitboxes(Rect2 hurt)
     {
         foreach (var spike in _spikes)
-            yield return spike.DamageHitbox;
+            if (spike.FacesMotion(DanmakuBlueSoulGameplay.PhysicsSpeed, hurt.End.Y))
+                yield return spike.Box;
     }
 
     internal void Dispose()
@@ -253,7 +243,8 @@ internal sealed class DanmakuBlueSoulParkourCourse
 
         var damage = DamageHitbox(dir, x, y, visual);
         var graze = GrazeHitbox(dir, x, y, visual);
-        var hazard = new SpikeHazard(damage);
+        var hazard = new CelesteSpike(damage, dir);
+        DanmakuParkourSolids.RegisterSpike(hazard);
         _spikes.Add(hazard);
 
         var grazeTarget = new DanmakuGrazeTarget
@@ -284,33 +275,15 @@ internal sealed class DanmakuBlueSoulParkourCourse
         return native * SpikeArtScale;
     }
 
-    /// <summary>伤害盒略小于贴图，尖端可擦弹。</summary>
     private static Rect2 DamageHitbox(DanmakuCelesteSpikeDir dir, float x, float y, Vector2 visual)
     {
-        const float inset = 0.18f;
+        float depth = 3f * DanmakuBlueSoulGameplay.FeelScale;
         return dir switch
         {
-            DanmakuCelesteSpikeDir.Down => new Rect2(
-                x + visual.X * inset,
-                y + visual.Y * 0.15f,
-                visual.X * (1f - inset * 2f),
-                visual.Y * 0.85f),
-            DanmakuCelesteSpikeDir.Up => new Rect2(
-                x + visual.X * inset,
-                y,
-                visual.X * (1f - inset * 2f),
-                visual.Y * 0.85f),
-            DanmakuCelesteSpikeDir.Left => new Rect2(
-                x,
-                y + visual.Y * inset,
-                visual.X * 0.85f,
-                visual.Y * (1f - inset * 2f)),
-            DanmakuCelesteSpikeDir.Right => new Rect2(
-                x + visual.X * 0.15f,
-                y + visual.Y * inset,
-                visual.X * 0.85f,
-                visual.Y * (1f - inset * 2f)),
-            _ => new Rect2(x, y, visual.X, visual.Y),
+            DanmakuCelesteSpikeDir.Up => new Rect2(x, y + visual.Y - depth, visual.X, depth),
+            DanmakuCelesteSpikeDir.Down => new Rect2(x, y, visual.X, depth),
+            DanmakuCelesteSpikeDir.Left => new Rect2(x + visual.X - depth, y, depth, visual.Y),
+            _ => new Rect2(x, y, depth, visual.Y),
         };
     }
 
@@ -321,5 +294,4 @@ internal sealed class DanmakuBlueSoulParkourCourse
         return damage.Grow(TilePx * 0.15f);
     }
 
-    private readonly record struct SpikeHazard(Rect2 DamageHitbox);
 }

@@ -47,6 +47,18 @@ internal sealed class CelesteRoom
 
     internal required List<CelesteEntity> Triggers { get; init; }
 
+    // Local map pixels. A field may be stored outside its owning level by Lönn.
+    internal List<Rect2> EggBlockFields { get; } = [];
+
+    internal bool BlocksEggBank(Rect2 body, float scale)
+    {
+        var local = new Rect2(body.Position / scale, body.Size / scale);
+        foreach (var field in EggBlockFields)
+            if (field.Intersects(local))
+                return true;
+        return false;
+    }
+
     internal CelesteEntity? FirstPlayer()
     {
         CelesteEntity? fallback = null;
@@ -170,6 +182,18 @@ internal sealed class CelesteMap
 
         if (rooms.Count == 0)
             throw new InvalidDataException($"Celeste map '{sourceName}' has no rooms.");
+
+        // Project rectangles once. In BQ one of E's fields covers D's middle island.
+        foreach (var owner in rooms)
+        foreach (var entity in owner.Entities.Concat(owner.Triggers))
+        {
+            if (entity.Name != "blockField" || entity.Width <= 0 || entity.Height <= 0)
+                continue;
+            var field = new Rect2(owner.X + entity.X, owner.Y + entity.Y, entity.Width, entity.Height);
+            foreach (var room in rooms)
+                if (room.Bounds.Intersects(field))
+                    room.EggBlockFields.Add(new Rect2(field.Position - room.Origin, field.Size));
+        }
 
         return new CelesteMap { SourceName = sourceName, Rooms = rooms };
     }

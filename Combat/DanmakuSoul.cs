@@ -948,7 +948,7 @@ internal sealed class DanmakuSoul
     internal void BindPlayer(Player? player)
     {
         _boundPlayerNetId = player?.NetId;
-        ApplySoulTexture(player);
+        StampActiveSoulColor();
     }
 
     /// <summary>
@@ -956,18 +956,6 @@ internal sealed class DanmakuSoul
     /// Call after Activate(Orange) / ClearFx so exit/appear never fall back to redheart.
     /// </summary>
     internal void StampActiveSoulColor()
-    {
-        Player? player = null;
-        if (_boundPlayerNetId is ulong netId)
-        {
-            var combatState = CombatManager.Instance?.DebugOnlyGetState();
-            player = combatState?.Players.FirstOrDefault(p => p.NetId == netId);
-        }
-
-        ApplySoulTexture(player);
-    }
-
-    private void ApplySoulTexture(Player? player)
     {
         if (_sprite == null)
             return;
@@ -978,7 +966,7 @@ internal sealed class DanmakuSoul
 
         if (_horizontalHalf.HasValue)
         {
-            ApplyExternalSoulTexture(DanmakuSoulTexture.GetForPlayer(player));
+            ApplyExternalSoulTexture(DanmakuSoulTexture.GetForSoul(IsBoundToLocalPlayer()));
             return;
         }
 
@@ -995,7 +983,7 @@ internal sealed class DanmakuSoul
             return;
         }
 
-        _spriteTexture = DanmakuSoulTexture.GetForPlayer(player);
+        _spriteTexture = DanmakuSoulTexture.GetForSoul(IsBoundToLocalPlayer());
         _sprite.Texture = _spriteTexture;
     }
 
@@ -1183,7 +1171,7 @@ internal sealed class DanmakuSoul
         if (_horizontalHalf is { } half)
         {
             if (_showHalfOutline)
-                texture = DanmakuSoulTexture.GetForPlayer(null, DanmakuHeartOutlineBurst.TexturePath) ?? texture;
+                texture = DanmakuSoulTexture.GetOutline() ?? texture;
 
             var size = texture.GetSize();
             var width = size.X * 0.5f;

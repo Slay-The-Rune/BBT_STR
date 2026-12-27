@@ -393,6 +393,39 @@ Check(DanmakuHopperTheftPattern.Thefts.SequenceEqual([(10UL, hopperDamage), (20U
     && state.HasSettled(coil.Bullet, coil.Round, 10) && state.HasSettled(coil.Bullet, coil.Round, 20),
     "theft precedes damage, each owner loses at most one card and the safe soul takes no hit");
 
+var beforeEgg = queue.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 56, 0, 4, async (attacker, _) =>
+{
+    await DanmakuBulletResolveAction.BankEggAsync(otherPlayer.Creature, attacker, 21);
+    await DanmakuBulletResolveAction.BankEggAsync(target, attacker, 21);
+    await DanmakuBulletResolveAction.BankEggAsync(target, attacker, 21);
+});
+Check(queue.Count == beforeEgg + 1 && DanmakuBulletNetworkState.HasPending(remote)
+    && DanmakuCelesteSession.Rewards.Count == 0, "only the picker queues an egg, and settlement waits for it");
+var eggAction = queue[^1];
+await eggAction.ExecuteForTest();
+await eggAction.ToNetAction().ToGameAction(player).ExecuteForTest();
+await eggAction.ToNetAction().ToGameAction(otherPlayer).ExecuteForTest();
+Check(DanmakuCelesteSession.Rewards.SequenceEqual([(target, 21), (otherPlayer.Creature, 21)])
+    && !DanmakuBulletNetworkState.HasPending(remote), "egg replay is idempotent and teammates can earn their own egg");
+
+var beforeWall = queue.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 56, 0, 4, (attacker, _) =>
+{
+    DanmakuBulletResolveAction.BreakDashWall(otherPlayer.Creature, attacker, 240);
+    DanmakuBulletResolveAction.BreakDashWall(target, attacker, 240);
+    DanmakuBulletResolveAction.BreakDashWall(target, attacker, 240);
+    return Task.CompletedTask;
+});
+Check(queue.Count == beforeWall + 1 && DanmakuBulletNetworkState.HasPending(remote)
+    && DanmakuCelesteSession.Walls.Count == 0, "wall waits for the local owner's single queued contact");
+var wallAction = queue[^1];
+await wallAction.ExecuteForTest();
+await wallAction.ToNetAction().ToGameAction(otherPlayer).ExecuteForTest();
+await wallAction.ToNetAction().ToGameAction(player).ExecuteForTest();
+Check(DanmakuCelesteSession.Walls.SequenceEqual([240]) && !DanmakuBulletNetworkState.HasPending(remote),
+    "simultaneous dashes and replay consume one shared wall");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

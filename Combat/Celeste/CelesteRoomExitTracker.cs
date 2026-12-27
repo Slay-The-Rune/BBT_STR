@@ -16,12 +16,25 @@ internal sealed class CelesteRoomExitTracker(CelesteRoom room, float scale)
     private const float VoidSlopPx = 48f;
 
     private readonly Vector2 _scaledSize = new(room.Width * scale, room.Height * scale);
-    private readonly HashSet<ulong> _exited = [];
+    private readonly Dictionary<ulong, (string Destination, Vector2 Spawn)> _exited = [];
     private float _enterGrace = 0.5f;
 
     internal void Advance(float dt) => _enterGrace = Mathf.Max(0f, _enterGrace - dt);
 
-    internal bool HasExited(ulong player) => _exited.Contains(player);
+    internal bool HasExited(ulong player) => _exited.ContainsKey(player);
+
+    // Keep the source room (and its pickups) current until every living peer has left.
+    internal void Commit(CelesteRoomProgress? progress)
+    {
+        if (progress?.Room != room || _exited.Count == 0)
+            return;
+
+        // If a custom map forks, use the same exit on every machine regardless of packet order.
+        var destination = _exited.MinBy(pair => pair.Key).Value.Destination;
+        foreach (var (player, exit) in _exited)
+            if (exit.Destination == destination)
+                progress.RememberExit(player, destination, exit.Spawn);
+    }
 
     internal CelesteRoomExitResult Check(ulong player, Vector2 center, CelesteRoomProgress? progress)
     {
@@ -42,8 +55,7 @@ internal sealed class CelesteRoomExitTracker(CelesteRoom room, float scale)
             || !progress.TryResolveExit(room, room.Origin + roomPoint, out var next, out var local))
             return false;
 
-        progress.RememberExit(player, next.Name, local);
-        _exited.Add(player);
+        _exited.Add(player, (next.Name, local));
         return true;
     }
 

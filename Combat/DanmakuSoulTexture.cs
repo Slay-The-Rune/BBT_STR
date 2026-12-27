@@ -1,14 +1,9 @@
 using Godot;
-using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Characters;
 
 namespace BBT_STR.Combat;
 
 /// <summary>
-/// 灵魂 / 碎裂素材染色：仅替换红色填充，保留 1px 黑色描边与透明区域。
-/// 战士（<see cref="Ironclad"/>）使用未染色的默认底图。
-/// 黄/蓝/青专用魂图仅用于默认魂贴图路径；死亡演出强制红底。
+/// 红魂外观只作用于本机玩家和练习。专用魂图及死亡演出不使用个人配色。
 /// </summary>
 internal static class DanmakuSoulTexture
 {
@@ -31,84 +26,56 @@ internal static class DanmakuSoulTexture
 
     internal static Texture2D GetBaseSoulTexture() => GetBaseTexture(DanmakuSoul.TexturePath);
 
-    internal static Texture2D GetForPlayer(Player? player) =>
-        GetForPlayer(player, DanmakuSoul.TexturePath);
+    // A slider can produce hundreds of distinct colors. Keep only the latest custom heart.
+    private static string? _customRgb;
+    private static Texture2D? _customHeart;
 
-    internal static Texture2D GetForPlayer(Player? player, string texturePath)
+    internal static Texture2D RedSoul(string rgb)
     {
-        if (!ResourceLoader.Exists(texturePath))
-            return GetBaseTexture(texturePath);
+        if (rgb == DanmakuSettingsDto.DefaultRedSoulColor)
+            return GetBaseSoulTexture();
+        if (_customRgb == rgb && GodotObject.IsInstanceValid(_customHeart))
+            return _customHeart!;
 
-        // 死亡演出：魂本体与碎裂素材统一红色底图
-        if (!SoulSimulation.IsPractice && IsDeathRedPresentation)
-            return GetBaseTexture(texturePath);
-
-        if (DanmakuSoulColorOverride.TryGetActive(out var soulColor)
-            && texturePath == DanmakuSoul.TexturePath)
-        {
-            if (soulColor == DanmakuSoulColor.Yellow)
-            {
-                var yellow = DanmakuYellowSoulAssets.HeartFrame(0);
-                if (yellow != null)
-                    return yellow;
-            }
-
-            if (soulColor == DanmakuSoulColor.Orange)
-            {
-                var orange = DanmakuOrangeSoulAssets.HeartWhite(0);
-                if (orange != null)
-                    return orange;
-            }
-
-            if (soulColor == DanmakuSoulColor.Blue)
-            {
-                var blue = DanmakuBlueSoulAssets.HeartForDashes(1);
-                if (blue != null)
-                    return blue;
-            }
-
-            if (soulColor == DanmakuSoulColor.Cyan)
-            {
-                var cyan = DanmakuCyanSoulAssets.HeartForCharges(DanmakuCyanSoulGameplay.Charges);
-                if (cyan != null)
-                    return cyan;
-            }
-
-            if (soulColor == DanmakuSoulColor.Green)
-            {
-                var green = DanmakuGreenSoulAssets.Heart;
-                if (green != null)
-                    return green;
-            }
-
-            if (soulColor == DanmakuSoulColor.Purple)
-            {
-                var purple = DanmakuPurpleSoulAssets.Heart;
-                if (purple != null)
-                    return purple;
-            }
-
-            if (DanmakuSoulColorPalette.UsesBaseTexture(soulColor))
-                return GetBaseTexture(texturePath);
-
-            return GetTinted(texturePath, DanmakuSoulColorPalette.GetFill(soulColor));
-        }
-
-        if (DanmakuSoulColorOverride.TryGetActive(out soulColor)
-            && !DanmakuSoulColorPalette.UsesBaseTexture(soulColor)
-            && soulColor is not (DanmakuSoulColor.Yellow or DanmakuSoulColor.Blue or DanmakuSoulColor.Cyan or DanmakuSoulColor.Green))
-        {
-            // 绿/紫/橙等染色魂：碎裂素材也按填充色染色
-            return GetTinted(texturePath, DanmakuSoulColorPalette.GetFill(soulColor));
-        }
-
-        if (player == null || player.Character is Ironclad)
-            return GetBaseTexture(texturePath);
-
-        return GetTinted(texturePath, player.Character.MapDrawingColor);
+        var fill = Color.FromHtml(rgb);
+        // On the black battlefield, very dark fills need a visible edge even at full opacity.
+        _customHeart = CreateTintedTexture(DanmakuSoul.TexturePath, fill, lightOutline: fill.SrgbToLinear().Luminance < 0.06f);
+        _customRgb = rgb;
+        return _customHeart;
     }
 
-    private static Texture2D GetBaseTexture(string texturePath)
+    internal static Texture2D GetForSoul(bool local)
+    {
+        if (!SoulSimulation.IsPractice && IsDeathRedPresentation)
+            return GetBaseSoulTexture();
+
+        if (!DanmakuSoulColorOverride.TryGetActive(out var soulColor) || soulColor == DanmakuSoulColor.Red)
+            return local ? RedSoul(DanmakuInput.GetSettings().RedSoulColor) : GetBaseSoulTexture();
+
+        var heart = soulColor switch
+        {
+            DanmakuSoulColor.Yellow => DanmakuYellowSoulAssets.HeartFrame(0),
+            DanmakuSoulColor.Orange => DanmakuOrangeSoulAssets.HeartWhite(0),
+            DanmakuSoulColor.Blue => DanmakuBlueSoulAssets.HeartForDashes(1),
+            DanmakuSoulColor.Cyan => DanmakuCyanSoulAssets.HeartForCharges(DanmakuCyanSoulGameplay.Charges),
+            DanmakuSoulColor.Green => DanmakuGreenSoulAssets.Heart,
+            DanmakuSoulColor.Purple => DanmakuPurpleSoulAssets.Heart,
+            _ => null,
+        };
+        return heart ?? GetTinted(DanmakuSoul.TexturePath, DanmakuSoulColorPalette.GetFill(soulColor));
+    }
+
+    internal static Texture2D GetOutline()
+    {
+        const string path = DanmakuHeartOutlineBurst.TexturePath;
+        if ((SoulSimulation.IsPractice || !IsDeathRedPresentation)
+            && DanmakuSoulColorOverride.TryGetActive(out var color)
+            && color is DanmakuSoulColor.Purple or DanmakuSoulColor.Orange)
+            return GetTinted(path, DanmakuSoulColorPalette.GetFill(color));
+        return GetBaseTexture(path);
+    }
+
+    internal static Texture2D GetBaseTexture(string texturePath)
     {
         if (TintCache.TryGetValue(texturePath, out var cached) && GodotObject.IsInstanceValid(cached))
             return cached;
@@ -139,10 +106,10 @@ internal static class DanmakuSoulTexture
         return image;
     }
 
-    private static Texture2D CreateTintedTexture(string texturePath, Color fillColor)
+    private static Texture2D CreateTintedTexture(string texturePath, Color fillColor, bool lightOutline = false)
     {
         var source = GetBaseImage(texturePath);
-        var image = (Image)source.Duplicate();
+        using var image = (Image)source.Duplicate();
         var opaqueFill = fillColor with { A = 1f };
 
         for (var y = 0; y < image.GetHeight(); y++)
@@ -154,7 +121,11 @@ internal static class DanmakuSoulTexture
                     continue;
 
                 if (IsOutlinePixel(pixel))
+                {
+                    if (lightOutline)
+                        image.SetPixel(x, y, Colors.White with { A = pixel.A });
                     continue;
+                }
 
                 image.SetPixel(x, y, opaqueFill with { A = pixel.A });
             }

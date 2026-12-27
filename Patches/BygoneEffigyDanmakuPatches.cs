@@ -75,7 +75,8 @@ internal static class BygoneEffigyDanmakuMoves
     private static async Task SlashMoveAsync(BygoneEffigy effigy, IReadOnlyList<Creature> targets)
     {
         _ = targets;
-        await CreatureCmd.TriggerAnim(effigy.Creature, "Attack", 0.1f);
+        // 保留原来的开场节拍，攻击动作由每次实际出刀触发。
+        await Cmd.CustomScaledWait(0.05f, 0.1f);
 
         if (DanmakuDebugOverride.TryTakeConsumed(out var overrideId, out var overrideDifficulty))
         {

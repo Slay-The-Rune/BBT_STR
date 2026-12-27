@@ -1,5 +1,4 @@
 using Godot;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 
@@ -42,7 +41,7 @@ internal static partial class DanmakuSoulDeathAnimation
     }
 
     internal static async Task PlaySplitAsync(
-        DanmakuSoul left, DanmakuSoul right, Player? player, PresentationMode mode)
+        DanmakuSoul left, DanmakuSoul right, PresentationMode mode)
     {
         var leftCenter = left.Node.GetGlobalTransform() * left.GetVisibleHeartBoundsInNode().GetCenter();
         var rightCenter = right.Node.GetGlobalTransform() * right.GetVisibleHeartBoundsInNode().GetCenter();
@@ -62,8 +61,8 @@ internal static partial class DanmakuSoulDeathAnimation
                 DanmakuDeathPresentationHost.ShowBlackScreen();
 
             DanmakuCombatSounds.PlaySoulApart();
-            shards.AddRange(SpawnShards(parent, leftCenter, player, ShardCount / 2));
-            shards.AddRange(SpawnShards(parent, rightCenter, player, ShardCount / 2));
+            shards.AddRange(SpawnShards(parent, leftCenter, ShardCount / 2));
+            shards.AddRange(SpawnShards(parent, rightCenter, ShardCount / 2));
             await AnimateShardsAsync(parent, shards);
         }
         finally
@@ -77,7 +76,6 @@ internal static partial class DanmakuSoulDeathAnimation
 
     internal static async Task PlayAsync(
         DanmakuSoul soul,
-        Player? player,
         PresentationMode mode,
         Vector2? shatterCenterGlobal = null)
     {
@@ -107,7 +105,7 @@ internal static partial class DanmakuSoulDeathAnimation
 
             soul.SetSoulVisible(false);
 
-            var heartBreak = CreateHeartBreakSprite(centerGlobal, player);
+            var heartBreak = CreateHeartBreakSprite(centerGlobal);
             animationParent.AddChildSafely(heartBreak);
             DanmakuCombatSounds.PlaySoulBreak();
 
@@ -118,7 +116,7 @@ internal static partial class DanmakuSoulDeathAnimation
 
             DanmakuCombatSounds.PlaySoulApart();
 
-            var shards = SpawnShards(animationParent, centerGlobal, player);
+            var shards = SpawnShards(animationParent, centerGlobal);
             await AnimateShardsAsync(animationParent, shards);
 
             foreach (var shard in shards)
@@ -146,6 +144,7 @@ internal static partial class DanmakuSoulDeathAnimation
         DanmakuYellowSoulGameplay.ClearVisualsForDeath();
         DanmakuOrangeSoulGameplay.ClearVisualsForDeath();
         DanmakuBlueSoulDashFx.Reset();
+        DanmakuBlueSoulMovementFx.Reset();
         DanmakuGraze.SetTipRadians(0f);
         DanmakuGraze.SetLyingFlat(false);
         soul.GrazeAppear.SetTipRadians(0f);
@@ -181,9 +180,9 @@ internal static partial class DanmakuSoulDeathAnimation
         soul.SetSoulVisible(true);
     }
 
-    private static TextureRect CreateHeartBreakSprite(Vector2 centerGlobal, Player? player)
+    private static TextureRect CreateHeartBreakSprite(Vector2 centerGlobal)
     {
-        var texture = DanmakuSoulTexture.GetForPlayer(player, HeartBreakTexturePath);
+        var texture = DanmakuSoulTexture.GetBaseTexture(HeartBreakTexturePath);
         var textureSize = texture.GetSize();
         var sprite = new TextureRect
         {
@@ -198,7 +197,7 @@ internal static partial class DanmakuSoulDeathAnimation
         return sprite;
     }
 
-    private static List<ShardEffect> SpawnShards(Control parent, Vector2 centerGlobal, Player? player, int count = ShardCount)
+    private static List<ShardEffect> SpawnShards(Control parent, Vector2 centerGlobal, int count = ShardCount)
     {
         var rng = new Random();
         var shards = new List<ShardEffect>(count);
@@ -210,7 +209,7 @@ internal static partial class DanmakuSoulDeathAnimation
             if (!ResourceLoader.Exists(texturePath))
                 continue;
 
-            var texture = DanmakuSoulTexture.GetForPlayer(player, texturePath);
+            var texture = DanmakuSoulTexture.GetBaseTexture(texturePath);
             var textureSize = texture.GetSize();
             var goLeft = rng.Next(2) == 0;
             var horizontalSpeed = rng.Next(90, 170) * (goLeft ? -1f : 1f);

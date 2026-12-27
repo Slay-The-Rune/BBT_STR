@@ -9,8 +9,13 @@ internal sealed class ByrdonisControls
 {
     private const float KeyScale = 0.43f;
     private static readonly Lazy<Font> TextFont = new(Events.ProphecyTypography.Create);
+    private static readonly Color Gold = new("ffdf7b");
+    private static readonly Color Backdrop = new(0, 0, 0, 0.88f);
     private readonly ByrdonisLesson _lesson = new(DanmakuTutorialState.ClearedByrdonisEntry);
     private readonly Node2D _root = new() { Name = "ByrdonisControls", ZIndex = 40, Visible = false };
+    private readonly Node2D _banner = new() { Name = "ByrdonisRebind", ZIndex = 40 };
+    private readonly string _rebind = StrLocalization.Ui("UI.byrdonis.rebind", "You can rebind keys in Options OwO");
+    private readonly float _bannerWidth;
     private readonly DanmakuSettingsDto _settings = DanmakuInput.GetSettings();
     private readonly List<(DanmakuKeycap Key, TouchAction Action, List<string> Bindings)> _keys = [];
     private readonly List<(string Text, float X)> _labels = [];
@@ -20,12 +25,17 @@ internal sealed class ByrdonisControls
 
     internal ByrdonisControls(Control frame)
     {
+        _bannerWidth = Mathf.Ceil(TextFont.Value.GetStringSize(_rebind, fontSize: 24).X) + 72;
+        _banner.Draw += DrawBanner;
+        frame.AddChildSafely(_banner);
+        PlaceBanner(frame);
         _root.Draw += Draw;
         frame.AddChildSafely(_root);
     }
 
     internal void Tick(Control frame, Vector2 feet, float dt)
     {
+        PlaceBanner(frame);
         var cue = _lesson.Update(feet.X, feet.Y, DanmakuBlueSoulGameplay.IsClimbing, dt,
             _cue == ByrdonisCue.Climb && DanmakuInput.IsGrabHeld());
         if (cue != _cue)
@@ -52,10 +62,36 @@ internal sealed class ByrdonisControls
 
     internal void Dispose()
     {
+        if (GodotObject.IsInstanceValid(_banner))
+        {
+            _banner.Visible = false;
+            _banner.QueueFree();
+        }
         if (!GodotObject.IsInstanceValid(_root))
             return;
         _root.Visible = false;
         _root.QueueFree();
+    }
+
+    private void PlaceBanner(Control frame)
+    {
+        var zoom = Mathf.Min(1, (frame.Size.X - 12) / _bannerWidth);
+        _banner.Scale = Vector2.One * zoom;
+        _banner.Position = new Vector2((frame.Size.X - _bannerWidth * zoom) / 2, frame.Size.Y + 32 * zoom).Round();
+    }
+
+    private void DrawBanner()
+    {
+        // The lower ribbon stays still while the input prompts bob above the frame.
+        _banner.DrawRect(new Rect2(8, -22, _bannerWidth - 16, 44), Backdrop);
+        foreach (var edge in new[] { 0f, _bannerWidth - 8 })
+        {
+            _banner.DrawRect(new Rect2(edge, -16, 8, 32), Backdrop);
+            var x = edge == 0 ? 18 : _bannerWidth - 22;
+            _banner.DrawRect(new Rect2(x, -6, 4, 12), Gold);
+            _banner.DrawRect(new Rect2(x - 4, -2, 12, 4), Gold);
+        }
+        _banner.DrawString(TextFont.Value, new Vector2(36, 8), _rebind, fontSize: 24, modulate: Gold);
     }
 
     private void Show(ByrdonisCue cue)
@@ -144,9 +180,9 @@ internal sealed class ByrdonisControls
 
     private void Draw()
     {
-        _root.DrawRect(new Rect2(0, -27, _width, 54), new Color(0, 0, 0, 0.88f));
+        _root.DrawRect(new Rect2(0, -27, _width, 54), Backdrop);
         foreach (var (text, x) in _labels)
             _root.DrawString(TextFont.Value, new Vector2(x, 8), text, fontSize: 24,
-                modulate: text is "+" or "→" ? Colors.White : new Color("ffdf7b"));
+                modulate: text is "+" or "→" ? Colors.White : Gold);
     }
 }

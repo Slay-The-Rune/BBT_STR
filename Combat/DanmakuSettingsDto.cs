@@ -46,6 +46,10 @@ internal sealed class DanmakuSettingsDto
     /// <summary>多人联机下其他玩家灵魂不透明度，0=全透明，10=不透明。</summary>
     public int MultiplayerSoulOpacity { get; set; } = 10;
 
+    // Opaque RRGGBB, independent of the gameplay SOUL mode and ally opacity.
+    internal const string DefaultRedSoulColor = "FF0000";
+    public string RedSoulColor { get; set; } = DefaultRedSoulColor;
+
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, System.Text.Json.JsonElement>? Extra { get; set; }
 
@@ -55,6 +59,9 @@ internal sealed class DanmakuSettingsDto
             TouchControls = TouchControlMode.Auto;
         TouchLayouts ??= [];
         MultiplayerSoulOpacity = Math.Clamp(MultiplayerSoulOpacity, 0, 10);
+        RedSoulColor = RedSoulColor is { Length: 6 } && RedSoulColor.All(char.IsAsciiHexDigit)
+            ? RedSoulColor.ToUpperInvariant()
+            : DefaultRedSoulColor;
         foreach (var row in ControlBinding.All)
         {
             var list = row.Keys(this);

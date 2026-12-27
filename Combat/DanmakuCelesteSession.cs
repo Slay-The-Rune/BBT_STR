@@ -2,6 +2,8 @@ using System.Reflection;
 using BBT_STR.Combat.Celeste;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Rooms;
 
@@ -47,11 +49,15 @@ internal static class DanmakuCelesteSession
 
     private static void OnCombatSetUp(CombatState state)
     {
+        // A guest can leave a lobby without receiving CombatEnded or using the pause menu.
+        if (_progress != null)
+            Clear();
         foreach (var enemy in state.Enemies)
         {
             if (enemy.Monster is not Byrdonis)
                 continue;
 
+            EnsureTestMap();
             DanmakuCelesteAssets.Preload();
             return;
         }
@@ -65,7 +71,22 @@ internal static class DanmakuCelesteSession
         DanmakuInvulnerability.ResetHitDuration();
     }
 
+    internal static Task AwardEggAsync(Creature target, int entityId)
+    {
+        if (target.IsDead || target.Player is not { } player || _progress == null
+            || !_progress.TryBankEgg(player.NetId, entityId))
+            return Task.CompletedTask;
+
+        return CreatureCmd.GainMaxHp(target, EggMaxHpBonus);
+    }
+
     internal static bool IsCollected(int entityId) => _progress?.IsCollected(entityId) == true;
+
+    internal static void ConfirmDashWall(int entityId)
+    {
+        if (_progress != null && _progress.TryBreakWall(entityId))
+            DanmakuCelesteRoomHost.Active?.ConfirmDashWall(_progress.Room, entityId);
+    }
 
     internal static void MarkCollected(int entityId) => _progress?.MarkCollected(entityId);
 

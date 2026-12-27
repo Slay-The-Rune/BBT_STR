@@ -101,7 +101,7 @@ internal static class DanmakuBlueSoulTestPattern
             return;
 
         var soulHitbox = soul.GetHitbox();
-        foreach (var spikeHitbox in course.EnumerateDamageHitboxes())
+        foreach (var spikeHitbox in course.EnumerateDamageHitboxes(soulHitbox))
         {
             if (!DanmakuBulletCollision.Intersects(soulHitbox, spikeHitbox))
                 continue;

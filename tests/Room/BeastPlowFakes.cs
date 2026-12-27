@@ -36,6 +36,7 @@ namespace BBT_STR.Combat
 
     internal sealed class DanmakuArena(List<string> events)
     {
+        internal DanmakuSoul[] Souls { get; set; } = [];
         internal int BulletCoordinateBounds => 0;
         internal DanmakuBulletField BulletField { get; } = new(events);
     }

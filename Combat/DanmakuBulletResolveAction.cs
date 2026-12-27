@@ -141,6 +141,44 @@ internal static class DanmakuBulletResolveAction
         }
     }
 
+    internal static Task BankEggAsync(Creature target, MonsterModel attacker, int entityId)
+    {
+        if (!UsesActionQueue)
+            return DanmakuCelesteSession.AwardEggAsync(target, entityId);
+
+        if (RunManager.Instance is { NetService.IsConnected: true } run
+            && target.Player is { } player && LocalContext.IsMe(player)
+            && target.CombatState is { } combat && attacker.Creature.CombatId is uint attackerId
+            && DanmakuBulletNetworkState.PatternEmission is { } emission)
+        {
+            // Same pickup on two screens is a separate reward for each player.
+            var key = emission.Contact("byrdonis.egg", (uint)entityId);
+            TryEnqueue(run, combat, player, attacker, new DanmakuBulletResolveNetAction(
+                key, combat.RoundNumber, attackerId, 0, 0, DanmakuHitEffect.ByrdonisEgg, false, false));
+        }
+        return Task.CompletedTask;
+    }
+
+    internal static void BreakDashWall(Creature target, MonsterModel attacker, int entityId)
+    {
+        if (!UsesActionQueue)
+        {
+            DanmakuCelesteSession.ConfirmDashWall(entityId);
+            return;
+        }
+
+        if (RunManager.Instance is { NetService.IsConnected: true } run
+            && target.Player is { } player && LocalContext.IsMe(player)
+            && target.CombatState is { } combat && attacker.Creature.CombatId is uint attackerId
+            && DanmakuBulletNetworkState.PatternEmission is { } emission)
+        {
+            // Unlike an egg this is one shared change, even on simultaneous dashes.
+            var key = emission.Contact("byrdonis.dashBlock", (uint)entityId);
+            TryEnqueue(run, combat, player, attacker, new DanmakuBulletResolveNetAction(
+                key, combat.RoundNumber, attackerId, 0, 0, DanmakuHitEffect.ByrdonisDashWall, false, true));
+        }
+    }
+
     private static bool TryEnqueue(
         RunManager run, ICombatState combat, Player player, MonsterModel attacker, DanmakuBulletResolveNetAction hit)
     {
@@ -178,6 +216,17 @@ internal static class DanmakuBulletResolveAction
              hit.Bullet.Cast.Caster != hit.Attacker || hit.Bullet.Cast.Round != hit.Round ||
              combat.RoundNumber != hit.Round || hit.Bullet.Ordinal != 0 || hit.Consumes))
             return;
+        if (hit.Effect == DanmakuHitEffect.ByrdonisDashWall)
+        {
+            var cast = hit.Bullet.Cast;
+            if (hit.Round == combat.RoundNumber && cast.Round == hit.Round && cast.Caster == hit.Attacker
+                && hit.SafeConsume && hit.Damage == 0 && hit.Constrict == 0
+                && Patterns.DanmakuCelesteMapPattern.IsMapPattern(cast.Pattern)
+                && network.TryApply(hit.Bullet, hit.Round, owner.NetId, consumes: true))
+                DanmakuCelesteSession.ConfirmDashWall((int)hit.Bullet.Ordinal);
+            return;
+        }
+
         if (!network.TryApply(hit.Bullet, hit.Round, owner.NetId, hit.Consumes))
             return;
 
@@ -199,6 +248,15 @@ internal static class DanmakuBulletResolveAction
 
         if (target.IsDead)
             return;
+
+        if (hit.Effect == DanmakuHitEffect.ByrdonisEgg)
+        {
+            if (hit.Round == combat.RoundNumber && hit.Bullet.Cast.Round == hit.Round
+                && hit.Bullet.Cast.Caster == hit.Attacker && !hit.ApplyDamage && !hit.Consumes
+                && Patterns.DanmakuCelesteMapPattern.IsMapPattern(hit.Bullet.Cast.Pattern))
+                await DanmakuCelesteSession.AwardEggAsync(target, (int)hit.Bullet.Ordinal);
+            return;
+        }
 
         if (hit.Effect == DanmakuHitEffect.Infection)
         {

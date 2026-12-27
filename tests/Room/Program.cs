@@ -4,6 +4,12 @@ using BBT_STR.Combat.Celeste;
 using BBT_STR.Combat.Patterns;
 using Godot;
 
+if (args is ["lab", ..])
+{
+    System.Environment.ExitCode = RoomLab.Run(args[1..]);
+    return;
+}
+
 var assertions = 0;
 void Check(bool condition, string description)
 {
@@ -57,9 +63,37 @@ Check(!peerExits.ConfirmExit(100, new Vector2(float.NaN, 186), peerProgress)
     && !peerExits.ConfirmExit(100, new Vector2(558, 186), peerProgress)
     && peerExits.ConfirmExit(100, new Vector2(564, 186), peerProgress)
     && !peerExits.ConfirmExit(100, new Vector2(566, 180), peerProgress)
-    && peerProgress.TryGetSpawnLocal(100, out var peerSpawn) && peerSpawn == new Vector2(14, 90)
-    && !peerExits.HasExited(200) && !peerProgress.TryGetSpawnLocal(200, out _),
-    "a peer exit applies once across scales without completing the local player's tutorial");
+    && peerProgress.Room == firstRoom && !peerProgress.TryGetSpawnLocal(100, out _)
+    && !peerExits.HasExited(200), "an early exit cannot advance the other player's room or tutorial");
+Check(peerProgress.TryBankEgg(200, 21) && !peerProgress.TryBankEgg(200, 21)
+    && peerProgress.TryBankEgg(100, 21) && !peerProgress.TryBankEgg(200, 591)
+    && !peerProgress.TryBankEgg(200, 65), "eggs are per player, once only and limited to the active room");
+Check(peerExits.ConfirmExit(200, new Vector2(570, 182), peerProgress), "second exit accepted");
+peerExits.Commit(peerProgress);
+Check(peerProgress.Room == roomB && peerProgress.TryGetSpawnLocal(100, out var peerSpawn)
+    && peerSpawn == new Vector2(14, 90) && peerProgress.TryGetSpawnLocal(200, out var ownSpawn)
+    && ownSpawn == new Vector2(14, 86) && !peerProgress.TryBankEgg(200, 35)
+    && !peerProgress.TryBankEgg(200, 65), "commit preserves distinct landing heights and B has no eggs");
+peerProgress.EnterRoom("C");
+Check(peerProgress.TryBankEgg(200, 65) && !peerProgress.TryBreakWall(240), "C has the winged egg, not the E wall");
+peerProgress.EnterRoom("D");
+var island = peerProgress.Room;
+peerProgress.EnterRoom("E");
+var nest = peerProgress.Room;
+Check(island.EggBlockFields.SequenceEqual([new Rect2(264, 40, 80, 136)])
+    && nest.EggBlockFields.SequenceEqual([new Rect2(264, 176, 464, 136)]),
+    "BQ fields belong to the island and nest they actually cover");
+foreach (float scale in new[] { 1f, 2f, 2.5f })
+{
+    Rect2 Body(float x, float y) => new((x-4)*scale, (y-11)*scale, 8*scale, 11*scale);
+    Check(island.BlocksEggBank(Body(304,168), scale) && !island.BlocksEggBank(Body(552,168), scale)
+        && nest.BlocksEggBank(Body(416,272), scale) && nest.BlocksEggBank(Body(692,208), scale)
+        && !nest.BlocksEggBank(Body(692,176), scale) && !nest.BlocksEggBank(Body(750,176), scale),
+        $"body overlap blocks banking, standing on the rim permits it at scale {scale}");
+}
+Check(!peerProgress.TryBreakWall(241) && peerProgress.TryBreakWall(240) && !peerProgress.TryBreakWall(240)
+    && peerProgress.IsWallBroken(240) && !new CelesteRoomProgress(map).IsWallBroken(240),
+    "only a current permanent dash wall opens, once per battle");
 
 progress.Keys += 2;
 progress.MarkCollected(17);
@@ -115,20 +149,20 @@ Check(roomExits.Check(100, new Vector2(136, 20), exitProgress) == CelesteRoomExi
     "the exact eight-pixel margin remains inside the exit threshold");
 Check(roomExits.Check(100, new Vector2(137, 20), exitProgress) == CelesteRoomExitResult.NextRoom
     && roomExits.HasExited(100) && !roomExits.HasExited(200)
-    && exitProgress.Room == exitTo && exitProgress.PreviousRoom == exitFrom.Name
-    && exitProgress.TryGetSpawnLocal(100, out var firstExit) && firstExit == new Vector2(14, 14),
-    "a valid exit records the player and the clamped spawn in map coordinates");
+    && exitProgress.Room == exitFrom, "a valid exit records just one player");
 Check(roomExits.Check(100, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.None
-    && exitProgress.TryGetSpawnLocal(100, out firstExit) && firstExit == new Vector2(14, 14),
-    "an exited player cannot overwrite their spawn");
+    && !exitProgress.TryGetSpawnLocal(100, out _), "an exited player cannot overwrite their spawn");
 Check(roomExits.Check(200, new Vector2(180, 56), exitProgress) == CelesteRoomExitResult.NextRoom
-    && roomExits.HasExited(200) && exitProgress.PreviousRoom == exitFrom.Name
-    && exitProgress.TryGetSpawnLocal(200, out var secondExit) && secondExit == new Vector2(26, 28),
-    "another player gets their own spawn and a valid neighbor takes priority over the void");
+    && roomExits.HasExited(200), "a valid neighbor takes priority over the void");
 Check(roomExits.Check(300, new Vector2(-48, 20), exitProgress) == CelesteRoomExitResult.None
     && roomExits.Check(300, new Vector2(-49, 20), exitProgress) == CelesteRoomExitResult.Void
     && !roomExits.HasExited(300) && !exitProgress.TryGetSpawnLocal(300, out _),
     "the void starts beyond forty-eight pixels and does not record a room exit");
+roomExits.Commit(exitProgress);
+Check(exitProgress.Room == exitTo && exitProgress.PreviousRoom == exitFrom.Name
+    && exitProgress.TryGetSpawnLocal(100, out var firstExit) && firstExit == new Vector2(14, 14)
+    && exitProgress.TryGetSpawnLocal(200, out var secondExit) && secondExit == new Vector2(26, 28),
+    "commit uses the first confirmed exit per player in map coordinates");
 
 var movement = new Rect2(-2, -3, 4, 6);
 var roomSize = new Vector2(48, 32);
@@ -196,6 +230,14 @@ Check(upperStar.DelaySec == lowerStar.DelaySec
     "plow stars launch in staggered mirrored pairs");
 
 BlueSoulProbe.Run(Check);
+CelesteTimingProbe.Run(Check);
+var wallTest = new Course(map, nest, new Vector2(576, 168), new Vector2(652, 162), null);
+var walkOnly = Planner.Search(wallTest, 1, 2, [new("R", 90)], true);
+Check(walkOnly.Outcome == "budget" && walkOnly.Trace[^1].X <= 596.01f, "BQ upper shortcut rejects walking");
+var dashThrough = Planner.Search(wallTest, 1, 2, [new("RX", 8), new("R", 105)], true);
+Check(dashThrough.Outcome == "goal" && dashThrough.Trace.Any(s => s.Platforms[^1] < 0)
+    && dashThrough.Trace.Max(s => s.X) > 624, "BQ upper shortcut opens on dash and stays open");
+LabProbe.Run(Check);
 await BeastPlowSessionProbe.RunAsync(Check);
 HopperProbe.Run(Check);
 Console.WriteLine($"Room and beast regression passed {assertions} assertions.");

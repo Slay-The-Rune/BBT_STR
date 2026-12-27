@@ -3,6 +3,28 @@ using Godot;
 namespace BBT_STR.Combat;
 
 /// <summary>
+/// Celeste 尖刺方向（贴图尖端朝向）。
+/// </summary>
+internal enum DanmakuCelesteSpikeDir
+{
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+internal readonly record struct CelesteSpike(Rect2 Box, DanmakuCelesteSpikeDir Direction)
+{
+    internal bool FacesMotion(Vector2 speed, float bottom) => Direction switch
+    {
+        DanmakuCelesteSpikeDir.Up => speed.Y >= 0f && bottom <= Box.End.Y + 0.001f,
+        DanmakuCelesteSpikeDir.Down => speed.Y <= 0f,
+        DanmakuCelesteSpikeDir.Left => speed.X >= 0f,
+        _ => speed.X <= 0f,
+    };
+}
+
+/// <summary>
 /// 蓝魂跑酷静态实心块（平台 / 墙）。与框壁一样参与 <see cref="DanmakuBlueSoulGameplay"/> 碰撞与抓墙标记。
 /// </summary>
 internal static class DanmakuParkourSolids
@@ -13,7 +35,10 @@ internal static class DanmakuParkourSolids
     {
         internal readonly List<Rect2> Solids = [];
         internal readonly List<Rect2> JumpThrus = [];
+        internal readonly List<CelesteSpike> SideSpikes = [];
         internal readonly Dictionary<int, Rect2> Dynamics = [];
+        internal readonly HashSet<int> DashWalls = [];
+        internal readonly Queue<int> DashImpacts = [];
         internal readonly Dictionary<int, Rect2> Seals = [];
     }
 
@@ -25,7 +50,10 @@ internal static class DanmakuParkourSolids
     {
         Data.Solids.Clear();
         Data.JumpThrus.Clear();
+        Data.SideSpikes.Clear();
         Data.Dynamics.Clear();
+        Data.DashWalls.Clear();
+        Data.DashImpacts.Clear();
         Data.Seals.Clear();
     }
 
@@ -63,6 +91,56 @@ internal static class DanmakuParkourSolids
         Data.JumpThrus.Add(platform);
     }
 
+    internal static void RegisterSpike(CelesteSpike spike)
+    {
+        if (spike.Direction is DanmakuCelesteSpikeDir.Left or DanmakuCelesteSpikeDir.Right)
+            Data.SideSpikes.Add(spike);
+    }
+
+    internal static bool SpikesBeside(Rect2 body, int dir, float range)
+    {
+        var face = dir > 0 ? DanmakuCelesteSpikeDir.Left : DanmakuCelesteSpikeDir.Right;
+        body.Position += Vector2.Right * (dir * range);
+        foreach (var spike in Data.SideSpikes)
+            if (spike.Direction == face && spike.Box.Intersects(body)) return true;
+        return false;
+    }
+
+    internal static float JumpThruNudge(Rect2 body, float limit)
+    {
+        float lift = 0f;
+        foreach (var platform in Data.JumpThrus)
+        {
+            float depth = body.End.Y - platform.Position.Y;
+            if (depth > lift && depth <= limit && platform.Intersects(body))
+                lift = depth;
+        }
+        return lift;
+    }
+
+    internal static bool ClearLineTo(int targetId, Vector2 from, Vector2 to)
+    {
+        foreach (var solid in Data.Solids)
+            if (DanmakuCelesteSeeker.SegmentHits(from, to, solid)) return false;
+        foreach (var pair in Data.Dynamics)
+            if (pair.Key != targetId && DanmakuCelesteSeeker.SegmentHits(from, to, pair.Value)) return false;
+        return true;
+    }
+
+    internal static float DropDistance(int id, Rect2 box, float distance)
+    {
+        void Limit(Rect2 solid)
+        {
+            if (box.End.X <= solid.Position.X + 0.001f || box.Position.X >= solid.End.X - 0.001f) return;
+            float gap = solid.Position.Y - box.End.Y;
+            if (gap >= -0.001f && gap < distance) distance = Math.Max(0f, gap);
+        }
+        foreach (var solid in Data.Solids) Limit(solid);
+        foreach (var pair in Data.Dynamics)
+            if (pair.Key != id) Limit(pair.Value);
+        return distance;
+    }
+
     internal static void SetDynamic(int id, Rect2 solid)
     {
         if (solid.Size.X <= 0f || solid.Size.Y <= 0f)
@@ -74,7 +152,40 @@ internal static class DanmakuParkourSolids
         Data.Dynamics[id] = solid;
     }
 
-    internal static void RemoveDynamic(int id) => Data.Dynamics.Remove(id);
+    internal static void SetDashWall(int id, Rect2 rect)
+    {
+        SetDynamic(id, rect);
+        Data.DashWalls.Add(id);
+    }
+
+    internal static void RemoveDynamic(int id)
+    {
+        Data.Dynamics.Remove(id);
+        Data.DashWalls.Remove(id);
+    }
+
+    // Called after the axis solver stops motion, before corner correction. The
+    // player is flush with the nearest blocking face and no longer overlaps it.
+    internal static bool TryDashImpact(Rect2 body, Vector2 direction)
+    {
+        var state = Data;
+        if (state.DashWalls.Count == 0) return false;
+        var probe = new Rect2(body.Position + direction * 0.05f, body.Size);
+        int? hit = null;
+        foreach (var id in state.DashWalls)
+            if (state.Dynamics.TryGetValue(id, out var wall) && probe.Intersects(wall)
+                && !body.Intersects(wall) && (hit == null || id < hit))
+                hit = id;
+        if (hit is not { } found) return false;
+
+        RemoveDynamic(found);
+        // The room tick owns the cast context for network actions. Movement
+        // cannot rely on its AsyncLocal being available in the input callback.
+        state.DashImpacts.Enqueue(found);
+        return true;
+    }
+
+    internal static bool TakeDashImpact(out int id) => Data.DashImpacts.TryDequeue(out id);
 
     internal static bool TryGetDynamic(int id, out Rect2 solid) => Data.Dynamics.TryGetValue(id, out solid);
 
@@ -183,14 +294,14 @@ internal static class DanmakuParkourSolids
         if (IntersectsMovement(origin, movementInNode))
             return true;
 
-        var world = new Rect2(origin + movementInNode.Position, movementInNode.Size);
+        var world = new Rect2(nodePos + movementInNode.Position, movementInNode.Size);
         var feet = world.End.Y;
         foreach (var platform in Data.JumpThrus)
         {
             if (world.Position.X >= platform.End.X || world.End.X <= platform.Position.X)
                 continue;
 
-            if (platform.Position.Y - feet <= probePx + 0.5f && platform.Position.Y >= feet - 2f)
+            if (platform.Position.Y - feet <= probePx + 0.001f && platform.Position.Y >= feet - 0.001f)
                 return true;
         }
 

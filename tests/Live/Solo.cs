@@ -44,6 +44,7 @@ public static partial class LiveCombatProbe
         Check(ModType("DanmakuTutorialState").GetProperty("ClearedByrdonisEntry", Static)!.GetValue(null) is true,
             "profile tutorial not imported");
         await CheckPausedControls();
+        CheckRedSoul(player);
         CheckAssets(run, player);
         await CheckContentRooms(run, player);
         var moss = _mod.GetType("BBT_STR.Events.MossRoomRunState", true)!;
@@ -107,5 +108,42 @@ public static partial class LiveCombatProbe
             && progress.GetType().GetProperty("RunFingerprint")!.GetValue(progress) == null,
             "death, retry and give up should be recorded before the run is detached");
         GD.Print("BBT_SMOKE solo retry and give up passed");
+    }
+
+    private static void CheckRedSoul(Player player)
+    {
+        var soul = ModType("DanmakuSoul").GetMethod("Create", Static)!.Invoke(null, null)!;
+        using var node = (Control)ReadKin(soul, "Node");
+        Texture2D Heart() => node.GetNode<TextureRect>("Sprite").Texture;
+        var original = Heart();
+        var mode = ModType("DanmakuSoulColorOverride");
+        void SetMode(string name)
+        {
+            mode.GetMethod("Activate", Static)!.Invoke(null, [Enum.Parse(ModType("DanmakuSoulColor"), name)]);
+            Invoke(soul, "StampActiveSoulColor");
+        }
+        try
+        {
+            Invoke(soul, "BindPlayer", Player.CreateForNewRun<Silent>(UnlockState.all, player.NetId + 1));
+            Check(Heart() == original, "teammate should use the original red asset");
+            Invoke(soul, "BindPlayer", player);
+            var custom = Heart();
+            Check(custom != original, "local default SOUL did not use the saved color");
+            if (MegaCrit.Sts2.Core.Helpers.CommandLineHelper.HasArg("bbt-settings-shots"))
+            {
+                using var image = custom.GetImage();
+                Check(image.GetPixel(20, 20).ToHtml() == "25ceafff" && image.GetPixel(0, 20) == Colors.Black,
+                    "custom heart fill or outline");
+            }
+            SetMode("Red");
+            Check(Heart() == custom, "explicit red should match default");
+            SetMode("Blue");
+            Check(Heart() != original && Heart() != custom, "custom color replaced the blue form");
+        }
+        finally
+        {
+            mode.GetMethod("ClearActive", Static)!.Invoke(null, null);
+        }
+        GD.Print("BBT_SMOKE local red SOUL, teammate and blue form passed");
     }
 }
