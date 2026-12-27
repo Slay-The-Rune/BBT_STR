@@ -3,6 +3,9 @@ using System.Runtime.CompilerServices;
 using BBT_STR.Combat;
 using BBT_STR.Combat.Patterns;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
@@ -15,8 +18,8 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 
 namespace BBT_STR.Patches;
 
-/// <summary>Only the first three moves of the live boss. Ponder and the next
-/// curse sets always run on the original move machine.</summary>
+/// <summary>Only the first cycle of the live boss. Subsequent curse sets
+/// and attacks run on the original move machine.</summary>
 [HarmonyPatch(typeof(KnowledgeDemon))]
 internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<AbstractIntent> vanillaIntents)
 {
@@ -25,7 +28,7 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
     private static readonly PropertyInfo? Counter = AccessTools.DeclaredProperty(typeof(KnowledgeDemon), "CurseOfKnowledgeCounter");
     internal static readonly bool Supported = SetIntents != null && Counter is { CanRead: true, CanWrite: true }
         && Counter.PropertyType == typeof(int) && HasMove("CurseOfKnowledgeMove") && HasMove("SlapMove")
-        && HasMove("KnowledgeOverwhelmingMove") && AccessTools.DeclaredMethod(typeof(KnowledgeDemon),
+        && HasMove("KnowledgeOverwhelmingMove") && HasMove("PonderMove") && AccessTools.DeclaredMethod(typeof(KnowledgeDemon),
             "GenerateMoveStateMachine", Type.EmptyTypes)?.ReturnType == typeof(MonsterMoveStateMachine);
 
     private static bool HasMove(string name) =>
@@ -105,8 +108,32 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
         finally
         {
             SetIntents!.Invoke(overload, [vanillaIntents]);
-            Openings.Remove(machine);
+            if (!enemy.IsBurnt) Openings.Remove(machine);
         }
+    }
+
+    [HarmonyPatch("PonderMove"), HarmonyPrefix]
+    private static bool Mend(KnowledgeDemon __instance, ref Task __result)
+    {
+        if (!DanmakuCombatGate.ShouldReplaceMoveWithDanmaku(__instance) || For(__instance) is not { } opening ||
+            !__instance.IsBurnt || Counter!.GetValue(__instance) is not 1) return true;
+        __result = opening.Reflect(__instance);
+        return false;
+    }
+
+    private async Task Reflect(KnowledgeDemon enemy)
+    {
+        var machine = enemy.MoveStateMachine!;
+        var combat = enemy.CombatState!;
+        try
+        {
+            await Run(enemy, KnowledgeStage.PonderId, AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11));
+            if (!DanmakuPhase.IsCurrentCombat(combat) || enemy.Creature.IsDead) return;
+            enemy.IsBurnt = false;
+            await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), enemy.Creature,
+                AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2), enemy.Creature, null);
+        }
+        finally { Openings.Remove(machine); }
     }
 
     private async Task Run(KnowledgeDemon enemy, int id, int damage)
@@ -116,9 +143,12 @@ internal sealed class KnowledgeOpening(MoveState overload, IReadOnlyList<Abstrac
         try
         {
             await DanmakuPhase.RunAsync(() => DanmakuPatternResolver.RunBoundAsync(enemy, id, damage),
-                (id == KnowledgeStage.GiftId
-                    ? DanmakuArenaOpenConfig.Custom(KnowledgeRules.GiftFrame)
-                    : DanmakuArenaOpenConfig.Default) with
+                (id switch
+                {
+                    KnowledgeStage.GiftId => DanmakuArenaOpenConfig.Custom(KnowledgeRules.GiftFrame),
+                    KnowledgeStage.PonderId => DanmakuArenaOpenConfig.Custom(KnowledgeStage.PonderFrame) with { SoulInTransition = true },
+                    _ => DanmakuArenaOpenConfig.Default
+                }) with
                 {
                     SoulColor = DanmakuSoulColor.Red,
                     Unfold = stage.Open,

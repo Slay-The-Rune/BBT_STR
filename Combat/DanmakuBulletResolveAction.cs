@@ -18,6 +18,7 @@ namespace BBT_STR.Combat;
 internal static class DanmakuBulletResolveAction
 {
     private static ActionQueueSet? _boundQueue;
+    internal static Func<MonsterModel, DanmakuBulletKey, Task>? KnowledgeRecovery { get; set; }
 
     internal static bool UsesActionQueue =>
         RunManager.Instance?.NetService.Type.IsMultiplayer() == true;
@@ -120,6 +121,16 @@ internal static class DanmakuBulletResolveAction
         TryEnqueue(run, combat, player, attacker, hit);
     }
 
+    // All clients may report the same wrist. The first accepted action consumes
+    // the shared key before any health hooks run, including simultaneous reports.
+    internal static void RequestRecovery(Player owner, MonsterModel source, DanmakuBulletKey key)
+    {
+        if (RunManager.Instance is not { NetService.IsConnected: true } run || !LocalContext.IsMe(owner) ||
+            owner.Creature.CombatState is not { } combat || source.Creature.CombatId is not uint id) return;
+        TryEnqueue(run, combat, owner, source, new DanmakuBulletResolveNetAction(
+            key, combat.RoundNumber, id, 0, 0, DanmakuHitEffect.KnowledgeRecovery, false, true));
+    }
+
     internal static Task BankEggAsync(Creature target, MonsterModel attacker, int entityId)
     {
         if (!UsesActionQueue)
@@ -191,6 +202,15 @@ internal static class DanmakuBulletResolveAction
 
         var network = DanmakuBulletNetworkState.For(combat);
         var target = owner.Creature;
+        if (hit.Effect == DanmakuHitEffect.KnowledgeRecovery)
+        {
+            var cast = hit.Bullet.Cast;
+            if (hit.Round == combat.RoundNumber && cast.Round == hit.Round && cast.Caster == hit.Attacker
+                && hit.SafeConsume && hit.Damage == 0 && hit.Constrict == 0 && KnowledgeRecovery is { } recover
+                && network.FindSource(combat, hit.Attacker) is { } monster)
+                await recover(monster, hit.Bullet);
+            return;
+        }
         if (hit.Effect == DanmakuHitEffect.ByrdonisDashWall)
         {
             var cast = hit.Bullet.Cast;

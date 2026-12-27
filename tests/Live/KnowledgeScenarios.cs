@@ -1,6 +1,9 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.ValueProps;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
@@ -26,7 +29,9 @@ public static partial class LiveCombatProbe
     private static ulong _startedVote, _startedLesson;
     private static object? _lesson;
     private static bool _sawStamp;
-    private static object? _chantStage;
+    private static object? _chantStage, _fireStage;
+    private static int _hpBeforeMend, _beforeFire, _handCount;
+    private static bool _sawTilt;
     private static int _idleFrames;
 
     // Optional entry for a manual playtest in the standalone, isolated test
@@ -113,9 +118,22 @@ public static partial class LiveCombatProbe
         }
     }
 
-    private static Task PreparePressure(ICombatState state) => _fatalPress
-        ? MegaCrit.Sts2.Core.Commands.CreatureCmd.SetMaxHp(state.Players.Single(p => p.NetId == 1000).Creature, _fatalVerse ? 40 : 60)
-        : Task.CompletedTask;
+    private static async Task PreparePressure(ICombatState state)
+    {
+        if (_fatalPress)
+        {
+            await CreatureCmd.SetMaxHp(state.Players.Single(p => p.NetId == 1000).Creature, _fatalVerse ? 40 : 60);
+            return;
+        }
+        // Make room for all six real heals on both clients.
+        if (!_cyanDrop)
+            await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(),
+                state.Enemies.Single(m => m.Monster is KnowledgeDemon), 80,
+                ValueProp.Unpowered, state.Players.Single(p => p.NetId == 1).Creature, null, null);
+    }
+
+    private static object ReadFireField(object stage, string field) =>
+        stage.GetType().GetField(field, Instance)!.GetValue(stage)!;
 
     private static void ObserveKnowledge(bool host)
     {
@@ -132,6 +150,25 @@ public static partial class LiveCombatProbe
             if (host && x < 484) CyanKeys(Key.Right);
             else if (!host && now - _startedVote > 1700 && x > 154) CyanKeys(Key.Left);
             else CyanKeys();
+            return;
+        }
+        if (_endedRound == 4)
+        {
+            _fireStage ??= CurrentStage(field);
+            if (_fireStage is not { } stage) return;
+            var t = (float)ReadFireField(stage, "_wildfireTime");
+            var point = (Vector2)ReadKin(stage, "P") - (Vector2)ReadKin(stage, "Mid");
+            var hands = (int)ReadFireField(stage, "_healedHands");
+            if (hands > _handCount)
+            {
+                _handCount = hands;
+                GD.Print($"BBT_SMOKE Knowledge repair {hands} time={t:F3}");
+            }
+            _sawTilt |= Math.Abs((float)ReadFireField(stage, "_wildAngle")) > .26f;
+            // Host stays still to prove that many burning letters resolve one hit.
+            // Guest follows a route in frame coordinates despite the tilt.
+            if (host) CyanKeys();
+            else CyanKeys(WildfireRoute.Steer(t, point));
             return;
         }
         if (_endedRound != 3 || !Frozen)
@@ -260,7 +297,7 @@ public static partial class LiveCombatProbe
         var demon = (KnowledgeDemon)boss.Monster!;
         var first = state.Players.Single(p => p.NetId == 1).Creature;
         var second = state.Players.Single(p => p.NetId == 1000).Creature;
-        Check(_phases == Math.Min(3, _endedRound - 1) && !Frozen && !_tree.Paused && Cuts == null, "phase or timer leaked");
+        Check(_phases == Math.Min(4, _endedRound - 1) && !Frozen && !_tree.Paused && Cuts == null, "phase or timer leaked");
         if (_endedRound is >= 2 and <= 5)
         {
             var capacity = ModType("DanmakuTensionPoints").GetMethod("Capacity", Static)!;
@@ -283,6 +320,10 @@ public static partial class LiveCombatProbe
                 break;
             case 4:
                 Check(_sawStamp, "the first splash was not sampled");
+                _hpBeforeMend = boss.CurrentHp;
+                _beforeFire = first.CurrentHp;
+                Check(demon.NextMove.Intents is [SingleAttackIntent fire, HealIntent, BuffIntent] &&
+                    fire.DamageCalc?.Invoke() == 11, "expected attack, heal and buff on the burnt boss");
                 Check(NCombatRoom.Instance?.HasNode("ReachingHand") != true, "hand remained during Ponder");
                 var active = !_fatalPress || RunManager.Instance.NetService.NetId == 1;
                 if (active) Check(_sawHint && _cancelled && _lastAim && _sentCut && _cutsSeen == 1 && _lesson != null &&
@@ -297,6 +338,15 @@ public static partial class LiveCombatProbe
                 GD.Print($"BBT_SMOKE Knowledge result host={_bookHealth-first.CurrentHp} guest={_otherHealth-second.CurrentHp-6} fatal={second.IsDead}");
                 break;
             case 5:
+                Check(_fireStage != null && _sawTilt && (int)ReadFireField(_fireStage, "_healedHands") == 6 &&
+                      ((int[])ReadFireField(_fireStage, "_recoveredHp")).All(x => x == 10) &&
+                      boss.CurrentHp - _hpBeforeMend == 60, "six shared ten-point heals were not applied exactly once");
+                var ink = ReadFireField(_fireStage!, "_wildfire");
+                Check((int)ReadKin(ink, "Born") == 72 && (int)ReadKin(ink, "Ignited") == 72 &&
+                    (int)ReadKin(ink, "Active") == 0 && _beforeFire - first.CurrentHp == 11,
+                    "the last fire was incomplete or the host was hit more than once");
+                Check(NCombatRoom.Instance?.HasNode("Kindling") != true, "wrist marks left on the room");
+                GD.Print($"BBT_SMOKE Knowledge wildfire healed={boss.CurrentHp - _hpBeforeMend} damage={_beforeFire - first.CurrentHp} localHits={ReadFireField(_fireStage!, "_wildHits")}");
                 Check(!demon.IsBurnt && boss.GetPowerAmount<StrengthPower>() == 2 &&
                       demon.NextMove.Id == "CURSE_OF_KNOWLEDGE_MOVE", "missing ponder actions or next curse");
                 var move = demon.MoveStateMachine!.States["KNOWLEDGE_OVERWHELMING_MOVE"];

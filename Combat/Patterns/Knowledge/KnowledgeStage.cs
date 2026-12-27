@@ -14,12 +14,13 @@ namespace BBT_STR.Combat.Patterns;
 /// position, the SOUL hitbox, border or interior fill.</summary>
 internal sealed partial class KnowledgeStage : IDisposable
 {
-    internal const int GiftId = 154, WhipId = 155, OverloadId = 156;
+    internal const int GiftId = 154, WhipId = 155, OverloadId = 156, PonderId = 157;
     private static readonly string Sounds = Path.Combine(
         Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");
     internal static void Register()
     {
-        foreach (var id in new[] { GiftId, WhipId, OverloadId })
+        DanmakuBulletResolveAction.KnowledgeRecovery = AcceptRecovery;
+        foreach (var id in new[] { GiftId, WhipId, OverloadId, PonderId })
             DanmakuPatternRegistry.Register(id, 0, (monster, _) =>
                 KnowledgeOpening.For(monster)?.Current is { } stage && stage._move == id
                 ? stage.Perform() : Task.CompletedTask);
@@ -85,7 +86,23 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_rig != null) _rig.Offering = _move == GiftId;
         _focus = _rig?.Chest ?? new Vector2(Screen.X * .75f, Screen.Y * .48f);
         _held = Screen * new Vector2(.55f, .523f);
-        _arena.Interior.AddChild(_ink);
+        if (_move == PonderId)
+        {
+            // A Control scissor only covers the axis-aligned bounding box.
+            // Use the glass itself as a rotating alpha mask for the fire.
+            _glass = new ColorRect
+            {
+                Name = "WildfireGlass", Size = Size, Color = Colors.White,
+                ClipChildren = CanvasItem.ClipChildrenMode.Only,
+                MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 1
+            };
+            _arena.Interior.AddChild(_glass);
+            _glass.AddChild(_ink);
+            _ink.ZAsRelative = true;
+            _ink.ZIndex = 0;
+            _ink.Position = Mid;
+        }
+        else _arena.Interior.AddChild(_ink);
         _arena.Interior.AddChild(_front);
         _ink.Draw += DrawInk;
         _front.Draw += DrawFront;
@@ -93,6 +110,11 @@ internal sealed partial class KnowledgeStage : IDisposable
         _arena.Node.Rotation = 0;
         _arena.Node.Scale = Vector2.One * .001f;
         _arena.Node.Modulate = Colors.Transparent;
+        if (_move == PonderId)
+        {
+            await UnfoldWildfire();
+            return;
+        }
         if (_move == OverloadId)
         {
             await EnterBrain();
@@ -129,6 +151,7 @@ internal sealed partial class KnowledgeStage : IDisposable
                 case GiftId: await Gift(); break;
                 case WhipId: await Whip(); break;
                 case OverloadId: await Overload(); break;
+                case PonderId: await Ponder(); break;
             }
         }
         finally
@@ -142,6 +165,11 @@ internal sealed partial class KnowledgeStage : IDisposable
     internal async Task Close(DanmakuArena arena)
     {
         if (!Live || _arena != arena) return;
+        if (_move == PonderId)
+        {
+            await FoldWildfire();
+            return;
+        }
         var origin = Center;
         arena.Node.PivotOffset = arena.OuterSize / 2;
         await Act(.68f, () =>
@@ -176,6 +204,8 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (_disposed || !Live || Paused == _covered) return;
         _covered = Paused;
         _rig?.Cover(_covered);
+        if (GodotObject.IsInstanceValid(_cords)) _cords!.Visible = !_covered;
+        if (GodotObject.IsInstanceValid(_embers)) _embers!.Visible = !_covered;
         if (GodotObject.IsInstanceValid(_damageLayer)) _damageLayer!.Visible = !_covered;
         if (_sky != null && GodotObject.IsInstanceValid(_sky))
         {
@@ -206,7 +236,7 @@ internal sealed partial class KnowledgeStage : IDisposable
     {
         // Zoom/pan the common combat scene, not the boss. Work in the room's
         // logical coordinates even if the viewport is letterboxed.
-        var zoom = Mathf.Lerp(1, 1.49f, t);
+        var zoom = Mathf.Lerp(1, _move == PonderId ? 1.24f : 1.49f, t);
         var focus = _focus.Lerp(_held, t);
         var pivot = _cameraOrigin + _scene.PivotOffset;
         _scene.Scale = _cameraScale * zoom;
@@ -233,6 +263,8 @@ internal sealed partial class KnowledgeStage : IDisposable
         _ink.QueueRedraw();
         _front.QueueRedraw();
         _sky?.QueueRedraw();
+        _embers?.QueueRedraw();
+        _cords?.QueueRedraw();
         if (_sky != null) DrawOrnaments();
         _damageLayer?.QueueRedraw();
     }
@@ -244,6 +276,11 @@ internal sealed partial class KnowledgeStage : IDisposable
         foreach (var run in _typeset) run.Dispose();
         _lesson?.Dispose();
         _grasp?.Remove();
+        if (_move == PonderId)
+        {
+            _rig?.EndMending();
+            if (GodotObject.IsInstanceValid(_health)) _health!.Position = _restingBar;
+        }
         _rig?.Dispose();
         if (!_opened) return;
         if (GodotObject.IsInstanceValid(_tree)) _tree!.ProcessFrame -= WatchOverlays;
@@ -262,7 +299,7 @@ internal sealed partial class KnowledgeStage : IDisposable
             _arena.ResetLayoutOffset();
             foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
         }
-        foreach (var layer in new CanvasItem?[] { _ink, _front, _leafClip, _sky, _lens, _strikes, _damageLayer })
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _leafClip, _sky, _lens, _strikes, _damageLayer, _glass, _embers, _cords })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
             layer!.Hide();

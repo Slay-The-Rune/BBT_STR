@@ -67,6 +67,8 @@ internal sealed partial class KnowledgeStage
         if (_disposed) return;
         if (_move == WhipId) Coil(_ink, false);
         if (_move == OverloadId) PressureShape();
+        if (_move == PonderId && _wildfire != null && DisplayServer.GetName() != "headless")
+            DrawWildfire(_ink, _wildfire, _wildfireTime);
     }
 
     private void DrawFront()

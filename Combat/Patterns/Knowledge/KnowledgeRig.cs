@@ -23,36 +23,57 @@ internal sealed partial class KnowledgeRig : IDisposable
 
     private sealed class Joint(string name, string parent, GodotObject bone)
     {
+        // A single shake samples the torso and all six chains twice per frame.
+        // Keep the native method names alive instead of interning a fresh Godot
+        // wrapper on every matrix read and write.
+        private static readonly StringName ReadX = "get_world_x", ReadY = "get_world_y",
+            WriteX = "set_world_x", WriteY = "set_world_y",
+            ReadA = "get_a", ReadB = "get_b", ReadC = "get_c", ReadD = "get_d",
+            WriteA = "set_a", WriteB = "set_b", WriteC = "set_c", WriteD = "set_d";
         internal readonly string Name = name, Parent = parent;
         internal readonly GodotObject Bone = bone;
 
-        internal Vector2 Position => new(Bone.Call("get_world_x").AsSingle(), Bone.Call("get_world_y").AsSingle());
+        internal Vector2 Position => new(Bone.Call(ReadX).AsSingle(), Bone.Call(ReadY).AsSingle());
 
         internal float Turn(Vector2 direction) =>
-            new Vector2(Bone.Call("get_a").AsSingle(), Bone.Call("get_c").AsSingle()).AngleTo(direction);
+            new Vector2(Bone.Call(ReadA).AsSingle(), Bone.Call(ReadC).AsSingle()).AngleTo(direction);
+
+        private void Write(StringName method, float value)
+        {
+            ReadOnlySpan<Variant> argument = [value];
+            Bone.Call(method, argument);
+        }
 
         internal void Place(Vector2 at, float rotation = 0, float scale = 1, float depth = 1)
         {
-            Bone.Call("set_world_x", at.X);
-            Bone.Call("set_world_y", at.Y);
+            Write(WriteX, at.X);
+            Write(WriteY, at.Y);
             if (rotation == 0 && scale == 1) return;
-            var u = new Vector2(Bone.Call("get_a").AsSingle(), Bone.Call("get_c").AsSingle()).Rotated(rotation) * scale;
-            var v = new Vector2(Bone.Call("get_b").AsSingle(), Bone.Call("get_d").AsSingle()).Rotated(rotation) * scale;
+            var u = new Vector2(Bone.Call(ReadA).AsSingle(), Bone.Call(ReadC).AsSingle()).Rotated(rotation) * scale;
+            var v = new Vector2(Bone.Call(ReadB).AsSingle(), Bone.Call(ReadD).AsSingle()).Rotated(rotation) * scale;
             u.Y *= depth; v.Y *= depth;
-            Bone.Call("set_a", u.X); Bone.Call("set_b", v.X);
-            Bone.Call("set_c", u.Y); Bone.Call("set_d", v.Y);
+            Write(WriteA, u.X); Write(WriteB, v.X);
+            Write(WriteC, u.Y); Write(WriteD, v.Y);
         }
     }
 
     private sealed class Arm(int id, Joint baseJoint, Joint wrist, Joint tip, Joint[] flesh, Joint[] digits)
     {
         internal readonly int Id = id;
+        internal Vector2 StartPoint => baseJoint.Position;
         internal readonly int Side = id < 4 ? 1 : -1;
         internal Vector2 Aim;
         internal float Angle, Scale = 1, Mix;
-        internal float Spread, Curl;
+        internal float Spread, Curl, FrameGrip;
         private readonly Joint[] _knuckles = digits.Where(j => j.Name.EndsWith("_a", StringComparison.Ordinal) && j != wrist).ToArray();
         private readonly Vector2[] _base = new Vector2[digits.Length];
+
+        private int FingerOf(Joint joint)
+        {
+            for (int i = 0; i < _knuckles.Length; i++)
+                if (joint == _knuckles[i] || joint.Parent == _knuckles[i].Name) return i;
+            return -1;
+        }
 
         internal void Seek(Vector2 p, float angle, float weight, float scale = 1)
         {
@@ -105,6 +126,31 @@ internal sealed partial class KnowledgeRig : IDisposable
                 var ratio = Mathf.Clamp((old - a).Dot(axis) / denom, 0, 1);
                 joint.Place(old + (dest - b) * ratio);
             }
+            if (FrameGrip > 0 && Id is 3 or 6)
+            {
+                // Both middle palms are normally clasped in front of the ribs.
+                // Open them around the side rail, keeping each finger chain intact.
+                for (int i = 0; i < _knuckles.Length; i++) _base[i] = _knuckles[i].Position;
+                foreach (var joint in digits)
+                {
+                    int finger = FingerOf(joint);
+                    if (finger < 0)
+                    {
+                        joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale);
+                        continue;
+                    }
+                    var knuckle = _base[finger];
+                    var n = joint.Name;
+                    float open = n.StartsWith("thumb", StringComparison.Ordinal) ? .78f :
+                        n.StartsWith("pinky", StringComparison.Ordinal) ? -.25f :
+                        n.StartsWith("index", StringComparison.Ordinal) ? .16f : 0;
+                    float fan = open * FrameGrip * Side;
+                    var jointBase = (knuckle - b).Rotated(rotate + fan * .44f);
+                    var distal = (joint.Position - knuckle).Rotated(rotate + fan);
+                    joint.Place(dest + (jointBase + distal) * scale, rotate + fan, scale);
+                }
+                return;
+            }
             if (Spread <= 0 || Id != 1)
             {
                 foreach (var joint in digits)
@@ -117,7 +163,7 @@ internal sealed partial class KnowledgeRig : IDisposable
             for (int i = 0; i < _knuckles.Length; i++) _base[i] = _knuckles[i].Position;
             foreach (var joint in digits)
             {
-                var idx = Array.FindIndex(_knuckles, j => joint == j || joint.Parent == j.Name);
+                var idx = FingerOf(joint);
                 if (idx < 0) { joint.Place(dest + (joint.Position - b).Rotated(rotate) * scale, rotate, scale); continue; }
                 var digit = _knuckles[idx].Name.Split('_')[0];
                 var fan = digit switch { "thumb" => -.76f, "index" => -1.23f, "middle" => -.58f, "ring" => .046f, _ => .61f };
@@ -256,6 +302,7 @@ internal sealed partial class KnowledgeRig : IDisposable
     {
         if (!Valid || !GodotObject.IsInstanceValid(_joints["root"].Bone)) return;
         var fieldToBone = RoomTransform.AffineInverse();
+        if (_mending) LeanIntoFrame(fieldToBone);
         foreach (var arm in _arms) arm.Apply(fieldToBone);
         if (_excited >= 0 && _thoughts[_excited] is { } slot)
             slot.Call("set_color", new Color(1, 1, 1, _pulse));

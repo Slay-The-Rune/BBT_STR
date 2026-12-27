@@ -20,6 +20,9 @@ internal static class DanmakuArenaHost
     private static DanmakuArena? _arena;
 
     private static DanmakuArena? _openingArena;
+    // Overlay callbacks run outside the phase's async context. Remember whether
+    // this frame owns a moving pivot instead of resetting it on resume.
+    private static bool _stagePosesFrame;
 
     private static DanmakuTouchControls? _touchControls;
 
@@ -91,7 +94,9 @@ internal static class DanmakuArenaHost
         _arenaWantedVisible = true;
         _hiddenForOverlay = false;
 
-        ApplyOpenConfig(DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default, splitFrameWidth);
+        var config = DanmakuPhase.WorkOpenConfig ?? DanmakuArenaOpenConfig.Default;
+        _stagePosesFrame = config.SoulInTransition;
+        ApplyOpenConfig(config, splitFrameWidth);
         _arena!.SyncLayoutToViewport();
         SyncArenaLayerForOrangeBox();
 
@@ -168,7 +173,7 @@ internal static class DanmakuArenaHost
                 if (DanmakuPhase.WorkOpenConfig?.Unfold is { } unfold)
                 {
                     await unfold(arena);
-                    if (IsCurrentArena(arena) && _arenaWantedVisible)
+                    if (IsCurrentArena(arena) && _arenaWantedVisible && DanmakuPhase.WorkOpenConfig?.SoulInTransition != true)
                         await arena.PlaySoulAppearAsync();
                 }
                 else if (IsOverlayBlocking())
@@ -215,6 +220,7 @@ internal static class DanmakuArenaHost
         _openingArena = null;
         _arenaWantedVisible = false;
         _hiddenForOverlay = false;
+        _stagePosesFrame = false;
 
         if (Arena is not { } arena)
             return;
@@ -257,7 +263,8 @@ internal static class DanmakuArenaHost
                 await split.ParkAsync();
             else if (DanmakuPhase.WorkOpenConfig?.Fold is { } fold)
             {
-                await arena.PlaySoulDisappearAsync();
+                if (DanmakuPhase.WorkOpenConfig?.SoulInTransition != true)
+                    await arena.PlaySoulDisappearAsync();
                 if (IsCurrentArena(arena) && !_arenaWantedVisible)
                     await fold(arena);
             }
@@ -475,7 +482,7 @@ internal static class DanmakuArenaHost
         else if (_hiddenForOverlay && _arenaWantedVisible)
         {
             var opening = ReferenceEquals(_openingArena, arena);
-            if (!opening)
+            if (!opening && !_stagePosesFrame)
                 arena.ResetFrameVisualState();
             ApplyArenaVisible(true);
             if (!opening)

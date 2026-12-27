@@ -28,7 +28,11 @@ When the six hands return, the last brush tip stops. Watch the coloured strokes 
 
 The attack intent shows the damage of **one hit**. Each solid letter, brush tip or squeeze starts at 22 damage, or 24 at high ascension. Weak and Strength affect every hit. Normal invulnerability frames apply to the letters and brush tips. As the last letters clear, move into the middle band to dodge the upper and lower squeezes. Either squeeze flings your SOUL back into the middle. Both can hurt you if you move into the second one. The three hand movements follow the music transition.
 
-When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. The watch swings out of view when time resumes. **Ponder** and subsequent moves use the original game rules.
+When the last hand reaches around your SOUL, time stops automatically. A cyan line traces the hand and brightens as you aim. Hold the time-stop key (default **Z**), steer with a direction and release to cut the palm. Press **X** while aiming to cancel. A tap also works. The grab deals no damage. You can take as long as you need, even as the watch swings. The watch swings out of view when time resumes.
+
+During **Ponder**, the demon tilts a tall frame as its six hands grow back. Hold still and your SOUL stays in the same place relative to the frame. The letters tumble against the walls and each other. Watch the last letter from each wrist. It ignites first, then spreads fire on contact. Use the clear space left by the falling letters. Only the first live hit can hurt you, for a base of 11 damage or 13 at high ascension.
+
+Each hand restores up to 5 HP per player to the demon. The last spark that slips out of the lower corner is harmless. The demon gains 2 Strength, or 3 at high ascension, before returning to its original move cycle.
 
 ### Cyan SOUL practice
 
@@ -88,7 +92,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.24) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+The aqua-redo preview (1.0.23-aqua.25) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
 

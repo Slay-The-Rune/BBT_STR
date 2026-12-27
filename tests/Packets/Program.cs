@@ -87,6 +87,10 @@ CheckPacket("Byrdonis egg with pickup id", Construct("DanmakuBulletResolveNetAct
 var wall = Construct("DanmakuBulletKey", byrdonis, 19UL, 240u, (byte)0, 0u);
 CheckPacket("shared Byrdonis dash wall", Construct("DanmakuBulletResolveNetAction", wall, 1, 3u, 0, 0,
     Enum.Parse(Find("DanmakuHitEffect"), "ByrdonisDashWall"), false, true));
+var ponder = Construct("DanmakuBulletCastKey", firstRoom, 4, 3u, 157, 0, 0u);
+var lastWrist = Construct("DanmakuBulletKey", ponder, 0xDEADBEEF12345678UL, 5u, (byte)0, 0u);
+CheckPacket("sixth Knowledge Demon recovery", Construct("DanmakuBulletResolveNetAction", lastWrist, 4, 3u, 0, 0,
+    Enum.Parse(Find("DanmakuHitEffect"), "KnowledgeRecovery"), false, true));
 CheckPacket("late hit with full-width bullet identity and restoration count",
     Construct("DanmakuBulletResolveNetAction", bolt, 4, 70_002u, 11, 2, effect, true, false));
 

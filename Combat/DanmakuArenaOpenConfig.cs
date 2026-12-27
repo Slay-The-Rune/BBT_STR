@@ -22,6 +22,8 @@ internal sealed record DanmakuArenaOpenConfig
     internal float OrangeParameter { get; init; }
     internal bool InstantCeleste { get; init; }
     internal Creature? AlignCreature { get; init; }
+    // The animation itself awaits the ordinary soul flight while moving the frame.
+    internal bool SoulInTransition { get; init; }
     internal Func<DanmakuArena, Task>? Unfold { get; init; }
     internal Func<DanmakuArena, Task>? Fold { get; init; }
     internal Func<bool>? WaitingForPlayers { get; init; }
