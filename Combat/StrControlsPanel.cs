@@ -12,7 +12,8 @@ internal sealed partial class StrControlsPanel
     private readonly Dictionary<ControlBinding, (HBoxContainer Keys, Button Add)> _rows = [];
     private readonly Dictionary<TouchControlMode, Button> _modes = [];
     private readonly Panel _panel = StrControlsTheme.WindowPanel();
-    private readonly Label _value = new(), _status = new();
+    private readonly Label _status = new();
+    private readonly HSlider[] _rgb = new HSlider[3];
     private static StrControlsPanel? _active;
     private readonly Button _opener;
     private readonly ColorRect _shade = new()
@@ -195,36 +196,93 @@ internal sealed partial class StrControlsPanel
         ActionButton("CopyTouchLog", Text("copyTouch"), 1344, 416, 248, () => ShareLog(true), 62, 26);
 
         StrControlsTheme.Line(_panel, 1084, 496, 508, 2);
-        Caption(Text("display"), 1084, 528, 508, 54, 36);
-        Caption(Text("soulOpacity"), 1084, 606, 404, 48);
-        Caption("", 1502, 606, 90, 48, 28, _value).HorizontalAlignment = HorizontalAlignment.Right;
+        BuildDisplay();
+
+        Caption(Text("bindingHint"), 52, 839, 900, 74, 24, _status, wrap: true);
+        ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
+        ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
+        ActionButton("Save", Text("pad.save"), 1392, 844, 200, Save);
+    }
+
+    private void BuildDisplay()
+    {
+        Caption(Text("display"), 1084, 502, 508, 46, 36);
+        Caption(Text("soulOpacity"), 1084, 548, 404, 40);
+        var opacity = Caption($"{_draft.MultiplayerSoulOpacity}/10", 1502, 548, 90, 40);
+        opacity.HorizontalAlignment = HorizontalAlignment.Right;
+        var slider = DisplaySlider("Opacity", 10, _draft.MultiplayerSoulOpacity, Colors.White);
+        slider.TickCount = 11;
+        slider.TooltipText = Text("soulOpacityDescription");
+        slider.ValueChanged += value =>
+        {
+            _draft.MultiplayerSoulOpacity = (int)value;
+            opacity.Text = $"{(int)value}/10";
+        };
+        Place(slider, 1084, 588, 508, 44);
+
+        Caption(Text("redSoulColor"), 1084, 638, 220, 44);
+        var heart = new TextureRect
+        {
+            Name = "RedSoulPreview", MouseFilter = MouseFilterEnum.Ignore,
+            TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+        };
+        Place(heart, 1314, 640, 40, 40);
+        var hex = Caption("", 1364, 638, 114, 44, 28);
+        ActionButton("ResetRedSoul", Text("pad.reset"), 1486, 638, 106, ResetRedSoul, 44, 24);
+
+        var color = Color.FromHtml(_draft.RedSoulColor);
+        int[] values = [color.R8, color.G8, color.B8];
+        Color[] accents = [new("ff6767"), new("65ed92"), new("639fff")];
+        for (var i = 0; i < _rgb.Length; i++)
+        {
+            var channel = "RGB"[i].ToString();
+            var y = 686 + 44 * i;
+            Caption(channel, 1084, y, 34, 44).Modulate = accents[i];
+            var number = Caption(values[i].ToString(), 1530, y, 62, 44);
+            number.HorizontalAlignment = HorizontalAlignment.Right;
+            var bar = _rgb[i] = DisplaySlider("RedSoul" + channel, 255, values[i], accents[i]);
+            bar.TooltipText = Text("redSoulColorDescription");
+            bar.ValueChanged += value =>
+            {
+                number.Text = ((int)value).ToString();
+                _draft.RedSoulColor = $"{(int)_rgb[0].Value:X2}{(int)_rgb[1].Value:X2}{(int)_rgb[2].Value:X2}";
+                Preview();
+            };
+            Place(bar, 1120, y, 400, 44);
+        }
+        Preview();
+
+        void Preview()
+        {
+            heart.Texture = DanmakuSoulTexture.RedSoul(_draft.RedSoulColor);
+            hex.Text = "#" + _draft.RedSoulColor;
+        }
+    }
+
+    private void ResetRedSoul()
+    {
+        _rgb[0].Value = 255;
+        _rgb[1].Value = _rgb[2].Value = 0;
+    }
+
+    private static HSlider DisplaySlider(string name, int max, int value, Color accent)
+    {
         var slider = new HSlider
         {
-            Name = "Opacity", MinValue = 0, MaxValue = 10, Step = 1, TickCount = 11,
-            Value = _draft.MultiplayerSoulOpacity, FocusMode = FocusModeEnum.All,
+            Name = name, MinValue = 0, MaxValue = max, Step = 1,
+            Value = value, FocusMode = FocusModeEnum.All,
         };
         foreach (var part in new[] { "slider", "grabber_area", "grabber_area_highlight" })
         {
             var track = StrControlsTheme.Box(3, part != "slider");
+            if (part != "slider") track.BgColor = accent;
             track.ContentMarginTop = track.ContentMarginBottom = 9;
             slider.AddThemeStyleboxOverride(part, track);
         }
         var thumb = StrControlsTheme.SliderThumb();
         slider.AddThemeIconOverride("grabber", thumb);
         slider.AddThemeIconOverride("grabber_highlight", thumb);
-        slider.ValueChanged += value =>
-        {
-            _draft.MultiplayerSoulOpacity = (int)value;
-            _value.Text = $"{(int)value}/10";
-        };
-        _value.Text = $"{_draft.MultiplayerSoulOpacity}/10";
-        Place(slider, 1084, 660, 508, 64);
-        Caption(Text("soulOpacityDescription"), 1084, 724, 508, 70, 25, wrap: true);
-
-        Caption(Text("bindingHint"), 52, 839, 900, 74, 24, _status, wrap: true);
-        ActionButton("Reset", Text("pad.reset"), 988, 844, 184, ResetControls);
-        ActionButton("Cancel", Text("pad.cancel"), 1190, 844, 184, Close);
-        ActionButton("Save", Text("pad.save"), 1392, 844, 200, Save);
+        return slider;
     }
 
     private void ShareLog(bool copy)
@@ -413,6 +471,7 @@ internal sealed partial class StrControlsPanel
         }
         SelectMode(defaults.TouchControls);
         _panel.GetNode<HSlider>("Opacity").Value = defaults.MultiplayerSoulOpacity;
+        ResetRedSoul();
     }
 
     private void Save()

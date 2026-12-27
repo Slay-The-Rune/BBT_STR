@@ -146,6 +146,8 @@
   "UI.settings.tpBoost": "Larger TP Steps",
   "UI.settings.debugDescription": "Hold the step modifier to adjust TP by 16% instead of 4% per press.",
   "UI.settings.display": "Danmaku Display",
+  "UI.settings.redSoulColor": "Red SOUL Color",
+  "UI.settings.redSoulColorDescription": "Changes only how your red SOUL looks on this device. No gameplay effects.",
   "UI.settings.soulOpacity": "Ally SOUL Opacity",
   "UI.settings.soulOpacityDescription": "0 is invisible. 10 is fully opaque."
 }

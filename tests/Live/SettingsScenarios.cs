@@ -102,6 +102,27 @@ public static partial class LiveCombatProbe
         await Frames(3);
         await CheckCorners(opener!.FindChild("Opacity", true, false).GetParent<Control>());
         await Shot("controls");
+        HSlider Channel(string channel) => (HSlider)opener.FindChild("RedSoul" + channel, true, false)!;
+        Texture2D Preview() => ((TextureRect)opener.FindChild("RedSoulPreview", true, false)!).Texture;
+        var originalHeart = Preview();
+        Check(Channel("R").Value == 255 && Channel("G").Value == 0 && Channel("B").Value == 0,
+            "legacy red SOUL default");
+        Channel("R").Value = 0;
+        if (CommandLineHelper.HasArg("bbt-settings-shots"))
+        {
+            using var black = Preview().GetImage();
+            Check(black.GetPixel(20, 20) == Colors.Black && black.GetPixel(0, 20) == Colors.White
+                && black.GetPixel(0, 0).A == 0, "black fill needs a visible edge and transparent corners");
+            await Shot("dark-soul");
+        }
+        Press("ResetRedSoul");
+        Check(Preview() == originalHeart, "color-only reset should restore the original asset");
+        Channel("R").Value = 37;
+        Channel("G").Value = 206;
+        Channel("B").Value = 175;
+        Check(Preview() != originalHeart && (string)ReadKin(Poll("GetSettings"), "RedSoulColor") == "FF0000",
+            "preview should change only the draft");
+        await Shot("custom-soul");
         Press("BindingPage");
         await Frames(3);
         await Shot("debug-keys");
@@ -312,6 +333,7 @@ public static partial class LiveCombatProbe
         Press("Save");
         await Frames(3);
         settings = Poll("GetSettings");
+        Check((string)ReadKin(settings, "RedSoulColor") == "25CEAF", "saved red SOUL color");
         Check(Keys(settings, "MoveUp").SequenceEqual(["Q", "Up", "K"]) && Keys(settings, "Dash").Contains("Alt"),
             "new virtual and physical bindings");
         Check(Keys(settings, "DebugHit").SequenceEqual(["U"]), "debug page lost key");
@@ -354,11 +376,13 @@ public static partial class LiveCombatProbe
         await Frames(2);
         Check(opener.FindChild("Key_moveUp_2", true, false) == null, "binding deletion did not update the row");
         Press("Reset");
+        Check(Preview() == originalHeart, "full reset should restore the original heart");
         Check(opener.FindChild("Key_toggleSouls_0", true, false) is Button { Text: "H" } &&
             opener.FindChild("Key_slowMove_0", true, false) is Button { Text: "X" } &&
             opener.FindChild("Key_yellowCharge_0", true, false) is Button { Text: "Z" }, "reset new controls");
         Press("Cancel");
         await Frames(2);
+        Check((string)ReadKin(Poll("GetSettings"), "RedSoulColor") == "25CEAF", "cancel overwrote saved color");
         Check(Keys(Poll("GetSettings"), "MoveUp").SequenceEqual(["Q", "Up", "K"]),
             "cancel overwrote saved controls");
         menu.SubmenuStack.Pop();

@@ -146,6 +146,8 @@
   "UI.settings.tpBoost": "加大 TP 调整幅度",
   "UI.settings.debugDescription": "按住加大键，每次调整 16% TP。松开后每次调整 4% TP。",
   "UI.settings.display": "弹幕显示",
+  "UI.settings.redSoulColor": "我的红魂颜色",
+  "UI.settings.redSoulColorDescription": "只在本机改变自己的红魂外观，不影响玩法。",
   "UI.settings.soulOpacity": "队友灵魂不透明度",
   "UI.settings.soulOpacityDescription": "0 为完全透明，10 为完全不透明。"
 }

@@ -6,7 +6,9 @@ Slay the Rune (`BBT_STR`) brings DELTARUNE-style bullet dodging to Slay the Spir
 
 ## Controls
 
-Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and ally opacity. The layout editor saves separately.
+Open **Settings → General → Slay the Rune** in the main menu or while paused. Choose a key to replace or remove it, or use **+** to add another. **Save** applies both key pages, touch mode and display settings. The layout editor saves separately.
+
+Every character starts with the same red heart, regardless of map pen color. Under **Danmaku Display → Red SOUL Color**, adjust the RGB sliders and check the heart preview. Very dark colors get a white outline. The **Reset** button beside the preview restores red without changing your controls. This cosmetic setting affects only your own red SOUL on this device. If you save during a pattern, the change takes effect in the next arena.
 
 Hold **X** to move slowly, press **Z** to switch between split SOULs and press **H** to show or hide your allies' SOULs locally. Yellow fire, yellow charge and orange charge have independent bindings. Older settings start with your existing fire keys for all three. Keep a shared key to tap for a shot or hold and release for a charged shot. On touchscreens, the yellow Fire button still does both.
 

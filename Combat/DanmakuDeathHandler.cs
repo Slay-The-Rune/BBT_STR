@@ -77,7 +77,7 @@ internal static class DanmakuDeathHandler
                 && split.TryGetPlayerHalves(playerNetId, out var left, out var right))
             {
                 split.HidePlayerFrames(playerNetId);
-                await DanmakuSoulDeathAnimation.PlaySplitAsync(left, right, target.Player, mode);
+                await DanmakuSoulDeathAnimation.PlaySplitAsync(left, right, mode);
             }
             else
             {
@@ -89,7 +89,6 @@ internal static class DanmakuDeathHandler
                     soul.SetDanmakuParticipation(false);
                     await DanmakuSoulDeathAnimation.PlayAsync(
                         soul,
-                        target.Player,
                         mode,
                         resolved.ShatterCenterGlobal);
                 }

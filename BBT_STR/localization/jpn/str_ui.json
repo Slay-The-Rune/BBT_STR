@@ -146,6 +146,8 @@
   "UI.settings.tpBoost": "TP の増減幅を拡大",
   "UI.settings.debugDescription": "押している間、TP の増減幅が 4% から 16% になります。",
   "UI.settings.display": "弾幕表示",
+  "UI.settings.redSoulColor": "赤いタマシイの色",
+  "UI.settings.redSoulColorDescription": "この端末で自分の赤いタマシイの見た目だけを変えます。性能は変わりません。",
   "UI.settings.soulOpacity": "仲間のタマシイの不透明度",
   "UI.settings.soulOpacityDescription": "0 で透明、10 で完全に不透明。"
 }
