@@ -36,7 +36,12 @@ internal sealed class Course
 
     internal record Platform(int Id, Rect2 Box, bool Falling, bool DashWall = false,
         bool CanDash = false, bool Permanent = false);
-    internal struct BlockState { internal float Timer, Speed, Offset; internal int Phase; }
+    internal struct BlockState
+    {
+        internal float Timer, Speed, Offset;
+        internal int Phase;
+        internal CrumbleState Crumble;
+    }
     internal record Snapshot(object BlueState, Vector2 Position, Vector2 Camera, int Frame, float PadLock,
         BlockState[] Timers, DanmakuCelesteSeeker[] Birds, int Stomps, int Drops, int Springs, bool Ground);
 
@@ -204,8 +209,7 @@ internal sealed class Course
             _timers[index] = new BlockState { Phase = 2 };
         }
         bool on = Solids.TryGetDynamicBelow(body, 2, out int under);
-        int beside = 0;
-        bool grip = Blue.IsClimbing && Solids.TryGetDynamicBeside(body, Blue.Facing, 3, out beside);
+        int grip = Blue.IsClimbing ? Blue.Facing : 0;
         for (int i = 0; i < _blocks.Count; i++)
         {
             var b = _blocks[i];
@@ -226,17 +230,16 @@ internal sealed class Course
                 if (b.Box.Position.Y + t.Offset >= (Room.Height + 32) * Scale) t.Phase = 2;
                 continue;
             }
-            if (t.Phase == 0)
+            bool missing = t.Crumble.Missing;
+            bool obstructed = false;
+            if (t.Crumble.CheckingReturn(Dt))
             {
-                if ((on && b.Id == under) || (grip && b.Id == beside)) t.Phase = 1;
-                continue;
+                var area = CrumbleState.Interior(b.Box, Scale);
+                obstructed = Solids.IntersectsBlocking(area) || _birds.Any(bird => bird.PhysicsWorld.Intersects(area));
             }
-            t.Timer += Dt;
-            if (t.Phase == 1 && t.Timer >= 0.4f) { t.Phase++; t.Timer = 0; Drops++; }
-            if (t.Phase == 2 && t.Timer >= Math.Min(1.4f, 0.42f + (b.Box.Size.X / Scale / 8 - 1) * 0.06f))
-            { t.Phase++; t.Timer = 0; }
-            if (t.Phase == 3 && t.Timer >= 1.2f && !body.Intersects(b.Box)
-                && !_birds.Any(bird => bird.PhysicsWorld.Intersects(b.Box))) t = default;
+            t.Crumble.Advance(Dt, b.Box, body, Scale, grip, obstructed);
+            if (!missing && t.Crumble.Missing) Drops++;
+            t.Phase = t.Crumble.Missing ? 2 : 0;
         }
         SyncBlocks();
     }

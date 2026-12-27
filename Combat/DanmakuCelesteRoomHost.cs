@@ -250,6 +250,9 @@ internal sealed class DanmakuCelesteRoomHost
     {
         DanmakuSoulPositionSync.ApplyRoomExits(this);
         FlushExit(arena);
+        // Local input stops at the exit while other players may still be moving.
+        if (arena.LocalSoul?.BoundPlayerNetId is ulong runner && (_exits.HasExited(runner) || _atGoal.Contains(runner)))
+            DanmakuBlueSoulMovementFx.Tick(dt, climbing: false);
         if (_finale != FinalePhase.None)
         {
             TickFinale(arena, enemy, dt);
@@ -327,7 +330,10 @@ internal sealed class DanmakuCelesteRoomHost
         _controls?.Dispose();
         _controls = null;
         if (Active == this)
+        {
+            DanmakuBlueSoulMovementFx.Reset();
             Active = null;
+        }
 
         DanmakuParkourSolids.Clear();
         DanmakuBlueSoulGameplay.IgnoreArenaBounds = false;
@@ -1699,163 +1705,93 @@ internal sealed class DanmakuCelesteRoomHost
 
     private void TickCrumble(float dt)
     {
+        if (_crumbles.Count == 0) return;
         var soul = _arena?.LocalSoul;
-        var standingId = 0;
-        var climbingId = 0;
-        var body = default(Rect2);
-        if (soul != null && GodotObject.IsInstanceValid(soul.Node))
+        var body = soul != null && GodotObject.IsInstanceValid(soul.Node)
+            ? soul.GetMovementWorldRect() : default;
+        int grip = DanmakuBlueSoulGameplay.IsClimbing ? DanmakuBlueSoulGameplay.Facing : 0;
+        foreach (var block in _crumbles)
         {
-            body = soul.GetMovementWorldRect();
-            DanmakuParkourSolids.TryGetDynamicBelow(body, 2f, out standingId);
-            if (DanmakuBlueSoulGameplay.IsClimbing)
-                DanmakuParkourSolids.TryGetDynamicBeside(body, DanmakuBlueSoulGameplay.Facing, 3f, out climbingId);
-        }
-
-        foreach (var crumble in _crumbles)
-        {
-            switch (crumble.Phase)
+            var before = block.State;
+            bool occupied = false;
+            if (before.CheckingReturn(dt))
             {
-                case CrumblePhase.Idle:
-                    if (standingId != crumble.Id && climbingId != crumble.Id)
-                        break;
-
-                    crumble.Phase = CrumblePhase.Shake;
-                    crumble.Time = 0f;
+                var area = CrumbleState.Interior(block.Rect, _scale);
+                occupied = DanmakuParkourSolids.IntersectsBlocking(area)
+                    || _seekers.Any(bird => bird.PhysicsWorld.Intersects(area));
+            }
+            block.State.Advance(dt, block.Rect, body, _scale, grip, occupied);
+            var phase = block.State.Phase;
+            if (before.Phase != phase)
+            {
+                if (block.State.Missing)
+                    DanmakuParkourSolids.RemoveDynamic(block.Id);
+                else if (before.Missing)
+                {
+                    DanmakuParkourSolids.SetDynamic(block.Id, block.Rect);
+                    block.ReturnTime = 0f;
+                }
+                else
+                {
                     DanmakuBlueSoulSounds.PlayCrumble();
-                    break;
-
-                case CrumblePhase.Shake:
-                    crumble.Time += dt;
-                    var amp = Mathf.Max(1f, _tile * 0.08f);
-                    crumble.Node.Position = crumble.Rect.Position + new Vector2(
-                        Mathf.Sin(crumble.Time * 78f) * amp,
-                        Mathf.Cos(crumble.Time * 63f) * amp * 0.65f);
-                    if (crumble.Time < 0.4f)
-                        break;
-
-                    crumble.Phase = CrumblePhase.Fall;
-                    crumble.Time = 0f;
-                    crumble.Node.Position = crumble.Rect.Position;
-                    DanmakuParkourSolids.RemoveDynamic(crumble.Id);
-                    break;
-
-                case CrumblePhase.Fall:
-                    crumble.Time += dt;
-                    FadeCrumbleOutline(crumble, dt);
-                    if (!AdvanceCrumbleFall(crumble))
-                        break;
-
-                    crumble.Phase = CrumblePhase.Gone;
-                    crumble.Time = 0f;
-                    foreach (var child in crumble.Node.GetChildren())
-                    {
-                        if (child != crumble.Outline && child is CanvasItem tile)
-                            tile.Visible = false;
-                    }
-
-                    if (crumble.Outline != null)
-                        crumble.Outline.Visible = true;
-                    break;
-
-                case CrumblePhase.Gone:
-                    crumble.Time += dt;
-                    FadeCrumbleOutline(crumble, dt);
-                    if (crumble.Time < 1.2f || CrumbleOccupied(crumble.Rect, body))
-                        break;
-
-                    RestoreCrumble(crumble);
-                    break;
+                    block.NextDebris = 0f;
+                }
             }
-        }
-    }
 
-    private bool AdvanceCrumbleFall(Crumble crumble)
-    {
-        var index = 0;
-        var done = true;
-        foreach (var child in crumble.Node.GetChildren())
-        {
-            if (child is not CanvasItem tile || child.Name == "Outline")
-                continue;
-
-            var start = index * 0.06f;
-            var u = Mathf.Clamp((crumble.Time - start) / 0.42f, 0f, 1f);
-            if (u < 1f)
-                done = false;
-
-            var drop = u * u * _tile * 2.4f;
-            if (tile is Control control)
-                control.Position = new Vector2(index * _tile, drop);
-
-            tile.Modulate = new Color(1f, 1f, 1f, 1f - u);
-            if (tile is TextureRect rect)
+            // A short tap still gets the second puff when collision drops at 0.2 s.
+            if (soul != null && (phase is CrumbleState.Stage.Stepped or CrumbleState.Stage.Grabbed
+                || (block.State.Missing && !before.Missing)))
             {
-                var frame = Mathf.Clamp(Mathf.FloorToInt(u * 4f), 0, 3);
-                var tex = DanmakuCelesteAssets.Load(DanmakuCelesteAssets.Crumble(frame));
-                if (tex != null)
-                    rect.Texture = tex;
+                float last = phase == CrumbleState.Stage.Grabbed ? 0.6f : 0.2f;
+                if (block.NextDebris <= last && (block.State.Missing || block.State.Time + 0.00001f >= block.NextDebris))
+                {
+                    DanmakuBlueSoulMovementFx.Debris(soul, block.Rect);
+                    block.NextDebris += 0.2f;
+                }
+            }
+            AnimateCrumble(block, dt);
+        }
+    }
+
+    private void AnimateCrumble(Crumble block, float dt)
+    {
+        bool missing = block.State.Missing;
+        bool shaking = block.State.Phase is CrumbleState.Stage.Stepped or CrumbleState.Stage.Grabbed;
+        if (!missing && !shaking && block.ReturnTime >= 0.5f && !block.Outline.Visible) return;
+        float t = block.State.Time;
+        if (missing && t > 0.6f && block.Outline.Visible && block.Outline.Modulate.A >= 1f) return;
+        float fade = Mathf.Clamp((missing ? t : block.ReturnTime) * 2f, 0f, 1f);
+        float alpha = Mathf.SmoothStep(0f, 1f, fade);
+        if (!missing) alpha = 1f - alpha;
+        block.Outline.Visible = alpha > 0f;
+        block.Outline.Modulate = new Color(1f, 1f, 1f, alpha);
+
+        // Four staggered groups, independent of the width and of combat RNG.
+        for (int i = 0; i < block.Tiles.Length; i++)
+        {
+            var tile = block.Tiles[i];
+            float delay = ((3 * i + block.Id) & 3) * 0.05f;
+            var home = new Vector2(i * _tile, 0);
+            if (missing)
+            {
+                float u = Mathf.Clamp((t - delay) / 0.4f, 0f, 1f);
+                tile.Visible = u < 1f;
+                tile.Position = home + Vector2.Down * (u * u * u * _scale * (12 + 12 * ((i + block.Id) % 3)));
+                tile.Scale = Vector2.One * (1f - 0.5f * u);
+                tile.Modulate = new Color(0.65f, 0.65f, 0.65f, 1f - u);
+                continue;
             }
 
-            index++;
-        }
-
-        return done || crumble.Time >= 1.4f;
-    }
-
-    private void RestoreCrumble(Crumble crumble)
-    {
-        crumble.Phase = CrumblePhase.Idle;
-        crumble.Time = 0f;
-        crumble.Node.Visible = true;
-        crumble.Node.Position = crumble.Rect.Position;
-        var index = 0;
-        var idle = DanmakuCelesteAssets.Load(DanmakuCelesteAssets.Crumble(0));
-        foreach (var child in crumble.Node.GetChildren())
-        {
-            if (child is not CanvasItem tile || child.Name == "Outline")
-                continue;
-
-            tile.Visible = true;
+            float v = Mathf.Clamp((block.ReturnTime - delay) / 0.25f, 0f, 1f);
+            tile.Visible = block.ReturnTime >= delay;
             tile.Modulate = Colors.White;
-            if (tile is Control control)
-                control.Position = new Vector2(index * _tile, 0f);
-            if (tile is TextureRect rect && idle != null)
-                rect.Texture = idle;
-
-            index++;
+            tile.Scale = Vector2.One * (1f + 0.2f * (1f - v) * Mathf.Abs(Mathf.Cos(v * 8f)));
+            tile.Position = shaking
+                ? home + new Vector2(Mathf.Sin(t * 78f + i), Mathf.Cos(t * 63f - i)) * (_scale * 0.8f)
+                : home;
         }
-
-        DanmakuParkourSolids.SetDynamic(crumble.Id, crumble.Rect);
-        crumble.OutlineAlpha = 0f;
-        if (crumble.Outline != null)
-        {
-            crumble.Outline.Visible = false;
-            crumble.Outline.Modulate = new Color(1f, 1f, 1f, 0f);
-        }
-    }
-
-    private bool CrumbleOccupied(Rect2 rect, Rect2 player)
-    {
-        if (player.Size.X > 0f && player.Intersects(rect))
-            return true;
-
-        foreach (var seeker in _seekers)
-        {
-            if (seeker.PhysicsWorld.Intersects(rect))
-                return true;
-        }
-
-        return false;
-    }
-
-    private void FadeCrumbleOutline(Crumble crumble, float dt)
-    {
-        if (crumble.Outline == null)
-            return;
-
-        crumble.OutlineAlpha = Mathf.MoveToward(crumble.OutlineAlpha, 1f, dt * 2f);
-        crumble.Outline.Visible = true;
-        crumble.Outline.Modulate = new Color(1f, 1f, 1f, crumble.OutlineAlpha);
+        if (!missing && block.ReturnTime < 0.5f)
+            block.ReturnTime = Mathf.Min(0.5f, block.ReturnTime + dt);
     }
 
     /// <summary>
@@ -2136,6 +2072,7 @@ internal sealed class DanmakuCelesteRoomHost
         };
         _root.AddChildSafely(node);
         var tiles = Mathf.Max(1, Mathf.RoundToInt(entity.Width / 8f));
+        var pieces = new Control[tiles];
         for (var i = 0; i < tiles; i++)
         {
             var sprite = MakeSprite(
@@ -2144,12 +2081,14 @@ internal sealed class DanmakuCelesteRoomHost
                 new Vector2(_tile, _tile),
                 $"t{i}",
                 node);
+            sprite.PivotOffset = sprite.Size * 0.5f;
+            pieces[i] = sprite;
         }
 
         var outline = CreateCrumbleOutline(tiles);
         node.AddChildSafely(outline);
         DanmakuParkourSolids.SetDynamic(entity.Id, rect);
-        _crumbles.Add(new Crumble(entity.Id, node, rect, outline));
+        _crumbles.Add(new Crumble(entity.Id, rect, outline, pieces));
     }
 
     private void AddFakeWall(CelesteEntity entity)
@@ -2791,37 +2730,15 @@ internal sealed class DanmakuCelesteRoomHost
         Done,
     }
 
-    private enum CrumblePhase
+    private sealed class Crumble(int id, Rect2 rect, Control outline, Control[] tiles)
     {
-        Idle,
-        Shake,
-        Fall,
-        Gone,
-    }
-
-    private sealed class Crumble
-    {
-        internal Crumble(int id, Control node, Rect2 rect, Control outline)
-        {
-            Id = id;
-            Node = node;
-            Rect = rect;
-            Outline = outline;
-        }
-
-        internal int Id { get; }
-
-        internal Control Node { get; }
-
-        internal Rect2 Rect { get; }
-
-        internal Control Outline { get; }
-
-        internal CrumblePhase Phase;
-
-        internal float Time;
-
-        internal float OutlineAlpha;
+        internal readonly int Id = id;
+        internal readonly Rect2 Rect = rect;
+        internal readonly Control Outline = outline;
+        internal readonly Control[] Tiles = tiles;
+        internal CrumbleState State;
+        internal float ReturnTime = 0.5f;
+        internal float NextDebris;
     }
 
     private sealed class FakeWall

@@ -88,9 +88,11 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.22) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+The aqua-redo preview (1.0.23-aqua.23) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
+
+Crumbling platforms react separately to each player. Stepping on one starts a brief warning. It falls after 0.2 seconds if you hop off immediately, after 0.6 seconds if you stay on top, or after 1 second if you grab its side first. Once broken, it waits at least 2 seconds and returns when the space is clear. Blue SOUL jumps kick up dust. Sweat appears while gripping or climbing a wall and sprays outward on a grip jump.
 
 Back up your saves before testing. The first read imports existing settings, achievements and tutorial progress into local, account-scoped storage. The original files remain untouched. Tutorial progress is separate for each profile. Moss Room and SOUL equipment progress migrate when the game saves the run. To go back to an older build, restore the matching backup. Older builds cannot read the new run fields.
 

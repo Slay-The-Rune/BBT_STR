@@ -42,7 +42,37 @@ internal static class BlueSoulProbe
         Solids.Clear();
         DanmakuInput.Direction = Vector2.Zero;
         DanmakuInput.Grab = false;
+        TestMovementFx(check);
         TestDashWalls(check);
+    }
+
+    private static void TestMovementFx(Action<bool, string> check)
+    {
+        using var scope = new SoulSimulation().Enter();
+        foreach (int dir in new[] { -1, 1 })
+        {
+            var soul = Start(2.5f, 60, dir, 0.4f, 0);
+            for (int i = 0; i < 12; i++) Blue.Tick(soul, 1d / 60);
+            check(Blue.IsClimbing && DanmakuBlueSoulMovementFx.SweatTicks > 0, "active climb produces sweat");
+            DanmakuInput.Jump = true;
+            Blue.Tick(soul, 1d / 60);
+            check(DanmakuBlueSoulMovementFx.GripBursts == 1 && DanmakuBlueSoulMovementFx.Dust == 1,
+                "grip jump releases sweat and wall dust once");
+            DanmakuInput.Jump = false;
+        }
+        Blue.Reset();
+        Solids.Clear();
+        DanmakuInput.Grab = false;
+        DanmakuInput.Direction = Vector2.Zero;
+        Blue.IgnoreArenaBounds = true;
+        var runner = new DanmakuSoul();
+        Solids.Add(new Rect2(-20, 0, 40, 80));
+        for (int i = 0; i < 3; i++) Blue.Tick(runner, 1d / 60);
+        DanmakuInput.Jump = true;
+        for (int i = 0; i < 12; i++) Blue.Tick(runner, 1d / 60);
+        check(DanmakuBlueSoulMovementFx.Dust == 1 && DanmakuBlueSoulMovementFx.GripBursts == 0,
+            "held ground jump emits a single dust burst without sweat");
+        DanmakuInput.Jump = false;
     }
 
     private static void TestDashWalls(Action<bool, string> check)

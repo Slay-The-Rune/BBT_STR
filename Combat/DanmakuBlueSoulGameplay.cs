@@ -381,6 +381,7 @@ internal static class DanmakuBlueSoulGameplay
         IgnoreArenaBounds = false;
         ResetWorldScale();
         DanmakuBlueSoulDashFx.Reset();
+        DanmakuBlueSoulMovementFx.Reset();
     }
 
     internal static void Tick(DanmakuSoul soul, double delta)
@@ -397,6 +398,7 @@ internal static class DanmakuBlueSoulGameplay
 
         ReadJumpBuffer();
         DanmakuBlueSoulDashFx.Tick(dt);
+        DanmakuBlueSoulMovementFx.Tick(dt, IsClimbing);
         DanmakuBlueSoulDashFx.TickJumpRipples(soul, dt);
 
         if (Data.DashFreezeTimer > 0f)
@@ -447,7 +449,7 @@ internal static class DanmakuBlueSoulGameplay
         MoveAndCollide(soul, dt);
 
         if (Data.OnGround && !Data.WasOnGround)
-            TryConsumeJumpBuffer();
+            TryConsumeJumpBuffer(soul);
 
         if (Data.OnGround && Data.State != State.Climb)
         {
@@ -751,10 +753,11 @@ internal static class DanmakuBlueSoulGameplay
         if (Data.JumpBufferTimer > 0f && CanUnDuck(soul))
         {
             var moveX = GetMoveX();
+            DanmakuBlueSoulMovementFx.GripJump(soul, Data.Facing);
             if (moveX == -Data.Facing)
-                DoWallJump(-Data.Facing);
+                DoWallJump(soul, -Data.Facing);
             else
-                DoClimbJump();
+                DoClimbJump(soul);
 
             EndClimb();
             return;
@@ -846,6 +849,9 @@ internal static class DanmakuBlueSoulGameplay
             else if (Data.LastClimbMove == 0)
                 Data.Stamina -= ClimbStillCost * dt;
         }
+
+        if (!Data.OnGround && Data.LastClimbMove <= 0)
+            DanmakuBlueSoulMovementFx.Sweat(soul, Data.Facing, Data.LastClimbMove < 0, IsTired, dt);
 
         if (Data.Stamina <= 0f)
         {
@@ -949,7 +955,7 @@ internal static class DanmakuBlueSoulGameplay
         Data.HopWaitX = 0;
     }
 
-    private static void DoClimbJump()
+    private static void DoClimbJump(DanmakuSoul soul)
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
@@ -970,6 +976,7 @@ internal static class DanmakuBlueSoulGameplay
 
         Data.Speed.Y = S(JumpSpeed);
         Data.VarJumpSpeed = Data.Speed.Y;
+        DanmakuBlueSoulMovementFx.Jump(soul, -Data.Facing);
         DanmakuBlueSoulSounds.PlayJump();
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: false);
     }
@@ -979,9 +986,9 @@ internal static class DanmakuBlueSoulGameplay
         if (Data.JumpGraceTimer > 0f)
         {
             if (DashAttacking && Data.DashDir.Y == 0f && Data.DashDir.X != 0f)
-                DoSuperJump();
+                DoSuperJump(soul);
             else
-                DoJump();
+                DoJump(soul);
             return;
         }
 
@@ -991,33 +998,33 @@ internal static class DanmakuBlueSoulGameplay
         if (WallJumpCheck(soul, 1))
         {
             if (DashAttacking && Data.DashDir.X == 0f && Data.DashDir.Y < 0f)
-                DoSuperWallJump(-1);
+                DoSuperWallJump(soul, -1);
             else
-                DoWallJump(-1);
+                DoWallJump(soul, -1);
             return;
         }
 
         if (WallJumpCheck(soul, -1))
         {
             if (DashAttacking && Data.DashDir.X == 0f && Data.DashDir.Y < 0f)
-                DoSuperWallJump(1);
+                DoSuperWallJump(soul, 1);
             else
-                DoWallJump(1);
+                DoWallJump(soul, 1);
         }
     }
 
-    private static void TryConsumeJumpBuffer()
+    private static void TryConsumeJumpBuffer(DanmakuSoul soul)
     {
         if (Data.JumpBufferTimer <= 0f)
             return;
 
         if (DashAttacking && Data.DashDir.Y == 0f && Data.DashDir.X != 0f)
-            DoSuperJump();
+            DoSuperJump(soul);
         else
-            DoJump();
+            DoJump(soul);
     }
 
-    private static void DoJump()
+    private static void DoJump(DanmakuSoul soul)
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
@@ -1032,10 +1039,11 @@ internal static class DanmakuBlueSoulGameplay
         Data.Speed.X += S(JumpHBoost) * moveX;
         Data.Speed.Y = S(JumpSpeed);
         Data.VarJumpSpeed = Data.Speed.Y;
+        DanmakuBlueSoulMovementFx.Jump(soul);
         DanmakuBlueSoulSounds.PlayJump();
     }
 
-    private static void DoSuperJump()
+    private static void DoSuperJump(DanmakuSoul soul)
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
@@ -1057,11 +1065,12 @@ internal static class DanmakuBlueSoulGameplay
         }
 
         Data.VarJumpSpeed = Data.Speed.Y;
+        DanmakuBlueSoulMovementFx.Jump(soul);
         DanmakuBlueSoulSounds.PlayJump();
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: true);
     }
 
-    private static void DoWallJump(int dir)
+    private static void DoWallJump(DanmakuSoul soul, int dir)
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
@@ -1082,11 +1091,12 @@ internal static class DanmakuBlueSoulGameplay
         Data.Speed.X = S(WallJumpHSpeed) * dir;
         Data.Speed.Y = S(JumpSpeed);
         Data.VarJumpSpeed = Data.Speed.Y;
+        DanmakuBlueSoulMovementFx.Jump(soul, dir);
         DanmakuBlueSoulSounds.PlayWallJump(dir);
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: false);
     }
 
-    private static void DoSuperWallJump(int dir)
+    private static void DoSuperWallJump(DanmakuSoul soul, int dir)
     {
         Data.JumpBufferTimer = 0f;
         Data.JumpGraceTimer = 0f;
@@ -1102,6 +1112,7 @@ internal static class DanmakuBlueSoulGameplay
         Data.Speed.X = S(SuperWallJumpH) * dir;
         Data.Speed.Y = S(SuperWallJumpSpeed);
         Data.VarJumpSpeed = Data.Speed.Y;
+        DanmakuBlueSoulMovementFx.Jump(soul, dir);
         DanmakuBlueSoulSounds.PlayWallJump(dir);
         DanmakuBlueSoulDashFx.BeginJumpRipples(sustained: true);
     }
@@ -1159,7 +1170,7 @@ internal static class DanmakuBlueSoulGameplay
         {
             if (Data.DashDir.Y == 0f && Data.JumpGraceTimer > 0f)
             {
-                DoSuperJump();
+                DoSuperJump(soul);
                 EndDash(soul, applyEndSpeed: false);
                 return;
             }
@@ -1168,14 +1179,14 @@ internal static class DanmakuBlueSoulGameplay
             {
                 if (WallJumpCheck(soul, 1))
                 {
-                    DoSuperWallJump(-1);
+                    DoSuperWallJump(soul, -1);
                     EndDash(soul, applyEndSpeed: false);
                     return;
                 }
 
                 if (WallJumpCheck(soul, -1))
                 {
-                    DoSuperWallJump(1);
+                    DoSuperWallJump(soul, 1);
                     EndDash(soul, applyEndSpeed: false);
                     return;
                 }
@@ -1184,14 +1195,14 @@ internal static class DanmakuBlueSoulGameplay
             {
                 if (WallJumpCheck(soul, 1))
                 {
-                    DoWallJump(-1);
+                    DoWallJump(soul, -1);
                     EndDash(soul, applyEndSpeed: false);
                     return;
                 }
 
                 if (WallJumpCheck(soul, -1))
                 {
-                    DoWallJump(1);
+                    DoWallJump(soul, 1);
                     EndDash(soul, applyEndSpeed: false);
                     return;
                 }

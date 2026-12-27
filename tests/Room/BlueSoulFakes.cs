@@ -20,6 +20,15 @@ internal static class DanmakuBlueSoulDashFx
     public static void TickDashStreaks(DanmakuSoul s, Vector2 d, float t, bool b) { }
     public static void OnDashLaunch(DanmakuSoul s, Vector2 d, bool b) { }
 }
+internal static class DanmakuBlueSoulMovementFx
+{
+    public static int Dust, SweatTicks, GripBursts;
+    public static void Reset() => Dust = SweatTicks = GripBursts = 0;
+    public static void Tick(float dt, bool climbing) { }
+    public static void Jump(DanmakuSoul soul, int away = 0) => Dust++;
+    public static void Sweat(DanmakuSoul soul, int facing, bool up, bool tired, float dt) => SweatTicks++;
+    public static void GripJump(DanmakuSoul soul, int facing) => GripBursts++;
+}
 internal static class DanmakuBlueSoulSounds
 {
     public static int Jumps;

@@ -6,6 +6,7 @@ internal static class LabProbe
 {
     internal static void Run(Action<bool, string> check)
     {
+        TestCrumble(check);
         try
         {
             var floor = new bool[24, 16];
@@ -46,7 +47,7 @@ internal static class LabProbe
             var block = b.Entities.First(e => e.Name == "crumbleBlock");
             var c = new Course(maps, b, null, new Vector2(160, 10), null);
             var wait = Planner.Search(c, 1, 1, [new("-", 6)], false);
-            check(wait.RestChecks[0] is { Held: >= 20 and <= 25, Outcome: "air" },
+            check(wait.RestChecks[0] is { Held: >= 35 and <= 38, Outcome: "air" },
                 "crumbling ground cannot be labelled as a rest");
             using var scope = c.Enter();
             c.Reset();
@@ -54,7 +55,7 @@ internal static class LabProbe
             Vector2 Drop()
             {
                 c.Restore(initial);
-                for (int i = 0; i < 32; i++) c.Step("-");
+                for (int i = 0; i < 43; i++) c.Step("-");
                 return c.Feet;
             }
             var firstDrop = Drop();
@@ -74,5 +75,79 @@ internal static class LabProbe
             DanmakuInput.Direction = Vector2.Zero;
             DanmakuInput.Jump = DanmakuInput.Dash = DanmakuInput.Grab = false;
         }
+    }
+
+    private static void TestCrumble(Action<bool, string> check)
+    {
+        foreach (float scale in new[] { 1f, 1.65f, 2.5f })
+        foreach (int fps in new[] { 30, 60, 120, 144 })
+        {
+            var box = new Rect2(40 * scale, 80 * scale, 32 * scale, 8 * scale);
+            Rect2 Body(float x, float y) => new((x - 4) * scale, (y - 11) * scale, 8 * scale, 11 * scale);
+            var top = Body(46, 80);
+            var side = Body(36, 87);
+            var away = Body(25, 50);
+            var state = new CrumbleState();
+            float dt = 1f / fps;
+            void Step(Rect2 body, int grip = 0, bool busy = false) => state.Advance(dt, box, body, scale, grip, busy);
+            void Require(bool ok, string action)
+            {
+                if (!ok) throw new InvalidOperationException($"Crumble {action}, {fps} Hz, scale {scale}");
+            }
+            void DropAfter(Rect2 pose, float seconds)
+            {
+                for (int i = 1; i < Math.Ceiling(seconds * fps - 0.0001); i++)
+                {
+                    Step(pose);
+                    Require(!state.Missing, "early drop");
+                }
+                Step(pose);
+                Require(state.Missing, "late drop");
+            }
+
+            Step(side);
+            Step(side, -1);
+            Step(Body(46, 78));
+            Require(state.Phase == CrumbleState.Stage.Ready, "passive proximity");
+            Step(top);
+            DropAfter(away, 0.2f);
+            for (int i = 1; i < 2 * fps; i++) Step(away);
+            Require(state.Missing, "early return");
+            Step(Body(50, 86));
+            Require(state.Missing, "occupied by soul");
+            Step(away, busy: true);
+            Require(state.Missing, "occupied by actor or solid");
+            Step(away);
+            Require(!state.Missing, "clear to return");
+            Step(top);
+            DropAfter(top, 0.6f);
+            for (int i = 0; i < 2 * fps; i++) Step(away);
+            Require(!state.Missing, "two second return");
+            Step(top);
+            for (int i = 0; i < fps / 3; i++) Step(top);
+            Step(away);
+            Require(state.Missing, "leaving after first warning");
+            state = default;
+            Step(side, 1);
+            DropAfter(away, 1f);
+            state = default;
+            Step(Body(76, 87), -1);
+            DropAfter(top, 1f);
+            state = default;
+            Step(top);
+            for (int i = 0; i < fps / 10; i++) Step(away);
+            for (int i = 0; i < fps / 4; i++) Step(top);
+            Require(!state.Missing, "returned before initial warning ended");
+            Step(away);
+            Require(state.Missing, "departed after returning");
+            state = default;
+            var adjacent = new CrumbleState();
+            var neighbor = new Rect2(box.Position + Vector2.Right * box.Size.X, box.Size);
+            Step(Body(72, 80));
+            adjacent.Advance(dt, neighbor, Body(72, 80), scale, 0, false);
+            Require(state.Phase == CrumbleState.Stage.Stepped && adjacent.Phase == state.Phase,
+                "two platforms under one body");
+        }
+        check(true, "crumble tap, long stand, departure, side grab and blocked return at 3 scales and 4 frame rates");
     }
 }

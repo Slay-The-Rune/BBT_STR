@@ -10,6 +10,8 @@ public static partial class LiveCombatProbe
     private static bool _byrdonis, _birdShot, _birdHidden, _birdReachedGoal, _birdWon;
     private static bool _birdDrop;
     private static bool _birdDashing, _birdRebounded, _birdWallChecked, _birdWallShot;
+    private static int _movementStep;
+    private static bool _crumbleGone, _crumbleBlocked, _crumbleBack;
     private static int _birdRound, _birdHostHp, _birdGuestHp, _birdMax;
     private static ulong _birdStart;
 
@@ -43,6 +45,19 @@ public static partial class LiveCombatProbe
         {
             using var image = _tree.Root.GetTexture().GetImage();
             Check(image.SavePng($"user://Byrdonis-{name}.png") == Error.Ok, "room screenshot");
+            if (name == "grip")
+            {
+                // In C the camera scrolls past the room origin. Check rendered droplets
+                // in the center of the playfield, even if the particle list is nonempty.
+                int cyan = 0, w = image.GetWidth(), h = image.GetHeight();
+                for (int y = h * 2 / 5; y < h * 3 / 5; y++)
+                for (int x = w * 2 / 5; x < w * 3 / 5; x++)
+                {
+                    var c = image.GetPixel(x, y);
+                    if (c.B > 0.7f && c.G > 0.5f && c.R < 0.5f) cyan++;
+                }
+                Check(cyan >= 3, "grip particles clipped after scrolling");
+            }
         }
         if (age >= 850 && !_birdShot && CommandLineHelper.HasArg("bbt-byrdonis-shots"))
         {
@@ -84,7 +99,38 @@ public static partial class LiveCombatProbe
             else if (age >= (host ? 3250UL : 1350UL)) Place(506, 96);
             else Stand(24, 112);
         }
-        else if (_birdRound == 3 && age >= (host ? 900UL : 1250UL)) Place(474, 182);
+        else if (_birdRound == 3)
+        {
+            if (age >= (host ? 3900UL : 4250UL))
+            {
+                Check(host ? _crumbleBack : _movementStep == 7, "missing C motion or platform observations");
+                Place(474, 182);
+                return;
+            }
+            if (host)
+            {
+                if (age < 900) Stand(152, 144);
+                else if (age < 3200) Stand(152, 150);
+                else Stand(24, 128);
+                if (age is >= 350 and < 500) Check(WallSolid(61), "standing warning too short");
+                if (age is >= 850 and < 2500) _crumbleGone |= !WallSolid(61);
+                if (age is >= 3000 and < 3200) _crumbleBlocked = !WallSolid(61);
+                if (age >= 3500 && !_crumbleBack)
+                {
+                    Check(_crumbleGone && _crumbleBlocked && WallSolid(61), "missing or obstructed crumble return");
+                    _crumbleBack = true;
+                    if (CommandLineHelper.HasArg("bbt-byrdonis-shots")) Capture("return");
+                    GD.Print("BBT_SMOKE Byrdonis stepped, dropped, blocked and restored C platform");
+                }
+            }
+            else
+            {
+                Check(WallSolid(61), "host removed the guest's temporary platform");
+                if (age < 200 || age >= 1600) Stand(24, 128);
+                else if (age is >= 550 and < 750) Stand(172, 245);
+                CheckBirdMotion(age, Capture);
+            }
+        }
         else if (_birdRound == 4)
         {
             // The editor stores field 242 under E, but it covers the center island in D.
@@ -164,16 +210,52 @@ public static partial class LiveCombatProbe
         }
     }
 
-    private static bool WallSolid() => (bool)ModType("DanmakuParkourSolids")
-        .GetMethod("TryGetDynamic", Static)!.Invoke(null, [240, default(Rect2)])!;
+    private static bool WallSolid(int id = 240) => (bool)ModType("DanmakuParkourSolids")
+        .GetMethod("TryGetDynamic", Static)!.Invoke(null, [id, default(Rect2)])!;
+
+    private static void CheckBirdMotion(ulong age, Action<string> capture)
+    {
+        void CheckParticles(string kind, int minimum, string shot)
+        {
+            var fx = ModType("DanmakuBlueSoulMovementFx").GetProperty("Current", Static)!.GetValue(null)!;
+            var particles = (Array)fx.GetType().GetField("_particles", Instance)!.GetValue(fx)!;
+            int count = (int)fx.GetType().GetField("_count", Instance)!.GetValue(fx)!;
+            Check(particles.Cast<object>().Take(count).Count(p => ReadKin(p, "Kind").ToString() == kind) >= minimum,
+                $"missing {shot} particles");
+            if (shot != "edge" && CommandLineHelper.HasArg("bbt-byrdonis-shots")) capture(shot);
+        }
+        switch (_movementStep)
+        {
+            case 0 when age >= 200: BirdKey(Key.Z, true); break;
+            case 1 when age >= 310: CheckParticles("Dust", 3, "jump"); BirdKey(Key.Z, false); break;
+            case 2 when age >= 750: BirdKey(Key.X, true); BirdKey(Key.Up, true); break;
+            case 3 when age >= 1080: CheckParticles("Sweat", 1, "climb"); break;
+            case 4 when age >= 1240: BirdKey(Key.Z, true); break;
+            case 5 when age >= 1400:
+                CheckParticles("Sweat", 3, "grip");
+                CheckParticles("Dust", 3, "edge");
+                BirdKey(Key.Z, false); BirdKey(Key.Up, false); BirdKey(Key.X, false);
+                break;
+            case 6 when age >= 2100:
+                var fx = ModType("DanmakuBlueSoulMovementFx").GetProperty("Current", Static)!.GetValue(null)!;
+                Check((int)fx.GetType().GetField("_count", Instance)!.GetValue(fx)! == 0, "stale particles");
+                GD.Print("BBT_SMOKE Byrdonis jump dust, climb sweat, grip burst and cleanup");
+                break;
+            default: return;
+        }
+        _movementStep++;
+    }
+
+    private static void BirdKey(Key key, bool down)
+    {
+        using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down };
+        Input.ParseInputEvent(ev);
+    }
 
     private static void SetBirdDash(bool down)
     {
-        foreach (var key in new[] { Key.Right, Key.C })
-        {
-            using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down };
-            Input.ParseInputEvent(ev);
-        }
+        BirdKey(Key.Right, down);
+        BirdKey(Key.C, down);
     }
 
     private static void CheckBirdRewards(ICombatState state)
