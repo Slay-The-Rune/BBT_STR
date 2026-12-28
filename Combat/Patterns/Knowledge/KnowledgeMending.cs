@@ -9,11 +9,12 @@ internal sealed partial class KnowledgeRig
     private static readonly int[] GrowingArm = [4, 2, 3, 1, 5, 6];
     private static readonly float[] RestoreFrames = [17, 20, 28, 30, 35, 40];
     private static readonly StringName SetArmColor = "set_color";
+    private readonly List<(GodotObject Slot, Color Tone)> _cordSlots = [];
+    private int _meshKey = -1;
     private Joint[] _trunk = [];
     private bool _mending, _playedHeal;
     private float _lean, _torque, _sway, _rise, _bind;
-    private readonly List<(GodotObject Slot, Color Tone)> _cordSlots = [];
-    internal readonly Vector2[] ShoulderPoints = new Vector2[6], WristPoints = new Vector2[6];
+    private Handhold[] _holds = [];
     private GodotObject? _healState, _healEntry;
 
     private static float Smooth(float x) => Mathf.SmoothStep(0, 1, x);
@@ -37,15 +38,26 @@ internal sealed partial class KnowledgeRig
         float angle = _lean + _torque - native * (_bind * .83f);
         foreach (var joint in _trunk)
             joint.Place(pivot + offset + (joint.Position - pivot).Rotated(angle), angle);
+        float nativeOpacity = 1 - Smooth((_bind - .018f) / .04f);
         foreach (var (slot, tone) in _cordSlots)
         {
-            ReadOnlySpan<Variant> value = [new Color(tone, tone.A * (1 - _bind))];
+            ReadOnlySpan<Variant> value = [new Color(tone, tone.A * nativeOpacity)];
             slot.Call(SetArmColor, value);
         }
         var toRoom = fieldToBone.AffineInverse();
-        for (int i = 0; i < GrowingArm.Length; i++)
-            ShoulderPoints[i] = toRoom * _arms[GrowingArm[i] - 1].StartPoint;
+        foreach (var grip in _holds) grip.Apply(toRoom, fieldToBone);
     }
+
+    private float ArmOpacity => Smooth(_bind / .036f);
+
+    internal void DrawArms(Node2D c)
+    {
+        float opacity = ArmOpacity;
+        if (opacity < .001f) return;
+        foreach (var grip in _holds) grip.Draw(c, opacity);
+    }
+
+    internal Vector2 ArmPoint(int hand, float u) => _holds[hand].Point(u);
 
     private static float HealingFrame(float t)
     {
@@ -71,6 +83,7 @@ internal sealed partial class KnowledgeRig
         if (!_mending)
         {
             _trunk = _joints.Values.Where(UpperBody).ToArray();
+            _holds = GrowingArm.Select((arm, i) => _arms[arm - 1].Hold(i)).ToArray();
             foreach (var value in _skeleton!.Call("get_slots").AsGodotArray())
             {
                 var slot = value.AsGodotObject();
@@ -88,8 +101,9 @@ internal sealed partial class KnowledgeRig
             _healEntry?.Call("set_mix_duration", 0f);
             _healEntry?.Call("set_time_scale", 0f);
         }
+        float key = HealingFrame(t);
         if (GodotObject.IsInstanceValid(_healEntry))
-            _healEntry!.Call("set_track_time", HealingFrame(t) / 30f);
+            _healEntry!.Call("set_track_time", key / 30f);
 
         _bind = hold;
         _lean = roll * spread * 1.05f;
@@ -99,35 +113,34 @@ internal sealed partial class KnowledgeRig
         for (int i = 0; i < GrowingArm.Length; i++)
         {
             float age = t - KnowledgeWildfire.Beat(i);
-            float growing = Smooth(age / .145f);
-            float flare = MathF.Sin(Mathf.Pi * Math.Clamp(age / .20f, 0, 1));
             float sign = i % 2 == 0 ? 1 : -1;
             float wrench = MathF.Sin((age + .08f) * 17) * MathF.Exp(-Math.Abs(age) * 5.3f);
             float tremble = MathF.Sin(age * 75) * MathF.Exp(-Math.Abs(age - .11f) * 8);
             _torque += sign * (.123f * wrench + .036f * tremble);
             _sway += 23 * sign * wrench + 7 * tremble;
-            var slot = KnowledgeWildfire.Socket(i);
-            var outward = new Vector2(Math.Sign(slot.X), Math.Sign(slot.Y) * .58f).Normalized().Rotated(roll);
-            bool middle = slot.Y == 0;
-            float reach = middle ? 110 : slot.Y < 0 ? 93 : 81;
-            var aim = sockets[i] + outward * ((6 + growing * reach) * spread);
-            WristPoints[i] = aim;
-            float angle = Mathf.LerpAngle(-Mathf.Pi * .5f, (-outward).Angle(), spread);
-            var arm = _arms[GrowingArm[i] - 1];
-            arm.FrameGrip = spread * growing;
-            arm.Seek(aim, angle, hold, Mathf.Lerp(1,
-                .24f + (middle ? 1.09f : .97f) * growing + .17f * flare, spread));
+            _holds[i].Pose(t, sockets[i], roll, hold, spread);
         }
         if (_playedHeal) _body.Call("update_skeleton", 0f);
+        // The heal animation changes draw order as it restores attachments.
+        // Resolve slots only on a new authored key, never by setup indices.
+        int pose = _playedHeal ? (int)key : -1;
+        if (pose != _meshKey)
+        {
+            _meshKey = pose;
+            Layers(0);
+        }
+        Layers(hold <= 0 ? 0 : spread < .96f ? Carry : Rim);
     }
 
     internal void EndMending()
     {
         if (!_mending) return;
         _mending = false;
-        foreach (var arm in _arms) arm.Mix = arm.FrameGrip = 0;
+        _holds = [];
+        Cover(false);
+        Layers(0);
         foreach (var (slot, tone) in _cordSlots)
-            if (GodotObject.IsInstanceValid(slot)) slot.Call("set_color", tone);
+            if (GodotObject.IsInstanceValid(slot)) slot.Call(SetArmColor, tone);
         _cordSlots.Clear();
         if (Valid && GodotObject.IsInstanceValid(_healState) && GodotObject.IsInstanceValid(_healEntry))
         {

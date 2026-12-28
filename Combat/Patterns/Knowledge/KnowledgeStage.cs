@@ -35,7 +35,7 @@ internal sealed partial class KnowledgeStage : IDisposable
     private SceneTree? _tree;
     private Control _scene = null!;
     private Vector2 _cameraOrigin, _cameraScale, _focus, _default, _held;
-    private int _oldZ;
+    private int _oldZ, _insideZ;
     private bool _disposed, _opened, _simulation;
     private int _generation;
     private KnowledgeRig? _rig;
@@ -96,6 +96,9 @@ internal sealed partial class KnowledgeStage : IDisposable
                 ClipChildren = CanvasItem.ClipChildrenMode.Only,
                 MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = 1
             };
+            // Leave the rail behind the fingertips and the opaque playfield in front.
+            _insideZ = arena.Interior.ZIndex;
+            arena.Interior.ZIndex = 2;
             _arena.Interior.AddChild(_glass);
             _glass.AddChild(_ink);
             _ink.ZAsRelative = true;
@@ -294,6 +297,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         if (GodotObject.IsInstanceValid(_arena.Node) && DanmakuArenaHost.Arena == _arena)
         {
             _arena.Node.ZIndex = _oldZ;
+            if (_glass != null) _arena.Interior.ZIndex = _insideZ;
             if (_recess) _arena.SetDefaultChromeVisible(true);
             _arena.ResetFrameVisualState();
             _arena.ResetLayoutOffset();
