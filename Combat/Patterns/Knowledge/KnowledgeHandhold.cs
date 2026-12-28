@@ -67,7 +67,7 @@ internal sealed partial class KnowledgeRig
         }
 
         private const float Elbow = .58f;
-        internal Vector2 Point(float u)
+        private Vector2 RestPoint(float u)
         {
             var p = u < Elbow
                 ? _a.BezierInterpolate(_b, _hinge - _tangent, _hinge, u / Elbow)
@@ -92,6 +92,7 @@ internal sealed partial class KnowledgeRig
             _socket = socket;
             _inward = new Vector2(-_side, 0).Rotated(roll);
             _reach = spread;
+            FloatArm(time, roll);
             float unhook = time - (14.97f + (_row + 1) * .079f + (_side > 0 ? .046f : 0));
             _mix = hold;
             _growth = Smooth(_age / .225f);
@@ -211,7 +212,7 @@ internal sealed partial class KnowledgeRig
         {
             var outside = -_inward;
             var down = _inward.Orthogonal() * _side;
-            float broad = MathF.Sin(_time * 2.15f + 1.41f * _id);
+            float broad = MathF.Sin(_time * 2.15f + 1.41f * _id) * (_sway.Length == 0 ? 1 : .23f);
             float load = MathF.Exp(-Math.Abs(_age - .11f) * 4.7f);
             float sideLoad = 11 * broad + 16 * load + 9 * _weight;
             var kick = _elbowLag * .32f;

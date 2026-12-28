@@ -84,6 +84,7 @@ internal sealed partial class KnowledgeRig
         {
             _trunk = _joints.Values.Where(UpperBody).ToArray();
             _holds = GrowingArm.Select((arm, i) => _arms[arm - 1].Hold(i)).ToArray();
+            ReadIdle(_body, _holds);
             foreach (var value in _skeleton!.Call("get_slots").AsGodotArray())
             {
                 var slot = value.AsGodotObject();

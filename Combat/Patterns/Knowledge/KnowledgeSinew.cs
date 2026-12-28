@@ -42,13 +42,15 @@ internal sealed partial class KnowledgeRig
         internal void Draw(Node2D c, float opacity)
         {
             if (_mix <= 0) return;
+            Trace();
             float turn = _time * 1.31f + _id * 1.74f;
             float twist = MathF.Sin(turn) * .034f + _weight * .041f;
             for (int y = 0; y < Rows; y++)
             {
                 float u = y / (Rows - 1f);
-                var center = Point(u) + (_d - _c).Normalized() * (12 * Smooth((u - .88f) / .12f));
-                var n = (Point(u + .004f) - Point(u - .004f)).Normalized().Orthogonal() * _side;
+                var center = _path[y] + (_d - _c).Normalized() * (12 * Smooth((u - .88f) / .12f));
+                var tangent = _path[Math.Min(Rows - 1, y + 1)] - _path[Math.Max(0, y - 1)];
+                var n = tangent.Normalized().Orthogonal() * _side;
                 float shoulder = Belly(u, .19f + .026f * _row, .32f);
                 float joint = Belly(u, Elbow + .015f, .09f);
                 float forearm = Belly(u, .786f + twist + .021f * _row, .188f);
@@ -58,6 +60,7 @@ internal sealed partial class KnowledgeRig
                 float tuck = Belly(u, .874f, .043f);
                 float width = 3.49f + 6.68f * shoulder + 2.66f * joint + 7.42f * forearm +
                     (_row < 0 ? 6 : 3.15f) * wrist;
+                width *= 1 + _roll[y];
                 if (_id == 3) center += n * (1.9f * wrist);
                 float left = width * (1 + .168f * ripple + .092f * MathF.Cos(32 * u + _id)) + kink * 2.27f;
                 float right = width * (1 - .121f * ripple + .094f * MathF.Sin(37 * u + _id)) + tuck * 2.33f;
@@ -66,7 +69,7 @@ internal sealed partial class KnowledgeRig
                 float strand = Mathf.Lerp(-left, face, .49f + .19f * ripple);
                 float overlap = Mathf.Lerp(face, right, .52f + .13f * MathF.Sin(23 * u + _id));
                 float groove = Math.Min(1, .97f * forearm + .67f * shoulder + joint);
-                float level = .318f + .023f * ripple + .047f * forearm + .066f * wrist -
+                float level = .318f + .023f * ripple + .047f * forearm + .066f * wrist + .065f * _roll[y] -
                     .054f * joint + .020f * MathF.Sin(32 * u + _id) - .041f * kink;
                 float alpha = opacity * Smooth(u / .093f);
                 int i = y * Columns;
