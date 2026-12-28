@@ -342,7 +342,7 @@ public static partial class LiveCombatProbe
                       ((int[])ReadFireField(_fireStage, "_recoveredHp")).All(x => x == 10) &&
                       boss.CurrentHp - _hpBeforeMend == 60, "six shared ten-point heals were not applied exactly once");
                 var ink = ReadFireField(_fireStage!, "_wildfire");
-                Check((int)ReadKin(ink, "Born") == 72 && (int)ReadKin(ink, "Ignited") == 72 &&
+                Check((int)ReadKin(ink, "Born") == 58 && (int)ReadKin(ink, "Ignited") == 58 &&
                     (int)ReadKin(ink, "Active") == 0 && _beforeFire - first.CurrentHp == 11,
                     "the last fire was incomplete or the host was hit more than once");
                 Check(NCombatRoom.Instance?.HasNode("Kindling") != true, "wrist marks left on the room");

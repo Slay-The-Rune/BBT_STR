@@ -6,7 +6,10 @@ namespace BBT_STR.Combat.Patterns;
 /// moves in the glass. Only the letters have momentum in room coordinates.</summary>
 internal sealed class KnowledgeWildfire
 {
-    internal const int Width = 164, Height = 494, Waves = 6, Batch = 12, Rate = 120;
+    internal const int Width = 164, Height = 494, Waves = 6, Rate = 120;
+    // Ease off the last two hands, when the glass is already crowded.
+    internal static int BatchSize(int wave) => wave < 4 ? 10 : 9;
+    internal static readonly int Count = Enumerable.Range(0, Waves).Sum(BatchSize);
     internal const float Stop = 14.32f, End = 16.2f;
     private const double Gravity = 805, Step = 1d / Rate;
     internal const int Warm = 43;
@@ -79,15 +82,22 @@ internal sealed class KnowledgeWildfire
         return new((float)f.X, (float)f.Y);
     }
 
-    internal sealed class Letter(int id)
+    internal sealed class Letter(int id, int wave, int index)
     {
         internal readonly int Id = id;
-        internal readonly int Wave = id / Batch;
-        internal readonly bool Wick = id % Batch == Batch - 1;
-        internal readonly int Start = (int)Math.Ceiling((Beat(id / Batch) + .06 + id % Batch * .028) * Rate);
-        internal readonly double Size = (id % Batch) switch
+        // Reserve five bits for the slot within one hand. Removing a glyph
+        // must not re-seed the trajectories from all subsequent wrists.
+        internal readonly int Emission = (wave << 5) | index;
+        internal readonly int Wave = wave;
+        internal readonly bool Wick = index == BatchSize(wave) - 1;
+        // Keep the last letter on the same beat as the original twelve-letter spray.
+        internal readonly int Start = (int)Math.Ceiling((Beat(wave) + .06 + .308 * index / (BatchSize(wave) - 1)) * Rate);
+        internal readonly double Size = index switch
         {
-            1 or 7 => 15.4, 3 or 9 or 11 => 12.4, _ => 10.9
+            1 => 15.4,
+            7 when BatchSize(wave) == 10 => 15.4,
+            3 => 12.4,
+            _ => index == BatchSize(wave) - 1 ? 12.4 : 10.9
         };
         internal int Lit = int.MaxValue, Source = -1, Impact = -1000;
         internal Vector2 Origin, Rebound;
@@ -98,7 +108,16 @@ internal sealed class KnowledgeWildfire
         internal double X, Y, VX, VY, U, V, Radius, Turn;
     }
 
-    internal readonly Letter[] Letters = Enumerable.Range(0, Waves * Batch).Select(i => new Letter(i)).ToArray();
+    internal readonly Letter[] Letters = new Letter[Count];
+
+    internal KnowledgeWildfire()
+    {
+        int id = 0;
+        for (int wave = 0; wave < Waves; wave++)
+        for (int index = 0; index < BatchSize(wave); index++, id++)
+            Letters[id] = new Letter(id, wave, index);
+    }
+
     internal int Born { get; private set; }
     internal int Ignited { get; private set; }
     internal int Active { get; private set; }
@@ -119,7 +138,7 @@ internal sealed class KnowledgeWildfire
     private static void Erupt(Letter l, Pose frame, double dx, double dy)
     {
         var socket = Socket(l.Wave);
-        double off = Seed(l.Id, 0), speed = Seed(l.Id, 1);
+        double off = Seed(l.Emission, 0), speed = Seed(l.Emission, 1);
         l.X = Math.Sign(socket.X) * (Width / 2 - l.Size - 1);
         l.Y = socket.Y + 54 * (off - .5);
         double vx = -Math.Sign(socket.X) * (115 + 215 * speed);
@@ -142,7 +161,7 @@ internal sealed class KnowledgeWildfire
         if (b.Wick || b.Lit != int.MaxValue || a.Lit > tick - 19) return;
         // Briefly shield a new spray from the burning pile so that its last
         // character visibly lights first even on a crowded sixth beat.
-        if (a.Wave != b.Wave && tick < (Beat(b.Wave) + 1.04 + .39 * Seed(b.Id, 2)) * Rate) return;
+        if (a.Wave != b.Wave && tick < (Beat(b.Wave) + 1.04 + .39 * Seed(b.Emission, 2)) * Rate) return;
         b.Lit = tick + 13;
         b.Source = a.Id;
         b.Origin = a.Position;

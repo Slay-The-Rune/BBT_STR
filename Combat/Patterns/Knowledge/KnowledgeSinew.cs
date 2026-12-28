@@ -4,15 +4,50 @@ namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class KnowledgeRig
 {
+    internal void DrawContacts(Node2D canvas, Texture2D? reflection = null)
+    {
+        foreach (var hand in _holds) hand.Contacts(canvas, reflection);
+    }
+
     private sealed partial class Handhold
     {
+        // Paint the contact shadows on the rail, then a sliver of reflected
+        // green on the pads in room space. Leave the playable area clear.
+        internal void Contacts(Node2D canvas, Texture2D? reflection)
+        {
+            float grip = (1 - _open) * _mix * Smooth((_reach - .96f) / .04f);
+            if (grip < .02f) return;
+            var down = _inward.Orthogonal() * _side;
+            var seat = KnowledgeWildfire.Socket(_station);
+            float pressure = grip * (.76f + .19f * _squeeze);
+            for (int i = _row > 0 ? 0 : 1; i < _tips.Length; i++)
+            {
+                var delta = _d + _tips[i] - _socket;
+                if (reflection == null)
+                {
+                    var point = seat + new Vector2(-_side * delta.Dot(_inward), delta.Dot(down));
+                    var off = new Vector2(-_side * .63f, 1.65f);
+                    canvas.DrawCircle(point + off, 6.6f, new Color(.025f, .068f, .052f, .26f * pressure));
+                    canvas.DrawCircle(point + off, 5.4f, new Color(.024f, .058f, .032f, .40f * pressure));
+                    continue;
+                }
+                var inward = _row < 0 && i >= 3 ? down : i == 0 ? -down : _inward;
+                float depth = _row < 0 && i >= 3 || i == 0 ? 41 : 0;
+                float gap = -delta.Dot(inward) - depth;
+                if (gap is < 2 or > 12) continue;
+                var center = _socket + delta + inward * (gap - 8);
+                canvas.DrawTextureRect(reflection, new Rect2(center - Vector2.One * 7, Vector2.One * 14),
+                    false, new Color(.27f, 1, .41f, .33f * pressure));
+            }
+        }
+
         // The native short forearm has only four bend bones. Stretching it
         // across the entire tall frame inverts its quads at the elbow. Sweep
         // a tapered, folded skin between the actual shoulder and carpus.
         private const int Rows = 57, Columns = 15;
         private static readonly int[] Faces = SkinFaces();
         private readonly Vector2[] _skin = new Vector2[Rows * Columns];
-        private readonly Vector2[] _web = new Vector2[4];
+        private readonly Vector2[] _web = new Vector2[4], _thumb = new Vector2[3];
         private readonly Color[] _shade = new Color[Rows * Columns];
 
         private static int[] SkinFaces()
@@ -48,7 +83,7 @@ internal sealed partial class KnowledgeRig
             for (int y = 0; y < Rows; y++)
             {
                 float u = y / (Rows - 1f);
-                var center = _path[y] + (_d - _c).Normalized() * (12 * Smooth((u - .88f) / .12f));
+                var center = _path[y] + (_d - _c).Normalized() * ((_row < 0 ? 6 : 10) * Smooth((u - .88f) / .12f));
                 var tangent = _path[Math.Min(Rows - 1, y + 1)] - _path[Math.Max(0, y - 1)];
                 var n = tangent.Normalized().Orthogonal() * _side;
                 float shoulder = Belly(u, .19f + .026f * _row, .32f);
@@ -95,17 +130,50 @@ internal sealed partial class KnowledgeRig
                 Vertex(right + .93f, level - .1f, 0);
             }
             RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), Faces, _skin, _shade);
-            if (_row < 0 && _growth > .01f)
+            DrawPalmWeb(c, opacity);
+        }
+
+        // The six native palm meshes were drawn for different poses. Fill in
+        // the small areas exposed between separate sprites as the hand closes.
+        private void DrawPalmWeb(Node2D c, float opacity)
+        {
+            float flex = _growth * _mix;
+            if (flex < .025f) return;
+            var palm = _inward.Rotated(_pitch);
+            var across = palm.Orthogonal() * -_side;
+            var basePoint = _d + palm * (28 * flex);
+            var skin = new Color(.305f, .299f, .31f, opacity * _mix);
+            if (_row < 0)
             {
-                // These two palms face up in the idle rig. When the fingers
-                // spread, bridge the web beneath the separate knuckle sprites.
-                var palm = _inward.Rotated(_pitch) * _growth;
-                var across = palm.Orthogonal() * -_side;
-                _web[0] = _d + palm * 27;
-                _web[1] = _d + palm * 39 + across * 21;
-                _web[2] = _d + palm * 52 + across * 12;
-                _web[3] = _d + palm * 47 - across * 3;
+                var socket = _d + (palm * 39 - across * 12) * flex;
+                c.DrawLine(basePoint, socket, skin, 26 * flex, true);
+                c.DrawCircle(socket, 12 * flex, skin);
+                _web[0] = basePoint;
+                _web[1] = _d + (palm * 39 + across * 21) * flex;
+                _web[2] = _d + (palm * 52 + across * 12) * flex;
+                _web[3] = _d + (palm * 47 - across * 3) * flex;
                 c.DrawColoredPolygon(_web, new Color(.324f, .316f, .329f, opacity * _mix));
+            }
+            else if (_row > 0)
+            {
+                var baseOfPinky = _d + (palm * 34 + across * 18) * flex;
+                c.DrawLine(basePoint, baseOfPinky, skin, 17 * flex, true);
+                c.DrawCircle(baseOfPinky, 8.5f * flex, skin);
+            }
+            else if (_id == 3)
+            {
+                // Join the single thumb attachment to the base of the palm.
+                var socket = _d + _thumbRoot * _mix;
+                var joint = basePoint.Lerp(socket, .52f) + across * (5 * flex);
+                _thumb[0] = basePoint;
+                _thumb[1] = joint;
+                _thumb[2] = socket;
+                c.DrawLine(_d + palm * (43 * flex), joint, new Color(.284f, .28f, .30f, skin.A), 18 * flex, true);
+                c.DrawPolyline(_thumb, new Color(.241f, .237f, .25f, skin.A), 16 * flex, true);
+                c.DrawLine(basePoint, joint, skin, 14 * flex, true);
+                c.DrawLine(joint, socket, new Color(.326f, .318f, .33f, skin.A), 14 * flex, true);
+                c.DrawCircle(socket, 7.5f * flex, skin);
+                c.DrawLine(joint + across * 3, socket - palm * 3 + across * 2, new Color(.392f, .385f, .40f, skin.A), 2 * flex, true);
             }
         }
     }

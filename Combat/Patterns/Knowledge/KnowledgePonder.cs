@@ -16,7 +16,7 @@ internal sealed partial class KnowledgeStage
     private const float BookOpen = 1.45f, BookClose = 15.05f;
     private const string RecoverySite = "knowledge.regrow", FireSite = "knowledge.wildfire";
     private KnowledgeWildfire? _wildfire;
-    private Node2D? _embers, _cords;
+    private Node2D? _embers, _cords, _gripShade;
     private Control? _health;
     private Vector2 _restingBar;
     private Control? _glass;
@@ -38,6 +38,9 @@ internal sealed partial class KnowledgeStage
         if (DisplayServer.GetName() != "headless")
         {
             PrepareWildfireInk();
+            _gripShade = new Node2D { Name = "GripShade", Position = _arena.OuterSize * .5f };
+            _arena.Node.AddChild(_gripShade);
+            _gripShade.Draw += () => _rig?.DrawContacts(_gripShade);
             _cords = new Node2D { Name = "ArmContours", ZAsRelative = false, ZIndex = 3 };
             _room.AddChild(_cords);
             _cords.Draw += DrawCords;

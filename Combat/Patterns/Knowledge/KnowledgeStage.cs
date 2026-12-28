@@ -268,6 +268,7 @@ internal sealed partial class KnowledgeStage : IDisposable
         _sky?.QueueRedraw();
         _embers?.QueueRedraw();
         _cords?.QueueRedraw();
+        _gripShade?.QueueRedraw();
         if (_sky != null) DrawOrnaments();
         _damageLayer?.QueueRedraw();
     }
@@ -303,7 +304,7 @@ internal sealed partial class KnowledgeStage : IDisposable
             _arena.ResetLayoutOffset();
             foreach (var soul in _arena.Souls) soul.SetDrawAboveWorldVfx(false);
         }
-        foreach (var layer in new CanvasItem?[] { _ink, _front, _leafClip, _sky, _lens, _strikes, _damageLayer, _glass, _embers, _cords })
+        foreach (var layer in new CanvasItem?[] { _ink, _front, _leafClip, _sky, _lens, _strikes, _damageLayer, _glass, _embers, _cords, _gripShade })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
             layer!.Hide();

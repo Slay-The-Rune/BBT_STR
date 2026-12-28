@@ -15,6 +15,7 @@ internal sealed partial class KnowledgeRig
     private bool _mending, _playedHeal;
     private float _lean, _torque, _sway, _rise, _bind;
     private Handhold[] _holds = [];
+    private Node2D? _armCanvas;
     private GodotObject? _healState, _healEntry;
 
     private static float Smooth(float x) => Mathf.SmoothStep(0, 1, x);
@@ -46,12 +47,16 @@ internal sealed partial class KnowledgeRig
         }
         var toRoom = fieldToBone.AffineInverse();
         foreach (var grip in _holds) grip.Apply(toRoom, fieldToBone);
+        // A hit can move the shoulders after the stage has already painted.
+        // Rejoin the forearms to the late Spine pose in the same frame.
+        if (GodotObject.IsInstanceValid(_armCanvas)) _armCanvas!.QueueRedraw();
     }
 
     private float ArmOpacity => Smooth(_bind / .036f);
 
     internal void DrawArms(Node2D c)
     {
+        _armCanvas = c;
         float opacity = ArmOpacity;
         if (opacity < .001f) return;
         foreach (var grip in _holds) grip.Draw(c, opacity);
@@ -137,6 +142,7 @@ internal sealed partial class KnowledgeRig
     {
         if (!_mending) return;
         _mending = false;
+        _armCanvas = null;
         _holds = [];
         Cover(false);
         Layers(0);

@@ -38,16 +38,20 @@ internal static class WildfireScenarios
         }
         check(airborne > 180 && heavy > 60 && turn > .34f,
             "six falls and hard catches move the walls independently of the SOUL");
-        check(fire.Born == 72 && fire.Ignited == 72 && fire.Active == 0 && hit,
+        check(fire.Letters.Select(l => l.Emission).Distinct().Count() == Fire.Count &&
+            fire.Letters.Select(l => l.Id).SequenceEqual(Enumerable.Range(0, Fire.Count)),
+            "each wrist has independent emission slots and contiguous glyph indices");
+        check(Fire.Count == 58 && fire.Born == Fire.Count && fire.Ignited == Fire.Count && fire.Active == 0 && hit,
             "the wildfire reaches the centre and stops before the hands fold");
         foreach (var group in fire.Letters.GroupBy(l => l.Wave))
         {
             var seed = group.Single(l => l.Wick);
-            check(group.Count() == 12 && group.Last() == seed && seed.Source < 0 &&
+            check(group.Count() == (group.Key < 4 ? 10 : 9) && group.Last() == seed && seed.Source < 0 &&
+                  seed.Start == (int)Math.Ceiling((Fire.Beat(group.Key) + .368) * Fire.Rate) &&
                   group.All(l => l.Start < seed.Lit) &&
                   group.Where(l => !l.Wick).All(l => l.Source >= 0 && l.Lit > seed.Lit &&
                       l.Lit > fire.Letters[l.Source].Lit && l.Lit < Fire.Stop * Fire.Rate),
-                $"last letter lights first, eleven more catch from neighbours on hand {group.Key + 1}");
+                $"last letter lights first, {group.Count() - 1} more catch from neighbours on hand {group.Key + 1}");
         }
         foreach (int fps in new[] { 30, 60, 90, 120 })
         foreach (float delay in new[] { -.05f, 0, .05f })

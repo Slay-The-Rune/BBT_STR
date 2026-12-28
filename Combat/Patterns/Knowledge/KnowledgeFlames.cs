@@ -9,20 +9,20 @@ internal sealed partial class KnowledgeStage
         ColdType = new("70fbd1"), WhiteHeat = new("fff6d7");
     private const string LooseType = "∴∑⊥ζ≡∇∂道Ψ言⊕∮∵λφ心∞≋真≠Δω名≌π§分Ω∫記";
 
-    // Each line is a hand. Wide words have the two wider bodies on that hand.
-    // The final cell lights the other eleven. Match the size table in Letter.
+    // Each row is one hand, ending in its wick. The two shorter sprays
+    // contain just one wide word apiece. Match the size table in Letter.
     private static readonly string[] Kindling =
     [
-        "火", "FEU", "炎", "🔥", "焱", "△", "灬", "FIRE", "火", "pixel", "燚", "火",
-        "불", "FOGO", "火", "pixel", "炎", "火", "焱", "FUEGO", "△", "🔥", "灬", "oracle",
-        "炎", "IGNIS", "灬", "🔥", "火", "焱", "oracle", "ОГОНЬ", "燚", "pixel", "火", "炎",
-        "火", "FUOCO", "oracle", "🔥", "△", "불", "炎", "FEU", "火", "🔥", "焱", "pixel",
-        "灬", "FIRE", "燚", "pixel", "火", "불", "焱", "IGNIS", "炎", "🔥", "△", "燃",
-        "火", "ОГОНЬ", "焱", "pixel", "灬", "炎", "火", "FUEGO", "oracle", "🔥", "燚", "🔥"
+        "火", "FEU", "炎", "🔥", "焱", "△", "灬", "FIRE", "pixel", "火",
+        "불", "FOGO", "火", "pixel", "炎", "焱", "△", "FUEGO", "🔥", "oracle",
+        "炎", "IGNIS", "灬", "🔥", "火", "oracle", "燚", "ОГОНЬ", "pixel", "炎",
+        "火", "FUOCO", "oracle", "🔥", "△", "불", "炎", "FEU", "焱", "pixel",
+        "灬", "FIRE", "燚", "pixel", "火", "불", "焱", "🔥", "燃",
+        "火", "FUEGO", "焱", "pixel", "灬", "炎", "oracle", "燚", "🔥"
     ];
     private Texture2D? _sorts;
-    private readonly Rect2[] _cold = new Rect2[KnowledgeWildfire.Waves * KnowledgeWildfire.Batch];
-    private readonly Rect2[] _burnt = new Rect2[KnowledgeWildfire.Waves * KnowledgeWildfire.Batch];
+    private readonly Rect2[] _cold = new Rect2[KnowledgeWildfire.Count];
+    private readonly Rect2[] _burnt = new Rect2[KnowledgeWildfire.Count];
     private readonly Rect2[] _flicker = new Rect2[2];
 
     private void PrepareWildfireInk()

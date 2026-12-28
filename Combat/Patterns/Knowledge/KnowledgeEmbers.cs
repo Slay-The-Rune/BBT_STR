@@ -38,6 +38,7 @@ internal sealed partial class KnowledgeStage
         var half = new Vector2(KnowledgeWildfire.Width, KnowledgeWildfire.Height) / 2;
         float visible = Ease((t - .12f) / .32f) * (1 - Ease((t - 15.36f) / .55f));
         if (visible <= .001f) return;
+        _rig?.DrawContacts(c, Glow.Value);
         for (int i = 0; i < KnowledgeWildfire.Waves; i++)
         {
             float u = t - KnowledgeWildfire.Beat(i);
@@ -116,7 +117,7 @@ internal sealed partial class KnowledgeStage
 
     private void CastType(Node2D c, int hand, float elapsed, Vector2 p, Vector2 axis, Vector2 tangent, Vector2 half, Vector2 center)
     {
-        for (int j = 0; j < 70; j++)
+        for (int j = 0; j < 56; j++)
         {
             int id = j + hand * 71;
             float seed = Grain(id + 44);

@@ -17,9 +17,11 @@ internal sealed partial class KnowledgeRig
         private readonly Vector2[] _rest;
         private readonly Vector2[] _at;
         private readonly float[] _turn, _reachScale;
+        private readonly Vector2[] _tips = new Vector2[5];
+        private Vector2 _thumbRoot;
         private Vector2 _socket, _inward, _elbowLag;
         private Vector2 _a, _b, _hinge, _tangent, _c, _d, _twist;
-        private float _mix, _time, _age, _reach, _weight, _pitch, _open, _growth;
+        private float _mix, _time, _age, _reach, _weight, _pitch, _open, _growth, _squeeze;
         private readonly record struct Link(int Parent, int Finger, float Length, int Root = 0, float From = 0, float To = 0);
 
         internal Handhold(int station, int id, Joint shoulder, Joint wrist, Joint[] flesh, Joint[] fingers)
@@ -96,7 +98,7 @@ internal sealed partial class KnowledgeRig
             float unhook = time - (14.97f + (_row + 1) * .079f + (_side > 0 ? .046f : 0));
             _mix = hold;
             _growth = Smooth(_age / .225f);
-            float take = Smooth((_age - .11f) / .25f);
+            float take = Smooth((_age - .095f) / .27f);
             _open = 1 - take * (1 - Smooth(unhook / .31f));
 
             // Evaluate motion behind the frame at two lags. The palm stays on
@@ -108,12 +110,50 @@ internal sealed partial class KnowledgeRig
             float wind = MathF.Sin(time * 2.83f + _id * 1.79f);
             float strain = _elbowLag.Dot(_inward.Orthogonal()) / 104;
             _weight = Math.Clamp(.6f * strain + .12f * wind, -1, 1);
+            _squeeze = Smooth(_elbowLag.Length() / 112);
             float rollIn = MathF.Sin(Mathf.Pi * SatAge(.32f));
-            _pitch = _side * ((_row < 0 ? -.51f : _row > 0 ? .52f : _side > 0 ? .21f : -.12f) + .085f * wind)
-                + .21f * _weight + _side * (.29f * rollIn - .22f * _open);
+            float bearing = _row switch { -1 => -.97f, 1 => .78f, _ => _side > 0 ? .10f : -.12f };
+            _pitch = _side * (bearing + .056f * wind)
+                + .125f * _weight + _side * (.19f * rollIn - .11f * _open);
         }
 
         private float SatAge(float duration) => Math.Clamp(_age / duration, 0, 1);
+
+        // Each contact is measured from the current socket, inward and down
+        // the frame. Side rails lie between -12 and 0, the corners at +/-41.
+        private Vector2 Pad(int finger) => _row switch
+        {
+            -1 => finger switch
+            {
+                0 => new(-2, -10), 1 => new(-7, -18), 2 => new(-6, -34),
+                3 => new(6, -47), _ => new(23, -48)
+            },
+            1 => finger switch
+            {
+                0 => new(15, 47), 1 => new(-9, 26), 2 => new(-7, 10),
+                3 => new(-8, -5), _ => new(-8, -21)
+            },
+            _ => finger switch
+            {
+                0 => new(-3, 29), 1 => new(-7, 15), 2 => new(-7, 0),
+                3 => new(-8, -14), _ => new(-9, -27)
+            }
+        };
+
+        private Vector2 Arch(int finger, Vector2 across, Vector2 down, float pulse)
+        {
+            // Upper ring and little fingers curl over the short edge. The
+            // index and middle fingers come around the adjacent long edge.
+            if (_row < 0)
+                return finger switch
+                {
+                    0 => -_inward * 8, 1 => -_inward * 7, 2 => -_inward * 3, _ => -down * 7
+                };
+            if (finger == 0) return across * -7 - _inward;
+            float bend = 8 - finger * .60f + 1.2f * _weight + 2 * pulse + 2 * _squeeze;
+            if (_row > 0) bend -= finger switch { 1 => 4, 4 => 7, _ => 0 };
+            return across * bend + _inward * (_row > 0 ? -1 : 2);
+        }
 
         internal void Apply(Transform2D room, Transform2D bone)
         {
@@ -124,15 +164,17 @@ internal sealed partial class KnowledgeRig
             float span = Math.Max(1, knuckle.Length());
             var palm = _inward.Rotated(_pitch);
             float rotation = knuckle.AngleTo(palm);
-            float length = _id switch { 3 => 52, 6 => 49, 2 or 5 => 51, _ => 49 };
+            float length = _id switch { 3 => 58, 6 => 53, 2 or 5 => 49, _ => 51 };
             float size = Mathf.Lerp(1, Math.Clamp(length / span, .75f, 2.4f)
                 * (.18f + .82f * _growth + .094f * MathF.Sin(SatAge(.33f) * Mathf.Pi)), _reach);
             int thumbSide = _id is 1 or 2 ? -1 : 1;
             var across = _inward.Orthogonal() * thumbSide;
-            float wrap = (_row == 0 ? 35 : _row < 0 ? 33 : 32) + 2.2f * _weight;
+            var down = _inward.Orthogonal() * _side;
+            float seat = (_row < 0 ? -51 : _row > 0 ? 12 : 0) + _weight * 4;
+            float wrap = (_row == 0 ? 33 : _row < 0 ? 20 : 32) + 1.6f * _weight - 2.5f * _squeeze;
             float support = length * _inward.Dot(palm) + wrap;
             float openPad = 0;
-            float width = 1 + (_id == 3 ? .24f : _id == 6 ? -.10f : _row < 0 ? .066f : .05f) * _reach;
+            float width = 1 + (_id == 3 ? .20f : _id == 6 ? -.15f : _row < 0 ? .10f : .02f) * _reach;
             float pulse = MathF.Exp(-Math.Abs(_age - .36f) * 6);
             for (int i = 0; i < _digits.Length; i++)
             {
@@ -147,7 +189,7 @@ internal sealed partial class KnowledgeRig
                 {
                     var direction = room.BasisXform(digit.Axis);
                     float fan = link.Finger switch { 0 => .92f, 1 => .40f, 2 => .09f, 3 => -.25f, _ => -.51f };
-                    float take = Smooth((_age - .11f - (4 - link.Finger) * .026f) / .19f);
+                    float take = Smooth((_age - .09f - (4 - link.Finger) * .032f) / .195f);
                     float grasp = (1 - _open) * take;
                     if (link.Root != i)
                     {
@@ -156,38 +198,49 @@ internal sealed partial class KnowledgeRig
                         at = _at[link.Parent] + stride.Rotated(_turn[link.Parent]);
                     }
                     bool thumb = link.Finger == 0;
-                    if (_id == 3 && thumb) at -= _inward.Orthogonal() * (4.6f * _reach);
-                    if (_row < 0 && !thumb && i == link.Root)
-                        at -= palm * (4.3f * _reach * _growth);
+                    if (_id == 3 && thumb)
+                    {
+                        // The foreshortened right thumb is a single distal bone.
+                        at = at.Lerp(palm * length + _inward * (wrap - 29) - down * (36 + 2 * _weight), grasp);
+                        _thumbRoot = at;
+                    }
+                    if (!thumb && i == link.Root)
+                    {
+                        float alongRoot = (2 - link.Finger) * 9;
+                        var space = across * (-alongRoot - (at - palm * length).Dot(across));
+                        at += space * (_row < 0 ? .30f : .43f) * _reach * _growth;
+                        if (_row > 0 && link.Finger == 4)
+                            at += (_inward * 6 + down * 3) * (_growth * _reach);
+                    }
 
                     // Place the pads along the rail. Each chain samples its
                     // own arch in proportion to the actual phalanx lengths.
-                    // The thumb curves in opposition behind the frame.
+                    // Lower thumbs bear the weight from below.
                     var root = i == link.Root ? at : _at[link.Root];
-                    float along = link.Finger switch
-                    {
-                        0 => _row < 0 ? 30 : _row > 0 ? 42 : 29,
-                        1 => 12, 2 => 0, 3 => -11, _ => -20
-                    };
-                    float tuck = link.Finger switch { 0 => 4, 1 => 5, 2 => 3, 3 => 7, _ => 17 };
-                    var end = palm * length + _inward * (wrap - tuck) - across * along;
-                    float bend = thumb ? -6 : (8 - link.Finger * .68f) + 1.8f * _weight + 2 * pulse;
-                    var segment = ((end - root) + across * (4 * bend * (1 - link.From - link.To))) * (link.To - link.From);
-                    if (_id == 3 && thumb) segment = _inward.Rotated(.79f) * 22;
+                    var pad = Pad(link.Finger);
+                    if (_id == 3) pad.Y = -pad.Y;
+                    var end = palm * length + _inward * (wrap + pad.X) + down * (pad.Y - seat);
+                    var arch = Arch(link.Finger, across, down, pulse);
+                    // The last joint corrects the stretch limits of its parent.
+                    var segment = link.To >= .999f ? end - at :
+                        ((end - root) + arch * (4 * (1 - link.From - link.To))) * (link.To - link.From);
                     var free = _inward.Rotated(_pitch * .4f + thumbSide * fan);
                     var forward = free.Rotated(free.AngleTo(segment) * grasp);
                     twist = Mathf.LerpAngle(rotation, direction.AngleTo(forward), _reach);
                     float ratio = segment.Length() / Math.Max(1, direction.Length() * link.Length * size);
-                    _reachScale[i] = Mathf.Lerp(1, Math.Clamp(ratio, .54f, thumb ? 1.52f : 1.19f), grasp);
-                    if (link.Finger is 1 or 2)
-                        openPad = Math.Max(openPad, _inward.Dot(at + direction.Rotated(twist) * (link.Length * size)));
+                    _reachScale[i] = Mathf.Lerp(1, Math.Clamp(ratio, .37f, thumb ? 1.83f : 1.30f), grasp);
+                    var tip = at + direction.Rotated(twist) * (link.Length * size * _reachScale[i]);
+                    _tips[link.Finger] = tip;
+                    if (!thumb) openPad = Math.Max(openPad, _inward.Dot(tip));
                 }
                 _at[i] = at;
                 _turn[i] = twist;
             }
-            support = Mathf.Lerp(8, Mathf.Lerp(support, openPad + 12, _open), _growth);
+            // As new digits unfold, measure their already scaled reach.
+            // Scaling it twice let their pads vanish inside the glass.
+            support = Mathf.Lerp(8, Mathf.Lerp(support, openPad + 7 + 4 * _growth, _open), Smooth(_age / .055f));
             var offset = _inward.Orthogonal() * (_inward.Cross(palm) * length);
-            var aim = _socket - _inward * support + offset * _growth;
+            var aim = _socket - _inward * support + (offset + down * seat) * _growth;
             _d = nativeWrist.Lerp(aim, _mix);
             if (_mix < 1)
             {
@@ -230,7 +283,7 @@ internal sealed partial class KnowledgeRig
                     y = Math.Max(55 + 12 * broad, drop + 94);
                     _b = _a + outside * (x * .37f) + down * (.57f * y + 17 * broad);
                     _tangent = outside * 53 - down * 52;
-                    _c = _d + back * 43 - down * 8;
+                    _c = _d + back * 49 - down * 2;
                     _twist = down * (19 + 6 * broad) + outside * 8;
                     break;
                 case 0:
@@ -246,7 +299,7 @@ internal sealed partial class KnowledgeRig
                     y = Math.Max(108, drop - 48);
                     _b = _a - outside * (27 + 16 * broad) + down * (y * .82f);
                     _tangent = down * 101 + outside * 21;
-                    _c = _d + back * 57 + down * (11 - 8 * broad);
+                    _c = _d + back * 57 + down * (4 - 6 * broad);
                     _twist = outside * (16 + 7 * broad);
                     break;
             }

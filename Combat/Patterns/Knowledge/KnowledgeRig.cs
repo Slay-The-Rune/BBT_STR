@@ -266,12 +266,10 @@ internal sealed partial class KnowledgeRig : IDisposable
             mesh.ZAsRelative = false;
             if (layer is Rim or Carry)
             {
-                // The three leading fingers curl over the green rail. The
-                // opposing thumb and palm sit behind it. The play area stays
-                // above both, even when a frame corner passes a fingertip.
-                // The fifth hand's two outer slots are reversed in this rig.
-                bool index = name == "hand_5_pinky" || name != "hand_5_index" && name.EndsWith("_index", StringComparison.Ordinal);
-                bool front = index || name.Contains("_middle", StringComparison.Ordinal) || name.EndsWith("_ring", StringComparison.Ordinal);
+                // The frame passes between the palm and four fingers. Only
+                // the lower thumbs come forward to support its underside.
+                bool front = !name.EndsWith("_palm", StringComparison.Ordinal) &&
+                    (!name.EndsWith("_thumb", StringComparison.Ordinal) || name is "hand_1_thumb" or "hand_4_thumb");
                 mesh.ZIndex = layer == Rim && front ? 6 : 4;
                 continue;
             }
