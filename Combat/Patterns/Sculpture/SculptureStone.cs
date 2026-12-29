@@ -37,9 +37,7 @@ internal sealed partial class SculptureStage
         }
         if (_beat == Beat.Carve && _arena.LocalSoul is { } local && Present(local))
         {
-            _back.DrawRect(SubmitArea, Ink);
-            _back.DrawRect(SubmitArea, Gold, false, 2);
-            Text(_back, SubmitArea.GetCenter(), Ui("submit"), 23, Gold, SubmitArea.Size.X - 8);
+            Text(_back, SubmitArea.GetCenter(), Ui("submit"), 23, Colors.White, SubmitArea.Size.X - 8);
             int i = CellAt(local.GetHitbox().GetCenter());
             if (i >= 0)
             {

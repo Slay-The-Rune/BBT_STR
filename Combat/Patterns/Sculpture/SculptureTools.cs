@@ -69,9 +69,9 @@ internal sealed partial class SculptureStage
                 if (_pinned) Pin(c, at, alpha);
                 continue;
             }
-            float t = (_clock - _swing) * 7;
-            float swing = local && t is >= 0 and < 1 ? Mathf.Sin(t * Mathf.Pi) : 0;
-            SoulTools(c, at, swing, scale, alpha);
+            float t = (_clock - _swing) * 10;
+            float strike = local && t is >= 0 and < 1 ? 1 - Ease(t) : 0;
+            SoulTools(c, at, strike, scale, alpha);
         }
         if (_beat == Beat.Dress && _progress >= .41f)
             Smoke(Mid + Seat(_student, _class.Length), (_progress - .41f) / .59f);
@@ -148,15 +148,22 @@ internal sealed partial class SculptureStage
         Chisel(c, at + new Vector2(-6, 29), -1.34f, 58, 8, alpha, through: true);
     }
 
-    private void SoulTools(Node2D c, Vector2 at, float swing, float scale, float alpha)
+    private void SoulTools(Node2D c, Vector2 at, float strike, float scale, float alpha)
     {
         if (_atlas == null) return;
-        var tip = at + new Vector2(13, 14) * scale;
-        const float angle = -1.15f;
+        // The left hand tips the chisel inward as the right hammer lands.
+        var tip = at + new Vector2(-14 - 7 * strike, 14 - 5 * strike) * scale;
+        var angle = Mathf.Lerp(-1.98f, -1.32f, strike);
         Chisel(c, tip, angle, 27 * scale, 7 * scale, alpha);
-        var contact = tip + Vector2.FromAngle(angle) * (31 * scale);
-        var pivot = contact + new Vector2(24, 4) * scale;
-        c.DrawSetTransform(pivot, .33f + swing * 1.07f, Vector2.One * scale);
+
+        // Anchor the striking face to the ferrule on the chip frame. The
+        // hammer rebounds above the SOUL and settles on its right.
+        var contact = tip + Vector2.FromAngle(angle) * (32 * scale);
+        var rest = at + new Vector2(21, -14) * scale;
+        var face = rest.Lerp(contact, strike) - Y * (52 * strike * (1 - strike) * scale);
+        var turn = Mathf.Lerp(1.6f, .62f, strike);
+        var pivot = face - new Vector2(-23, 5).Rotated(turn) * scale;
+        c.DrawSetTransform(pivot, turn, Vector2.One * scale);
         c.DrawTextureRectRegion(_atlas, new Rect2(-31, -15, 38, 23), HammerRegion, Fade(Colors.White, alpha));
         c.DrawSetTransform(Vector2.Zero);
     }
