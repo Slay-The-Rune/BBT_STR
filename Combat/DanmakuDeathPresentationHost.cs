@@ -47,18 +47,10 @@ internal sealed class DanmakuDeathPresentationHost
 
     internal Control AnimationLayer => _animationLayer;
 
-    internal static void Register()
-    {
-        if (_instance != null && GodotObject.IsInstanceValid(_instance.Node))
-            return;
-
-        CombatManager.Instance!.CombatEnded += OnCombatEnded;
-    }
+    internal static void Register() => CombatManager.Instance!.CombatEnded += OnCombatEnded;
 
     internal static void EnsureAttached()
     {
-        Register();
-
         if (_instance != null && GodotObject.IsInstanceValid(_instance.Node))
             return;
 

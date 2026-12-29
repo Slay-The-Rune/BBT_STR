@@ -59,6 +59,17 @@ CheckPacket("time stop request", WithFields("DanmakuTimeStopBeginMessage",
 CheckPacket("time stop confirmation in the next room", WithFields("DanmakuTimeStopBeginMessage",
     ("Phase", nextPhase), ("Confirmed", true), ("PearlFrame", 64.125f)));
 CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage", nextRoom, 4, true));
+CheckPacket("party wipe without a matching floor", Construct("DanmakuDeathDecisionOfferMessage", 70000u, nextRoom, null!));
+CheckPacket("retry vote", Construct("DanmakuDeathDecisionVoteMessage", 70000u, (byte)0));
+CheckPacket("retry snapshot ready", Construct("DanmakuDeathDecisionVoteMessage", 70000u, (byte)2));
+CheckPacket("host gives up", Construct("DanmakuDeathDecisionResolvedMessage", 70000u, (byte)1));
+var tally = Find("DanmakuDeathDecisionVoteSync").GetMethod("RetryWins", BindingFlags.Static | BindingFlags.NonPublic)!;
+bool RetryWins(int retry, int giveUp, int reloads) => (bool)tally.Invoke(null, [retry, giveUp, 42UL, 8, reloads])!;
+if (!RetryWins(2, 1, 0) || RetryWins(1, 2, 0) || !RetryWins(1, 0, 0) || RetryWins(0, 1, 0)
+    || Enumerable.Range(0, 32).Select(i => RetryWins(1, 1, i)).Distinct().Count() != 2
+    || RetryWins(1, 1, 1) != RetryWins(2, 2, 1))
+    throw new InvalidOperationException("Co-op retry vote majority or independent tie break failed.");
+Console.WriteLine("PASS co-op retries by majority, single voter and repeatable tie break");
 
 CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
 CheckPacket("Kin withdrawn impact", Construct("DanmakuKinCue", nextPhase, (byte)40, (byte)4));

@@ -12,7 +12,7 @@
   "UI.byrdonis.rebind": "可以在选项里改键位OwO",
   "UI.death.retry": "再战",
   "UI.death.giveUp": "放弃",
-  "UI.death.multiplayerRetryDisabled": "精力不足 以后再鸽",
+  "UI.death.multiplayerRetryDisabled": "无法恢复本层存档",
   "UI.solo.yourTurn": "你的回合",
   "UI.solo.title": "独战",
   "UI.architect.purple": "有趣",

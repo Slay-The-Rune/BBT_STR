@@ -1,6 +1,5 @@
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
-using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
@@ -45,8 +44,6 @@ internal sealed class DanmakuDeathDecisionPopup
     private const float OptionFadeDelaySeconds = 0.22f;
 
     private const int VoteIconColumns = 3;
-
-    private const int VoteIconRows = 2;
 
     private static readonly Color NormalTextColor = Colors.White;
 
@@ -176,7 +173,7 @@ internal sealed class DanmakuDeathDecisionPopup
             _retryDisabledNotice = new Label
             {
                 Name = "RetryDisabledNotice",
-                Text = StrLocalization.Ui("UI.death.multiplayerRetryDisabled", "Multiplayer retries are still in the works."),
+                Text = StrLocalization.Ui("UI.death.multiplayerRetryDisabled", "Floor save unavailable"),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -184,7 +181,6 @@ internal sealed class DanmakuDeathDecisionPopup
             };
             if (font != null)
                 _retryDisabledNotice.AddThemeFontOverride(ThemeConstants.Label.Font, font);
-            _retryButton.SetDisabled(true);
         }
 
         Node.AddChildSafely(_title);
@@ -199,6 +195,9 @@ internal sealed class DanmakuDeathDecisionPopup
         if (!_multiplayerMode)
             return;
 
+        _retryButton.SetDisabled(!DanmakuDeathDecisionVoteSync.CanRetry);
+        _giveUpButton.SetDisabled(!DanmakuDeathDecisionVoteSync.IsOpen);
+        _retryDisabledNotice!.Visible = DanmakuDeathDecisionVoteSync.IsOpen && !DanmakuDeathDecisionVoteSync.CanRetry;
         var retryVoters = DanmakuDeathDecisionVoteSync.GetPlayersForChoice(Choice.Retry);
         var giveUpVoters = DanmakuDeathDecisionVoteSync.GetPlayersForChoice(Choice.GiveUp);
 
@@ -216,11 +215,10 @@ internal sealed class DanmakuDeathDecisionPopup
         if (!_multiplayerMode)
             return;
 
-        var combatState = CombatManager.Instance?.DebugOnlyGetState();
-        if (combatState == null)
+        if (RunManager.Instance.DebugOnlyGetState() is not { } run)
             return;
 
-        var localPlayer = LocalContext.GetMe(combatState);
+        var localPlayer = LocalContext.GetMe(run);
         if (localPlayer == null)
             return;
 
@@ -316,20 +314,12 @@ internal sealed class DanmakuDeathDecisionPopup
         viewport.Connect(Viewport.SignalName.SizeChanged, Callable.From(SyncLayout));
     }
 
-    private void OnRetryPressed()
-    {
-        if (_multiplayerMode)
-            return;
-
-        HandleOptionPressed(Choice.Retry);
-    }
+    private void OnRetryPressed() => HandleOptionPressed(Choice.Retry);
 
     private void OnGiveUpPressed() => HandleOptionPressed(Choice.GiveUp);
 
     private void HandleOptionPressed(Choice choice)
     {
-        if (_multiplayerMode && choice == Choice.Retry)
-            return;
         if (_multiplayerMode)
         {
             DanmakuDeathDecisionVoteSync.SubmitLocalVote(choice);
@@ -356,7 +346,7 @@ internal sealed class DanmakuDeathDecisionPopup
             var mouseDown = Input.IsMouseButtonPressed(MouseButton.Left);
             if (mouseDown && !_wasMouseDown)
             {
-                if (!_multiplayerMode && _retryButton.GetGlobalRect().HasPoint(mousePos))
+                if (_retryButton.GetGlobalRect().HasPoint(mousePos))
                     OnRetryPressed();
                 else if (_giveUpButton.GetGlobalRect().HasPoint(mousePos))
                     OnGiveUpPressed();
@@ -450,19 +440,24 @@ internal sealed class DanmakuDeathDecisionPopup
             Node.CustomMinimumSize = size;
 
             var fontSize = Mathf.RoundToInt(size.Y * 0.42f);
-            _label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, fontSize);
-
             if (_multiplayerMode)
             {
-                var iconSize = Mathf.Max(12f, size.Y * 0.36f);
+                // Reserve all three columns so changing votes never shifts the
+                // text. Measure the localized label, including fallback fonts.
+                var iconSize = Mathf.Min(size.Y * 0.34f, size.X * 0.12f);
                 var gridWidth = iconSize * VoteIconColumns + 4f * (VoteIconColumns - 1);
-                var gridHeight = iconSize * VoteIconRows + 4f * (VoteIconRows - 1);
-                var labelWidth = Mathf.Max(size.X * 0.34f, fontSize * 2f);
+                var rows = Math.Max(1, (_voteIcons.Count + VoteIconColumns - 1) / VoteIconColumns);
+                var gridHeight = iconSize * rows + 4f * (rows - 1);
+                var labelWidth = size.X - gridWidth - 12f;
+                var font = _label.GetThemeFont(ThemeConstants.Label.Font);
+                var textWidth = font.GetStringSize(_label.Text, fontSize: fontSize).X;
+                if (textWidth > labelWidth)
+                    fontSize = Mathf.Max(10, Mathf.FloorToInt(fontSize * labelWidth / textWidth));
 
                 _label.Position = new Vector2(0f, 0f);
                 _label.Size = new Vector2(labelWidth, size.Y);
 
-                _voteIconGrid.Position = new Vector2(labelWidth + 6f, (size.Y - gridHeight) * 0.5f);
+                _voteIconGrid.Position = new Vector2(labelWidth + 12f, (size.Y - gridHeight) * 0.5f);
                 _voteIconGrid.CustomMinimumSize = new Vector2(gridWidth, gridHeight);
 
                 foreach (var icon in _voteIcons)
@@ -476,6 +471,7 @@ internal sealed class DanmakuDeathDecisionPopup
                 _label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             }
 
+            _label.AddThemeFontSizeOverride(ThemeConstants.Label.FontSize, fontSize);
             UpdateLabelColor();
         }
 

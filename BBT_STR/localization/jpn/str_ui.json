@@ -12,7 +12,7 @@
   "UI.byrdonis.rebind": "オプションでキーを変更できるよOwO",
   "UI.death.retry": "リトライ",
   "UI.death.giveUp": "あきらめる",
-  "UI.death.multiplayerRetryDisabled": "マルチプレイのリトライは、もうちょっと待ってね。",
+  "UI.death.multiplayerRetryDisabled": "この階のセーブを復元できません",
   "UI.solo.yourTurn": "あなたの番",
   "UI.solo.title": "単独戦",
   "UI.architect.purple": "面白い。",

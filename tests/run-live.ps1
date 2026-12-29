@@ -5,11 +5,12 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Revive', 'Cyan', 'CyanSolo', 'Byrdonis')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
     [switch] $ByrdonisDrop,
+    [switch] $ReviveDrop,
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
@@ -70,6 +71,7 @@ $metadata = [ordered]@{
     KinReturn = [bool]$KinReturn
     CyanDrop = [bool]$CyanDrop
     ByrdonisDrop = [bool]$ByrdonisDrop
+    ReviveDrop = [bool]$ReviveDrop
     Windowed = [bool]$Windowed
     FileHashes = [ordered]@{}
 }
@@ -98,10 +100,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Revive')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper', 'Revive')) {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     if ($Scenario -eq 'Solo') {
@@ -153,6 +155,11 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     if ($Scenario -eq 'Pause') { $argsList += '--bbt-pause' }
     if ($Scenario -eq 'Bagel') { $argsList += '--bbt-gold' }
     if ($Scenario -eq 'Prophecy') { $argsList += '--bbt-prophecy' }
+    if ($Scenario -eq 'Revive') {
+        $argsList += @('--bbt-revive', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+        if ($ReviveDrop) { $argsList += '--bbt-revive-drop' }
+        if ($Windowed) { $argsList += @('--windowed', '--bbt-revive-shots') }
+    }
 
     $oldApp = $env:APPDATA
     $oldLocal = $env:LOCALAPPDATA
@@ -165,7 +172,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Revive', 'Cyan', 'CyanSolo', 'Byrdonis')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -253,7 +260,7 @@ function Test-BeastPlow([string] $log) {
 
 function Wait-ForLine([string] $log, [string] $pattern, [System.Diagnostics.Process] $player) {
     while ([DateTime]::UtcNow -lt $deadline) {
-        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch|Failed to save run|Could not attach the Slay the Rune save extension|Exception starting multiplayer run') {
+        if (Has-Line $log 'BBT_SMOKE failed|state divergence (detected|message received)|checksum mismatch|Failed to save run|Could not attach the Slay the Rune save extension|Exception starting multiplayer run|Failed to create host!|Multiplayer retry failed:') {
             throw "Regression failure in $log"
         }
         if (Has-Line $log $pattern) {
@@ -475,7 +482,15 @@ try {
         Wait-ForLine $guestLog '^BBT_SMOKE prophecy map ready$' $guestPlayer
         New-Item -Path (Join-Path $game 'prophecy-ready') -ItemType File | Out-Null
     }
-    if ($Scenario -eq 'Byrdonis' -and $ByrdonisDrop) {
+    if ($Scenario -eq 'Revive' -and $ReviveDrop) {
+        Wait-ForLine $guestLog '^BBT_SMOKE Revive guest left vote$' $guestPlayer
+        # The fastmp test launcher automatically joins again on reaching the menu.
+        Close-ProbeProcess $guestPlayer
+        $guestPlayer = $null
+        Wait-ForLine $hostLog '^BBT_SMOKE Revive give up passed$' $hostPlayer
+        Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+    }
+    elseif ($Scenario -eq 'Byrdonis' -and $ByrdonisDrop) {
         Wait-ForLine $guestLog '^BBT_SMOKE Byrdonis guest left A$' $guestPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE Byrdonis host reached B after disconnect$' $hostPlayer
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
@@ -517,6 +532,12 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Revive') {
+            $patterns += '^BBT_SMOKE Revive restored '
+            if (!(Has-Line $hostLog 'BBT_SMOKE checksum .* finished action execution BBT_STR\.Combat\.DanmakuBulletResolveGameAction$')) {
+                throw "Retry did not exercise a real network hit. See $hostLog"
+            }
+        }
         if ($Scenario -eq 'Hopper') { $patterns += '^BBT_SMOKE Hopper result ' }
         if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
         if ($Scenario -eq 'Cyan') { $patterns += @('^BBT_SMOKE Cyan frozen ', '^BBT_SMOKE Cyan thawed ') }
@@ -552,6 +573,10 @@ try {
         'StrAudio: failed to preload|Missing game table |Cannot set parameter ringing|DanmakuCombatSounds: (failed to preload|.*sfx not found)'
         'Prophecy: (cannot preview|portrait unavailable|stopped portrait)'
     )
+    if ($Scenario -eq 'Revive') {
+        $errors += 'Multiplayer retry failed:|Received two (player|RNG) sync messages|DanmakuDeathDecision.*sending to [2-9] handlers'
+        $errors += 'NUiFlashVfx\.StartVfx|\[ERROR\] System\.|no message handlers are registered'
+    }
     if ($Scenario -eq 'Prophecy') {
         $errors += 'RunLocationTargetedMessageBuffer.*messages for other locations'
     }

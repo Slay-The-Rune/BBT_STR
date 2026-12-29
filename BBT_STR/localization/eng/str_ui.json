@@ -12,7 +12,7 @@
   "UI.byrdonis.rebind": "You can rebind keys in Options OwO",
   "UI.death.retry": "Retry",
   "UI.death.giveUp": "Give Up",
-  "UI.death.multiplayerRetryDisabled": "Multiplayer retries are still in the works.",
+  "UI.death.multiplayerRetryDisabled": "Floor save unavailable",
   "UI.solo.yourTurn": "Your turn",
   "UI.solo.title": "Solo round",
   "UI.architect.purple": "Interesting.",

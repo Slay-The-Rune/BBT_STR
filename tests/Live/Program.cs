@@ -101,6 +101,7 @@ public static partial class LiveCombatProbe
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
+        _revive = CommandLineHelper.HasArg("bbt-revive");
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
         _byrdonis = CommandLineHelper.HasArg("bbt-byrdonis");
@@ -122,7 +123,7 @@ public static partial class LiveCombatProbe
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
         if (_suite == HopperSuite) PrepareHopper();
-        if (_cyan || _byrdonis) PrepareKin(delayOnly: true);
+        if (_cyan || _byrdonis || _revive) PrepareKin(delayOnly: true);
         _tree.ProcessFrame += Tick;
     }
 
@@ -262,6 +263,18 @@ public static partial class LiveCombatProbe
             Check(LifecycleAttached(), "active run has no lifecycle bindings");
             _recordingChecksums = true;
             manager.ChecksumTracker.ChecksumGenerated += RecordChecksum;
+        }
+
+        if (_revive)
+        {
+            if (_soloCheck == null && run.CurrentRoom != null && !manager.NetService.IsGameLoading)
+                _soloCheck = CheckRevive(manager, run);
+            if (_soloCheck?.IsCompleted == true)
+            {
+                _soloCheck.GetAwaiter().GetResult();
+                Finish();
+            }
+            return;
         }
 
         if (_prophecy)

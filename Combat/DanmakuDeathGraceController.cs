@@ -35,9 +35,9 @@ internal static class DanmakuDeathGraceController
 
     internal static bool IsRetryInProgress => _retryInProgress;
 
-    internal static void ArmFloorRetry()
+    internal static void ArmSoloRetry()
     {
-        if (!IsRetrySupported() || RunManager.Instance.DebugOnlyGetState() is not { } state
+        if (!IsSoloRetrySupported() || RunManager.Instance.DebugOnlyGetState() is not { } state
             || ReferenceEquals(_floorOwner, state))
             return;
 
@@ -65,7 +65,7 @@ internal static class DanmakuDeathGraceController
         return null;
     }
 
-    internal static bool IsRetrySupported()
+    private static bool IsSoloRetrySupported()
     {
         var runManager = RunManager.Instance;
         return runManager is { IsInProgress: true, HasRunEnded: false, ShouldSave: true }
@@ -77,22 +77,32 @@ internal static class DanmakuDeathGraceController
         if (_retryInProgress || _finalizingVanillaLoss)
             return;
 
-        if (!IsRetrySupported())
-        {
-            MainFile.Logger.Warn("DanmakuDeathGraceController: retry unsupported, falling back to give up");
-            await ConfirmGiveUpAsync();
+        var manager = RunManager.Instance;
+        if (manager.DebugOnlyGetState() is not { } state || manager.HasRunEnded || NGame.Instance == null)
             return;
-        }
 
-        var state = RunManager.Instance.DebugOnlyGetState();
-        if (state == null || !ReferenceEquals(state, _floorOwner))
-            return;
-        var serializableRun = _floorStart ?? ReadSnapshot(state);
-        if (serializableRun == null || NGame.Instance == null)
+        var multiplayer = DanmakuDeathDecisionVoteSync.Retry;
+        SerializableRun? serializableRun;
+        if (manager.NetService.Type.IsMultiplayer())
         {
-            MainFile.Logger.Warn("DanmakuDeathGraceController: floor snapshot missing, falling back to give up");
-            await ConfirmGiveUpAsync();
-            return;
+            if (multiplayer == null || !manager.NetService.IsConnected)
+            {
+                MainFile.Logger.Warn("Multiplayer retry interrupted before loading the floor");
+                await NGame.Instance.ReturnToMainMenu();
+                return;
+            }
+            serializableRun = multiplayer.Save;
+        }
+        else
+        {
+            serializableRun = IsSoloRetrySupported() && ReferenceEquals(state, _floorOwner)
+                ? _floorStart ?? ReadSnapshot(state) : null;
+            if (serializableRun == null)
+            {
+                MainFile.Logger.Warn("DanmakuDeathGraceController: solo floor snapshot missing, falling back to give up");
+                await ConfirmGiveUpAsync();
+                return;
+            }
         }
 
         _retryInProgress = true;
@@ -110,16 +120,24 @@ internal static class DanmakuDeathGraceController
             if (combatManager != null)
                 await combatManager.CheckWinCondition();
 
-            if (!ReferenceEquals(state, RunManager.Instance.DebugOnlyGetState()))
+            if (!ReferenceEquals(state, manager.DebugOnlyGetState()))
                 return;
             ClearState();
 
             NRun.Instance?.RunMusicController.StopMusic();
-            RunManager.Instance.CleanUp(graceful: true);
-            NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
-
-            var runState = RunState.FromSerializable(serializableRun);
-            await SetUpSavedSinglePlayerCompat(runState, serializableRun);
+            RunState runState;
+            if (multiplayer != null)
+            {
+                await multiplayer.SetUpAsync(manager);
+                runState = multiplayer.Restored;
+            }
+            else
+            {
+                manager.CleanUp(graceful: true);
+                NGame.Instance.ReactionContainer.InitializeNetworking(new NetSingleplayerGameService());
+                runState = RunState.FromSerializable(serializableRun);
+                await SetUpSavedSinglePlayerCompat(runState, serializableRun);
+            }
             await NGame.Instance.LoadRun(runState, serializableRun.PreFinishedRoom);
             await NGame.Instance.Transition.FadeIn(
                 0.8f,
@@ -129,6 +147,12 @@ internal static class DanmakuDeathGraceController
             DanmakuDeathSource.Clear();
             StrAchievementTracker.NotifyRetried();
             MainFile.Logger.Info("DanmakuDeathGraceController: retry returned to floor start");
+        }
+        catch (Exception error) when (multiplayer != null)
+        {
+            // A failed load must leave the host's save available for normal resumption.
+            MainFile.Logger.Error($"Multiplayer retry failed: {error}");
+            await NGame.Instance!.ReturnToMainMenu();
         }
         finally
         {

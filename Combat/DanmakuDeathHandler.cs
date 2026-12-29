@@ -198,7 +198,7 @@ internal static class DanmakuDeathHandler
         if (CombatManager.Instance?.DebugOnlyGetState() is { } combatState)
             DanmakuDeathDecisionVoteSync.Begin(combatState.Players);
         DanmakuDeathPresentationGate.BeginBlocking();
-        DanmakuDeathGraceController.ArmFloorRetry();
+        DanmakuDeathGraceController.ArmSoloRetry();
         // 停掉 soul 输入与 H 键显隐帧回调，避免黑幕清层 QueueFree 后仍 SetVisible。
         DanmakuArenaHost.Arena?.SetSoulsInputEnabled(false);
         DanmakuArenaHost.Arena?.BulletField.PauseSimulation();
@@ -232,17 +232,17 @@ internal static class DanmakuDeathHandler
             return;
 
         _decisionApplied = true;
-        switch (choice)
+        try
         {
-            case DanmakuDeathDecisionPopup.Choice.GiveUp:
-                await DanmakuDeathGraceController.ConfirmGiveUpAsync();
-                break;
-            case DanmakuDeathDecisionPopup.Choice.Retry:
+            if (choice == DanmakuDeathDecisionPopup.Choice.Retry)
                 await DanmakuDeathGraceController.ConfirmRetryAsync();
-                break;
+            else
+                await DanmakuDeathGraceController.ConfirmGiveUpAsync();
         }
-
-        ResetAllDeathSessionState();
+        finally
+        {
+            ResetAllDeathSessionState();
+        }
     }
 
     internal static void CancelPendingDecision()

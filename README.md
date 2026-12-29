@@ -30,6 +30,12 @@ The party shares one stop per phase. After the 1.9-second opening effect, each p
 
 The knife on the watch runs backwards from XII. One of the four cyan arcs goes dark each second, so you can read the remaining time even when the arena covers the centre. Each confirmed cut advances the gears by a tooth. When the blade returns to XII, the last light flows into the arena rim.
 
+## Retrying a co-op fight
+
+When the whole party falls in a danmaku encounter, choose **Retry** or **Give Up**. Portraits show the current votes. You can change your vote until everyone online has voted or 20 seconds have passed since the first vote. The majority wins. The host breaks ties at random.
+
+**Retry** keeps the party connected and reloads the host's save from the start of the floor, including HP, cards and equipment. **Give Up** ends the run. If the party cannot restore the floor save, Retry is disabled. All players need the same mod build.
+
 ## Touch controls
 
 Under **Slay the Rune → Touch Controls**, **Auto** shows the pad on mobile devices and recognized touchscreens. If a port misses detection, select **On** before the next pattern. **Off** hides it. The controls appear as the arena opens and disappear when it closes. Opening the pause menu or map releases all fingers.
@@ -88,7 +94,7 @@ Back up your saves before testing. The first read imports existing settings, ach
 - [Run progress](Persistence/RunProgress.cs) reads the old Moss Room and SOUL equipment slots and writes a versioned `_bbt_str` record. A [bounded packet extension](Persistence/RunWire.cs) carries only gameplay fields into loaded lobbies, rejoin responses and combat replays. After a disconnect, use the saved multiplayer lobby to resume from the last checkpoint.
 - [Content registration](StrContent.cs) preserves the existing model entries, adds the card and relic pools through the game API, and installs a combat listener for Evanescent. [The event and model patches](Patches/StrModelPatches.cs) preserve act placement and saved IDs.
 
-Use `Solo` for settings, content and retry, `Migration` for cross-process saves, `Reconnect` for saved lobbies, and `Touch` and `Combat` for co-op. See [test instructions](tests/README.md).
+Use `Solo` for settings, content and solo retry, `Revive` for co-op retries, `Migration` for cross-process saves, `Reconnect` for saved lobbies, and `Touch` and `Combat` for co-op. See [test instructions](tests/README.md).
 
 ## Build and run locally
 
