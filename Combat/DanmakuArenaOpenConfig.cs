@@ -27,6 +27,7 @@ internal sealed record DanmakuArenaOpenConfig
     internal Func<DanmakuArena, Task>? Unfold { get; init; }
     internal Func<DanmakuArena, Task>? Fold { get; init; }
     internal Func<bool>? WaitingForPlayers { get; init; }
+    internal float MoveTimeoutSeconds { get; init; } = 120f;
 
     internal static DanmakuArenaOpenConfig Default { get; } = new();
     internal static DanmakuArenaOpenConfig Custom(Vector2 size, bool allowThinHeight = false,

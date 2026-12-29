@@ -26,7 +26,7 @@ internal static class SculptureChecks
                     int next = SculptureRules.Pick(d, rules.Design, random);
                     Assert(next >= 0 && next < SculptureRules.Count(d) && next != v);
                 }
-                Assert(rules.Seconds == new[] { 12, 20, 27, 36 }[d]);
+                Assert(rules.Seconds == new[] { 24, 60, 81, 108 }[d]);
                 Assert(rules.ShowModelCursor == (d == 0));
                 Assert(masks.Add(rules.TargetCuts) && rules.Block.Count == rules.Side * rules.Side);
                 Assert(rules.Judge(default).Tenths == 0 && rules.Judge(rules.Block).Tenths == 0);

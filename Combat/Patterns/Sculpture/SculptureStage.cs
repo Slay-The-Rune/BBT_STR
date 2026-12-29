@@ -70,6 +70,8 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         return DanmakuArenaOpenConfig.Custom(Frame, layoutOffset: Offset) with
         {
             SoulColor = DanmakuSoulColor.Red,
+            // Extreme gives 108 seconds of input, excluding the demonstration and verdict.
+            MoveTimeoutSeconds = 150f,
             SoulArrivals = students.Select((p, i) => (p.NetId, At: Seat(i, students.Length))).ToDictionary(t => t.NetId, t => t.At),
             Unfold = Open, Fold = Close, WaitingForPlayers = () => Paused || _beat == Beat.Wait
         };

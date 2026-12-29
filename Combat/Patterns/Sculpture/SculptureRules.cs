@@ -34,7 +34,7 @@ internal sealed class SculptureRules
     internal StoneCuts TargetCuts { get; }
     internal int[] Demo { get; }
 
-    private static readonly int[] Start = [0, 4, 7, 9, 11], Duration = [12, 20, 27, 36];
+    private static readonly int[] Start = [0, 4, 7, 9, 11], Duration = [24, 60, 81, 108];
     internal static int Count(int tier) => Start[tier + 1] - Start[tier];
     internal static int Pick(int tier, int previous, Random random)
     {

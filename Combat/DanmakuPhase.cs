@@ -8,7 +8,6 @@ namespace BBT_STR.Combat;
 /// <summary>同一弹幕阶段中的招式共用开框信号、动画和尾弹引用。在游戏场景线程推进。</summary>
 internal static class DanmakuPhase
 {
-    private const float MoveTimeoutSeconds = 120f;
     private const float LingerTimeoutSeconds = 12f;
     private const float RecoveryTimeoutSeconds = 3f;
 
@@ -253,7 +252,7 @@ internal static class DanmakuPhase
             if (advancing && CountsAgainstMoveLimit(phase))
                 phase.MoveElapsed += delta;
 
-            if (phase.MoveElapsed >= MoveTimeoutSeconds)
+            if (phase.MoveElapsed >= phase.OpenConfig.MoveTimeoutSeconds)
             {
                 Abort(phase, new TimeoutException("弹幕招式在有效运行时间内未完成，当前回合已停止结算。"));
                 return;

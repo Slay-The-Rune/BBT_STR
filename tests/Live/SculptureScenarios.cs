@@ -70,7 +70,7 @@ public static partial class LiveCombatProbe
             Check(_lastDesign != design, "repeated consecutive sculpture");
             _lastDesign = design;
             int tier = (int)ReadFireField(stage, "_tier");
-            Check(tier == (_endedRound - 2) / 2 && (int)ReadKin(rules, "Seconds") == (tier == 0 ? 12 : 20), "tier and timer");
+            Check(tier == (_endedRound - 2) / 2 && (int)ReadKin(rules, "Seconds") == (tier == 0 ? 24 : 60), "tier and timer");
             Check((bool)ReadKin(rules, "ShowModelCursor") == (tier == 0), "model cursor beyond the easy tier");
             Check((int)ReadFireField(stage, "_dressed") == 2, "one student left without tools");
             var demo = (int[])ReadKin(rules, "Demo");
