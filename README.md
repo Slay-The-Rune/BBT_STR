@@ -14,6 +14,12 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
+### Devoted Sculptor
+
+The first chant grants Ritual as usual. On Savage, watch the sculptor cut a model on the right, then copy it on the left. Move your SOUL over the stone and hold **Shoot** (default **Z**) to chisel. **X** slows movement. You can also tap the stone to cut one cell, or drag to carve a line. Cuts are permanent. In co-op everyone works on the same stone.
+
+The clock starts after the demonstration. Every two attacks the model gets more intricate. Easy gives 21 seconds, Medium 36, Hard 51 and Extreme 75. The sculptor multiplies the fraction of correct cuts by the fraction of the model left intact. At 75% or higher the model bursts into harmless shards you can graze. Below 75%, 50% and 15%, every SOUL takes one, two or three hits respectively. Each hit uses the current attack damage, including Ritual strength.
+
 ### Knowledge Demon
 
 During **Curse of Knowledge**, the two palms uncover the cards from top to bottom. Guide your red SOUL into one of them, or tap a card to move toward it. Contact locks in your choice with the game's card-hover sound. The hands wait for everyone still alive and connected.
@@ -92,7 +98,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The aqua-redo preview (1.0.23-aqua.28) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+The Sculpture preview (1.0.23-sculpture.1) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
 

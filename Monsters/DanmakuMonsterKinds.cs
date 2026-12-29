@@ -59,6 +59,7 @@ internal static class DanmakuMonsterKinds
             Inklet => true,
             CeremonialBeast => true,
             KnowledgeDemon => Patches.KnowledgeOpening.Supported && monster.CombatState?.Encounter is KnowledgeDemonBoss,
+            DevotedSculptor => Patches.DevotedSculptorPatch.Supported && monster.CombatState?.Encounter is DevotedSculptorWeak,
             AxeRubyRaider => true,
             AssassinRubyRaider => true,
             BruteRubyRaider => true,

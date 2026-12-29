@@ -1,0 +1,261 @@
+using Godot;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
+
+namespace BBT_STR.Combat.Patterns;
+
+internal sealed partial class SculptureStage
+{
+    private int CellWidth => 352 / _rules.Side;
+    private Vector2 FaceSize => Vector2.One * (CellWidth * _rules.Side);
+    private Vector2 Corner => Stone - FaceSize / 2;
+    private Vector2 CellCenter(int i) =>
+        Corner + new Vector2(i % _rules.Side + .5f, i / _rules.Side + .5f) * CellWidth;
+    private int CellAt(Vector2 p)
+    {
+        if (!new Rect2(Corner, FaceSize).HasPoint(p)) return -1;
+        var grid = (Vector2I)((p - Corner) / CellWidth);
+        return grid.Y * _rules.Side + grid.X;
+    }
+
+    private Vector2? _pointer;
+    private int? _finger;
+    private float _swing = -2, _nextTap;
+    private string _hint = "", _line = "";
+    private Texture2D? _rage;
+    private readonly List<Shard> _shards = [];
+    private sealed class Shard(Vector2 velocity)
+    {
+        internal readonly Vector2 Speed = velocity;
+        internal Vector2 Position = Stone;
+    }
+
+    private void CancelPointer() { _dragging = false; _pointer = null; _finger = null; }
+    private void Touch(InputEvent input)
+    {
+        if (_beat != Beat.Carve || Paused || input.Device == InputEvent.DeviceIdEmulation) return;
+        switch (input)
+        {
+            case InputEventScreenTouch touch:
+                Point(touch.Index, touch.Position, touch.Pressed, touch.Canceled);
+                break;
+            case InputEventScreenDrag drag when drag.Index == _finger:
+                _dragging = true;
+                _pointer = Corner + drag.Position;
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } mouse:
+                Point(-1, mouse.Position, mouse.Pressed, mouse.Canceled);
+                break;
+            case InputEventMouseMotion move when _finger == -1:
+                _dragging = true;
+                _pointer = Corner + move.Position;
+                break;
+        }
+    }
+
+    private void Point(int finger, Vector2 at, bool pressed, bool cancel)
+    {
+        if (_finger != null && _finger != finger) return;
+        if (cancel) { CancelPointer(); return; }
+        _dragging = false;
+        _finger = pressed ? finger : null;
+        _pointer = Corner + at;
+    }
+
+    private async Task Carve()
+    {
+        var settings = DanmakuInput.GetSettings();
+        _hint = DanmakuArenaHost.TouchPad != null || settings.Shoot.Count == 0 ? Ui("touch") :
+            Ui("keys").Replace("{key}", DanmakuKeycap.Caption(settings.Shoot))
+                .Replace("{slow}", DanmakuKeycap.Caption(settings.SlowMove));
+        var input = new Control { Name = "ChiselSurface", Position = Corner, Size = FaceSize,
+            MouseFilter = Control.MouseFilterEnum.Stop };
+        _front.AddChild(input);
+        input.GuiInput += Touch;
+        Lock(false);
+        try
+        {
+            await Play(Beat.Carve, _rules.Seconds, () =>
+            {
+                if (_elapsed < .5f)
+                    _artist?.Move(Other + Rest + new Vector2(17, 0), 1, .84f, 0);
+                if (_arena.LocalSoul is { } soul && Present(soul))
+                {
+                    bool strike = DanmakuInput.IsShootHeld();
+                    if (DanmakuInput.ReadMoveDirection() != Vector2.Zero) CancelPointer();
+                    var at = soul.GetHitbox().GetCenter();
+                    if (_pointer is { } target)
+                    {
+                        // A tap travels with the SOUL and only chips the destination.
+                        // A continuous stroke also cuts cells crossed while dragging.
+                        target = target.Clamp(Corner + Vector2.One, Corner + FaceSize - Vector2.One);
+                        var to = at.MoveToward(target, DanmakuSoul.MoveSpeedPxPerSec * _dt);
+                        soul.Node.Position += to - at;
+                        at = to;
+                        strike = at == target || (_finger.HasValue && _dragging);
+                        if (!_finger.HasValue && at == target) _pointer = null;
+                    }
+                    int cell = CellAt(at);
+                    if (strike && cell >= 0 && !_sync.Shared.Has(cell))
+                    {
+                        _sync.Carve(cell);
+                        _swing = _clock;
+                    }
+                }
+                RevealCuts();
+            });
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(input))
+            {
+                input.GuiInput -= Touch;
+                input.Hide();
+                input.QueueFree();
+            }
+            if (Live) Lock(true);
+        }
+        if (!Live) return;
+        Fx("bell", .5f, 1.18f);
+        _sync.Finish();
+        while (Live && !_sync.Sealed())
+            await Play(Beat.Wait, .04f, RevealCuts);
+        if (Live) RevealCuts();
+    }
+
+    private bool _dragging;
+
+    private void RevealCuts()
+    {
+        var next = _sync.Shared & _rules.Block;
+        if (_cuts == next) return;
+        for (int i = 0; i < _rules.Side * _rules.Side; i++)
+            if (next.Has(i) && !_cuts.Has(i)) Chip(CellCenter(i), i);
+        _cuts = next;
+        if (_clock >= _nextTap)
+        {
+            Fx("cue_hit", .4f, 1.16f + .11f * (_cuts.Count % 4));
+            _nextTap = _clock + .055f;
+        }
+    }
+
+    private async Task Celebrate()
+    {
+        _artist?.Think(0, 0);
+        Lock(false);
+        Fx("snd_explosion_mmx3", .68f);
+        // No DanmakuBullet, damage contact or collision action exists for this shower.
+        var random = DanmakuPatternRandom.Create("sculpture.marble");
+        for (int i = 0; i < 36; i++)
+        {
+            var angle = (i + random.NextSingle() * .6f) * Mathf.Tau / 36;
+            var shard = new Shard(Vector2.FromAngle(angle) * (150 + random.NextSingle() * 200) + Vector2.Up * 76);
+            _shards.Add(shard);
+            Field.RegisterGrazeTarget(new DanmakuGrazeTarget
+            {
+                GrazePoints = 2,
+                GetHitbox = () => new Rect2(shard.Position - Vector2.One * 6, Vector2.One * 12)
+            });
+        }
+        await Play(Beat.Burst, 1.65f, () =>
+        {
+            foreach (var shard in _shards)
+                shard.Position = Stone + shard.Speed * _elapsed + Vector2.Down * (182 * _elapsed * _elapsed);
+        });
+        if (Live) Lock(true);
+        _shards.Clear();
+    }
+
+    private static Vector2 PalmSlot(int i, int count) =>
+        new((i - (count - 1) * .5f) * 39, -5 - Mathf.Abs(i - (count - 1) * .5f) * 4);
+
+    private void Carry(int count)
+    {
+        for (int i = 0; i < count; i++)
+            if (Present(_class[i])) _class[i].SetMovementCenter(_hand + PalmSlot(i, count));
+    }
+
+    private async Task Punish(int damage)
+    {
+        var feet = Rest;
+        var palm = feet + new Vector2(-135, -130);
+        for (int i = 0; i < _class.Length && Live; i++)
+        {
+            var seat = Mid + Seat(i, _class.Length);
+            var arrival = seat + new Vector2(113, 42);
+            var grip = seat - PalmSlot(i, i + 1);
+            var caught = false;
+            await Play(Beat.Gather, i == 0 ? .8f : .52f, () =>
+            {
+                float u = Sat(_progress / .63f), lift = Ease((_progress - .63f) / .37f);
+                _hand = Arc(palm, grip, u, 38) + Vector2.Up * (66 * lift);
+                _artist?.Move(Arc(feet, arrival, u, 29), 1, .88f, -.23f * Mathf.Sin(_progress * Mathf.Pi));
+                _artist?.Hold(_hand, i == 0 ? Ease(u) : 1);
+                if (!caught && u >= 1)
+                {
+                    caught = true;
+                    Fx("snd_smallswing", .44f, 1 + .11f * i);
+                }
+                if (!caught && i > 0) _hand.X -= 19.5f * Ease(u);
+                Carry(caught ? i + 1 : i);
+            });
+            feet = arrival;
+            palm = _hand;
+        }
+        if (!Live) return;
+        var anvil = Mid + new Vector2(-76, 35);
+        var stance = Mid + new Vector2(102, 166);
+        await Play(Beat.Gather, .49f, () =>
+        {
+            _hand = Arc(palm, anvil, _progress, 46);
+            _artist?.Move(Arc(feet, stance, _progress, 33), 1, 1.05f, 0);
+            _artist?.Hold(_hand, 1);
+            Carry(_class.Length);
+        });
+        for (int i = 0; i < _hits && Live && enemy.CombatState!.Players.Any(p => p.Creature.IsAlive); i++)
+        {
+            _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0);
+            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/devoted_sculptor/devoted_sculptor_attack");
+            await Play(Beat.Strike, .30f, () =>
+            {
+                _artist?.Hold(anvil, 1);
+                _hammer = Mathf.Sin(_progress * Mathf.Pi) * 1.12f;
+            });
+            if (!Live) return;
+            _hammer = 0;
+            Fx("impact", .74f, .95f);
+            for (int j = 0; j < _class.Length; j++) Chip(anvil + PalmSlot(j, _class.Length), j, true);
+            await Strike(damage, (uint)i);
+            await Play(Beat.Strike, .51f, () =>
+            {
+                _hand = anvil + Vector2.Down * (16 * Mathf.Sin(Sat(_progress * 2.5f) * Mathf.Pi));
+                _artist?.Hold(_hand, 1);
+                Carry(_class.Length);
+            });
+        }
+        if (!Live) return;
+        await Play(Beat.Gather, .4f, () =>
+        {
+            _artist?.Hold(anvil, 1 - Ease(_progress));
+            for (int i = 0; i < _class.Length; i++)
+                if (Present(_class[i])) _class[i].SetMovementCenter(Arc(anvil + PalmSlot(i, _class.Length),
+                    Mid + Seat(i, _class.Length), _progress, 46));
+        });
+    }
+
+    private float _hammer;
+    private async Task Strike(int damage, uint ordinal)
+    {
+        const string site = "sculpture.chisel";
+        var combat = enemy.CombatState!;
+        if (LocalContext.GetMe(combat) is { Creature.IsAlive: true } me)
+            await DanmakuBulletResolveAction.ResolveContactAsync(me.Creature, enemy, damage, site, ordinal,
+                ignoreInvulnerability: true);
+        if (!DanmakuBulletResolveAction.UsesActionQueue || DanmakuBulletNetworkState.PatternEmission is not { } emission) return;
+        var ledger = DanmakuBulletNetworkState.For(combat);
+        var key = emission.Contact(site, ordinal);
+        while (Live && combat.Players.Any(p => p.Creature.IsAlive && DanmakuSculptureSync.Connected(p.NetId)
+            && !ledger.HasSettled(key, combat.RoundNumber, p.NetId)))
+            await DanmakuFrameWait.NextClampedDeltaAsync();
+    }
+}

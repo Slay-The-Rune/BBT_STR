@@ -23,6 +23,7 @@ static MonsterModel Enemy(State state, uint id)
     return model;
 }
 
+SculptureChecks.Run();
 var run = RunManager.Instance;
 run.Location = new RunLocation(1);
 var local = new State();

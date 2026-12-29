@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis', 'Sculpture')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
@@ -104,7 +104,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Knowledge', 'Byrdonis', 'Sculpture')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
@@ -141,6 +141,9 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     }
     if ($Scenario -eq 'Beast') { $argsList += '--bbt-beast' }
     if ($Scenario -eq 'Hive') { $argsList += '--bbt-hive' }
+    if ($Scenario -eq 'Sculpture') {
+        $argsList += @('--bbt-sculpture', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+    }
     if ($Scenario -eq 'Byrdonis') {
         $argsList += @('--bbt-byrdonis', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($ByrdonisDrop) { $argsList += '--bbt-byrdonis-drop' }
@@ -525,6 +528,12 @@ try {
         $patterns = @($healthPattern, $checksumPattern)
         if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
         if ($Scenario -eq 'Knowledge') { $patterns += '^BBT_SMOKE Knowledge result ' }
+        if ($Scenario -eq 'Sculpture') {
+            $patterns += '^BBT_SMOKE Sculpture verdict '
+            foreach ($file in $logs) {
+                if (Has-Line $file '弹幕收尾超时|弹幕清场或命中结算超时') { throw "Sculpture cleanup timed out in $file" }
+            }
+        }
         if ($Scenario -eq 'Cyan') { $patterns += @('^BBT_SMOKE Cyan frozen ', '^BBT_SMOKE Cyan thawed ') }
         if ($Scenario -eq 'Kin') {
             $patterns += @('^BBT_SMOKE Kin shield ', '^BBT_SMOKE Kin contact ')

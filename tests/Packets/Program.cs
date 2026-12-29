@@ -62,6 +62,9 @@ CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage",
 
 CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
 CheckPacket("Kin withdrawn impact", Construct("DanmakuKinCue", nextPhase, (byte)40, (byte)4));
+foreach (var kind in Enum.GetValues(Find("StoneUpdate")))
+    CheckPacket("17x17 sculpture " + kind, Construct("StoneMessage", phase,
+        Construct("Patterns.StoneCuts", ulong.MaxValue, 1UL << 63, 23UL, 0xFEED_FACE_F00D_0BADUL, (1UL << 33) - 1), kind));
 CheckPacket("host rock interception with full-width player ID",
     Construct("DanmakuBowlbugImpact", phase, 65540u, 2, 0.4375f,
         Enum.Parse(Find("BowlbugContact"), "Card"), 0xFEDCBA9889ABCDEFUL));
