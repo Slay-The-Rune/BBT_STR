@@ -9,6 +9,7 @@
     <ItemGroup>
         <PackageReference Include="GodotSharp" Version="4.5.1" />
         <Compile Include="../../Combat/DanmakuArenaOpenConfig.cs" />
+        <Compile Include="../../Combat/Patterns/Boxing/BoxingRound.cs" />
         <Compile Include="../../Combat/DanmakuArenaOpenLayout.cs" />
         <Compile Include="../../Combat/DanmakuArenaOpenSetup.cs" />
         <Compile Include="../../Combat/DanmakuSoulColor.cs" />

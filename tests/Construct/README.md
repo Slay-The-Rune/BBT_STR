@@ -49,3 +49,12 @@
 ```powershell
 & $Godot --headless --path tests/Construct --script res://check_arms.gd -- "$PWD/export/BBT_STR.pck"
 ```
+
+## 正式拳台的落点
+
+以下脚本在左右两边分别测试提前闪和压线闪，随后同侧出拳。检查回身后拳峰是否到达面甲、撤回的敌拳是否让出前景、换手后上一次命中特效是否固定。脚本需要本机游戏资源和新版本的模组包。
+
+```powershell
+& $Godot --headless --path tests/Construct --script res://check_ring.gd -- `
+    "$PWD/spine_godot_extension.gdextension" "$Game/SlayTheSpire2.pck" "$PWD/export/BBT_STR.pck"
+```

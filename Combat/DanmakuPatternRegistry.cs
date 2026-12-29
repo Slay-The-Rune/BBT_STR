@@ -50,6 +50,7 @@ internal static class DanmakuPatternRegistry
     private static void RegisterBuiltIn()
     {
         SculptureStage.Register();
+        BoxingStage.Register();
         DanmakuKinTurn.RegisterPreviews();
         Register(1, 0, new DanmakuPatternRunner(DanmakuKnifeFanBloomPattern.RunAsync));
         Register(2, 0, new DanmakuPatternRunner(DanmakuKnifeGridPattern.RunAsync));

@@ -10,6 +10,9 @@ namespace BBT_STR.Combat;
 /// </summary>
 internal static class DanmakuMonsterKinds
 {
+    // An individual ring owns one physical opponent, even in Punch Off.
+    internal static bool NeedsOwnTurn(MonsterModel? monster) => monster is PunchConstruct;
+
     internal static bool IsInklet(MonsterModel? monster) =>
         monster is Inklet
         || monster?.GetType().Name.Contains("Inklet", StringComparison.Ordinal) == true;
@@ -34,6 +37,8 @@ internal static class DanmakuMonsterKinds
             TwigSlimeM => true,
             BygoneEffigy => true,
             CubexConstruct => true,
+            PunchConstruct => Patches.PunchConstructPatch.Supported &&
+                monster.CombatState?.Encounter is PunchConstructNormal or PunchOffEventEncounter,
             PhrogParasite => true,
             Wriggler => true,
             SnappingJaxfruit => true,

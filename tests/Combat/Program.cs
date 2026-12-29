@@ -17,6 +17,7 @@ void Check(bool passed, string name)
     Console.WriteLine("PASS " + name);
 }
 
+BoxingScenarios.Run(Check);
 var manager = CombatManager.Instance;
 var room = new RunLocation(5);
 var state = new State();

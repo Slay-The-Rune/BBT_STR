@@ -30,7 +30,7 @@ func _start() -> void:
 	if not actor:
 		return
 	room = root.get_child(0)
-	room.material.shader = load("res://harbour.gdshader")
+	room.material.shader = load("res://BBT_STR/spine/punch_construct/harbour.gdshader")
 	paint = load(PAINT).new()
 	paint.z_index = 4
 	root.add_child(paint)

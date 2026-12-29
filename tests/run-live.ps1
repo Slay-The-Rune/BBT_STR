@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Boxing')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
@@ -98,10 +98,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Boxing')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper', 'Sculpture')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper', 'Sculpture', 'Boxing')) {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     if ($Scenario -eq 'Solo') {
@@ -144,6 +144,9 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
     if ($Scenario -eq 'Sculpture') {
         $argsList += @('--bbt-sculpture', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
     }
+    if ($Scenario -eq 'Boxing') {
+        $argsList += @('--bbt-boxing', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+    }
     if ($Scenario -eq 'Byrdonis') {
         $argsList += @('--bbt-byrdonis', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($ByrdonisDrop) { $argsList += '--bbt-byrdonis-drop' }
@@ -168,7 +171,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Boxing')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -520,6 +523,7 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Boxing') { $patterns += '^BBT_SMOKE Boxing round ' }
         if ($Scenario -eq 'Hopper') { $patterns += '^BBT_SMOKE Hopper result ' }
         if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
         if ($Scenario -eq 'Sculpture') {

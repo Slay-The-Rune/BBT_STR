@@ -11,7 +11,7 @@ namespace BBT_STR.Combat;
 
 /// <summary>
 /// 绿魂联机独战：按战斗座位（<see cref="ICombatState.Players"/> 从左到右）冻结成环，
-/// 每次绿魂阶段取下一名存活玩家上场；红/其他色全员上场且不推进游标。
+/// 每次绿魂阶段取下一名存活玩家上场。构装体的同一敌方回合共用一个座位。
 /// </summary>
 internal static class DanmakuGreenSoulTurn
 {
@@ -24,6 +24,9 @@ internal static class DanmakuGreenSoulTurn
     private static int _cursor;
 
     private static ulong? _soloNetId;
+    private static int _boxingRound = -1;
+    private static ulong? _boxer;
+    internal static bool Boxing { get; private set; }
 
     private static Control? _bannerRoot;
 
@@ -34,7 +37,7 @@ internal static class DanmakuGreenSoulTurn
     internal static ulong? SoloNetId => _soloNetId;
 
     internal static bool IsSoloPhase =>
-        DanmakuGreenSoulGameplay.IsActive && _soloNetId != null && CountAliveOnRoster() > 1;
+        (Boxing || DanmakuGreenSoulGameplay.IsActive) && _soloNetId != null && CountAliveOnRoster() > 1;
 
     internal static void Register()
     {
@@ -45,7 +48,8 @@ internal static class DanmakuGreenSoulTurn
     {
         EnsureRoster();
 
-        if (!DanmakuGreenSoulGameplay.IsActive)
+        Boxing = DanmakuPhase.WorkOpenConfig?.Boxing == true;
+        if (!Boxing && !DanmakuGreenSoulGameplay.IsActive)
         {
             _soloNetId = null;
             ApplyParticipation();
@@ -53,7 +57,13 @@ internal static class DanmakuGreenSoulTurn
             return;
         }
 
-        PickNextSolo();
+        // The two constructs in Punch Off take separate moves in the same round.
+        int round = CombatManager.Instance?.DebugOnlyGetState()?.RoundNumber ?? -1;
+        if (Boxing && round == _boxingRound && _boxer is ulong previous && IsAlive(previous) && BoxingSync.Connected(previous))
+            _soloNetId = previous;
+        else
+            PickNextSolo();
+        if (Boxing) (_boxingRound, _boxer) = (round, _soloNetId);
         ApplyParticipation();
     }
 
@@ -65,6 +75,7 @@ internal static class DanmakuGreenSoulTurn
 
     internal static void OnPhaseExited()
     {
+        Boxing = false;
         _soloNetId = null;
         ClearBanner();
     }
@@ -125,7 +136,7 @@ internal static class DanmakuGreenSoulTurn
         {
             var index = (_cursor + step) % Roster.Count;
             var netId = Roster[index];
-            if (!IsAlive(netId))
+            if (!IsAlive(netId) || (Boxing && !BoxingSync.Connected(netId)))
                 continue;
 
             _soloNetId = netId;
@@ -184,7 +195,7 @@ internal static class DanmakuGreenSoulTurn
         foreach (var netId in Roster)
         {
             var player = combatState.Players.FirstOrDefault(p => p.NetId == netId);
-            if (player?.Creature is not { IsDead: false })
+            if (player?.Creature is not { IsDead: false } || (Boxing && !BoxingSync.Connected(netId)))
                 continue;
 
             alive.Add(player);
@@ -325,6 +336,9 @@ internal static class DanmakuGreenSoulTurn
 
         Roster.Clear();
         _cursor = 0;
+        Boxing = false;
+        _boxingRound = -1;
+        _boxer = null;
         _soloNetId = null;
         ClearBanner();
         DanmakuGreenSoulGameplay.Reset();

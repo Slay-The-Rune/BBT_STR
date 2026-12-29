@@ -187,6 +187,7 @@ namespace BBT_STR.Relics {
 }
 namespace BBT_STR.Monsters {
     internal static class DanmakuMonsterKinds {
+        internal static bool NeedsOwnTurn(object? model) => false;
         internal static bool IsDanmakuMonster(object? model) => model != null;
         internal static bool IsBowlbugHeadbutt(object? model) => false;
         internal static bool IsSlumberingBeetle(object? model) => false;

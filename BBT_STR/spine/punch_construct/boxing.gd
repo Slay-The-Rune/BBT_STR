@@ -23,6 +23,11 @@ var _bob := Vector2.ZERO
 var _glove_layer: Node2D
 var _stagger := 0.0
 var _drop := 0.0
+var open_side := 0.0
+var sweep := 0.0
+var fatigue := 0.0
+var catch_side := 0.0
+var sweeping := 0.0
 
 
 func _ready() -> void:
@@ -126,6 +131,17 @@ func _group(names: Array, target: Vector2, degrees: float, factor := 1.0) -> voi
 		bone.set_d(y.y)
 
 
+func _forearm(key: String, hand: String, elbow: Vector2, center: Vector2,
+		degrees: float, scale_factor: float, weight: float) -> void:
+	var forearm := _point(_bones[hand]) - _point(_bones[key])
+	var reach := center - elbow
+	var align := weight*smoothstep(110.0, 177.0, reach.length())
+	var target := forearm.angle_to(reach)
+	var turn := lerp_angle(deg_to_rad(degrees), target, align)
+	var length := clampf((reach.length()-54.0*weight)/forearm.length(), 0.76, 2.46)
+	_group([key], elbow, rad_to_deg(turn), lerpf(scale_factor, length, align))
+
+
 func _pose(_actor) -> void:
 	for slot in _hands:
 		slot.set_color(Color.TRANSPARENT)
@@ -156,22 +172,36 @@ func _pose(_actor) -> void:
 	r_offset += Vector2(32, 22) * load_right + Vector2(18, 5) * load_left
 	l_offset += Vector2(-48, 37) * absf(_stagger)
 	r_offset += Vector2(48, 37) * absf(_stagger)
+	l_offset += Vector2(-28, 44) * fatigue + Vector2(-35, 0) * maxf(0,-sweeping)
+	r_offset += Vector2(28, 44) * fatigue + Vector2(35, 0) * maxf(0,sweeping)
 	var dip := _drop / 282.0
 	l_offset += Vector2(65, 18) * left * dip
 	r_offset += Vector2(-58, 17) * right * dip
+	# Carry both ends of the hose with the shoulder into the far half of a
+	# sweep. Moving only the lower arm leaves a hole by the elbow on return.
+	l_offset.x += 0.27 * sweep * left
+	r_offset.x += 0.27 * sweep * right
 	_group(LEFT_ARM, Vector2(-155, -566) + l_offset, 11 + 4 * left, 1.16 - (0.32 - 0.17*dip)*left)
 	_group(RIGHT_ARM, Vector2(147, -566) + r_offset, -42 - 3 * right, 0.91 - (0.27 - 0.16*dip)*right)
 	_move(_bones.shoulder_f, _point(_bones.shoulder_f) + Vector2(13, -7))
 
 	var l_elbow := Vector2(-208, -400) + l_offset + Vector2(3, -82) * left
 	var r_elbow := Vector2(203, -391) + r_offset + Vector2(-6, -91) * right
-	_group(["arm_lower_b"], l_elbow, 134 + (40 + dip*90) * left, 1.23 + (0.46*dip - 0.18) * left)
-	_group(["arm_lower_f"], r_elbow, 34 - (45 + dip*89) * right, 1.09 + (0.35*dip - 0.16) * right)
 
 	# Keep the idle hand at the cheek while the other approaches the centerline.
 	var l_guard := Vector2(-146, -597) + l_offset + Vector2(18, -6) * right
 	var r_guard := Vector2(147, -607) + r_offset + Vector2(-18, -6) * left
+	l_guard += Vector2(-71, 45) * maxf(0, -open_side)
+	r_guard += Vector2(71, 45) * maxf(0, open_side)
+	l_guard += Vector2(-45,77) * fatigue + Vector2(36,-47)*maxf(0,-catch_side)
+	r_guard += Vector2(45,77) * fatigue + Vector2(-36,-47)*maxf(0,catch_side)
 	var l_center := l_guard.lerp(Vector2(-60 - 25*dip, -518 + _drop) + _bob, left)
 	var r_center := r_guard.lerp(Vector2(60 + 25*dip, -518 + _drop) + _bob, right)
-	_fist(_left, l_center, left, 320, -0.24 + 0.05 * left - 0.10 * load_left)
-	_fist(_right, r_center, right, 305, -0.19 - 0.10 * load_right)
+	l_center.x += sweep * left
+	r_center.x += sweep * right
+	_forearm("arm_lower_b", "hand_b", l_elbow, l_center, 134 + (40 + dip*90) * left,
+		1.23 + (0.46*dip - 0.18) * left, maxf(0,-sweeping))
+	_forearm("arm_lower_f", "hand_f", r_elbow, r_center, 34 - (45 + dip*89) * right,
+		1.09 + (0.35*dip - 0.16) * right, maxf(0,sweeping))
+	_fist(_left, l_center, left, 320, -0.24 + 0.05 * left - 0.10 * load_left + 0.91*maxf(0,-sweeping))
+	_fist(_right, r_center, right, 305, -0.19 - 0.10 * load_right + 0.91*maxf(0,sweeping))

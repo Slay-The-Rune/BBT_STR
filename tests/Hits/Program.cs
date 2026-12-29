@@ -427,6 +427,22 @@ await wallAction.ToNetAction().ToGameAction(player).ExecuteForTest();
 Check(DanmakuCelesteSession.Walls.SequenceEqual([240]) && !DanmakuBulletNetworkState.HasPending(remote),
     "simultaneous dashes and replay consume one shared wall");
 
+var beforeBoxing = DanmakuBulletHit.Damage.Count;
+await DanmakuBulletNetworkState.RunPatternAsync(r1, 182, 0, 5, async (attacker, amount) =>
+{
+    var cast = DanmakuBulletNetworkState.PatternEmission!;
+    foreach (uint ordinal in new uint[] { 0, 0, 1, 1 })
+    {
+        var key = cast.Contact("boxing.glove", ordinal);
+        await DanmakuBulletResolveAction.ApplyAsync(remote, player,
+            new DanmakuBulletResolveNetAction(key, remote.RoundNumber, key.Cast.Caster, amount, 0,
+                DanmakuHitEffect.None, true, false));
+    }
+});
+Check(DanmakuBulletHit.Damage.Count == beforeBoxing + 2 &&
+    DanmakuBulletHit.Damage.TakeLast(2).All(hit => hit == (target, r1, 5)),
+    "replaying a boxing exchange only settles each of its two gloves once for the pilot");
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

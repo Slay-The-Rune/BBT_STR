@@ -58,6 +58,7 @@ internal sealed class DanmakuTouchControls
 
     private TouchMode CurrentMode()
     {
+        if (DanmakuGreenSoulTurn.Boxing) return TouchMode.Yellow;
         if (_arena.LocalSoul?.RightHalf != null) return TouchMode.Split;
         DanmakuSoulColorOverride.TryGetActive(out var color);
         return color switch
