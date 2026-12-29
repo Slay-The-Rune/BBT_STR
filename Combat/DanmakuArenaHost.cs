@@ -165,7 +165,13 @@ internal static class DanmakuArenaHost
                 if (!IsCurrentArena(arena))
                     return;
 
-                if (IsOverlayBlocking())
+                if (DanmakuPhase.WorkOpenConfig?.Unfold is { } unfold)
+                {
+                    await unfold(arena);
+                    if (IsCurrentArena(arena) && _arenaWantedVisible)
+                        await arena.PlaySoulAppearAsync();
+                }
+                else if (IsOverlayBlocking())
                     await arena.PlaySoulAppearAsync();
                 else
                     await Task.WhenAll(arena.PlayFrameAppearAsync(), PlaySoulAfterStaggerAsync());

@@ -58,6 +58,7 @@ internal static class DanmakuMonsterKinds
             Byrdonis => true,
             Inklet => true,
             CeremonialBeast => true,
+            DevotedSculptor => Patches.DevotedSculptorPatch.Supported && monster.CombatState?.Encounter is DevotedSculptorWeak,
             AxeRubyRaider => true,
             AssassinRubyRaider => true,
             BruteRubyRaider => true,

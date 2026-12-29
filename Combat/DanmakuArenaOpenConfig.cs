@@ -22,6 +22,11 @@ internal sealed record DanmakuArenaOpenConfig
     internal float OrangeParameter { get; init; }
     internal bool InstantCeleste { get; init; }
     internal Creature? AlignCreature { get; init; }
+    internal Func<DanmakuArena, Task>? Unfold { get; init; }
+    // Follow the ordinary frame exit without replacing the SOUL flight or frame transition.
+    internal Action<float>? FrameExitProgress { get; init; }
+    internal Func<bool>? WaitingForPlayers { get; init; }
+    internal float MoveTimeoutSeconds { get; init; } = 120f;
 
     internal static DanmakuArenaOpenConfig Default { get; } = new();
     internal static DanmakuArenaOpenConfig Custom(Vector2 size, bool allowThinHeight = false,

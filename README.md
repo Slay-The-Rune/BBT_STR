@@ -14,6 +14,18 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 **Debug Keys** groups simulated damage (F9) and the TP controls (right bracket to add, left bracket to subtract, hold Shift for a larger step). These commands affect gameplay.
 
+### Devoted Sculptor
+
+The first chant grants Ritual as usual. On Savage, watch the sculptor cut a model on the right, then copy it on the left. Move your SOUL over the stone and hold **Shoot** (default **Z**) to chisel. **X** slows movement. You can also tap the stone to cut one cell, or drag to carve a line. Cuts are permanent. In co-op everyone works on the same stone.
+
+Your SOUL carries its chisel on the left and hammer on the right. Listen for a short tap when a cell breaks and a heavier crack when the sculptor demonstrates a stroke.
+
+Move onto the white **Submit** label in the upper right of your frame to finish early. Stay there for one second while the ring beside your SOUL fills. Moving away resets it. Clicking or tapping the label moves your SOUL there without cutting stone. In co-op, each player submits separately. Once you submit, your teammates can finish their cuts. Grading begins when all living, connected players have finished or the timer expires.
+
+The clock starts after the demonstration. Every two attacks the model gets more intricate. Easy gives 24 seconds, Medium 60, Hard 81 and Extreme 108. Hard includes the **KAKAA!** inscription. Only Easy mirrors your cursor on the model. From Medium onward, use the outline and openings on the right to judge where to cut on the left.
+
+The score rewards accurate cuts, intact stone and matching edges. Keep each separate piece and enclosed opening in one piece. Splitting, joining or losing a feature reduces the score by 30% once. Red marks show missed cuts and crossed cells show overcuts. At 75% or higher both statues explode into harmless shards you can graze. Below 75%, 50% and 15%, every SOUL takes one, two or three hits respectively. The first strike pins the SOULs together. The sculptor delivers any further blows with the hammer alone. Each hit uses the current attack damage, including Ritual strength.
+
 ### Cyan SOUL practice
 
 To practice, choose **Cyan** in the touch layout editor and press **Test**. Tap **Z** to freeze the field. The first release is safe. Move within 60 px of a pearl to mark it with a diamond. Hold **Z** again and steer in eight directions. Release to cut, or press **X** while aiming to cancel. Holding X before aiming lets you approach slowly. A quick tap uses your last movement direction.
@@ -72,7 +84,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-Version 1.0.23 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+Version 1.0.24 builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
 

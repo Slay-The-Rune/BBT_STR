@@ -30,7 +30,8 @@ internal static class PhaseScenarios
         }
 
         await TraversalDeadlineAsync(manager, check);
-        await MoveDeadlineAsync(manager, check);
+        await MoveDeadlineAsync(manager, check, DanmakuArenaOpenConfig.Default, 2400);
+        await MoveDeadlineAsync(manager, check, new() { MoveTimeoutSeconds = 150f }, 3000);
     }
 
     private static async Task TraversalDeadlineAsync(CombatManager manager, Action<bool, string> check)
@@ -448,7 +449,8 @@ internal static class PhaseScenarios
         DanmakuEnemyTurns.Leave(current, ally);
     }
 
-    private static async Task MoveDeadlineAsync(CombatManager manager, Action<bool, string> check)
+    private static async Task MoveDeadlineAsync(CombatManager manager, Action<bool, string> check,
+        DanmakuArenaOpenConfig config, int expectedFrames)
     {
         var state = new State();
         manager.StartCombat(state);
@@ -457,7 +459,7 @@ internal static class PhaseScenarios
         {
             lease = DanmakuPhase.TryRetainArena();
             return Task.CompletedTask;
-        });
+        }, config);
         var rawMove = NewGate();
         var rawFinished = NewGate();
         var frames = 0;
@@ -479,9 +481,9 @@ internal static class PhaseScenarios
                 rawFinished.SetResult();
             });
             var failure = await FailureAsync(timed);
-            check(failure is TimeoutException && frames - frozenFrames is >= 2399 and <= 2402
+            check(failure is TimeoutException && Math.Abs(frames - frozenFrames - expectedFrames) <= 2
                 && !DanmakuArenaHost.IsVisible,
-                "an async move joining a retained arena has its own active-time watchdog");
+                $"a retained arena enforces its {expectedFrames / 20}s active-time deadline");
             check(ReferenceEquals(await FailureAsync(DanmakuPhase.WaitUntilClearAsync(state)), failure),
                 "move timeout blocks settlement with its original exception");
             rawMove.SetResult();
