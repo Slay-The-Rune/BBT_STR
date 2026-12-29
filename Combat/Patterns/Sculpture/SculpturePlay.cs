@@ -21,7 +21,7 @@ internal sealed partial class SculptureStage
     private Vector2? _pointer;
     private int? _finger;
     private float _swing = -2, _nextTap;
-    private string _hint = "", _line = "";
+    private string _hint = "";
     private Texture2D? _rage;
     private readonly List<Shard> _shards = [];
     private sealed class Shard(Vector2 velocity)
@@ -143,7 +143,7 @@ internal sealed partial class SculptureStage
     {
         _artist?.Think(0, 0);
         Lock(false);
-        Fx("snd_explosion_mmx3", .68f);
+        Fx("snd_badexplosion", .64f);
         // No DanmakuBullet, damage contact or collision action exists for this shower.
         var random = DanmakuPatternRandom.Create("sculpture.marble");
         for (int i = 0; i < 36; i++)
@@ -157,7 +157,7 @@ internal sealed partial class SculptureStage
                 GetHitbox = () => new Rect2(shard.Position - Vector2.One * 6, Vector2.One * 12)
             });
         }
-        await Play(Beat.Burst, 1.65f, () =>
+        await Play(Beat.Burst, 1.94f, () =>
         {
             foreach (var shard in _shards)
                 shard.Position = Stone + shard.Speed * _elapsed + Vector2.Down * (182 * _elapsed * _elapsed);
@@ -190,60 +190,85 @@ internal sealed partial class SculptureStage
                 float u = Sat(_progress / .63f), lift = Ease((_progress - .63f) / .37f);
                 _hand = Arc(palm, grip, u, 38) + Vector2.Up * (66 * lift);
                 _artist?.Move(Arc(feet, arrival, u, 29), 1, .88f, -.23f * Mathf.Sin(_progress * Mathf.Pi));
-                _artist?.Hold(_hand, i == 0 ? Ease(u) : 1);
                 if (!caught && u >= 1)
                 {
                     caught = true;
                     Fx("snd_smallswing", .44f, 1 + .11f * i);
                 }
                 if (!caught && i > 0) _hand.X -= 19.5f * Ease(u);
+                _artist?.Hold(_hand, i == 0 ? Ease(u) : 1);
                 Carry(caught ? i + 1 : i);
             });
             feet = arrival;
             palm = _hand;
         }
         if (!Live) return;
-        var anvil = Mid + new Vector2(-76, 35);
-        var stance = Mid + new Vector2(102, 166);
-        await Play(Beat.Gather, .49f, () =>
+        // Keep all students at a common striking height. The first downstroke
+        // places the point under the SOUL and the head just above the beret.
+        var stance = Mid + new Vector2(151, 174);
+        var point = stance + SculptorPose.Tip;
+        var anvil = point + new Vector2(6, -20);
+        await Play(Beat.Gather, .59f, () =>
         {
-            _hand = Arc(palm, anvil, _progress, 46);
-            _artist?.Move(Arc(feet, stance, _progress, 33), 1, 1.05f, 0);
-            _artist?.Hold(_hand, 1);
+            _hand = Arc(palm, stance + new Vector2(-119, -158), _progress, 35);
+            _artist?.Move(Arc(feet, stance, _progress, 27), 1, .88f + .12f * Ease(_progress), 0);
+            _artist?.Hold(_hand, 1 - Ease((_progress - .64f) / .36f));
             Carry(_class.Length);
         });
+        void FollowGrip(Vector2 center)
+        {
+            if (!Live || Paused) return;
+            _hand = center;
+            Carry(_class.Length);
+        }
         for (int i = 0; i < _hits && Live && enemy.CombatState!.Players.Any(p => p.Creature.IsAlive); i++)
         {
-            _ = CreatureCmd.TriggerAnim(enemy.Creature, "Attack", 0);
+            bool firstBlow = i == 0;
+            _artist?.BeginBlow(firstBlow ? FollowGrip : null);
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/devoted_sculptor/devoted_sculptor_attack");
-            await Play(Beat.Strike, .30f, () =>
+            await Play(Beat.Strike, SculptorPose.Contact, () =>
             {
-                _artist?.Hold(anvil, 1);
-                _hammer = Mathf.Sin(_progress * Mathf.Pi) * 1.12f;
+                _artist?.Swing(SculptorPose.Contact * _progress);
+                if (!firstBlow)
+                {
+                    // The bare hammer now lands on the pinned row. Its head
+                    // in frame nine is higher than the point of the chisel.
+                    var down = anvil - Y * 10 - SculptorPose.Hammer;
+                    _artist?.Move(stance.Lerp(down, Ease((_progress - .5f) * 2)), 1, 1, 0);
+                }
             });
             if (!Live) return;
-            _hammer = 0;
-            Fx("impact", .74f, .95f);
-            for (int j = 0; j < _class.Length; j++) Chip(anvil + PalmSlot(j, _class.Length), j, true);
+            _pinned = true;
+            _artist?.LeavePin(true);
+            _hand = anvil + Y * 9;
+            Carry(_class.Length);
+            Fx("impact", .74f, firstBlow ? .95f : .84f);
+            for (int j = 0; j < _class.Length; j++) Chip(_hand + PalmSlot(j, _class.Length), j, true);
+            // Keep the contact pose through the hit and any network wait.
             await Strike(damage, (uint)i);
-            await Play(Beat.Strike, .51f, () =>
+            if (!Live) return;
+            var hit = _artist?.Feet ?? stance;
+            await Play(Beat.Strike, SculptorPose.Length - SculptorPose.Contact, () =>
             {
-                _hand = anvil + Vector2.Down * (16 * Mathf.Sin(Sat(_progress * 2.5f) * Mathf.Pi));
-                _artist?.Hold(_hand, 1);
+                _artist?.Swing(Mathf.Lerp(SculptorPose.Contact, SculptorPose.Length, _progress));
+                _artist?.Move(hit.Lerp(stance, Ease(_progress * 1.5f)), 1, 1, 0);
+                _hand = anvil + Y * (9 * (1 - Ease(_progress * 3)));
                 Carry(_class.Length);
             });
+            _artist?.EndBlow();
         }
         if (!Live) return;
+        _pinned = false;
+        _artist?.LeavePin(false);
         await Play(Beat.Gather, .4f, () =>
         {
-            _artist?.Hold(anvil, 1 - Ease(_progress));
             for (int i = 0; i < _class.Length; i++)
                 if (Present(_class[i])) _class[i].SetMovementCenter(Arc(anvil + PalmSlot(i, _class.Length),
                     Mid + Seat(i, _class.Length), _progress, 46));
         });
     }
 
-    private float _hammer;
+    private bool _pinned;
     private async Task Strike(int damage, uint ordinal)
     {
         const string site = "sculpture.chisel";

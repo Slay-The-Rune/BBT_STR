@@ -1,9 +1,9 @@
 using BBT_STR.Patches;
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Models.Monsters;
-using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace BBT_STR.Combat.Patterns;
@@ -38,10 +38,12 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
     private SculptureRules _rules = null!;
     private DanmakuSculptureSync _sync = null!;
     private int _tier, _dressed, _student, _score, _hits;
-    private float _progress, _elapsed, _dt, _clock, _merge, _spread, _opacity = 1;
+    private float _progress, _elapsed, _dt, _clock, _merge;
     private StoneCuts _sample, _cuts;
     private bool _disposed, _oldLock;
-    private Vector2 _tool, _hand;
+    private Vector2 _hand;
+    private DanmakuArena? _modelFrame;
+    private NSpeechBubbleVfx? _speech;
     internal bool Completed { get; private set; }
     internal int Design => _rules.Design;
 
@@ -78,13 +80,27 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         _oldLock = arena.SoulInputLocked;
         Lock(true);
         arena.ResetFrameVisualState();
-        arena.SetDefaultChromeVisible(false);
+        // Use the ordinary playable green frame and one display-only twin.
+        // The twin never owns input, a bullet field or a second set of SOULs.
+        _modelFrame = DanmakuArena.CreateFrame();
+        _modelFrame.Node.Name = "SculptorModel";
+        arena.Node.AddChild(_modelFrame.Node);
+        arena.Node.MoveChild(_modelFrame.Node, 0);
+        _modelFrame.SetOuterSize(Frame);
+        _modelFrame.Node.Position = Other;
         arena.Interior.AddChild(_back);
         arena.Interior.AddChild(_front);
         _back.Draw += DrawWorkshop;
         _front.Draw += DrawTools;
         _artist = SculptorPose.Bind(enemy, arena.Interior);
-        await Play(Beat.Entry, .42f, () => _spread = Ease(_progress));
+        arena.Node.PivotOffset = Frame / 2 + Other / 2;
+        await Play(Beat.Entry, .42f, () =>
+        {
+            var u = Ease(_progress);
+            arena.Node.Scale = new Vector2(Mathf.Max(.001f, u), Mathf.Max(.001f, u * u));
+            arena.Node.Modulate = Fade(Colors.White, Sat(u * 5));
+        });
+        if (Live) arena.ResetFrameVisualState();
     }
 
     private void Lock(bool locked)
@@ -103,6 +119,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         {
             _progress = Sat(_elapsed / seconds);
             step?.Invoke();
+            if (_beat != Beat.Exit && (_caps.Count != _dressed || _elapsed == 0)) FitCaps();
             // Up to 578 beveled tiles. Reuse the canvas draw list between
             // cuts, even as the SOUL, countdown and particles keep moving.
             int cell = beat == Beat.Carve && _arena.LocalSoul is { } soul && Present(soul)
@@ -143,6 +160,9 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
             var impact = 0;
             await Play(Beat.Fall, 1.05f, () =>
             {
+                float shock = Impact(.48f);
+                _arena.ApplyLayoutOffset(Offset + Y * shock);
+                _modelFrame!.Node.Position = Other + Y * (Impact(.71f) - shock);
                 if (impact < 2 && _elapsed >= .48f + .23f * impact)
                     Fx("heavier_impact", .74f, .9f + .15f * impact++);
             });
@@ -162,6 +182,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         }
         finally
         {
+            RemoveCaps();
             if (generation == Field.SimulationGeneration) Field.EndSimulation();
         }
     }
@@ -208,37 +229,48 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
             var v = CellCenter(i) - Stone;
             return v.Length() < FaceSize.X * .26f ? 8 : Mathf.PosMod(Mathf.FloorToInt((v.Angle() + .39f) * 4 / Mathf.Pi), 8);
         }).OrderBy(g => g.Key).Select(g => g.ToArray()).ToArray();
+        Say(Ui("watch"), stand + new Vector2(-60, -348));
         var last = stand;
         for (int j = 0; j < strokes.Length && Live; j++)
         {
             var stroke = strokes[j];
             var average = stroke.Aggregate(Vector2.Zero, (sum, i) => sum + CellCenter(i)) / stroke.Length;
             var at = Other + CellCenter(stroke.MinBy(i => CellCenter(i).DistanceSquaredTo(average)));
-            var to = at + new Vector2(115, 119);
-            var cut = false;
-            await Play(Beat.Demo, first ? .44f : .31f, () =>
+            const float size = .64f;
+            // Put the body where the actual tip will contact this group of
+            // cells. Neither arm is retargeted while the animation is playing.
+            var to = at - SculptorPose.Tip * size;
+            var speed = first ? 1.15f : 1.48f;
+            var step = Mathf.Clamp(last.DistanceTo(to) / 1000, .13f, .34f);
+            await Play(Beat.Demo, step, () =>
+                _artist?.Move(Arc(last, to, _progress, 14), 1, Mathf.Lerp(j == 0 ? .87f : size, size, Ease(_progress)), 0));
+            if (!Live) return;
+            _artist?.BeginBlow();
+            await Play(Beat.Demo, SculptorPose.Contact / speed, () =>
+                _artist?.Swing(SculptorPose.Contact * _progress));
+            if (!Live) return;
+            foreach (int i in stroke)
             {
-                var u = Sat(_progress / .65f);
-                var feet = Arc(last, to, u, 22);
-                _tool = feet - new Vector2(115, 119);
-                _artist?.Move(feet, 1, .66f, -.10f * Mathf.Sin(Mathf.Pi * u));
-                _artist?.Aim(_tool, Ease((_progress - .29f) * 3) * Ease((1 - _progress) * 5), u);
-                if (cut || _progress < .65f) return;
-                cut = true;
-                foreach (int i in stroke)
-                {
-                    _sample |= StoneCuts.Cell(i);
-                    Chip(Other + CellCenter(i), i);
-                }
-                Fx("cue_hit", .39f, 1.32f + .12f * (j % 3));
-            });
+                _sample |= StoneCuts.Cell(i);
+                Chip(Other + CellCenter(i), i);
+            }
+            Fx("cue_hit", .39f, 1.32f + .12f * (j % 3));
+            await FollowThrough(Beat.Demo, speed);
+            if (j == 1) Dismiss();
             last = to;
         }
         if (!Live) return;
-        _tool = default;
+        Dismiss();
         await Play(Beat.Demo, .47f, () =>
-            _artist?.Move(Arc(last, stand, _progress, 55), 1, .66f + .18f * Ease(_progress), 0));
+            _artist?.Move(Arc(last, stand, _progress, 40), 1, .64f + .20f * Ease(_progress), 0));
         _sample = _rules.TargetCuts;
+    }
+
+    private async Task FollowThrough(Beat beat, float speed)
+    {
+        await Play(beat, (SculptorPose.Length - SculptorPose.Contact) / speed, () =>
+            _artist?.Swing(Mathf.Lerp(SculptorPose.Contact, SculptorPose.Length, _progress)));
+        _artist?.EndBlow();
     }
 
     private async Task Compare()
@@ -252,6 +284,8 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         {
             _merge = Ease((_progress - .10f) / .86f);
             _arena.ApplyLayoutOffset(Offset + Vector2.Right * (Gap * .5f * _merge));
+            _modelFrame!.Node.Position = Other;
+            if (_merge >= .999f) _modelFrame.Node.Hide();
             for (int i = 0; i < _class.Length; i++)
                 if (Present(_class[i])) _class[i].SetMovementCenter(Arc(starts[i], Mid + Seat(i, _class.Length), Sat(_progress * 2), 20));
             _artist?.Move(Arc(start, Rest, _progress, 44), 1, .94f, .07f * Mathf.Sin(_progress * 21));
@@ -266,7 +300,8 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         });
         if (!Live) return;
         var value = FormattableString.Invariant($"{_score / 10}.{_score % 10}%");
-        var speech = Ui("score") + "：" + string.Join(Ui("caw"), value.ToCharArray());
+        var speech = Ui("score") + "：\n" + string.Join(Ui("caw"), value.ToCharArray());
+        Say(speech, Mid + new Vector2(280, -219));
         var letters = 0;
         await Play(Beat.Speak, 1.86f, () =>
         {
@@ -276,13 +311,12 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
                 if ((n & 1) == 1) Fx("cue_hit", .16f, 1.5f + .1f * (n % 4));
                 letters = n;
             }
-            _line = speech[..letters];
             _artist?.Think(Ease((1 - _progress) * 4), 0);
         });
         if (!Live) return;
         if (_hits == 3)
         {
-            _line = Ui("shout");
+            Say("[jitter]" + Ui("shout") + "[/jitter]", Mid + new Vector2(289, -228));
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/devoted_sculptor/devoted_sculptor_cast");
             _ = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0f);
         }
@@ -293,7 +327,22 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
             _artist?.Move(Rest + Vector2.Down * (8 * nod), 1, .94f, -.045f * nod);
             _artist?.Think(0, nod);
         });
-        _line = "";
+        Dismiss();
+    }
+
+    private void Say(string text, Vector2 at)
+    {
+        Dismiss();
+        var location = _arena.Interior.GetGlobalTransform() * at;
+        _speech = NSpeechBubbleVfx.Create(text, DialogueSide.Right, location, 30, VfxColor.Blue);
+        if (_speech != null) _front.AddChild(_speech);
+    }
+
+    private void Dismiss()
+    {
+        if (GodotObject.IsInstanceValid(_speech) && !_speech!.IsQueuedForDeletion())
+            _ = _speech.AnimOut();
+        _speech = null;
     }
 
     private async Task Close(DanmakuArena arena)
@@ -301,26 +350,33 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         if (arena != _arena) return;
         await Play(Beat.Exit, .46f, () =>
         {
-            _spread = _opacity = 1 - Ease(_progress);
+            var u = 1 - Ease(_progress);
+            arena.Node.PivotOffset = Frame / 2;
+            arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
+            arena.Node.Modulate = Fade(Colors.White, u);
             _artist?.Return(Ease(_progress));
         });
-        if (DanmakuArenaHost.IsCurrentArena(arena)) arena.Node.Hide();
+        if (DanmakuArenaHost.IsCurrentArena(arena))
+        {
+            arena.Node.Hide();
+            arena.ResetFrameVisualState();
+        }
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        RemoveCaps();
         _artist?.Dispose();
         if (_arena != null && GodotObject.IsInstanceValid(_arena.Node) && DanmakuArenaHost.Arena == _arena)
         {
             _arena.SoulInputLocked = _oldLock;
-            _arena.SetDefaultChromeVisible(true);
         }
-        foreach (var layer in new[] { _back, _front })
+        foreach (var layer in new CanvasItem?[] { _back, _front, _modelFrame?.Node })
         {
             if (!GodotObject.IsInstanceValid(layer)) continue;
-            layer.Hide();
+            layer!.Hide();
             layer.QueueFree();
         }
     }

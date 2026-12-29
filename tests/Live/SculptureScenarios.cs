@@ -2,6 +2,8 @@ using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
 
 public static partial class LiveCombatProbe
 {
@@ -10,6 +12,7 @@ public static partial class LiveCombatProbe
     private static int[]? _route;
     private static int _cell, _verdictRound, _lastDesign = -1;
     private static bool _inTransit;
+    private static bool _demoAttack, _saidScore, _sawBurst, _sawPin, _hammerOnly;
     private static readonly int[] Strikes = [0, 0, 0, 3, 2, 1];
 
     // Tap disjoint halves of the requested cells through the real surface.
@@ -20,6 +23,27 @@ public static partial class LiveCombatProbe
             ReadFireField(field, "_attacker") is not DevotedSculptor enemy) return;
         var stage = _mod.GetType("BBT_STR.Patches.DevotedSculptorPatch")!.GetMethod("Active", Static)!.Invoke(null, [enemy])!;
         var beat = ReadFireField(stage, "_beat").ToString();
+        if (beat is "Strike" or "Demo" && NCombatRoom.Instance?.GetCreatureNode(enemy.Creature) is { } actor &&
+            actor.SpineAnimation.GetCurrentAnimationName() == "attack")
+        {
+            if (beat == "Demo") _demoAttack = true;
+            else if (ReadFireField(stage, "_pinned") is true)
+            {
+                var artist = ReadFireField(stage, "_artist");
+                Check(ReadFireField(artist, "_hiddenPick") is true, "second chisel in hand after pinning");
+                _sawPin = true;
+                using var track = actor.SpineAnimation.GetCurrentTrack();
+                if (track?.GetTrackTime() is > .04f and < .23f) _hammerOnly = true;
+            }
+        }
+        if (beat == "Speak" && ReadFireField(stage, "_speech") is NSpeechBubbleVfx bubble && bubble.IsInsideTree())
+            _saidScore = true;
+        if (beat == "Burst" && !_sawBurst)
+        {
+            Check(ReadFireField(stage, "_burst") is Texture2D sheet && sheet.GetSize() == new Vector2(2560, 2560),
+                "explosion frames missing from resource pack");
+            _sawBurst = true;
+        }
         if (beat == "Compare" && _verdictRound != _endedRound)
         {
             _verdictRound = _endedRound;
@@ -33,6 +57,15 @@ public static partial class LiveCombatProbe
         var rules = ReadFireField(stage, "_rules");
         if (_route == null)
         {
+            foreach (var frame in new[] { "_arena", "_modelFrame" })
+            {
+                var node = (Control)ReadKin(ReadFireField(stage, frame), "Node");
+                var border = node.GetNode<Control>("Border");
+                Check(border.Visible && border.GetChild<ColorRect>(0).Color == new Color("00ff00"), "missing native green border");
+            }
+            Check(ReadFireField(stage, "_atlas") is Texture2D atlas && atlas.GetWidth() >= 1490, "missing soul tools");
+            Check(ReadFireField(stage, "_caps") is List<Node2D> { Count: 2 } caps &&
+                caps.All(cap => cap.GetParent() is Control && cap.IsInsideTree()), "caps did not follow both SOULs");
             int design = (int)ReadKin(stage, "Design");
             Check(_lastDesign != design, "repeated consecutive sculpture");
             _lastDesign = design;
@@ -73,7 +106,13 @@ public static partial class LiveCombatProbe
             Check(enemy.GetPowerAmount<RitualPower>() == 9, "missing ritual");
             Check(enemy.GetPowerAmount<StrengthPower>() == (round - 2) * 9, "wrong ritual timing");
         }
-        if (round > 2) Check(_verdictRound == round - 1, "no verdict");
+        if (round > 2)
+        {
+            Check(_verdictRound == round - 1 && _demoAttack && _saidScore, "missing Spine demo or score bubble");
+            int strikes = Strikes[round - 1];
+            Check(_sawBurst == (strikes == 0) && _sawPin == (strikes > 0) && _hammerOnly == (strikes > 1),
+                "wrong explosion or pin and hammer sequence");
+        }
         foreach (var player in state.Players)
         {
             int hp = player.Creature.CurrentHp;
@@ -84,5 +123,6 @@ public static partial class LiveCombatProbe
         _route = null;
         _cell = 0;
         _inTransit = false;
+        _demoAttack = _saidScore = _sawBurst = _sawPin = _hammerOnly = false;
     }
 }

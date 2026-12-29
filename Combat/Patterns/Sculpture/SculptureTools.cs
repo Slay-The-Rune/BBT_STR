@@ -7,6 +7,38 @@ namespace BBT_STR.Combat.Patterns;
 internal sealed partial class SculptureStage
 {
     private readonly List<(Vector2 At, float Time, int Seed, bool Spark)> _chips = [];
+    private readonly List<Node2D> _caps = [];
+
+    // Spine can update the hand after the canvas draw list has been built.
+    // Attaching the cap to the SOUL keeps both on the same transform during
+    // the fast downswing, even if the player hides other SOULs locally.
+    private void FitCaps()
+    {
+        while (_caps.Count < _dressed)
+        {
+            var soul = _class[_caps.Count];
+            var cap = new Node2D { Name = "Beret", ZAsRelative = false, ZIndex = 6 };
+            _caps.Add(cap);
+            if (!Present(soul)) { cap.Free(); continue; }
+            cap.Position = soul.GetHitbox().GetCenter() - soul.Node.Position;
+            cap.Draw += () => Beret(cap);
+            soul.Node.AddChild(cap);
+        }
+        float size = _beat == Beat.Carve && _tier > 1 ? .75f : 1;
+        foreach (var cap in _caps)
+            if (GodotObject.IsInstanceValid(cap)) cap.Scale = Vector2.One * size;
+    }
+
+    private void RemoveCaps()
+    {
+        foreach (var cap in _caps)
+        {
+            if (!GodotObject.IsInstanceValid(cap)) continue;
+            cap.Hide();
+            cap.QueueFree();
+        }
+        _caps.Clear();
+    }
 
     private void Chip(Vector2 at, int seed, bool spark = false)
     {
@@ -26,27 +58,18 @@ internal sealed partial class SculptureStage
             bool local = soul.IsBoundToLocalPlayer();
             float scale = _beat == Beat.Carve && _tier > 1 ? .75f : 1;
             var alpha = local ? 1 : DanmakuInput.GetMultiplayerSoulAlpha();
-            Beret(c, at, scale, alpha);
-            if (_beat is Beat.Gather or Beat.Strike) continue;
+            if (_beat is Beat.Gather or Beat.Strike)
+            {
+                if (_pinned) Pin(c, at, alpha);
+                continue;
+            }
             float t = (_clock - _swing) * 7;
             float swing = local && t is >= 0 and < 1 ? Mathf.Sin(t * Mathf.Pi) : 0;
-            Tools(c, at + new Vector2(18, 8) * scale, swing, scale, alpha);
+            SoulTools(c, at, swing, scale, alpha);
         }
         if (_beat == Beat.Dress && _progress >= .41f)
             Smoke(Mid + Seat(_student, _class.Length), (_progress - .41f) / .59f);
-        if (_beat == Beat.Demo && _tool != default)
-        {
-            if (_progress > .60f) CursorOnSample(_tool);
-            Tools(c, _tool, Mathf.Sin(Sat(_progress / .65f) * Mathf.Pi), 1.55f, 1);
-        }
-        if (_beat == Beat.Strike)
-        {
-            int count = _class.Length;
-            for (int i = 0; i < count; i++)
-                if (Present(_class[i])) Tools(c, _hand + PalmSlot(i, count) - Y * 11, _hammer, 1.68f, 1);
-        }
         if (_beat is Beat.Demo or Beat.Carve or Beat.Wait) Clock();
-        if (_line.Length > 0) Bubble();
         if (_beat == Beat.React && _hits == 2)
         {
             _rage ??= ModelDb.Power<EnragePower>().Icon;
@@ -67,17 +90,12 @@ internal sealed partial class SculptureStage
         }
     }
 
-    private void CursorOnSample(Vector2 at)
+    private static void Beret(Node2D c)
     {
-        _front.DrawRect(new Rect2(at - Vector2.One * (CellWidth * .5f), Vector2.One * CellWidth), Cream, false, 3);
-    }
-
-    private static void Beret(Node2D c, Vector2 at, float scale, float alpha)
-    {
-        c.DrawSetTransform(at.Round() - Y * 10, -.16f, Vector2.One * scale);
-        var dark = Fade(Ink, alpha);
-        var felt = Fade(Colors.White, alpha);
-        var fold = Fade(new Color("bcc3d7"), alpha);
+        c.DrawSetTransform(-Y * 10, -.16f);
+        var dark = Ink;
+        var felt = Colors.White;
+        var fold = new Color("bcc3d7");
         Box(c, new(-2, -6), 32, 13, dark);
         Box(c, new(-5, -8), 34, 8, dark);
         Box(c, new(-3, -13), 22, 6, dark);
@@ -87,28 +105,52 @@ internal sealed partial class SculptureStage
         Box(c, new(-4, -8), 30, 7, felt);
         Box(c, new(-1, -4), 25, 4, fold);
         Box(c, new(-12, -6), 10, 4, fold);
-        Box(c, new(8, -5), 4, 4, Fade(Gold, alpha));
+        Box(c, new(8, -5), 4, 4, Gold);
         c.DrawSetTransform(Vector2.Zero);
     }
 
-    private static void Tools(Node2D c, Vector2 tip, float swing, float scale, float alpha)
+    // Sample the equipped tools from the installed monster atlas. No second
+    // set is drawn over the actor. Atlas coordinates follow the 0.115 rig.
+    private const string AtlasPath = "res://animations/monsters/devoted_sculptor/devoted_sculptor.png";
+    private readonly Texture2D? _atlas = ResourceLoader.Exists(AtlasPath) ? ResourceLoader.Load<Texture2D>(AtlasPath) : null;
+    private static readonly Rect2 PickRegion = new(1426, 2, 55, 15), HeadRegion = new(1449, 67, 30, 31),
+        HammerRegion = new(906, 15, 101, 62);
+
+    private void Chisel(Node2D c, Vector2 tip, float angle, float length, float gauge, float alpha, bool through = false)
     {
-        var dark = Fade(Ink, alpha);
-        var metal = Fade(new Color("dce8f7"), alpha);
-        var wood = Fade(new Color("da8d47"), alpha);
-        c.DrawSetTransform(tip.Round(), .45f, Vector2.One * scale);
-        Box(c, new(0, -9), 7, 19, dark);
-        Box(c, new(0, -9), 3, 16, metal);
-        Box(c, new(0, -13), 5, 6, wood);
-        Box(c, new(0, -17), 7, 3, metal);
-        var pivot = tip + new Vector2(23, -10) * scale;
-        c.DrawSetTransform(pivot.Round(), .41f + .98f * swing, Vector2.One * scale);
-        Box(c, new(-6, 0), 26, 7, dark);
-        Box(c, new(-6, 0), 24, 3, wood);
-        Box(c, new(-16, 0), 11, 18, dark);
-        Box(c, new(-16, 0), 7, 14, Fade(Pewter, alpha));
-        Box(c, new(-18, 0), 3, 14, metal);
-        Box(c, new(-16, -5), 7, 3, metal);
+        if (_atlas == null) return;
+        c.DrawSetTransform(tip, angle, Vector2.One);
+        var color = Fade(Colors.White, alpha);
+        if (through)
+        {
+            // The point exits below the SOUL. Its opaque centre occludes
+            // the middle of the shaft, leaving the striking end above it.
+            c.DrawTextureRectRegion(_atlas, new Rect2(0, -gauge / 2, 17, gauge), new Rect2(1426, 2, 16, 15), color);
+            c.DrawCircle(new Vector2(30, 0), 5, Fade(Ink, alpha));
+            c.DrawTextureRectRegion(_atlas, new Rect2(30, -gauge / 2, length - 30, gauge), new Rect2(1454, 2, 27, 15), color);
+        }
+        else c.DrawTextureRectRegion(_atlas, new Rect2(0, -gauge / 2, length, gauge), PickRegion, color);
+        c.DrawTextureRectRegion(_atlas, new Rect2(length - gauge * .7f, -gauge, gauge * 1.85f, gauge * 2), HeadRegion, color);
+        c.DrawSetTransform(Vector2.Zero);
+    }
+
+    private void Pin(Node2D c, Vector2 at, float alpha)
+    {
+        // Only the first impact transfers the pin. The shaft continues below
+        // the point of the heart and stays embedded through the follow-ups.
+        Chisel(c, at + new Vector2(-6, 29), -1.34f, 58, 8, alpha, through: true);
+    }
+
+    private void SoulTools(Node2D c, Vector2 at, float swing, float scale, float alpha)
+    {
+        if (_atlas == null) return;
+        var tip = at + new Vector2(13, 14) * scale;
+        const float angle = -1.15f;
+        Chisel(c, tip, angle, 27 * scale, 7 * scale, alpha);
+        var contact = tip + Vector2.FromAngle(angle) * (31 * scale);
+        var pivot = contact + new Vector2(24, 4) * scale;
+        c.DrawSetTransform(pivot, .33f + swing * 1.07f, Vector2.One * scale);
+        c.DrawTextureRectRegion(_atlas, new Rect2(-31, -15, 38, 23), HammerRegion, Fade(Colors.White, alpha));
         c.DrawSetTransform(Vector2.Zero);
     }
 
@@ -138,47 +180,29 @@ internal sealed partial class SculptureStage
         Text(c, at - new Vector2(105, 4), Ui($"tier{_tier}"), 25, Gold, 155);
         int sec = Mathf.CeilToInt(remain);
         Text(c, at + new Vector2(75, -4), $"{sec / 60:00}:{sec % 60:00}", 39, tint, 184);
-        var prompt = _beat == Beat.Demo ? Ui("watch") : _beat == Beat.Wait ? Ui("wait") : _hint;
+        if (_beat == Beat.Demo) return;
+        var prompt = _beat == Beat.Wait ? Ui("wait") : _hint;
         float panel = _beat == Beat.Carve ? 680 : 350;
         var below = Mid + new Vector2(Gap * .5f, 288);
         Box(c, below, panel, 52, Ink);
-        Text(c, below, prompt, 27, _beat == Beat.Demo ? Gold : Cream, panel - 32);
+        Text(c, below, prompt, 27, Cream, panel - 32);
     }
 
-    private void Bubble()
-    {
-        var at = Mid + new Vector2(48, -308);
-        var c = _front;
-        var tone = _beat == Beat.React && _hits == 3 ? Red : Cream;
-        if (tone == Red) at += new Vector2(4 * Mathf.Sin(77 * _clock), 4 * Mathf.Cos(59 * _clock));
-        float w = tone == Red ? 330 : 588;
-        Box(c, at, w, 82, Ink);
-        Box(c, at, w - 8, 74, tone);
-        Box(c, at, w - 16, 66, Ink);
-        c.DrawColoredPolygon([at + new Vector2(w / 2 - 60, 33), at + new Vector2(w / 2 - 15, 33),
-            at + new Vector2(w / 2 + 5, 62)], tone);
-        Text(c, at, _line, 33, tone, w - 36);
-    }
+    // The supplied GIF has 8 blank lead frames and 17 blank tail frames.
+    // The sheet stores the 14 visible frames at the original 60 ms cadence.
+    private const string BurstPath = "res://BBT_STR/images/danmaku/vfx/sculpture_burst.png";
+    private readonly Texture2D? _burst = ResourceLoader.Load<Texture2D>(BurstPath);
 
-    // Quantized rosettes flash from white to molten gold, then break into
-    // dark-edged pixel clouds. Only the separately tracked marble can graze.
     private void Firework()
     {
         var c = _front;
-        for (int i = 0; i < 11; i++)
+        int frame = Mathf.FloorToInt(_elapsed / .06f);
+        if (frame < 14 && _burst != null)
         {
-            float t = Mathf.Floor((_elapsed - i * .034f) * 30) / 20;
-            if (t is < 0 or >= 1) continue;
-            var p = Stone + Vector2.FromAngle(i * 2.4f) * Mathf.Sqrt(i) * 42;
-            int radius = 2 + (int)(Mathf.Sin(Mathf.Sqrt(t) * Mathf.Pi) * (i == 0 ? 13 : 9));
-            for (int j = -radius; j <= radius; j++)
-            {
-                int span = 1 + (int)Mathf.Sqrt(radius * radius - j * j);
-                var q = (p / 8).Round() * 8 + Y * (j * 8);
-                Box(c, q, span * 16, 8, t < .55f ? new Color("a8323c") : Ink);
-                if (span > 1) Box(c, q, (span - 1) * 16, 8, t < .52f ? new Color("ff802b") : Pewter);
-                if (span > 3) Box(c, q, (span - 3) * 16, 8, t < .3f ? Colors.White : t < .6f ? Gold : Ink);
-            }
+            var source = new Rect2(frame % 4 * 640, frame / 4 * 640, 640, 640);
+            const float size = 810;
+            c.DrawTextureRectRegion(_burst, new Rect2(Stone - new Vector2(.5f, .56f) * size,
+                Vector2.One * size), source);
         }
         for (int i = 0; i < _shards.Count; i++)
         {

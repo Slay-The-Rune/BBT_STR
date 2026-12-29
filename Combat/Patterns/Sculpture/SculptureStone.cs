@@ -16,12 +16,12 @@ internal sealed partial class SculptureStage
 
     private void DrawWorkshop()
     {
-        if (_disposed || _spread <= .001f) return;
-        _back.Modulate = new Color(1, 1, 1, _opacity);
-        if (_merge < .999f) Panel(Mid + Other, true, Impact(.71f));
-        Panel(Mid, false, Impact(.48f));
-        if (_rules == null || _beat == Beat.Entry) return;
-        if (_beat is Beat.Gather or Beat.Strike or Beat.Exit) return;
+        if (_disposed || _rules == null || _beat is Beat.Entry or Beat.Gather or Beat.Strike or Beat.Exit or Beat.Burst) return;
+        if (_merge == 0)
+        {
+            Text(_back, Mid - Y * 211, Ui("work"), 22, Aqua, 180);
+            Text(_back, Mid + Other - Y * 211, Ui("model"), 22, Gold, 180);
+        }
         var left = Stone + Y * Drop(.48f);
         var right = Stone + Other + Y * Drop(.71f);
         if (_merge < .999f)
@@ -29,7 +29,6 @@ internal sealed partial class SculptureStage
             Marble(right, _sample, true, _merge > .5f ? 2 * (1 - _merge) : 1);
             Marble(left, _cuts, false, 1);
         }
-        else if (_beat == Beat.Burst) Marble(left, _cuts, false, 1);
         else Marble(Stone, _cuts & _sample, false, 1, compare: true);
         if (_beat == Beat.Fall)
         {
@@ -51,7 +50,7 @@ internal sealed partial class SculptureStage
     {
         if (_beat != Beat.Fall) return 0;
         float fall = Sat((_elapsed - hit + .48f) / .48f);
-        return (fall * fall - 1) * 870 + Impact(hit);
+        return (fall * fall - 1) * 870 + Impact(hit) - Impact(.48f);
     }
 
     private float Impact(float hit)
@@ -59,39 +58,6 @@ internal sealed partial class SculptureStage
         if (_beat != Beat.Fall) return 0;
         float t = Sat((_elapsed - hit) / .31f);
         return 22 * Mathf.Sin(4 * Mathf.Pi * t) * (1 - t) * (1 - t);
-    }
-
-    private void Panel(Vector2 center, bool model, float shock)
-    {
-        var c = _back;
-        var trim = model ? Gold : Aqua;
-        float scale = Mathf.Max(.001f, _spread);
-        c.DrawSetTransform(center + Y * shock, 0, new Vector2(scale, scale * scale));
-        Box(c, Y * 6, 496, 498, Ink);
-        Box(c, Vector2.Zero, 484, 484, trim.Darkened(.38f));
-        Box(c, Vector2.Zero, 480, 480, trim);
-        Box(c, Vector2.Zero, 468, 468, Ink);
-        Box(c, Vector2.Zero, 460, 460, new Color("060913"));
-        for (int i = 0; i < 4; i++)
-        {
-            var p = new Vector2(i % 2 == 0 ? -236 : 236, i < 2 ? -236 : 236);
-            Box(c, p, 22, 22, Ink);
-            Box(c, p, 16, 16, trim);
-            Box(c, p, 8, 8, Ink);
-            Box(c, p, 4, 4, Cream);
-        }
-        for (int i = 0; i < 3; i++)
-        {
-            float w = 418 + 8 * i;
-            Box(c, Y * (184 + 6 * i), w, 6, i switch { 0 => trim.Darkened(.52f), 1 => Pewter.Darkened(.52f), _ => Ink });
-        }
-        if (_merge == 0)
-        {
-            Box(c, -Y * 236, 164, 40, Ink);
-            Box(c, -Y * 236, 156, 34, trim.Darkened(.77f));
-            Text(c, -Y * 237, Ui(model ? "model" : "work"), 23, trim, 145);
-        }
-        c.DrawSetTransform(Vector2.Zero);
     }
 
     // Extrude the exposed right and top faces. The chisel removes a whole
