@@ -20,6 +20,9 @@ var _right: ColorRect
 var _punch := 0.0
 var _windup := 0.0
 var _bob := Vector2.ZERO
+var _glove_layer: Node2D
+var _stagger := 0.0
+var _drop := 0.0
 
 
 func _ready() -> void:
@@ -53,13 +56,28 @@ func _ready() -> void:
 	sample(0.0)
 
 
+## Pair with a nearer opponent. Only procedural parts share the low-density
+## render pass. Spine keeps its native textures and animation draw order.
+func face_opponent(layer: Node2D) -> Node2D:
+	_glove_layer = Node2D.new()
+	layer.add_child(_glove_layer)
+	_left.reparent(_glove_layer, false)
+	_right.reparent(_glove_layer, false)
+	return _glove_layer
+
+
 ## Positive extension throws the fist on the viewer's left, negative on the right.
 ## Windup follows the same sign convention. Sway is in unscaled Spine units.
-func sample(extension: float, windup := 0.0, sway := Vector2.ZERO) -> void:
+func sample(extension: float, windup := 0.0, sway := Vector2.ZERO,
+		stagger := 0.0, drop := 0.0) -> void:
 	if not _left:
 		return
 	_punch = clampf(extension, -1.0, 1.0)
 	_windup = clampf(windup, -1.0, 1.0)
+	_stagger = stagger
+	_drop = drop
+	if _glove_layer:
+		_glove_layer.transform = transform
 	_bob = sway
 	_sprite.update_skeleton(0.0)
 
@@ -120,10 +138,11 @@ func _pose(_actor) -> void:
 	var load_amount := absf(_windup)
 	var drift := Vector2(50 * _punch - 23 * _windup, 10 * reach + 15 * load_amount) + _bob
 	var turn := _punch - 0.55 * _windup
+	drift += Vector2(48.0 * _stagger, -18.0 * absf(_stagger))
 
 	_move(_bones.head_twist, _point(_bones.head_twist) + Vector2(33 - 5 * turn, 0))
 	_group(["head", "head_twist", "head_orb"], Vector2(0, -707) + drift,
-		10 + 8 * turn + 0.12 * _bob.x, 1.03 + 0.04 * reach)
+		10 + 8 * turn + 0.12 * _bob.x + 23 * _stagger, 1.03 + 0.04 * reach)
 	_group(["neck", "neck_tubes_base"], Vector2(0, -530) + drift, 17)
 	_group(_tubes, Vector2(0, -600) + drift, 40)
 	_group(TORSO, Vector2(0, -330) + _bob * 0.3, -10 + 9 * turn + 0.12 * _bob.x)
@@ -135,19 +154,24 @@ func _pose(_actor) -> void:
 	var r_offset := Vector2(6, -24) * right + Vector2(46, 8) * left + _bob
 	l_offset += Vector2(-32, 22) * load_left + Vector2(-18, 5) * load_right
 	r_offset += Vector2(32, 22) * load_right + Vector2(18, 5) * load_left
-	_group(LEFT_ARM, Vector2(-155, -566) + l_offset, 11 + 4 * left, 1.16 - 0.32 * left)
-	_group(RIGHT_ARM, Vector2(147, -566) + r_offset, -42 - 3 * right, 0.91 - 0.27 * right)
+	l_offset += Vector2(-48, 37) * absf(_stagger)
+	r_offset += Vector2(48, 37) * absf(_stagger)
+	var dip := _drop / 282.0
+	l_offset += Vector2(65, 18) * left * dip
+	r_offset += Vector2(-58, 17) * right * dip
+	_group(LEFT_ARM, Vector2(-155, -566) + l_offset, 11 + 4 * left, 1.16 - (0.32 - 0.17*dip)*left)
+	_group(RIGHT_ARM, Vector2(147, -566) + r_offset, -42 - 3 * right, 0.91 - (0.27 - 0.16*dip)*right)
 	_move(_bones.shoulder_f, _point(_bones.shoulder_f) + Vector2(13, -7))
 
 	var l_elbow := Vector2(-208, -400) + l_offset + Vector2(3, -82) * left
 	var r_elbow := Vector2(203, -391) + r_offset + Vector2(-6, -91) * right
-	_group(["arm_lower_b"], l_elbow, 134 + 40 * left, 1.23 - 0.18 * left)
-	_group(["arm_lower_f"], r_elbow, 34 - 45 * right, 1.09 - 0.16 * right)
+	_group(["arm_lower_b"], l_elbow, 134 + (40 + dip*90) * left, 1.23 + (0.46*dip - 0.18) * left)
+	_group(["arm_lower_f"], r_elbow, 34 - (45 + dip*89) * right, 1.09 + (0.35*dip - 0.16) * right)
 
 	# Keep the idle hand at the cheek while the other approaches the centerline.
 	var l_guard := Vector2(-146, -597) + l_offset + Vector2(18, -6) * right
 	var r_guard := Vector2(147, -607) + r_offset + Vector2(-18, -6) * left
-	var l_center := l_guard.lerp(Vector2(-60, -518) + _bob, left)
-	var r_center := r_guard.lerp(Vector2(60, -518) + _bob, right)
+	var l_center := l_guard.lerp(Vector2(-60 - 25*dip, -518 + _drop) + _bob, left)
+	var r_center := r_guard.lerp(Vector2(60 + 25*dip, -518 + _drop) + _bob, right)
 	_fist(_left, l_center, left, 320, -0.24 + 0.05 * left - 0.10 * load_left)
 	_fist(_right, r_center, right, 305, -0.19 - 0.10 * load_right)

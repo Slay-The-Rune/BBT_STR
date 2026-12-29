@@ -4,6 +4,7 @@ render_mode unshaded;
 uniform float reach : hint_range(0.0, 1.0) = 0.0;
 uniform float roll = -0.18;
 uniform float side = 1.0;
+uniform bool rear = false;
 
 mat2 rotation(float angle) {
 	float c = cos(angle), s = sin(angle);
@@ -112,8 +113,8 @@ void fragment() {
 	if (dot(uv, uv) > 1.75) discard;
 	uv.y = -uv.y;
 	uv.x *= side;
-	mat2 twist = rotation(mix(0.38, 2.91, reach));
-	mat2 lift = rotation(-mix(0.216, 1.132, reach));
+	mat2 twist = rotation(rear ? mix(0.38, -0.22, reach) : mix(0.38, 2.91, reach));
+	mat2 lift = rotation(rear ? mix(0.216, 1.04, reach) : -mix(0.216, 1.132, reach));
 	mat2 spin = rotation(-roll);
 	vec3 x = vec3(spin * vec2(1, 0), 0);
 	vec3 y = vec3(spin * vec2(0, 1), 0);
