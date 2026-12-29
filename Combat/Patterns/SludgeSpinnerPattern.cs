@@ -19,7 +19,7 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
     private int _generation;
     private float _time;
     private Vector2 _contact;
-    private float _hitAt = -10, _flash;
+    private float _hitAt = -10;
     private SpinnerPath.Charge? _line;
     private float _warning;
     private static bool Paused => DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true
@@ -40,6 +40,11 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
         {
             arena.Interior.AddChild(_art);
             _art.Draw += Draw;
+            var clip = new Control { Name = "InkBounds", Size = _box, ClipContents = true,
+                MouseFilter = Control.MouseFilterEnum.Ignore };
+            _art.AddChild(clip);
+            clip.AddChild(_oil);
+            _oil.Draw += DrawOil;
             using var actor = _actor = new SpinnerActor(arena.Interior, enemy);
             var home = actor.Home;
             actor.Pose("idle_loop", 0, 0, home, weight: 0);
@@ -63,6 +68,7 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
             }
             var from = actor.Center;
             var angle = actor.Angle;
+            _returnStart = _time;
             await Animate(.55f, (t, dt) =>
             {
                 float mix = SpinnerPath.Smooth(t);
@@ -76,6 +82,7 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
             if (GodotObject.IsInstanceValid(_art))
             {
                 _art.Draw -= Draw;
+                _oil.Draw -= DrawOil;
                 _art.Hide();
                 _art.QueueFree();
             }
@@ -109,11 +116,10 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
                 DanmakuCombatSounds.PlayAlert();
                 flashes++;
             }
-            _flash = MathF.Max(0, MathF.Sin(MathF.Tau * pulse));
+            float flash = MathF.Max(0, MathF.Sin(MathF.Tau * pulse));
             _actor.Pose("slam", index == 0 ? t * 6 : 16 - t * 10, dt, start.Lerp(run.Start, blend),
-                Mathf.LerpAngle(angle, Vector2.Left.AngleTo(run.Forward), blend), flash: _flash);
+                Mathf.LerpAngle(angle, Vector2.Left.AngleTo(run.Forward), blend), flash: flash);
         });
-        _flash = 0;
         var locked = await DanmakuTunnelerAimSync.LockAsync(enemy, arena.BulletCoordinateBounds, Aim(), pattern, index);
         var path = Plan(locked);
         _line = path;
@@ -223,19 +229,31 @@ internal sealed partial class SludgeSpinnerPattern(DanmakuArena arena, MonsterMo
             elapsed += dt;
             _time += dt;
             pose(elapsed / duration, dt);
+            TickResidue(dt);
             foreach (var drop in _drops)
             {
                 var b = drop.Bullet;
                 if (b.Consumed) continue;
                 float age = _time - drop.Born;
                 var p = SpinnerPath.DropPosition(drop.From, drop.Speed, age);
-                b.Position = p - b.HitboxSize / 2;
-                if (age >= 2.1f || !arena.BulletCoordinateBounds.Grow(-b.HitboxSize.X / 2).HasPoint(p))
+                float radius = b.HitboxSize.X / 2;
+                if (SpreadAtWall(b.GetHitbox().GetCenter(), p, radius, dt))
                     b.Consumed = true;
+                else if (age >= 2.1f)
+                {
+                    // Short, harmless fade for a shot expiring in open water.
+                    _drips.Add(new Drip(_time, p, drop.Velocity(age), radius, false, .14f));
+                    b.Consumed = true;
+                }
+                else b.Position = p - b.HitboxSize / 2;
             }
             _art.QueueRedraw();
+            _oil.QueueRedraw();
         }
     }
 
-    private sealed record Drop(DanmakuBullet Bullet, float Born, Vector2 From, Vector2 Speed);
+    private sealed record Drop(DanmakuBullet Bullet, float Born, Vector2 From, Vector2 Speed)
+    {
+        internal Vector2 Velocity(float age) => Speed * MathF.Exp(-.54f * age) + Vector2.Up * (26 * age);
+    }
 }

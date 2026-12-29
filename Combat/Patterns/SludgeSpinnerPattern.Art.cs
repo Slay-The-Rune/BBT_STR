@@ -27,8 +27,6 @@ internal sealed partial class SludgeSpinnerPattern
             var start = line.Start.Clamp(Vector2.Zero, _box);
             DanmakuExclamationWarning.DrawCharge(_art, start, SpinnerPath.Wall(_box, line), 64, _warning * .35f);
         }
-        if (_flash > 0)
-            _art.DrawArc(_actor.Center, 49 + 12 * (1 - _flash), 0, MathF.Tau, 40, new Color(Foam, _flash), 3, true);
         if (_shell is { Consumed: false })
         {
             var tail = -Vector2.Left.Rotated(_actor.Angle);
@@ -56,29 +54,28 @@ internal sealed partial class SludgeSpinnerPattern
                 _art.DrawCircle(p, 1 + i % 4, new Color(Foam, 1 - age), false, 1.4f, true);
             }
         }
+    }
+
+    private void DrawOil()
+    {
+        DrawResidue();
         foreach (var drop in _drops)
         {
             var b = drop.Bullet;
             if (b.Consumed) continue;
             var head = b.GetHitbox().GetCenter();
             var life = _time - drop.Born;
-            var velocity = drop.Speed * MathF.Exp(-.54f * life) + Vector2.Up * (26 * life);
+            var velocity = drop.Velocity(life);
             var r = b.HitboxSize.X / 2;
             float length = MathF.Min(velocity.Length() * .132f, life * 340);
-            _art.DrawSetTransform(head, velocity.Angle());
+            _oil.DrawSetTransform(head, velocity.Angle());
             if (length > 2)
             {
-                _art.DrawTextureRect(_strand, new(-length - 2, -r * .56f, length, 1.12f * r), false);
-                _art.DrawTextureRect(_blob, new(-length - 9, -2, 5, 5), false);
+                _oil.DrawTextureRect(_strand, new(-length - 2, -r * .56f, length, 1.12f * r), false);
+                _oil.DrawTextureRect(_blob, new(-length - 9, -2, 5, 5), false);
             }
-            // Keep the oil black. A two-colour meniscus separates its damaging
-            // head from the non-damaging tail even in the darkest water.
-            _art.DrawCircle(Vector2.Zero, r + 1.3f, new Color("080d18"), true, -1, true);
-            _art.DrawTextureRect(_blob, new(-r, -r, 2 * r, 2 * r), false);
-            _art.DrawArc(Vector2.Zero, r + 1, -2.4f, 1.9f, 21, Glint, 1.6f, true);
-            _art.DrawArc(Vector2.Zero, r - 2, .36f, 2.14f, 12, new Color("77528f"), 2, true);
-            _art.DrawArc(Vector2.Zero, r * .63f, -1.5f, -.68f, 8, Foam, 1.7f, true);
-            _art.DrawSetTransform(Vector2.Zero);
+            _oil.DrawTextureRect(_blob, new(-r, -r, 2 * r, 2 * r), false);
+            _oil.DrawSetTransform(Vector2.Zero);
         }
     }
 }

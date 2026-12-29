@@ -31,6 +31,7 @@ public static partial class LiveCombatProbe
     private static readonly Dictionary<ulong, int> ConchHp = [];
     private static readonly HashSet<string> ConchShots = [];
     private static int _charges;
+    private static bool _sawWake, _sawSpread, _sawDribble;
     private static object? _spinner;
     private static int _conchPause, _conchStartup;
     private static float _conchClock, _conchSurface;
@@ -102,10 +103,34 @@ public static partial class LiveCombatProbe
             2 => ConchDrops.Count > 15 ? "ink" : ConchDrops.Count > 0 ? "rebound" : SlamShot(inside),
             _ => "rage" + _charges,
         };
-        if (CommandLineHelper.HasArg("bbt-conch-shots") && inside.HasNode("SpinnerShell") && ConchShots.Add(shot))
+        if (_spinner != null)
         {
+            var drips = (System.Collections.IList)ReadSculptureField(_spinner, "_drips");
+            var splashes = (System.Collections.IList)ReadSculptureField(_spinner, "_splashes");
+            foreach (var drip in drips)
+            {
+                if (ReadKin(drip!, "Jet") is true) _sawWake = true;
+                else _sawDribble = true;
+            }
+            float time = (float)ReadSculptureField(_spinner, "_time");
+            foreach (var spill in splashes)
+            {
+                float age = time - (float)ReadKin(spill!, "Born");
+                if (age is > .10f and < .26f && (float)ReadKin(spill!, "Radius") >= 9)
+                {
+                    _sawSpread = true;
+                    if (ConchDrops.Count >= 20) Capture("wall" + _endedRound);
+                }
+            }
+            if (_endedRound == 2 && _charges == 1 && drips.Count >= 6 && ConchDrops.Count == 0)
+                Capture("trail");
+        }
+        Capture(shot);
+        void Capture(string name)
+        {
+            if (!CommandLineHelper.HasArg("bbt-conch-shots") || !inside.HasNode("SpinnerShell") || !ConchShots.Add(name)) return;
             using var image = _tree.Root.GetTexture().GetImage();
-            Check(image.SavePng($"user://Conch-{shot}.png") == Error.Ok, "conch screenshot");
+            Check(image.SavePng($"user://Conch-{name}.png") == Error.Ok, "conch screenshot");
         }
         if (_endedRound == 3 && _charges >= 1)
             dest.Y += _charges == 1 ? 72 : -62;
@@ -154,6 +179,11 @@ public static partial class LiveCombatProbe
             Check(NCombatRoom.Instance!.GetCreatureNode(monster.Creature)!.Visuals.GetCurrentBody()!.Visible,
                 "spinner stayed hidden");
             Check(monster.Creature.GetPowerAmount<StrengthPower>() == (last >= 3 ? 3 : 0), "wrong Rage timing");
+            if (last == 4)
+            {
+                Check(_sawWake && _sawSpread && _sawDribble, "missing oil trail, wall spread or idle drip");
+                GD.Print("BBT_SMOKE Conch idle, charge trail and wall splashes passed");
+            }
         }
         foreach (var player in state.Players)
         {

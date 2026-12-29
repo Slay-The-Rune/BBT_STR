@@ -21,12 +21,14 @@ internal sealed class SpinnerActor : IDisposable
     private readonly MegaSlot? _shadow;
     private readonly Callable _strip;
     private readonly Vector2 _homeScale;
-    private readonly MegaBone? _homeCog;
+    private readonly MegaBone? _homeCog, _cheek;
     private MegaTrackEntry? _track;
     private string? _clip;
 
     internal Vector2 Center { get; private set; }
     internal Vector2 Mouth { get; private set; }
+    internal Vector2 Cheek => _cheek == null ? Mouth : _body.Transform * Read(_cheek);
+    internal bool Spraying { get; private set; }
     internal float Angle { get; private set; }
     internal Vector2 Home => _original != null && GodotObject.IsInstanceValid(_original)
         ? _inside.GetGlobalTransformWithCanvas().AffineInverse() * _original.GetGlobalTransformWithCanvas()
@@ -62,6 +64,7 @@ internal sealed class SpinnerActor : IDisposable
             using var skeleton = _sprite.GetSkeleton()!;
             _cog = skeleton.FindBone("cog")!;
             _port = skeleton.FindBone("oil_barf_bone")!;
+            _cheek = skeleton.FindBone("cheek_leak_bone");
             _shadow = skeleton.FindSlot("shadow");
             _strip = Callable.From<GodotObject>(_ => _shadow?.BoundObject.Call("set_attachment", default(Variant)).Dispose());
             _sprite.ConnectBeforeWorldTransformsChange(_strip);
@@ -97,6 +100,7 @@ internal sealed class SpinnerActor : IDisposable
         _body.Transform = new Transform2D(angle, scale, 0, center - (Read(_cog) * scale).Rotated(angle));
         _body.Modulate = new Color(1 + flash * 5, 1 + flash * 4, 1 + flash * 3);
         Mouth = _body.Transform * Read(_port);
+        Spraying = clip == "spray" && frame is >= 3 and < 23;
     }
 
     public void Dispose()
@@ -111,6 +115,7 @@ internal sealed class SpinnerActor : IDisposable
         _track?.Dispose();
         _shadow?.Dispose();
         _homeCog?.Dispose();
+        _cheek?.Dispose();
         _cog.Dispose();
         _port.Dispose();
         _state.Dispose();

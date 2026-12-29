@@ -67,6 +67,30 @@ internal static class SpinnerPath
 
     internal static float EmissionFrame(int i) => Mathf.Lerp(SprayStart, SprayEnd, (float)i / (DropCount - 1));
 
+    internal readonly record struct WallHit(Vector2 Point, Vector2 Inward, float Fraction);
+
+    // Sweep the centre against the four radius-inset sides. A corner crossed
+    // within one display frame produces one splash on the first side reached.
+    internal static WallHit? InkContact(Vector2 box, float radius, Vector2 from, Vector2 to)
+    {
+        var lo = Vector2.One * radius;
+        var hi = box - lo;
+        if (to.X > lo.X && to.X < hi.X && to.Y > lo.Y && to.Y < hi.Y) return null;
+
+        static float Crossing(float start, float end, float min, float max)
+        {
+            if (end > min && end < max) return float.PositiveInfinity;
+            if (start <= min || start >= max) return 0;
+            return ((end <= min ? min : max) - start) / (end - start);
+        }
+        float tx = Crossing(from.X, to.X, lo.X, hi.X);
+        float ty = Crossing(from.Y, to.Y, lo.Y, hi.Y);
+        float t = MathF.Min(tx, ty);
+        var normal = tx <= ty ? (to.X <= lo.X ? Vector2.Right : Vector2.Left)
+                              : (to.Y <= lo.Y ? Vector2.Down : Vector2.Up);
+        return new(from.Lerp(to, t).Clamp(lo, hi) - normal * radius, normal, t);
+    }
+
     internal static Vector2 DropPosition(Vector2 start, Vector2 velocity, float age)
     {
         // Oil keeps its launch direction while the water slows it. At low

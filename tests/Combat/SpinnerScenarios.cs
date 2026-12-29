@@ -34,6 +34,20 @@ internal static class SpinnerScenarios
             }
         }
         check(true, "3,000 rage chains leave from the last impact, including wall and corner aims");
+        foreach (var inward in new[] { Vector2.Up, Vector2.Down, Vector2.Right, Vector2.Left })
+        {
+            Vector2 wall = box / 2 - inward * box / 2;
+            Vector2 tangent = inward.Orthogonal();
+            var wet = SpinnerPath.InkContact(box, 10, wall + inward * 16, wall + inward * 4 + tangent * 8);
+            check(wet is { } hit && hit.Inward == inward && hit.Fraction == .5f &&
+                hit.Point == wall + tangent * 4 && tangent.Rotated(MathF.PI / 2).IsEqualApprox(inward),
+                $"ink flattens on contact and spreads into the arena, normal {inward}");
+        }
+        check(SpinnerPath.InkContact(box, 4, new(24, 16), new(0, -8)) is { } corner &&
+            corner.Inward == Vector2.Down && corner.Point == new Vector2(12, 0),
+            "a fast oil drop crossing a corner splashes on the first wall");
+        check(SpinnerPath.InkContact(box, 4, new(10, 5), new(10, 21)) == null,
+            "an oil drop leaving a wall does not splash on empty water");
         foreach (float h in new[] { 64f, 213.6f, 336f, 720f })
         {
             float gap = UnderdocksFlow.Surface(36, h, 1, .2f);
