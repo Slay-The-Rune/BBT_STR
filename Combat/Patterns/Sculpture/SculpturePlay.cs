@@ -175,7 +175,7 @@ internal sealed partial class SculptureStage
         _cuts = next;
         if (_clock >= _nextTap)
         {
-            Fx("cue_hit", .4f, 1.16f + .11f * (_cuts.Count % 4));
+            Fx(SoulChisel, .37f, .97f + .025f * (_cuts.Count % 4));
             _nextTap = _clock + .055f;
         }
     }

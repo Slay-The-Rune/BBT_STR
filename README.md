@@ -18,7 +18,9 @@ Hold **X** to move slowly, press **Z** to switch between split SOULs and press *
 
 The first chant grants Ritual as usual. On Savage, watch the sculptor cut a model on the right, then copy it on the left. Move your SOUL over the stone and hold **Shoot** (default **Z**) to chisel. **X** slows movement. You can also tap the stone to cut one cell, or drag to carve a line. Cuts are permanent. In co-op everyone works on the same stone.
 
-Move onto **Submit** in the upper right of your frame to finish early. Stay there for one second while the ring beside your SOUL fills. Moving away resets it. Clicking or tapping the label moves your SOUL there without cutting stone. In co-op, each player submits separately. Once you submit, your teammates can finish their cuts. Grading begins when all living, connected players have finished or the timer expires.
+Your SOUL carries its chisel on the left and hammer on the right. Listen for a short tap when a cell breaks and a heavier crack when the sculptor demonstrates a stroke.
+
+Move onto the white **Submit** label in the upper right of your frame to finish early. Stay there for one second while the ring beside your SOUL fills. Moving away resets it. Clicking or tapping the label moves your SOUL there without cutting stone. In co-op, each player submits separately. Once you submit, your teammates can finish their cuts. Grading begins when all living, connected players have finished or the timer expires.
 
 The clock starts after the demonstration. Every two attacks the model gets more intricate. Easy gives 24 seconds, Medium 60, Hard 81 and Extreme 108. Hard includes the **KAKAA!** inscription. Only Easy mirrors your cursor on the model. From Medium onward, use the outline and openings on the right to judge where to cut on the left.
 
@@ -102,7 +104,7 @@ The commands below use Windows and PowerShell 7.3 or newer.
 
 ## Compatibility and saves
 
-The Sculpture preview (1.0.23-sculpture.5) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
+The Sculpture preview (1.0.23-sculpture.6) builds and runs without RitsuLib. You can keep the library enabled for other mods. Use one copy of Slay the Rune. For multiplayer, match the game version, mods, DLL and PCK across all players.
 
 Byrdonis uses the five-room BQ map at the existing [map path](BBT_STR/maps/A.bin). Dash into the wall in E to open it for the whole party. Only the player who hits it bounces back. Eggs follow each player separately through the center of D and the nest in E. Land on safe ground outside those areas or reach the finish with your eggs to collect their health bonuses.
 

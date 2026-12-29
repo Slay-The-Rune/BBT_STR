@@ -60,6 +60,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
     private static Vector2 Arc(Vector2 from, Vector2 to, float t, float height) =>
         from.Lerp(to, Ease(t)) + Vector2.Up * (height * Mathf.Sin(Mathf.Pi * Sat(t)));
     private static string Ui(string key) => StrLocalization.Ui("UI.sculpture." + key, key);
+    private const string SoulChisel = "sculpture_soul", MasterChisel = "sculpture_master";
     private static readonly string Sounds = Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");
     private static void Fx(string name, float gain, float pitch = 1) =>
         DanmakuCombatSounds.PlaySound(Path.Combine(Sounds, name + ".wav"), pitch, gain);
@@ -82,6 +83,8 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         _arena = arena;
         _oldLock = arena.SoulInputLocked;
         Lock(true);
+        StrAudio.Preload(Path.Combine(Sounds, SoulChisel + ".wav"));
+        StrAudio.Preload(Path.Combine(Sounds, MasterChisel + ".wav"));
         arena.ResetFrameVisualState();
         // Use the ordinary playable green frame and one display-only twin.
         // The twin never owns input, a bullet field or a second set of SOULs.
@@ -257,7 +260,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
                 _sample |= StoneCuts.Cell(i);
                 Chip(Other + CellCenter(i), i);
             }
-            Fx("cue_hit", .39f, 1.32f + .12f * (j % 3));
+            Fx(MasterChisel, .6f, .96f + .04f * (j % 3));
             await FollowThrough(Beat.Demo, speed);
             if (j == 1) Dismiss();
             last = to;
