@@ -6,7 +6,7 @@ const Motion = preload("res://motion.gd")
 const Effects = preload("res://effects.gd")
 const SHELL := "res://BBT_STR/spine/punch_construct/shell.gd"
 const PAINT := "res://BBT_STR/spine/punch_construct/paint.gd"
-const NAMES := ["背面架势", "左直拳", "右直拳", "向左闪避", "向右闪避", "后仰", "受击打断", "交替连拳"]
+const NAMES := ["背面架势", "左拳", "右拳", "向左闪避", "向右闪避", "后仰", "受击打断", "交替连拳"]
 const KEYS := { KEY_Z: Motion.Move.LEFT, KEY_X: Motion.Move.RIGHT,
 	KEY_LEFT: Motion.Move.SLIP_LEFT, KEY_RIGHT: Motion.Move.SLIP_RIGHT,
 	KEY_DOWN: Motion.Move.LEAN, KEY_H: Motion.Move.INTERRUPT }
@@ -69,7 +69,7 @@ func _sample() -> void:
 
 	hero.position = Vector2(640, 525 if alone else 572) + kick
 	hero.sample(t, clock.fists.x, clock.fists.y, clock.slip, clock.back,
-		clock.recoil, clock.flash, clock.lag)
+		clock.recoil, clock.flash, clock.lag, clock.returning)
 	room.material.set_shader_parameter("time_sec", t)
 	room.material.set_shader_parameter("hurt", clock.flash)
 	room.material.set_shader_parameter("contact", force)

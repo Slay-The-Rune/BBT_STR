@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://BBT_STR/spine/punch_construct/weathering.gdshaderinc"
+
 uniform float reach : hint_range(0.0, 1.0) = 0.0;
 uniform float roll = -0.18;
 uniform float side = 1.0;
@@ -102,6 +104,14 @@ vec3 shade(vec3 p, vec3 view, vec3 light, vec3 up) {
 	gold -= vec3(0.056, 0.066, 0.048) * (1.0 - smoothstep(0.67, 0.91, ao));
 	float rim = 1.0 - max(0.0, dot(n, view));
 	gold += vec3(0.049, 0.068, 0.085) * rim * rim;
+	if (rear) {
+		vec2 plate = p.xy * vec2(0.88, 0.96) + vec2(0.14, -0.22)*p.z;
+		float edge = smoothstep(0.39,0.72,p.y);
+		gold = weather(gold, plate + vec2(side*7.44, 1.02), 0.32 + edge*0.59);
+		float gash = min(score(plate,vec2(-0.46,0.39),vec2(-0.13,-0.19)),
+						 score(plate,vec2(-0.30,0.29),vec2(-0.03,-0.14)));
+		if (side > 0.0) gold = fissure(gold, gash);
+	}
 	return gold;
 }
 

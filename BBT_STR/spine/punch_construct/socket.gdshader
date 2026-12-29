@@ -1,6 +1,8 @@
 shader_type canvas_item;
 render_mode unshaded;
 
+#include "res://BBT_STR/spine/punch_construct/weathering.gdshaderinc"
+
 // Local XY is the back of the shell. The glass, its bezel and both shoulder
 // horns turn in depth with the chassis. The heart lives behind the bezel.
 uniform sampler2D soul : filter_nearest, repeat_disable;
@@ -35,7 +37,12 @@ float hull(vec3 p) {
 	vec3 q = vec3(abs(p.x), p.yz) - vec3(0.862, 0.78, 0.018);
 	q.xy = spin(0.622) * q.xy;
 	float horn = max(length(q.xz) + q.y * 0.32 - 0.097, abs(q.y) - 0.283);
-	return min(min(min(rim, lip), shell), min(horn, equator));
+	// Snap the port horn and bite a chunk out of the lower starboard rim.
+	if (p.x < 0.0) horn = max(horn, q.y + 0.048 + q.x*0.45 - 0.024*sin(q.z*53.0));
+	float body = min(min(min(rim, lip), shell), min(horn, equator));
+	vec3 pit = p - vec3(0.814,-0.575,0.338);
+	float chip = max(abs(pit.x + 0.51*pit.y),abs(pit.y - 0.34*pit.x)*1.3);
+	return max(body, min(0.19 - chip, p.z - 0.19));
 }
 
 vec3 normal_at(vec3 p) {
@@ -88,12 +95,15 @@ void fragment() {
 	float angle = atan(p.y, p.x);
 	if (r < 0.601 && p.z > 0.40 && p.z < 0.54) {
 		vec3 red = vec3(1.0,0.04,0.07);
-		vec2 coord = vec2(p.x, -p.y) / (0.806 + 0.021 * pulse) + vec2(0.50,0.49);
-		float heart = texture(soul, coord).a * float(max(abs(coord.x - 0.5), abs(coord.y - 0.5)) < 0.5);
-		c = vec3(0.079,0.054,0.089) + red * (0.33 + pulse * 0.09) * exp(-5.0 * r * r);
+		vec2 coord = vec2(p.x, -p.y) / (0.874 + 0.016 * pulse) + vec2(0.50,0.49);
+		// redheart.png already contains a black contour. Preserve it during a hit.
+		vec4 sprite = texture(soul, coord);
+		float inside = float(max(abs(coord.x - 0.5), abs(coord.y - 0.5)) < 0.5);
+		c = vec3(0.079,0.054,0.089) + red * (0.40 + pulse * 0.07) * exp(-5.0 * r * r);
 		c += vec3(0.32,0.075,0.048) * smoothstep(0.50,0.57,r);
 		c += vec3(0.24,0.09,0.11) * smoothstep(0.14,0.5,p.y) * smoothstep(0.04,0.08,abs(p.x + p.y * 0.55));
-		c = mix(c, mix(red,vec3(1.0,0.91,0.74),impact), heart);
+		vec3 flash = mix(sprite.rgb, vec3(1.0,0.91,0.74), impact * sprite.r);
+		c = mix(c, flash, inside * sprite.a);
 	} else if (r < 0.823 && p.z > 0.45) {
 		if (r < 0.633) c *= 0.69;
 		if (r > 0.715 && r < 0.770) {
@@ -109,6 +119,19 @@ void fragment() {
 		if (stud < 0.056) c *= 0.30 + 0.74 * smoothstep(0.018,0.033,stud);
 		c *= 0.76 + 0.24 * smoothstep(0.806,0.883,r);
 	}
-	c += vec3(0.39,0.093,0.052) * impact;
+	if (r >= 0.601) {
+		vec2 uvw = p.xy + p.z*vec2(0.19,-0.14);
+		float exposed = smoothstep(0.81,0.97,r) + (1.0-smoothstep(0.0,0.039,abs(r-0.799))) * 0.5;
+		c = weather(c, uvw + vec2(3.72,1.01), exposed);
+		if (r > 0.83 && p.x > 0.57 && p.y < -0.33 && p.z < 0.23)
+			c = mix(vec3(0.07,0.082,0.085), vec3(0.29,0.207,0.144), step(0.0,sin(p.y*64.0)));
+		float split = min(score(p.xy,vec2(-0.84,0.49),vec2(-0.67,0.44)),
+			score(p.xy,vec2(-0.67,0.44),vec2(-0.68,0.33)));
+		split = min(split,score(p.xy,vec2(-0.68,0.33),vec2(-0.532,0.36)));
+		split = min(split,score(p.xy,vec2(-0.73,0.46),vec2(-0.68,0.59)));
+		split = min(split,score(p.xy,vec2(0.78,-0.46),vec2(0.61,-0.41)));
+		c = fissure(c,split);
+		c += vec3(0.39,0.093,0.052) * impact;
+	}
 	COLOR = vec4(c, 1.0 - smoothstep(0.002, 0.012, best));
 }

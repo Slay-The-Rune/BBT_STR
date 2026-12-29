@@ -19,6 +19,7 @@ var lock_until := -1.0
 
 # Signed hand extensions, defensive lean, knockback and impact accents.
 var fists := Vector2.ZERO
+var returning := Vector2.ZERO
 var slip := 0.0
 var back := 0.0
 var lag := 0.0
@@ -114,10 +115,13 @@ func step(delta: float) -> void:
 func _punch(t: float) -> float:
 	if t < 0.0 or t > 38.0:
 		return 0.0
-	var draw := smoothstep(0.0, 5.0, t) * (1.0 - smoothstep(5.0, 10.0, t))
-	var hit := smoothstep(5.0, PUNCH_CONTACT, t) * (1.0 - smoothstep(17.0, 32.0, t))
-	var settle := smoothstep(26.0, 31.0, t) * (1.0 - smoothstep(31.0, 38.0, t))
-	return hit - 0.73 * draw - 0.14 * settle
+	# Linear extension here: the torso, elbow and wrist already use their
+	# own timing curves. A second ease would squeeze the swing into two frames.
+	var draw := smoothstep(0.0, 3.0, t) * (1.0 - smoothstep(3.0, 5.0, t))
+	var hit := clampf((t - 5.0) / (PUNCH_CONTACT - 5.0), 0.0, 1.0)
+	var release := clampf((t - 17.0) / 14.0, 0.0, 1.0)
+	var settle := smoothstep(30.0, 33.0, t) * (1.0 - smoothstep(33.0, 38.0, t))
+	return hit * (1.0 - release) - 0.41 * draw - 0.10 * settle
 
 
 func _evade(t: float) -> float:
@@ -136,6 +140,7 @@ func seek(tick: float) -> void:
 		cues = cues.filter(func(c): return c.x >= frame - 150.0)
 
 	fists = Vector2.ZERO
+	returning = Vector2.ZERO
 	slip = 0.0
 	back = 0.0
 	lag = 0.0
@@ -171,6 +176,7 @@ func seek(tick: float) -> void:
 					fists[hand] = frozen * (1.0 - smoothstep(3, 11, frame - last_hit))
 					continue
 				fists[hand] = _punch(t)
+				returning[hand] = sin(PI * clampf((t - 17.0) / 14.0, 0.0, 1.0))
 				var age := t - PUNCH_CONTACT
 				if age >= 0 and age < 24:
 					var dir := 1.0 if hand == 0 else -1.0
