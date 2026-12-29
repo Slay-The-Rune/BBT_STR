@@ -342,6 +342,7 @@ StorageScenarios.Run(Check);
 BowlbugBiteScenarios.Run(Check);
 SlumberingBeetleScenarios.Run(Check);
 MyteScenarios.Run(Check);
+LivingFogScenarios.Run(Check);
 
 Console.WriteLine($"Combat regression passed {assertions} assertions.");
 

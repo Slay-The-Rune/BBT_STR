@@ -98,6 +98,11 @@ public static partial class LiveCombatProbe
         _arena = ModType("DanmakuArenaHost").GetProperty("Arena", Static)!;
         _awaitingVote = ModType("DanmakuDeathHandler").GetProperty("IsAwaitingAllDeathDecision", Static)!;
         _popup = ModType("DanmakuDeathDecisionPopup").GetField("_activePopup", Static)!;
+        if (CommandLineHelper.HasArg("bbt-mist-trial"))
+        {
+            _tree.ProcessFrame += WaitForMistTrial;
+            return;
+        }
         _pause = CommandLineHelper.HasArg("bbt-pause");
         _gold = CommandLineHelper.HasArg("bbt-gold");
         _prophecy = CommandLineHelper.HasArg("bbt-prophecy");
@@ -114,6 +119,7 @@ public static partial class LiveCombatProbe
             WatchRejoin();
         _suite = _gold ? [Cubex]
             : CommandLineHelper.HasArg("bbt-hopper") ? HopperSuite
+            : CommandLineHelper.HasArg("bbt-mist") ? [Mist]
             : _byrdonis ? [new("Byrdonis", "BYRDONIS_ELITE", "Byrdonis", _birdDrop ? 2 : 6)]
             : _cyan ? [new("Cyan", "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER", "TestDanmakuEnemy", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
@@ -122,7 +128,7 @@ public static partial class LiveCombatProbe
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
         if (_suite == HopperSuite) PrepareHopper();
-        if (_cyan || _byrdonis) PrepareKin(delayOnly: true);
+        if (_cyan || _byrdonis || _suite[0] == Mist) PrepareKin(delayOnly: true);
         _tree.ProcessFrame += Tick;
     }
 
@@ -313,7 +319,8 @@ public static partial class LiveCombatProbe
             if (state.CurrentSide != CombatSide.Player || combat.PlayerActionsDisabled)
                 return;
             _observed = state;
-            _prepareHealth = _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
+            _prepareHealth = encounter == Mist ? Task.CompletedTask
+                : _cyan ? PrepareCyan(run) : PrepareHealth(state, encounter.DeathVote);
         }
         if (!_prepareHealth!.IsCompleted)
             return;
@@ -341,6 +348,7 @@ public static partial class LiveCombatProbe
         if (_touch && active) ObserveTouch(manager.NetService.Type == NetGameType.Host);
         if (_cyan && active) ObserveCyan(manager.NetService.Type == NetGameType.Host);
         if (_byrdonis && active) ObserveByrdonis(manager.NetService.Type == NetGameType.Host);
+        if (encounter == Mist && active) ObserveMist(manager.NetService.Type == NetGameType.Host);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
         {
@@ -370,6 +378,7 @@ public static partial class LiveCombatProbe
         _endedRound = local.PlayerCombatState.TurnNumber;
         if (_touch) CheckTouchTurn(manager.NetService.Type == NetGameType.Host);
         if (_suite == HopperSuite) CheckHopperTurn(state);
+        if (encounter == Mist) CheckMistTurn(state);
         if (_cyan) CheckCyanTurn(run);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)

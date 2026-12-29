@@ -50,6 +50,10 @@ internal static class DanmakuPatternRegistry
     private static void RegisterBuiltIn()
     {
         DanmakuKinTurn.RegisterPreviews();
+        Register(LivingFogPlan.Breath, 0, DanmakuLivingFogPattern.BreathAsync);
+        Register(LivingFogPlan.Bloat, 0, DanmakuLivingFogPattern.BloatAsync);
+        Register(LivingFogPlan.Blast, 0, DanmakuLivingFogPattern.BlastAsync);
+        Register(LivingFogPlan.Ram, 0, DanmakuLivingFogPattern.RamAsync);
         Register(1, 0, new DanmakuPatternRunner(DanmakuKnifeFanBloomPattern.RunAsync));
         Register(2, 0, new DanmakuPatternRunner(DanmakuKnifeGridPattern.RunAsync));
         Register(10, 0, new DanmakuPatternRunner(DanmakuShrinkerShrinkPattern.RunAsync));

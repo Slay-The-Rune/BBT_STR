@@ -220,7 +220,7 @@ internal static class CyanScenarios
             && !ledger.Spend(1) && ledger.Begin(2,1) && ledger.Remaining(2) == 2 && ledger.Spend(2),
             "request numbers advance on refusal, two independent knives per player");
         var network = DanmakuBulletNetworkState.For(new MegaCrit.Sts2.Core.Combat.State());
-        network.Accept(key, false);
+        network.Accept(new(key, key.Cast.Round, key.Cast.Caster, 4, 0, DanmakuHitEffect.None, true, true), 1);
         check(!network.CanCut(key), "an accepted hit cannot be cut away");
         network.Finish(key, false);
         network.Cut(key);

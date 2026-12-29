@@ -157,6 +157,8 @@ Open the in-game developer console with the backtick key on a US keyboard.
 
 Run `dm` and `sc` during your turn in a danmaku fight, while the arena is closed. In multiplayer, issue those commands from the host.
 
+Use `fight LIVING_FOG_NORMAL` for Living Fog. Sidestep the first breath, then let the small bombs skim the edge of the SOUL's light. Move off the heavy bomb's aim line before it fires. A surviving Gas Bomb dives into the right wall on the next enemy turn. Stay outside its marked blast circle. The four previews use `dm 95 0` through `dm 98 0`.
+
 Use `fight BYRDONIS_ELITE` to test the blue SOUL tutorial. The first room teaches jumping, diagonal dashes and climbing. Prompts show the local player's keyboard bindings or, when the touch pad is active, direction arrows and action names. After the first clear on a profile, they return only if the player stays at an obstacle for 2.5 seconds. The settings reminder appears over your own character after the tutorial round.
 
 Prophecy can appear in either first act when every living player has at least 11 Max HP and at least one third of their own Max HP remaining. It takes a single snapshot after the player pays the cost. Changing the deck, opening effects or route can change the result. Encounters follow each room type's queue in the current act. The portrait uses the black `prophecy.png` background, generated masks, a canvas shader and the game's own card and relic lookups.

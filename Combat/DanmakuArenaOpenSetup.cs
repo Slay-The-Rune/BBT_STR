@@ -13,6 +13,7 @@ internal static class DanmakuArenaOpenSetup
         {
             config = id switch
             {
+                >= LivingFogPlan.Breath and <= LivingFogPlan.Ram => LivingFogPlan.Opening(),
                 DanmakuCeremonialBeastPlowPattern.PatternId when difficulty == 0 =>
                     DanmakuCeremonialBeastPlowPattern.OpeningConfig(),
                 DanmakuCeremonialBeastPlowPattern.PatternId => Orange(),

@@ -39,6 +39,8 @@ internal static class DanmakuMonsterKinds
             SnappingJaxfruit => true,
             Flyconid => true,
             Fogmog => true,
+            LivingFog or GasBomb => monster.CombatState?.Encounter is LivingFogNormal
+                && Patches.LivingFogDanmakuPatches.Supported,
             EyeWithTeeth => true,
             Mawler => true,
             VineShambler => true,

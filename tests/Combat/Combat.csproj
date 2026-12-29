@@ -25,6 +25,7 @@
         <Compile Include="../../Combat/Patterns/DanmakuBowlbugCharge.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuSlumberingBeetlePlan.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuMytePlan.cs" />
+        <Compile Include="../../Combat/Patterns/LivingFogFlight.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuMawlerStrikePattern.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowPattern.cs" />
         <Compile Include="../../Combat/Patterns/DanmakuCeremonialBeastPlowSession.cs" />
