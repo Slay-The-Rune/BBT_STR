@@ -118,6 +118,8 @@ internal sealed partial class DanmakuArena
 
     internal Control Interior => _interior;
 
+    internal UnderdocksWater? Water { get; private set; }
+
     /// <summary>本地玩家判定点；碰撞与输入均以此为准。</summary>
     internal DanmakuSoul? LocalSoul => TryGetSoulForPlayer(LocalContext.GetMe(CombatManager.Instance?.DebugOnlyGetState()));
 
@@ -155,7 +157,7 @@ internal sealed partial class DanmakuArena
 
     internal static DanmakuArena Create()
     {
-        var arena = CreateFrame();
+        var arena = CreateFrame(UnderdocksWater.InRegion(CombatManager.Instance?.DebugOnlyGetState()));
         arena.EnsureBulletField();
         arena.EnsureSouls();
         arena.SetMouseFilterRecursive(arena.Node, Control.MouseFilterEnum.Ignore);
@@ -163,7 +165,13 @@ internal sealed partial class DanmakuArena
     }
 
     // The touch editor uses this frame without binding players or starting combat services.
-    internal static DanmakuArena CreateFrame() => TryCreateFromScene() ?? CreateProgrammatic();
+    internal static DanmakuArena CreateFrame(bool flooded = false)
+    {
+        var arena = TryCreateFromScene() ?? CreateProgrammatic();
+        if (flooded)
+            arena.Water = new UnderdocksWater(arena.Interior);
+        return arena;
+    }
 
     private static DanmakuArena? TryCreateFromScene()
     {

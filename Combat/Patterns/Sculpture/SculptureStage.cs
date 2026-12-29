@@ -90,7 +90,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         arena.ResetFrameVisualState();
         // Use the ordinary playable green frame and one display-only twin.
         // The twin never owns input, a bullet field or a second set of SOULs.
-        _modelFrame = DanmakuArena.CreateFrame();
+        _modelFrame = DanmakuArena.CreateFrame(arena.Water != null);
         _modelFrame.Node.Name = "SculptorModel";
         arena.Node.AddChild(_modelFrame.Node);
         arena.Node.MoveChild(_modelFrame.Node, 0);

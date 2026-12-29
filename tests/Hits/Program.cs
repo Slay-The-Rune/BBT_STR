@@ -427,6 +427,33 @@ await wallAction.ToNetAction().ToGameAction(player).ExecuteForTest();
 Check(DanmakuCelesteSession.Walls.SequenceEqual([240]) && !DanmakuBulletNetworkState.HasPending(remote),
     "simultaneous dashes and replay consume one shared wall");
 
+var beforeOil = DanmakuBulletHit.Damage.Count;
+var powers = MegaCrit.Sts2.Core.Commands.PowerCmd.Applied;
+var effectsBeforeOil = powers.Count;
+foreach (bool networked in new[] { false, true })
+{
+    run.NetService.Type = networked ? NetGameType.Host : NetGameType.Singleplayer;
+    await DanmakuBulletNetworkState.RunPatternAsync(r1, 7, 0, 9, async (attacker, damage) =>
+    {
+        for (uint i = 0; i < 3; i++)
+        {
+            var blob = new DanmakuBullet { TypeId = DanmakuBulletResolveNetAction.SludgeOilTypeId, Damage = damage };
+            blob.NetworkKey = DanmakuBulletNetworkState.PatternEmission!.At("spinner.spray", i, blob);
+            DanmakuInvulnerability.Invulnerable = i == 1;
+            DanmakuBulletResolveAction.TryResolveHit(blob, player.NetId, target, attacker);
+            if (!networked) continue;
+            var action = queue[^1];
+            await action.ExecuteForTest();
+            await action.ToNetAction().ToGameAction(player).ExecuteForTest();
+        }
+    });
+    int expected = networked ? 4 : 2;
+    Check(DanmakuBulletHit.Damage.Count == beforeOil + expected && powers.Count == effectsBeforeOil + expected
+        && powers[^1] == (typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower), target, 1m, r1.Creature)
+        && DanmakuBulletHit.Damage[^1] == (target, r1, 9),
+        $"oil deals damage and one Weak per valid hit, ignoring grace and replay (network={networked})");
+}
+
 DanmakuDeathSource.Register();
 var oldDamage = DanmakuDeathSource.BeginDanmakuDamage();
 manager.End();

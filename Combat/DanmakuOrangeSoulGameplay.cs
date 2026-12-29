@@ -543,7 +543,7 @@ internal static class DanmakuOrangeSoulGameplay
             DanmakuInvulnerability.CapRemaining(netId, InvulnCapSeconds);
 
         var scale = DanmakuOrangeSoulAssets.PixelScale;
-        var move = MoveSpeedDr * scale;
+        var move = MoveSpeedDr * scale * UnderdocksWater.MovementFactor(soul);
         if (Data.ChargeCon == 1)
             move *= ChargeMoveScale;
 

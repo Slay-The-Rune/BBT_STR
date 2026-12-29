@@ -26,6 +26,7 @@ internal static class DanmakuMonsterKinds
             IDanmakuMonster => true,
             ShrinkerBeetle => true,
             SkulkingColony => true,
+            SludgeSpinner => Patches.SludgeSpinnerPatch.Supported,
             FuzzyWurmCrawler => true,
             Nibbit => true,
             LeafSlimeS => true,

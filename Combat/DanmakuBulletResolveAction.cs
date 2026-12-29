@@ -307,6 +307,8 @@ internal static class DanmakuBulletResolveAction
 
         var damaged = await DanmakuBulletHit.TryApplyHitAsync(
             target, attacker, hit.Damage, trustNetworkApplyDamage: true);
+        if (damaged && hit.Effect == DanmakuHitEffect.SludgeOil && !target.IsDead)
+            await ApplyWeakAsync(target, attacker.Creature);
         if (damaged)
             await ApplyWoundEffectAsync(target, hit.Effect);
     }
@@ -320,6 +322,15 @@ internal static class DanmakuBulletResolveAction
 
     private static Task ApplyWeakAsync(Creature target, Creature? source) =>
         PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), target, 1m, source, null);
+
+    private static async Task ApplyOilAsync(Creature target, MonsterModel attacker, int damage)
+    {
+        // A fully blocked attack still counts. Invulnerability rejected the
+        // contact before this point, and the caller already started hit grace.
+        if (await DanmakuBulletHit.TryApplyHitAsync(target, attacker, damage, ignoreInvulnerability: true)
+            && !target.IsDead)
+            await ApplyWeakAsync(target, attacker.Creature);
+    }
 
     private static void ApplyImmediate(
         DanmakuBullet bullet,
@@ -394,6 +405,11 @@ internal static class DanmakuBulletResolveAction
 
         // 在异步扣血前立刻上无敌，避免同帧/紧邻帧第二发在 await Damage 完成前再次判伤。
         DanmakuInvulnerability.BeginAfterHit(target);
+        if (bullet.TypeId == DanmakuBulletResolveNetAction.SludgeOilTypeId)
+        {
+            TaskHelper.RunSafely(ApplyOilAsync(target, attacker, bullet.Damage));
+            return;
+        }
 
         // 已在上方完成无敌判定并武装；此处忽略无敌检查以免挡掉本发扣血。
         MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(

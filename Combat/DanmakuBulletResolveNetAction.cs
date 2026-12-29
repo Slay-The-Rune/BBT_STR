@@ -11,6 +11,7 @@ internal enum DanmakuHitEffect : byte
     ByrdonisEgg = 12,
     HopperTheft = 13, // Preserve the wire value from Hive.
     ByrdonisDashWall = 14,
+    SludgeOil = 15,
 }
 
 /// <summary>玩家提交自己检测到的命中。结算不依赖接收端是否仍有弹体。</summary>
@@ -25,6 +26,7 @@ internal record struct DanmakuBulletResolveNetAction(
     bool Consumes) : INetAction, IPacketSerializable
 {
     internal const string WeakSpitTypeId = "bowlbug_silk_spit";
+    internal const string SludgeOilTypeId = "sludge_spinner_oil";
 
     internal bool SafeConsume => Consumes && !ApplyDamage;
 
@@ -42,6 +44,7 @@ internal record struct DanmakuBulletResolveNetAction(
         DanmakuKnightToothBullet.TypeId => DanmakuHitEffect.Wound,
         DanmakuRubyRaiderBullets.FistTypeId => DanmakuHitEffect.RubyFist,
         WeakSpitTypeId => DanmakuHitEffect.Weak,
+        SludgeOilTypeId => DanmakuHitEffect.SludgeOil,
         DanmakuLouseWebHit.TypeId => DanmakuHitEffect.LouseWeb,
         Patterns.DanmakuMyteProjectiles.BubbleTypeId
             or Patterns.DanmakuMyteProjectiles.DropTypeId

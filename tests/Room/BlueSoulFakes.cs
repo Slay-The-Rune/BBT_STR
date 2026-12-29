@@ -9,6 +9,7 @@ internal static class DanmakuSoulColorOverride
     public static bool TryGetActive(out DanmakuSoulColor c) { c = DanmakuSoulColor.Blue; return true; }
 }
 internal static class DanmakuTimeStopController { public static bool IsActive => false; }
+internal static class UnderdocksWater { internal static float MovementFactor(DanmakuSoul soul) => 1f; }
 internal static class DanmakuBlueSoulAssets { public static object? HeartForDashes(int n) => null; }
 internal static class DanmakuBlueSoulDashFx
 {

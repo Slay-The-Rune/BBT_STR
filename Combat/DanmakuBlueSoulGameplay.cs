@@ -718,7 +718,7 @@ internal static class DanmakuBlueSoulGameplay
         else
         {
             var mult = Data.OnGround ? 1f : AirMult;
-            var max = S(MaxRun);
+            var max = S(MaxRun) * UnderdocksWater.MovementFactor(soul);
             if (Mathf.Abs(Data.Speed.X) > max && Math.Sign(Data.Speed.X) == moveX)
                 Data.Speed.X = Approach(Data.Speed.X, max * moveX, S(RunReduce) * mult * dt);
             else

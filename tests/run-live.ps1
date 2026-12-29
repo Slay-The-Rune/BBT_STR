@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ModPck,
     [string] $RitsuLibPath,
     [Parameter(Mandatory)][string] $WorkDirectory,
-    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')][string] $Scenario = 'Combat',
+    [ValidateSet('Combat', 'Beast', 'Hive', 'Hopper', 'Kin', 'Pause', 'Bagel', 'Prophecy', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Conch', 'ConchSolo')][string] $Scenario = 'Combat',
     [Alias('DelayMs')][ValidateRange(0, 500)][int] $KinDelayMs = 0,
     [Alias('JitterMs')][ValidateRange(0, 200)][int] $KinJitterMs = 0,
     [switch] $CyanDrop,
@@ -98,10 +98,10 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         fps_limit = $fps
         limit_fps_in_background = $false
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Conch', 'ConchSolo')) {
         $settings.language = if ($role -eq 'host') { 'zhs' } else { 'jpn' }
     }
-    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper', 'Sculpture')) {
+    if ($Scenario -in @('Touch', 'Cyan', 'CyanSolo', 'Byrdonis', 'Hopper', 'Sculpture', 'Conch', 'ConchSolo')) {
         $settings.window_size = if ($role -eq 'host') { @{ X = 1280; Y = 720 } } else { @{ X = 960; Y = 540 } }
     }
     if ($Scenario -eq 'Solo') {
@@ -124,7 +124,12 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
         if ($Windowed) { $argsList += @('--windowed', '--bbt-settings-shots') }
     }
     elseif ($Scenario -eq 'CyanSolo') { $argsList += '--bbt-cyan-solo' }
+    elseif ($Scenario -eq 'ConchSolo') { $argsList += '--bbt-conch-solo' }
     elseif ($fastMode) { $argsList += "--fastmp=$fastMode" }
+    if ($Scenario -eq 'Conch') {
+        $argsList += @('--bbt-conch', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
+    }
+    if ($Windowed -and $Scenario -in @('Conch','ConchSolo')) { $argsList += @('--windowed', '--bbt-conch-shots') }
     if ($Scenario -eq 'Cyan') {
         $argsList += @('--bbt-cyan', "--bbt-kin-delay=$KinDelayMs", "--bbt-kin-jitter=$KinJitterMs")
         if ($CyanDrop) { $argsList += '--bbt-cyan-drop' }
@@ -168,7 +173,7 @@ function Start-Player([string] $role, [string] $fastMode, [int] $fps, [string] $
             PassThru = $true
             ArgumentList = $argsList
         }
-        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture')) { $startOptions.WindowStyle = 'Hidden' }
+        if (!$Windowed -or $Scenario -in @('Hopper', 'Touch', 'Solo', 'Migration', 'Reconnect', 'Cyan', 'CyanSolo', 'Byrdonis', 'Sculpture', 'Conch', 'ConchSolo')) { $startOptions.WindowStyle = 'Hidden' }
         Start-Process @startOptions
     }
     finally {
@@ -423,10 +428,19 @@ try {
     }
     $hostPlayer = Start-Player 'host' 'host_standard' 60
     Wait-ForLine $hostLog 'main menu loaded \(complete\)' $hostPlayer
-    if ($Scenario -in @('Solo','CyanSolo')) {
+    if ($Scenario -in @('Solo','CyanSolo','ConchSolo')) {
         Wait-ForLine $hostLog "Preloading 'Common' Complete" $hostPlayer
         New-Item -Path (Join-Path $game 'solo-ready') -ItemType File | Out-Null
         Wait-ForLine $hostLog '^BBT_SMOKE complete$' $hostPlayer
+        if ($Scenario -eq 'ConchSolo') {
+            if (!(Has-Line $hostLog '^BBT_SMOKE Conch solo passed$') -or
+                (Has-Line $hostLog 'BBT_SMOKE failed|SHADER ERROR|ERROR: System\.|弹幕收尾超时|弹幕清场或命中结算超时')) {
+                throw "Conch solo failed in $hostLog"
+            }
+            Select-String -LiteralPath $hostLog -Pattern '^BBT_SMOKE Conch result' | ForEach-Object Line
+            "PASS ConchSolo on $version. Logs and build hashes are in $work"
+            return
+        }
         if ($Scenario -eq 'CyanSolo') {
             if (!(Has-Line $hostLog '^BBT_SMOKE Cyan solo passed$') -or
                 @(Select-String -LiteralPath $hostLog -Pattern 'FuzzyWurm acid volley spawn=True').Count -ne 9 -or
@@ -520,6 +534,12 @@ try {
             Write-Output 'Matched plow rounds 3, 4, 5, 4 with a flash before every charge and two heart-star bursts on both peers.'
         }
         $patterns = @($healthPattern, $checksumPattern)
+        if ($Scenario -eq 'Conch') {
+            $patterns += @('^BBT_SMOKE Conch emitted ', '^BBT_SMOKE Conch result ', '^BBT_SMOKE Conch region ', '^BBT_SMOKE Conch rolled ')
+            foreach ($file in $logs) {
+                if (Has-Line $file '弹幕收尾超时|弹幕清场或命中结算超时|ERROR: System\.') { throw "Conch error in $file" }
+            }
+        }
         if ($Scenario -eq 'Hopper') { $patterns += '^BBT_SMOKE Hopper result ' }
         if ($Scenario -eq 'Byrdonis') { $patterns += '^BBT_SMOKE Byrdonis room ' }
         if ($Scenario -eq 'Sculpture') {

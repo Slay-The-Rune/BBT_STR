@@ -94,6 +94,11 @@ public static partial class LiveCombatProbe
     {
         _tree = (SceneTree)Engine.GetMainLoop();
         _mod = AppDomain.CurrentDomain.GetAssemblies().Single(assembly => assembly.GetName().Name == "BBT_STR");
+        if (CommandLineHelper.HasArg("bbt-conch-trial"))
+        {
+            _tree.ProcessFrame += WaitForConch;
+            return;
+        }
         if (CommandLineHelper.HasArg("bbt-studio"))
         {
             _tree.ProcessFrame += WaitForStudio;
@@ -109,6 +114,9 @@ public static partial class LiveCombatProbe
         _touch = CommandLineHelper.HasArg("bbt-touch");
         _cyan = CommandLineHelper.HasArg("bbt-cyan");
         _sculpture = CommandLineHelper.HasArg("bbt-sculpture");
+        _conchSolo = CommandLineHelper.HasArg("bbt-conch-solo");
+        _conch = _conchSolo || CommandLineHelper.HasArg("bbt-conch");
+        if (_conch) PrepareConch();
         _byrdonis = CommandLineHelper.HasArg("bbt-byrdonis");
         _birdDrop = _byrdonis && CommandLineHelper.HasArg("bbt-byrdonis-drop");
         _cyanDrop = CommandLineHelper.HasArg("bbt-cyan-drop");
@@ -121,6 +129,8 @@ public static partial class LiveCombatProbe
         _suite = _gold ? [Cubex]
             : CommandLineHelper.HasArg("bbt-hopper") ? HopperSuite
             : _sculpture ? [new("Sculpture", "DEVOTED_SCULPTOR_WEAK", "DevotedSculptor", 6)]
+            : _conch ? [new("Conch", "SLUDGE_SPINNER_WEAK", "SludgeSpinner", 5, CheckReplicas: true),
+                new("Regional", "CUBEX_CONSTRUCT_NORMAL", "CubexConstruct", 3)]
             : _byrdonis ? [new("Byrdonis", "BYRDONIS_ELITE", "Byrdonis", _birdDrop ? 2 : 6)]
             : _cyan ? [new("Cyan", "BBT_STR_ENCOUNTER_TEST_DANMAKU_ENCOUNTER", "TestDanmakuEnemy", _cyanDrop ? 2 : 5, CheckReplicas: true)]
             : _touch ? [new("Slimes", "SLIMES_NORMAL", "Slime", 3)]
@@ -129,7 +139,7 @@ public static partial class LiveCombatProbe
             : CommandLineHelper.HasArg("bbt-beast") ? [Beast] : CombatSuite;
         if (_suite[0] == Kin) PrepareKin();
         if (_suite == HopperSuite) PrepareHopper();
-        if (_cyan || _byrdonis || _sculpture) PrepareKin(delayOnly: true);
+        if (_cyan || _byrdonis || _sculpture || (_conch && !_conchSolo)) PrepareKin(delayOnly: true);
         _tree.ProcessFrame += Tick;
     }
 
@@ -187,11 +197,11 @@ public static partial class LiveCombatProbe
             return;
         }
 
-        if (_solo || _cyanSolo)
+        if (_solo || _cyanSolo || _conchSolo)
         {
             if (!File.Exists("solo-ready"))
                 return;
-            _soloCheck ??= _cyanSolo ? CheckSoloCyan() : CheckSolo();
+            _soloCheck ??= _conchSolo ? ConchSolo() : _cyanSolo ? CheckSoloCyan() : CheckSolo();
             if (_soloCheck.IsCompleted)
             {
                 _soloCheck.GetAwaiter().GetResult();
@@ -348,6 +358,7 @@ public static partial class LiveCombatProbe
         if (_touch && active) ObserveTouch(manager.NetService.Type == NetGameType.Host);
         if (_cyan && active) ObserveCyan(manager.NetService.Type == NetGameType.Host);
         if (_sculpture && active) ObserveSculpture(manager.NetService.Type == NetGameType.Host);
+        if (_conch && active) ObserveConch(state);
         if (_byrdonis && active) ObserveByrdonis(manager.NetService.Type == NetGameType.Host);
         if (active && encounter == Kin && !KinShields.ContainsKey(_endedRound)
             && ModType("DanmakuGreenSoulTurn").GetProperty("SoloNetId", Static)!.GetValue(null) is ulong seat)
@@ -380,6 +391,7 @@ public static partial class LiveCombatProbe
         if (_suite == HopperSuite) CheckHopperTurn(state);
         if (_cyan) CheckCyanTurn(run);
         if (_sculpture) CheckSculptureTurn(state);
+        if (_conch && _index == 0) CheckConchTurn(state);
         if (encounter == Cubex) CheckCreatureHoverTips(duringPhase: false);
         var hp = string.Join(",", state.Players.OrderBy(player => player.NetId)
             .Select(player => $"{player.NetId}:{player.Creature.CurrentHp}"));
@@ -570,6 +582,8 @@ public static partial class LiveCombatProbe
             // Test both raw (Bowlbugs) and blocked (Beetle) contact without playing orbital cards.
             if (_suite == HiveSuite && _suite[_index].Name == "Beetle")
                 await CreatureCmd.GainBlock(player.Creature, 20, MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, null);
+            if (_conch && _index == 0 && player.NetId == state.Players.Min(p => p.NetId))
+                await CreatureCmd.GainBlock(player.Creature, 8, MegaCrit.Sts2.Core.ValueProps.ValueProp.Move, null);
         }
     }
 

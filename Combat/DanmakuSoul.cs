@@ -1825,6 +1825,7 @@ internal sealed class DanmakuSoul
         {
             speed *= Patterns.DanmakuBowlbugHoneyGround.MovementFactor(this);
             speed *= Patterns.DanmakuLouseWebGround.MovementFactor(this);
+            speed *= UnderdocksWater.MovementFactor(ActiveHalf);
         }
         if (DanmakuInput.IsSlowMoveHeld())
             speed *= SlowMoveSpeedMultiplier;

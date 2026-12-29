@@ -58,6 +58,9 @@ internal static class DanmakuPatternRegistry
         // id=3 空占位，不是已实现的践踏。Runner 立刻结束，没有子弹。
         // DanmakuColonShatterPattern 没有 .cs（过期 uid 已删），不要写进这张表。
         Register(3, 0, new DanmakuPatternRunner(DanmakuColonStompPattern.RunAsync));
+        Register(SpinnerPath.Oil, 0, (enemy, damage) => SludgeSpinnerPattern.Run(enemy, damage, SpinnerPath.Oil));
+        Register(SpinnerPath.Slam, 0, (enemy, damage) => SludgeSpinnerPattern.Run(enemy, damage, SpinnerPath.Slam));
+        Register(SpinnerPath.Rage, 0, (enemy, damage) => SludgeSpinnerPattern.Run(enemy, damage, SpinnerPath.Rage));
         Register(12, 0, new DanmakuPatternRunner(DanmakuFuzzyWurmAcidPattern.RunDifficulty0Async));
         Register(12, 1, new DanmakuPatternRunner(DanmakuFuzzyWurmAcidPattern.RunDifficulty1Async));
         Register(13, 0, new DanmakuPatternRunner(DanmakuNibbitButtPattern.RunDifficulty0Async));

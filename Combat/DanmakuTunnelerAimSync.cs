@@ -142,6 +142,8 @@ internal static class DanmakuTunnelerAimSync
         DanmakuTunnelerBitePattern.PatternId or DanmakuTunnelerFromBelowPattern.PatternId
             or DanmakuHopperHatPattern.PatternId or DanmakuBowlbugHeadbuttPattern.PatternId
             or DanmakuLouseWebPattern.PatternId => wave < 3,
+        SpinnerPath.Slam => wave == 0,
+        SpinnerPath.Rage => wave < 3,
         DanmakuSlumberingBeetleRollPattern.PatternId => wave < 2,
         DanmakuBowlbugHoneyPattern.PatternId => wave < 4,
         DanmakuMyteToxicPattern.PatternId => wave < 16,
