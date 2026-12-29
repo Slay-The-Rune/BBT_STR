@@ -12,6 +12,7 @@ public static partial class LiveCombatProbe
     private static int[]? _route;
     private static int _cell, _verdictRound, _lastDesign = -1;
     private static bool _inTransit;
+    private static bool _aimedAtSubmit, _steppedAway, _resetDwell, _waitedForPartner;
     private static bool _demoAttack, _saidScore, _sawBurst, _sawPin, _hammerOnly;
     private static readonly int[] Strikes = [0, 0, 0, 3, 2, 1];
 
@@ -23,6 +24,8 @@ public static partial class LiveCombatProbe
             ReadFireField(field, "_attacker") is not DevotedSculptor enemy) return;
         var stage = _mod.GetType("BBT_STR.Patches.DevotedSculptorPatch")!.GetMethod("Active", Static)!.Invoke(null, [enemy])!;
         var beat = ReadFireField(stage, "_beat").ToString();
+        if (beat == "Wait" && ReadKin(ReadFireField(stage, "_submission"), "Complete") is true)
+            _waitedForPartner = true;
         if (beat is "Strike" or "Demo" && NCombatRoom.Instance?.GetCreatureNode(enemy.Creature) is { } actor &&
             actor.SpineAnimation.GetCurrentAnimationName() == "attack")
         {
@@ -50,6 +53,10 @@ public static partial class LiveCombatProbe
             int score = (int)ReadFireField(stage, "_score"), hits = (int)ReadFireField(stage, "_hits");
             GD.Print($"BBT_SMOKE Sculpture verdict {_endedRound} {score} strikes={hits}");
             Check(_cell == _route!.Length && hits == Strikes[_endedRound], "shared sculpture verdict");
+            bool submitted = (bool)ReadKin(ReadFireField(stage, "_submission"), "Complete");
+            Check(submitted == (_endedRound != 3), "early submission and deadline must both reach grading");
+            if (host && _endedRound == 2) Check(_waitedForPartner, "host graded before the guest finished");
+            if (_endedRound == 4) Check(_resetDwell, "leaving the submit label did not reset progress");
             if (_endedRound == 2) Check(score == 1000, "combined cuts did not reproduce the model");
             return;
         }
@@ -77,7 +84,34 @@ public static partial class LiveCombatProbe
             int count = _endedRound switch { 2 => demo.Length, 3 => 0, 4 => demo.Length * 55 / 100, _ => demo.Length * 84 / 100 };
             _route = host ? demo[..(count / 2)] : demo[(count / 2)..count];
         }
-        if (_cell == _route.Length) return;
+        // Let the host seal its half before the guest contributes the rest.
+        if (!host && _endedRound == 2 && (float)ReadFireField(stage, "_elapsed") < 10) return;
+        var front = (Node2D)ReadFireField(stage, "_front");
+        if (_cell == _route.Length)
+        {
+            if (_endedRound == 3) return; // Exercise the normal deadline.
+            var submit = front.GetNode<Control>("SubmitSurface");
+            var hold = ReadFireField(stage, "_submission");
+            float progress = (float)ReadKin(hold, "Progress");
+            if (!_aimedAtSubmit)
+            {
+                TapStone(submit, submit.Size / 2);
+                _aimedAtSubmit = true;
+            }
+            else if (_endedRound == 4 && !_steppedAway && progress >= .4f)
+            {
+                var last = (Vector2)stage.GetType().GetMethod("CellCenter", Instance)!.Invoke(stage, [_route[^1]])!;
+                var stone = front.GetNode<Control>("ChiselSurface");
+                TapStone(stone, last - stone.Position);
+                _steppedAway = true;
+            }
+            else if (_steppedAway && !_resetDwell && progress == 0 && ReadKin(hold, "Inside") is false)
+            {
+                _resetDwell = true;
+                TapStone(submit, submit.Size / 2);
+            }
+            return;
+        }
         var cuts = ReadFireField(stage, "_cuts");
         if ((bool)cuts.GetType().GetMethod("Has", Instance)!.Invoke(cuts, [_route[_cell]])!)
         {
@@ -88,8 +122,13 @@ public static partial class LiveCombatProbe
         if (_inTransit) return;
         _inTransit = true;
         var at = (Vector2)stage.GetType().GetMethod("CellCenter", Instance)!.Invoke(stage, [_route[_cell]])!;
-        var surface = ((Node2D)ReadFireField(stage, "_front")).GetNode<Control>("ChiselSurface");
-        using var tap = new InputEventScreenTouch { Index = 1, Position = at - surface.Position, Pressed = true };
+        var surface = front.GetNode<Control>("ChiselSurface");
+        TapStone(surface, at - surface.Position);
+    }
+
+    private static void TapStone(Control surface, Vector2 position)
+    {
+        using var tap = new InputEventScreenTouch { Index = 1, Position = position, Pressed = true };
         surface.EmitSignal(Control.SignalName.GuiInput, tap);
         tap.Pressed = false;
         surface.EmitSignal(Control.SignalName.GuiInput, tap);
@@ -124,6 +163,7 @@ public static partial class LiveCombatProbe
         _route = null;
         _cell = 0;
         _inTransit = false;
+        _aimedAtSubmit = _steppedAway = _resetDwell = _waitedForPartner = false;
         _demoAttack = _saidScore = _sawBurst = _sawPin = _hammerOnly = false;
     }
 }

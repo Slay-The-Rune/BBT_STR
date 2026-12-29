@@ -56,6 +56,12 @@ internal sealed partial class SculptureStage
             if (!Present(soul) || !soul.Node.Visible || soul.IsTransitioning) continue;
             var at = soul.GetHitbox().GetCenter();
             bool local = soul.IsBoundToLocalPlayer();
+            if (_beat == Beat.Carve && local && _submission.Inside)
+            {
+                DrawSubmitRing(at);
+                continue;
+            }
+            if (_beat == Beat.Wait && local) continue;
             float scale = _beat == Beat.Carve && _tier > 1 ? .75f : 1;
             var alpha = local ? 1 : DanmakuInput.GetMultiplayerSoulAlpha();
             if (_beat is Beat.Gather or Beat.Strike)
@@ -184,11 +190,22 @@ internal sealed partial class SculptureStage
         }
     }
 
+    private void DrawSubmitRing(Vector2 soul)
+    {
+        // Keep the ring off the upper rail and clear of the beret.
+        var at = new Vector2(soul.X - 40, Mathf.Max(21, soul.Y)).Round();
+        _front.DrawCircle(at, 20, Ink);
+        _front.DrawArc(at, 14, 0, Mathf.Tau, 56, new Color("625844"), 5, true);
+        if (_submission.Progress > 0)
+            _front.DrawArc(at, 14, -Mathf.Pi / 2, -Mathf.Pi / 2 + Mathf.Tau * _submission.Progress,
+                56, Gold, 5, true);
+    }
+
     private void Clock()
     {
         var c = _front;
         var at = Mid + new Vector2(Gap * .5f, -309);
-        var remain = _beat == Beat.Demo ? _rules.Seconds : _beat == Beat.Wait ? 0 : Mathf.Max(0, _rules.Seconds - _elapsed);
+        var remain = _beat == Beat.Demo ? _rules.Seconds : Mathf.Max(0, _rules.Seconds - (_clock - _carveStart));
         var tint = remain <= 5 ? Red : Cream;
         Box(c, at, 414, 68, Ink);
         Box(c, at + Y * 28, 396, 6, Pewter.Darkened(.45f));

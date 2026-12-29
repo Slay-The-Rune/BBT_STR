@@ -37,6 +37,9 @@ internal sealed partial class SculptureStage
         }
         if (_beat == Beat.Carve && _arena.LocalSoul is { } local && Present(local))
         {
+            _back.DrawRect(SubmitArea, Ink);
+            _back.DrawRect(SubmitArea, Gold, false, 2);
+            Text(_back, SubmitArea.GetCenter(), Ui("submit"), 23, Gold, SubmitArea.Size.X - 8);
             int i = CellAt(local.GetHitbox().GetCenter());
             if (i >= 0)
             {
@@ -65,48 +68,50 @@ internal sealed partial class SculptureStage
     private void Marble(Vector2 at, StoneCuts holes, bool model, float alpha, bool compare = false)
     {
         if (alpha < .01f) return;
-        int n = _rules.Side, w = CellWidth;
+        int n = _rules.Columns;
+        var cell = CellSize;
+        float w = cell.X, h = cell.Y;
         var corner = (at - FaceSize / 2).Round();
         var c = _back;
         var light = model ? new Color("f5d490") : new Color("cedbea");
         var shade = model ? new Color("87655d") : new Color("596885");
         var edge = new Vector2(1, -1) * Mathf.Min(17, w * .42f);
         // Draw the far facets first, then the polished front faces.
-        for (int y = 0; y < n; y++)
+        for (int y = 0; y < _rules.Rows; y++)
         for (int x = n - 1; x >= 0; x--)
         {
             int i = x + n * y;
             if (holes.Has(i)) continue;
-            var a = corner + new Vector2(x, y) * w;
+            var a = corner + new Vector2(x, y) * cell;
             var b = a + X * w;
-            var d = b + Y * w;
+            var d = b + Y * h;
             if (y == 0 || holes.Has(i - n))
                 c.DrawColoredPolygon([a, a + edge, b + edge, b], Fade(light.Lightened(.31f), alpha));
             if (x == n - 1 || holes.Has(i + 1))
                 c.DrawColoredPolygon([b, b + edge, d + edge, d], Fade(shade, alpha));
         }
-        for (int i = 0; i < n * n; i++)
+        for (int i = 0; i < _rules.CellCount; i++)
         {
             if (holes.Has(i)) continue;
             int x = i % n, y = i / n;
-            var a = corner + new Vector2(x, y) * w;
-            var b = a + Vector2.One * w;
+            var a = corner + new Vector2(x, y) * cell;
+            var b = a + cell;
             var top = y == 0 || holes.Has(i - n);
-            var bottom = y == n - 1 || holes.Has(i + n);
+            var bottom = y == _rules.Rows - 1 || holes.Has(i + n);
             var left = x == 0 || holes.Has(i - 1);
             var right = x == n - 1 || holes.Has(i + 1);
             float speck = Noise(i * 19);
-            var baseColor = light.Lerp(shade, .10f + .27f * y / n + .11f * x / n + .11f * speck);
+            var baseColor = light.Lerp(shade, .10f + .27f * y / _rules.Rows + .11f * x / n + .11f * speck);
             if (compare)
                 baseColor = _sample.Has(i) ? Red : _cuts.Has(i) ? new Color("855074") : Aqua.Lerp(Cream, .48f);
-            c.DrawRect(new Rect2(a, Vector2.One * w), Fade(baseColor, alpha));
+            c.DrawRect(new Rect2(a, cell), Fade(baseColor, alpha));
             if (top) c.DrawRect(new Rect2(a, new Vector2(w, 3)), Fade(Cream, alpha));
-            if (left) c.DrawRect(new Rect2(a, new Vector2(3, w)), Fade(light.Lightened(.38f), alpha));
+            if (left) c.DrawRect(new Rect2(a, new Vector2(3, h)), Fade(light.Lightened(.38f), alpha));
             if (bottom) c.DrawRect(new Rect2(a.X, b.Y - 4, w, 4), Fade(shade.Darkened(.25f), alpha));
-            if (right) c.DrawRect(new Rect2(b.X - 3, a.Y, 3, w), Fade(shade, alpha));
+            if (right) c.DrawRect(new Rect2(b.X - 3, a.Y, 3, h), Fade(shade, alpha));
             if (_beat <= Beat.Wait)
-                c.DrawRect(new Rect2(a, Vector2.One * w), Fade(shade, alpha * .4f), false, 1);
-            var fleck = a + new Vector2(.18f + .51f * speck, .23f + .48f * Noise(i * 13)) * w;
+                c.DrawRect(new Rect2(a, cell), Fade(shade, alpha * .4f), false, 1);
+            var fleck = a + new Vector2(.18f + .51f * speck, .23f + .48f * Noise(i * 13)) * cell;
             Box(c, fleck, 3 + Mathf.Floor(speck * 6), 2, Fade(shade, .38f * alpha));
             Box(c, fleck + new Vector2(3, -2), 4, 2, Fade(Cream, .6f * alpha));
             if (compare && _cuts.Has(i))
@@ -119,7 +124,7 @@ internal sealed partial class SculptureStage
 
     private void Cursor(Vector2 at, Color color)
     {
-        var box = new Rect2(at - Vector2.One * (CellWidth * .5f), Vector2.One * CellWidth);
+        var box = new Rect2(at - CellSize * .5f, CellSize);
         _back.DrawRect(box, Ink, false, 6);
         _back.DrawRect(box, color, false, 3);
     }

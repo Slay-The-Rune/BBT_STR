@@ -6,19 +6,26 @@ namespace BBT_STR.Combat.Patterns;
 
 internal sealed partial class SculptureStage
 {
-    private int CellWidth => 352 / _rules.Side;
-    private Vector2 FaceSize => Vector2.One * (CellWidth * _rules.Side);
+    // The inscription is a single line on a wide slab. Other models keep
+    // their original square cells and hit areas.
+    private Vector2 CellSize => _rules.Columns == _rules.Rows
+        ? Vector2.One * (352 / _rules.Columns) : new Vector2(18, 24);
+    private Vector2 FaceSize => new Vector2(_rules.Columns, _rules.Rows) * CellSize;
     private Vector2 Corner => Stone - FaceSize / 2;
     private Vector2 CellCenter(int i) =>
-        Corner + new Vector2(i % _rules.Side + .5f, i / _rules.Side + .5f) * CellWidth;
+        Corner + new Vector2(i % _rules.Columns + .5f, i / _rules.Columns + .5f) * CellSize;
     private int CellAt(Vector2 p)
     {
         if (!new Rect2(Corner, FaceSize).HasPoint(p)) return -1;
-        var grid = (Vector2I)((p - Corner) / CellWidth);
-        return grid.Y * _rules.Side + grid.X;
+        var grid = (Vector2I)((p - Corner) / CellSize);
+        return grid.Y * _rules.Columns + grid.X;
     }
 
     private Vector2? _pointer;
+    private static readonly Rect2 SubmitArea = new(362, 4, 92, 34);
+    private readonly SculptureSubmission _submission = new();
+    private bool _aimSubmit;
+    private float _carveStart;
     private int? _finger;
     private float _swing = -2, _nextTap;
     private string _hint = "";
@@ -30,7 +37,18 @@ internal sealed partial class SculptureStage
         internal Vector2 Position = Stone;
     }
 
-    private void CancelPointer() { _dragging = false; _pointer = null; _finger = null; }
+    private void CancelPointer() { _aimSubmit = _dragging = false; _pointer = null; _finger = null; }
+
+    private void AimSubmit(InputEvent input)
+    {
+        if (_beat != Beat.Carve || Paused || input.Device == InputEvent.DeviceIdEmulation) return;
+        if (input is InputEventScreenTouch { Pressed: true, Canceled: false }
+            or InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, Canceled: false })
+        {
+            CancelPointer();
+            _aimSubmit = true;
+        }
+    }
     private void Touch(InputEvent input)
     {
         if (_beat != Beat.Carve || Paused || input.Device == InputEvent.DeviceIdEmulation) return;
@@ -57,6 +75,7 @@ internal sealed partial class SculptureStage
     {
         if (_finger != null && _finger != finger) return;
         if (cancel) { CancelPointer(); return; }
+        _aimSubmit = false;
         _dragging = false;
         _finger = pressed ? finger : null;
         _pointer = Corner + at;
@@ -70,8 +89,13 @@ internal sealed partial class SculptureStage
                 .Replace("{slow}", DanmakuKeycap.Caption(settings.SlowMove));
         var input = new Control { Name = "ChiselSurface", Position = Corner, Size = FaceSize,
             MouseFilter = Control.MouseFilterEnum.Stop };
+        var submit = new Control { Name = "SubmitSurface", Position = SubmitArea.Position, Size = SubmitArea.Size,
+            MouseFilter = Control.MouseFilterEnum.Stop };
         _front.AddChild(input);
+        _front.AddChild(submit);
         input.GuiInput += Touch;
+        submit.GuiInput += AimSubmit;
+        _carveStart = _clock;
         Lock(false);
         try
         {
@@ -84,7 +108,16 @@ internal sealed partial class SculptureStage
                     bool strike = DanmakuInput.IsShootHeld();
                     if (DanmakuInput.ReadMoveDirection() != Vector2.Zero) CancelPointer();
                     var at = soul.GetHitbox().GetCenter();
-                    if (_pointer is { } target)
+                    if (_aimSubmit)
+                    {
+                        // A tap walks to the inscription without carving a path.
+                        // Keyboard, mouse and touch all use the same dwell test.
+                        var to = at.MoveToward(SubmitArea.GetCenter(), DanmakuSoul.MoveSpeedPxPerSec * _dt);
+                        soul.Node.Position += to - at;
+                        at = to;
+                        strike = false;
+                    }
+                    else if (_pointer is { } target)
                     {
                         // A tap travels with the SOUL and only chips the destination.
                         // A continuous stroke also cuts cells crossed while dragging.
@@ -95,6 +128,7 @@ internal sealed partial class SculptureStage
                         strike = at == target || (_finger.HasValue && _dragging);
                         if (!_finger.HasValue && at == target) _pointer = null;
                     }
+                    _submission.Advance(SubmitArea.HasPoint(at), _dt);
                     int cell = CellAt(at);
                     if (strike && cell >= 0 && !_sync.Shared.Has(cell))
                     {
@@ -103,7 +137,7 @@ internal sealed partial class SculptureStage
                     }
                 }
                 RevealCuts();
-            });
+            }, finished: () => _submission.Complete || _arena.LocalSoul is not { } local || !Present(local));
         }
         finally
         {
@@ -113,6 +147,13 @@ internal sealed partial class SculptureStage
                 input.Hide();
                 input.QueueFree();
             }
+            if (GodotObject.IsInstanceValid(submit))
+            {
+                submit.GuiInput -= AimSubmit;
+                submit.Hide();
+                submit.QueueFree();
+            }
+            CancelPointer();
             if (Live) Lock(true);
         }
         if (!Live) return;
@@ -129,7 +170,7 @@ internal sealed partial class SculptureStage
     {
         var next = _sync.Shared & _rules.Block;
         if (_cuts == next) return;
-        for (int i = 0; i < _rules.Side * _rules.Side; i++)
+        for (int i = 0; i < _rules.CellCount; i++)
             if (next.Has(i) && !_cuts.Has(i)) Chip(CellCenter(i), i);
         _cuts = next;
         if (_clock >= _nextTap)

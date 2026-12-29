@@ -2,6 +2,28 @@ using System.Numerics;
 
 namespace BBT_STR.Combat.Patterns;
 
+// One continuous second on the carving clock. Time before the first sample
+// inside the target never counts, even on a long frame.
+internal sealed class SculptureSubmission
+{
+    private double _seconds;
+    internal bool Inside { get; private set; }
+    internal float Progress => (float)_seconds;
+    internal bool Complete => _seconds >= 1;
+
+    internal void Advance(bool inside, float delta)
+    {
+        if (Complete) return;
+        if (!inside) _seconds = 0;
+        else if (Inside)
+        {
+            _seconds += delta;
+            if (_seconds >= 1 - 1e-6) _seconds = 1;
+        }
+        Inside = inside;
+    }
+}
+
 // A cut is irreversible. Union is idempotent and insensitive to packet order.
 internal readonly record struct StoneCuts(ulong A, ulong B, ulong C, ulong D, ulong E)
 {
@@ -29,7 +51,9 @@ internal sealed class SculptureRules
     internal static int Strikes(int tenths) => tenths switch { >= 750 => 0, >= 500 => 1, >= 150 => 2, _ => 3 };
     internal int Seconds { get; }
     internal bool ShowModelCursor { get; }
-    internal int Side { get; }
+    internal int Columns { get; }
+    internal int Rows { get; }
+    internal int CellCount => Columns * Rows;
     internal StoneCuts Block { get; }
     internal StoneCuts TargetCuts { get; }
     internal int[] Demo { get; }
@@ -52,14 +76,17 @@ internal sealed class SculptureRules
         ShowModelCursor = tier == 0;
         Design = Start[tier] + variant;
         var rows = Designs[Design];
-        Side = rows.Length;
+        Columns = rows[0].Length;
+        Rows = rows.Length;
+        if (CellCount > 289 || rows.Any(row => row.Length != Columns))
+            throw new InvalidOperationException("Sculpture grid does not fit the shared stone.");
         var demo = new List<int>();
         // Teach in strokes. Approach the next seam from the end of the last one.
-        for (var y = 0; y < Side; y++)
-        for (var x = 0; x < Side; x++)
+        for (var y = 0; y < Rows; y++)
+        for (var x = 0; x < Columns; x++)
         {
-            var col = y % 2 == 0 ? x : Side - 1 - x;
-            var i = y * Side + col;
+            var col = y % 2 == 0 ? x : Columns - 1 - x;
+            var i = y * Columns + col;
             Block |= StoneCuts.Cell(i);
             if (rows[y][col] == '#') continue;
             TargetCuts |= StoneCuts.Cell(i);
@@ -74,7 +101,7 @@ internal sealed class SculptureRules
     internal Verdict Judge(StoneCuts cuts)
     {
         cuts &= Block;
-        int wanted = TargetCuts.Count, keep = Side * Side - wanted;
+        int wanted = TargetCuts.Count, keep = CellCount - wanted;
         int right = (cuts & TargetCuts).Count, excess = cuts.Count - right;
         if (cuts == TargetCuts) return new(1000, 0, 0, Fault.None);
         if (right == 0 || excess == keep) return new(0, wanted - right, excess, Fault.None);
@@ -82,7 +109,7 @@ internal sealed class SculptureRules
         // Compare each exposed side of each solid cell, including interior
         // edges. Matching the length of an edge in the wrong place earns no credit.
         int shared = 0, union = 0;
-        for (int i = 0; i < Side * Side; i++)
+        for (int i = 0; i < CellCount; i++)
         {
             uint expected = Edges(i, TargetCuts), actual = Edges(i, cuts);
             shared += BitOperations.PopCount(expected & actual);
@@ -106,10 +133,10 @@ internal sealed class SculptureRules
     {
         if (holes.Has(i)) return 0;
         uint edges = 0;
-        if (i % Side == 0 || holes.Has(i - 1)) edges |= 1;
-        if (i % Side == Side - 1 || holes.Has(i + 1)) edges |= 2;
-        if (i < Side || holes.Has(i - Side)) edges |= 4;
-        if (i >= Side * (Side - 1) || holes.Has(i + Side)) edges |= 8;
+        if (i % Columns == 0 || holes.Has(i - 1)) edges |= 1;
+        if (i % Columns == Columns - 1 || holes.Has(i + 1)) edges |= 2;
+        if (i < Columns || holes.Has(i - Columns)) edges |= 4;
+        if (i >= CellCount - Columns || holes.Has(i + Columns)) edges |= 8;
         return edges;
     }
 
@@ -137,7 +164,7 @@ internal sealed class SculptureRules
 
     private List<StoneCuts> Parts(StoneCuts cuts, bool holes)
     {
-        int count = Side * Side;
+        int count = CellCount;
         var parts = new List<StoneCuts>();
         var visited = default(StoneCuts);
         Span<int> queue = stackalloc int[count];
@@ -151,14 +178,14 @@ internal sealed class SculptureRules
             int tail = 1;
             for (int head = 0; head < tail; head++)
             {
-                int x = queue[head] % Side, y = queue[head] / Side;
-                if (x == 0 || y == 0 || x == Side - 1 || y == Side - 1) outside = true;
+                int x = queue[head] % Columns, y = queue[head] / Columns;
+                if (x == 0 || y == 0 || x == Columns - 1 || y == Rows - 1) outside = true;
                 for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                 {
                     if (holes && dx != 0 && dy != 0) continue;
-                    if ((uint)(x + dx) >= Side || (uint)(y + dy) >= Side) continue;
-                    int next = queue[head] + dx + dy * Side;
+                    if ((uint)(x + dx) >= Columns || (uint)(y + dy) >= Rows) continue;
+                    int next = queue[head] + dx + dy * Columns;
                     if (visited.Has(next) || cuts.Has(next) != holes) continue;
                     var cell = StoneCuts.Cell(next);
                     visited |= cell;
@@ -258,7 +285,7 @@ internal sealed class SculptureRules
             "..#######..",
             "...#####..."
         ],
-        // Skull and crossbones, DIE
+        // Skull and crossbones, KAKAA!
         [
             "....#####....",
             "...#######...",
@@ -275,19 +302,13 @@ internal sealed class SculptureRules
             "###.......###"
         ],
         [
-            ".............",
-            ".............",
-            "###..###.####",
-            "####..#..####",
-            "#..#..#..#...",
-            "#..#..#..#...",
-            "#..#..#..###.",
-            "#..#..#..#...",
-            "#..#..#..#...",
-            "####..#..####",
-            "###..###.####",
-            ".............",
-            "............."
+            ".......................",
+            "#..#..#..#..#..#...#..#",
+            "#.#..#.#.#.#..#.#.#.#.#",
+            "##...###.##...###.###.#",
+            "#.#..#.#.#.#..#.#.#.#..",
+            "#..#.#.#.#..#.#.#.#.#.#",
+            "......................."
         ],
         // The sculptor's long, split bill in profile, ouroboros
         [

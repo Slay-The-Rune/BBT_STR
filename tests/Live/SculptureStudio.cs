@@ -1,4 +1,5 @@
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -37,6 +38,10 @@ public static partial class LiveCombatProbe
         try
         {
             var saves = SaveManager.Instance;
+            if (CommandLineHelper.HasArg("bbt-kakaa"))
+                new Harmony("BBT_STR.Live.SculptureStudio").Patch(
+                    ModType("Patterns.SculptureRules").GetMethod("Pick", Static)!,
+                    prefix: new HarmonyMethod(typeof(LiveCombatProbe).GetMethod(nameof(FirstInscription), Static)!));
             Check(!saves.HasRunSave && !RunManager.Instance.IsInProgress, "use a fresh test profile");
             saves.MarkFtueAsComplete("combat_rules_ftue");
             saves.MarkFtueAsComplete("shuffle_ftue");
@@ -54,6 +59,14 @@ public static partial class LiveCombatProbe
             _tree.ProcessFrame += StudioTurn;
         }
         catch (Exception ex) { GD.PushError($"Sculpture rehearsal failed: {ex}"); }
+    }
+
+    // Only the optional single-player studio shortcut pins the opening design.
+    private static bool FirstInscription(int tier, int previous, ref int __result)
+    {
+        if (tier != 2 || previous != -1) return true;
+        __result = 1;
+        return false;
     }
 
     private static void StudioTurn()
@@ -85,6 +98,8 @@ public static partial class LiveCombatProbe
             if (stage == null || ReadFireField(stage, "_beat").ToString() != "Carve") return;
             if (_pauseFrames == 0)
             {
+                if (CommandLineHelper.HasArg("bbt-kakaa"))
+                    Check((int)ReadKin(stage, "Design") == 8, "KAKAA! preview was not selected");
                 GD.Print($"SCULPTURE_READY tier={ReadFireField(stage, "_tier")} seconds={ReadKin(ReadFireField(stage, "_rules"), "Seconds")} hp={player.Creature.CurrentHp}");
                 if (!CommandLineHelper.HasArg("bbt-check"))
                 {

@@ -112,7 +112,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         _arena.SetSoulsInputEnabled(!locked && !Paused);
     }
 
-    private async Task Play(Beat beat, float seconds, Action? step = null)
+    private async Task Play(Beat beat, float seconds, Action? step = null, Func<bool>? finished = null)
     {
         _beat = beat;
         _elapsed = _dt = 0;
@@ -134,7 +134,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
                 drawn = _cuts;
             }
             _front.QueueRedraw();
-            if (_progress >= 1) return;
+            if (_progress >= 1 || finished?.Invoke() == true) return;
             do
             {
                 _dt = await DanmakuFrameWait.NextClampedDeltaAsync();

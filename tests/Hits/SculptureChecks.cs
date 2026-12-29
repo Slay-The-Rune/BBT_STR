@@ -13,6 +13,22 @@ internal static class SculptureChecks
         Assert(new[] { 0, 149, 150, 499, 500, 749, 750, 1000 }.Select(SculptureRules.Strikes)
             .SequenceEqual([3, 3, 2, 2, 1, 1, 0, 0]));
         Assert(StoneCuts.Cell(-1) == default && StoneCuts.Cell(289) == default);
+        foreach (int hz in new[] { 30, 60, 120, 144 })
+        {
+            var hold = new SculptureSubmission();
+            hold.Advance(true, .05f);
+            for (int i = 0; i < hz / 2; i++) hold.Advance(true, 1f / hz);
+            Assert(!hold.Complete && Math.Abs(hold.Progress - .5f) < .0001f);
+            hold.Advance(false, 1f / hz);
+            Assert(!hold.Inside && hold.Progress == 0);
+            hold.Advance(true, 1f / hz);
+            for (int i = 1; i < hz; i++) hold.Advance(true, 1f / hz);
+            Assert(hold.Inside && !hold.Complete);
+            hold.Advance(true, 1f / hz);
+            Assert(hold.Complete && hold.Progress == 1);
+            hold.Advance(false, .05f);
+            Assert(hold.Complete);
+        }
         var masks = new HashSet<StoneCuts>();
         for (int d = 0; d < 4; d++)
         {
@@ -28,7 +44,10 @@ internal static class SculptureChecks
                 }
                 Assert(rules.Seconds == new[] { 24, 60, 81, 108 }[d]);
                 Assert(rules.ShowModelCursor == (d == 0));
-                Assert(masks.Add(rules.TargetCuts) && rules.Block.Count == rules.Side * rules.Side);
+                Assert(masks.Add(rules.TargetCuts) && rules.Block.Count == rules.CellCount);
+                if (d == 2 && v == 1)
+                    Assert(rules.Columns == 23 && rules.Rows == 7 && rules.Demo.Length == 107);
+                else Assert(rules.Columns == rules.Rows);
                 Assert(rules.Judge(default).Tenths == 0 && rules.Judge(rules.Block).Tenths == 0);
                 Assert(rules.Judge(rules.TargetCuts) == new SculptureRules.Verdict(1000, 0, 0, SculptureRules.Fault.None));
                 Assert(rules.Demo.Length == rules.TargetCuts.Count);
@@ -42,9 +61,9 @@ internal static class SculptureChecks
                 Assert((a | b | a) == rules.TargetCuts && (b | a) == (a | b));
                 Assert(rules.Judge(a | b | a).Tenths == 1000 && rules.Judge(b | a).Tenths == 1000);
                 Assert(rules.Judge(a).Tenths < 750 && rules.Judge(b).Tenths < 750);
-                int extra = Enumerable.Range(0, rules.Side * rules.Side).First(i => !rules.TargetCuts.Has(i));
+                int extra = Enumerable.Range(0, rules.CellCount).First(i => !rules.TargetCuts.Has(i));
                 Assert(rules.Judge(a | b | StoneCuts.Cell(extra)) is { Excess: 1, Missed: 0, Tenths: < 1000 });
-                if (rules.Side < 17) Assert(rules.Judge(rules.TargetCuts | StoneCuts.Cell(288)).Tenths == 1000);
+                if (rules.CellCount < 289) Assert(rules.Judge(rules.TargetCuts | StoneCuts.Cell(288)).Tenths == 1000);
                 if (d == 1)
                 {
                     foreach (int percent in new[] { 55, 84 })
@@ -63,8 +82,8 @@ internal static class SculptureChecks
         {
             var rules = new SculptureRules(tier, variant);
             var cuts = default(StoneCuts);
-            for (int i = 0; i < rules.Side * rules.Side; i++)
-                if (change(i % rules.Side, i / rules.Side) ? remove : rules.TargetCuts.Has(i))
+            for (int i = 0; i < rules.CellCount; i++)
+                if (change(i % rules.Columns, i / rules.Columns) ? remove : rules.TargetCuts.Has(i))
                     cuts |= StoneCuts.Cell(i);
             int wanted = rules.Demo.Length, keep = rules.Block.Count - wanted;
             int correct = (cuts & rules.TargetCuts).Count;
@@ -84,12 +103,13 @@ internal static class SculptureChecks
         Damage(1, 1, "lost handle", (_, y) => y >= 7, true, outline);
         Damage(1, 2, "lost neck", (_, y) => y < 3, true, outline);
         Damage(2, 0, "no sockets", (x, y) => x is 3 or 4 or 8 or 9 && y is 3 or 4, false, hole);
-        Damage(2, 1, "filled D", (x, y) => x is 1 or 2 && y is >= 4 and <= 8, false, hole);
-        Damage(2, 1, "missing I", (x, _) => x is >= 5 and <= 7, true, broken);
+        Damage(2, 1, "filled A", (x, y) => x == 6 && y == 2, false, hole);
+        Damage(2, 1, "missing K", (x, _) => x < 4, true, broken);
+        Damage(2, 1, "missing exclamation", (x, _) => x == 22, true, broken);
         Damage(3, 0, "blind mask", (x, y) => x is 7 or 8 && y is 6 or 7, false, hole);
         Damage(3, 1, "open ring", (x, y) => x < 4 && y == 8, true, hole);
         var square = new SculptureRules(0, 1);
         Assert(square.Judge(square.TargetCuts | StoneCuts.Cell(40)).Tenths is >= 750 and < 1000);
-        Console.WriteLine("PASS Sculpture tiers, times, all 11 models, simultaneous cuts, penalties and exact verdict boundaries");
+        Console.WriteLine("PASS Sculpture one-second dwell, reset, tiers, times, all 11 models, simultaneous cuts, penalties and exact verdict boundaries");
     }
 }
