@@ -74,7 +74,9 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
             // Extreme gives 108 seconds of input, excluding the demonstration and verdict.
             MoveTimeoutSeconds = 150f,
             SoulArrivals = students.Select((p, i) => (p.NetId, At: Seat(i, students.Length))).ToDictionary(t => t.NetId, t => t.At),
-            Unfold = Open, Fold = Close, WaitingForPlayers = () => Paused || _beat == Beat.Wait
+            Unfold = Open,
+            FrameExitProgress = t => _artist?.Return(Ease(t)),
+            WaitingForPlayers = () => Paused || _beat == Beat.Wait
         };
     }
 
@@ -185,6 +187,12 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
             if (_hits == 0) await Celebrate();
             else await Punish(damage);
             Completed = Live;
+            if (Completed)
+            {
+                _beat = Beat.Exit;
+                _front.Hide();
+                _back.Hide();
+            }
         }
         finally
         {
@@ -350,24 +358,6 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
         if (GodotObject.IsInstanceValid(_speech) && !_speech!.IsQueuedForDeletion())
             _ = _speech.AnimOut();
         _speech = null;
-    }
-
-    private async Task Close(DanmakuArena arena)
-    {
-        if (arena != _arena) return;
-        await Play(Beat.Exit, .46f, () =>
-        {
-            var u = 1 - Ease(_progress);
-            arena.Node.PivotOffset = Frame / 2;
-            arena.Node.Scale = Vector2.One * Mathf.Max(.001f, u);
-            arena.Node.Modulate = Fade(Colors.White, u);
-            _artist?.Return(Ease(_progress));
-        });
-        if (DanmakuArenaHost.IsCurrentArena(arena))
-        {
-            arena.Node.Hide();
-            arena.ResetFrameVisualState();
-        }
     }
 
     public void Dispose()

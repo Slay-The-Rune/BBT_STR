@@ -111,6 +111,7 @@ internal sealed partial class DanmakuArena
 
         Node.PivotOffset = Node.Size * 0.5f;
         var startRotation = Node.Rotation;
+        var followExit = isAppear ? null : DanmakuPhase.WorkOpenConfig?.FrameExitProgress;
 
         var elapsed = 0f;
         while (elapsed < FrameTransitionDurationSeconds)
@@ -130,6 +131,7 @@ internal sealed partial class DanmakuArena
                 Node.Scale = Vector2.One * (1f - eased);
                 Node.Rotation = startRotation + Mathf.Tau * eased;
                 Node.Modulate = Colors.White with { A = 1f - eased };
+                followExit?.Invoke(t);
             }
 
             _frameAfterimageSpawnCooldown -= delta;

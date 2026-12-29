@@ -26,6 +26,8 @@ internal sealed record DanmakuArenaOpenConfig
     internal bool SoulInTransition { get; init; }
     internal Func<DanmakuArena, Task>? Unfold { get; init; }
     internal Func<DanmakuArena, Task>? Fold { get; init; }
+    // Follow the ordinary frame exit without replacing the SOUL flight or frame transition.
+    internal Action<float>? FrameExitProgress { get; init; }
     internal Func<bool>? WaitingForPlayers { get; init; }
     internal float MoveTimeoutSeconds { get; init; } = 120f;
 
