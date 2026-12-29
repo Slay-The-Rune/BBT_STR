@@ -1,0 +1,153 @@
+extends Node2D
+## Front-facing visual for Punch Construct. The caller owns the clock and the
+## node. A private Spine instance leaves the encounter's animator untouched.
+
+const SKELETON := "res://animations/monsters/punch_construct/punch_construct_skel_data.tres"
+const FIST := preload("res://BBT_STR/spine/punch_construct/brass_fist.gdshader")
+const MANUAL := 2 # SpineConstant.UpdateMode
+const TORSO := ["cog", "body", "tummy bend", "gut_base", "gut_top",
+	"torso_bulge_1", "torso_bulge_2", "torso_bulge_3", "tummy_bulge_1"]
+const LEFT_ARM := ["arm_upper_b", "arm_bulge_back_1", "arm_bulge_back_2", "arm_bulge_back_3"]
+const RIGHT_ARM := ["arm_upper_f", "arm_pump_1", "arm_pump_2", "arm_pump_3",
+	"arm_pump_4", "shoulder_f"]
+
+var _sprite
+var _bones := {}
+var _tubes := ["neck2"]
+var _hands := []
+var _left: ColorRect
+var _right: ColorRect
+var _punch := 0.0
+var _windup := 0.0
+var _bob := Vector2.ZERO
+
+
+func _ready() -> void:
+	_sprite = ClassDB.instantiate("SpineSprite")
+	_sprite.set_update_mode(MANUAL)
+	_sprite.skeleton_data_res = load(SKELETON)
+	add_child(_sprite)
+	var track = _sprite.get_animation_state().set_animation("idle_loop", true, 0)
+	track.set_track_time(0.18)
+	_sprite.update_skeleton(0.0)
+	var skeleton = _sprite.get_skeleton()
+	for bone in skeleton.get_bones():
+		var key: String = bone.get_data().get_bone_name()
+		_bones[key] = bone
+		if key.begins_with("neck_tubes_") and key != "neck_tubes_base":
+			_tubes.append(key)
+
+	# The fixed idle sample gives a stable draw order. Bring both guards
+	# in front of the chest and suppress the two original palm-side sprites.
+	var slots = skeleton.get_draw_order()
+	for i in slots.size():
+		match slots[i].get_data().get_name():
+			"bottom_hand", "top_hand":
+				_hands.append(slots[i])
+			"bottom_forearm", "top_forearm":
+				_sprite.get_child(i, true).z_index = 1
+
+	_left = _make_fist(1.0)
+	_right = _make_fist(-1.0)
+	_sprite.connect("world_transforms_changed", _pose)
+	sample(0.0)
+
+
+## Positive extension throws the fist on the viewer's left, negative on the right.
+## Windup follows the same sign convention. Sway is in unscaled Spine units.
+func sample(extension: float, windup := 0.0, sway := Vector2.ZERO) -> void:
+	if not _left:
+		return
+	_punch = clampf(extension, -1.0, 1.0)
+	_windup = clampf(windup, -1.0, 1.0)
+	_bob = sway
+	_sprite.update_skeleton(0.0)
+
+
+func _make_fist(side: float) -> ColorRect:
+	var fist := ColorRect.new()
+	fist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fist.material = ShaderMaterial.new()
+	fist.material.shader = FIST
+	fist.material.set_shader_parameter("side", side)
+	add_child(fist)
+	return fist
+
+
+func _fist(node: ColorRect, center: Vector2, reach: float, size_at_rest: float, roll: float) -> void:
+	# Perspective grows fastest near contact. Finish pronating before impact.
+	node.size = Vector2.ONE * lerpf(size_at_rest, 631.0, reach / (2.0 - reach))
+	node.position = center - node.size * 0.5
+	node.z_index = 3 if reach > 0.0 else 2
+	node.material.set_shader_parameter("reach", smoothstep(0.0, 0.94, reach))
+	node.material.set_shader_parameter("roll", roll)
+
+
+func _point(bone) -> Vector2:
+	return Vector2(bone.get_world_x(), bone.get_world_y())
+
+
+func _move(bone, target: Vector2) -> void:
+	bone.set_world_x(target.x)
+	bone.set_world_y(target.y)
+
+
+# Work after Spine constraints. Rotate both basis vectors about a shared pivot
+# so the weighted tubes continue to follow the armored joints.
+func _group(names: Array, target: Vector2, degrees: float, factor := 1.0) -> void:
+	var pivot := _point(_bones[names[0]])
+	var turn := deg_to_rad(degrees)
+	for key in names:
+		var bone = _bones[key]
+		_move(bone, target + (_point(bone) - pivot).rotated(turn) * factor)
+		var x := Vector2(bone.get_a(), bone.get_c()).rotated(turn) * factor
+		var y := Vector2(bone.get_b(), bone.get_d()).rotated(turn) * factor
+		bone.set_a(x.x)
+		bone.set_c(x.y)
+		bone.set_b(y.x)
+		bone.set_d(y.y)
+
+
+func _pose(_actor) -> void:
+	for slot in _hands:
+		slot.set_color(Color.TRANSPARENT)
+
+	var left := maxf(0.0, _punch)
+	var right := maxf(0.0, -_punch)
+	var load_left := maxf(0.0, _windup)
+	var load_right := maxf(0.0, -_windup)
+	var reach := absf(_punch)
+	var load_amount := absf(_windup)
+	var drift := Vector2(50 * _punch - 23 * _windup, 10 * reach + 15 * load_amount) + _bob
+	var turn := _punch - 0.55 * _windup
+
+	_move(_bones.head_twist, _point(_bones.head_twist) + Vector2(33 - 5 * turn, 0))
+	_group(["head", "head_twist", "head_orb"], Vector2(0, -707) + drift,
+		10 + 8 * turn + 0.12 * _bob.x, 1.03 + 0.04 * reach)
+	_group(["neck", "neck_tubes_base"], Vector2(0, -530) + drift, 17)
+	_group(_tubes, Vector2(0, -600) + drift, 40)
+	_group(TORSO, Vector2(0, -330) + _bob * 0.3, -10 + 9 * turn + 0.12 * _bob.x)
+	_group(["leg_upper_f", "leg_lower_f", "foot_f"], Vector2(72, -319), 2)
+	_group(["leg_upper_b", "leg_lower_b", "foot_b"], Vector2(-78, -315), -2)
+	_group(["cog"], Vector2(0, -336) + _bob * 0.3, 14 - 7 * turn)
+
+	var l_offset := Vector2(-6, -24) * left + Vector2(-46, 8) * right + _bob
+	var r_offset := Vector2(6, -24) * right + Vector2(46, 8) * left + _bob
+	l_offset += Vector2(-32, 22) * load_left + Vector2(-18, 5) * load_right
+	r_offset += Vector2(32, 22) * load_right + Vector2(18, 5) * load_left
+	_group(LEFT_ARM, Vector2(-155, -566) + l_offset, 11 + 4 * left, 1.16 - 0.32 * left)
+	_group(RIGHT_ARM, Vector2(147, -566) + r_offset, -42 - 3 * right, 0.91 - 0.27 * right)
+	_move(_bones.shoulder_f, _point(_bones.shoulder_f) + Vector2(13, -7))
+
+	var l_elbow := Vector2(-208, -400) + l_offset + Vector2(3, -82) * left
+	var r_elbow := Vector2(203, -391) + r_offset + Vector2(-6, -91) * right
+	_group(["arm_lower_b"], l_elbow, 134 + 40 * left, 1.23 - 0.18 * left)
+	_group(["arm_lower_f"], r_elbow, 34 - 45 * right, 1.09 - 0.16 * right)
+
+	# Keep the idle hand at the cheek while the other approaches the centerline.
+	var l_guard := Vector2(-146, -597) + l_offset + Vector2(18, -6) * right
+	var r_guard := Vector2(147, -607) + r_offset + Vector2(-18, -6) * left
+	var l_center := l_guard.lerp(Vector2(-60, -518) + _bob, left)
+	var r_center := r_guard.lerp(Vector2(60, -518) + _bob, right)
+	_fist(_left, l_center, left, 320, -0.24 + 0.05 * left - 0.10 * load_left)
+	_fist(_right, r_center, right, 305, -0.19 - 0.10 * load_right)
