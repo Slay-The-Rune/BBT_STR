@@ -41,7 +41,7 @@ internal sealed partial class SculptureStage
             if (i >= 0)
             {
                 Cursor(CellCenter(i), Aqua);
-                Cursor(CellCenter(i) + Other, Gold);
+                if (_rules.ShowModelCursor) Cursor(CellCenter(i) + Other, Gold);
             }
         }
     }

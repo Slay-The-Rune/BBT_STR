@@ -1,4 +1,8 @@
 {
+  "UI.sculpture.missed": "彫り残し",
+  "UI.sculpture.excess": "削りすぎ",
+  "UI.sculpture.body": "欠損・つながり",
+  "UI.sculpture.opening": "穴の不一致",
   "UI.sculpture.watch": "よくカァ見てカァ！",
   "UI.sculpture.keys": "右をまねよう   ·   {key} 長押しで彫る   ·   {slow} で低速移動",
   "UI.sculpture.touch": "右をまねよう   ·   左の石をタップ、またはなぞって彫る",

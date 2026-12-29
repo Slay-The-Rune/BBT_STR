@@ -40,6 +40,7 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
     private int _tier, _dressed, _student, _score, _hits;
     private float _progress, _elapsed, _dt, _clock, _merge;
     private StoneCuts _sample, _cuts;
+    private SculptureRules.Verdict _verdict;
     private bool _disposed, _oldLock;
     private Vector2 _hand;
     private DanmakuArena? _modelFrame;
@@ -275,7 +276,8 @@ internal sealed partial class SculptureStage(DevotedSculptor enemy, bool first, 
 
     private async Task Compare()
     {
-        _score = _rules.Score(_cuts);
+        _verdict = _rules.Judge(_cuts);
+        _score = _verdict.Tenths;
         _hits = SculptureRules.Strikes(_score);
         var starts = _class.Select(s => Present(s) ? s.GetHitbox().GetCenter() : Mid).ToArray();
         var start = _artist?.Feet ?? Rest;

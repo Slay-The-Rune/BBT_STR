@@ -1,4 +1,8 @@
 {
+  "UI.sculpture.missed": "Missed",
+  "UI.sculpture.excess": "Overcut",
+  "UI.sculpture.body": "Broken or joined",
+  "UI.sculpture.opening": "Opening mismatch",
   "UI.sculpture.watch": "Watch caw-fully!",
   "UI.sculpture.keys": "Copy the right stone   ·   Hold {key} to chisel   ·   {slow} to slow down",
   "UI.sculpture.touch": "Copy the right stone   ·   Tap or drag on the left stone",

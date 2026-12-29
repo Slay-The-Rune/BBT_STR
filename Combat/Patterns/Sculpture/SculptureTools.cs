@@ -70,6 +70,7 @@ internal sealed partial class SculptureStage
         if (_beat == Beat.Dress && _progress >= .41f)
             Smoke(Mid + Seat(_student, _class.Length), (_progress - .41f) / .59f);
         if (_beat is Beat.Demo or Beat.Carve or Beat.Wait) Clock();
+        if (_beat is Beat.Inspect or Beat.Speak or Beat.React && _score < 1000) ShowErrors();
         if (_beat == Beat.React && _hits == 2)
         {
             _rage ??= ModelDb.Power<EnragePower>().Icon;
@@ -164,6 +165,22 @@ internal sealed partial class SculptureStage
             if (r <= 1) continue;
             _front.DrawCircle(p, r + 3, Pewter);
             _front.DrawCircle(p - Y * 5, r, i % 3 == 0 ? new Color("e6edf7") : Cream);
+        }
+    }
+
+    private void ShowErrors()
+    {
+        var at = Mid + Y * 288;
+        var fault = _verdict.Structure;
+        bool penalized = fault != SculptureRules.Fault.None;
+        Box(_front, at, penalized ? 690 : 370, 50, Ink);
+        var first = at - X * (penalized ? 248 : 87);
+        Text(_front, first, $"{Ui("missed")} {_verdict.Missed}", 24, Red, 164);
+        Text(_front, first + X * 174, $"{Ui("excess")} {_verdict.Excess}", 24, new Color("f4aada"), 164);
+        if (penalized)
+        {
+            string reason = Ui(fault == SculptureRules.Fault.Body ? "body" : "opening");
+            Text(_front, at + X * 175, reason + " ×0.7", 24, Gold, 308);
         }
     }
 
