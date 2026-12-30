@@ -117,7 +117,14 @@ D 房检查中台的跨房 `blockField`，主机带蛋离开中台再落地。E 
 
 联机回归默认使用本机双端。断线与恢复单独使用 `Reconnect`，网络延迟与抖动可在 `Kin` 中指定。
 
-使用 PowerShell 7、完整游戏安装和对应源码导出的模组 PCK。默认只加载独立版与测试探针。输出目录须尚未创建，至少预留一份游戏所需的磁盘空间。原版 LAN 主机使用 UDP 33771，每次只运行一组。
+使用 PowerShell 7、完整游戏安装和对应源码导出的模组 PCK。默认只加载独立版与测试探针。原版 LAN 主机使用 UDP 33771，每次只运行一组。
+
+**固定父目录，每轮用新的子目录。** 例如先用 `LiveTests/run-001`，下一轮用 `LiveTests/run-002`。首次运行需预留一份游戏所需的磁盘空间。脚本将原版 EXE、DLL、PCK 和 XML 各按内容保存一次，放在父目录的 `.bbt-live-cache` 下。后续按 SHA-256 校验并建立硬链接，游戏更新时只补入变化的文件。Steam 安装、已安装的模组及玩家档案都不会被链接。每轮重新准备配置、模组、探针、同步标记和测试档案。
+
+- 共享的游戏文件按只读使用，改动前请用 `-FullCopy` 另开完整副本。没有硬链接支持时也使用这个选项。若缓存校验失败，测试会停止并指出对应文件。
+- `build.json` 中的 `Runtime` 记录链接的文件数、逻辑字节数、本轮写入缓存的字节数和单独复制的原版文件字节数。模组、构建、日志和截图额外占用空间。资源管理器会把硬链接的大小重复计入不同目录。
+- 清理已结束的运行时，保留其同级的 `.bbt-live-cache`。独立试玩可能仍依赖旧版文件。删除没有备份的旧版缓存后，新版游戏不能补回内容不同的文件。移到回收站的文件仍占用空间。
+- 用 `pwsh -NoProfile -File ./tests/Live/Test-StageGame.ps1` 可在没有游戏的情况下检查复用、隔离、同尺寸更新、缓存损坏和完整复制。
 
 ~~~powershell
 pwsh -NoProfile -File ./tests/run-live.ps1 -Sts2Path '<游戏安装目录>' -ModPck '<BBT_STR.pck>' -WorkDirectory '<新的输出目录>'
@@ -140,6 +147,27 @@ pwsh -NoProfile -File ./tests/run-live.ps1 -Sts2Path '<游戏安装目录>' -Mod
 所有场景都会从 PCK 加载本模组的完美格挡、框裂和竖斩 WAV。脚本还会检查两端日志中是否有残影节点查找失败、仪式兽耳鸣参数写入失败或战斗音效预载错误。
 
 日志和 `build.json` 记录测试结果、游戏版本、源码提交及 DLL 和 PCK 的哈希。使用 `-Windowed` 可以检查画面。历史存档和其他模组的组合需要另行验收。
+
+## 独立试玩的按需加载
+
+在支持硬链接的本地磁盘上使用 PowerShell 7.3+ 和 Python 3.10+。试玩和专用缓存须在同一卷。试玩目录自带 `game/mods/BBT_STR`、配置和自己的启动参数。不要对正式安装、日常游戏或仍在运行的目录执行迁移。
+
+1. 关闭试玩。用下方命令在独立副本中记录 `runtime.sha256.json`。核对后将内容一致的原版文件转成缓存硬链接，再移除这些临时链接。每个试玩只需迁移一次。
+2. 在原来的启动脚本中，把 `Start-Process @launch` 改为调用 `Start-Trial.ps1`。传入含有 `FilePath`、`WorkingDirectory`、`Environment` 和 `ArgumentList` 的启动参数表，仍要指定隔离的 APPDATA、LOCALAPPDATA 和日志路径。
+3. 每次启动按固定哈希接入原版文件。正常退出会移除这些链接，私有配置、档案、模组和日志保留。若 Windows 仍占用某些文件，会留下 `.runtime.pending`。同一试玩池的后续退出会尝试清理。保留启动窗口直至游戏关闭。
+
+~~~powershell
+# $trial 是含 game 子目录的独立试玩目录，$cache 是 Live 的 .bbt-live-cache。
+$runtime = './tests/Live/trial_runtime.py'
+python -I -B $runtime pin $trial --cache $cache
+python -I -B $runtime adopt $trial --cache $cache
+python -I -B $runtime detach $trial --cache $cache
+
+# 在启动脚本中使用。$pool 包含各试玩目录，$fallback 是可选的已验证游戏副本。
+$player = & ./tests/Live/Start-Trial.ps1 -Launch $launch -CacheDirectory $cache -TrialPool $pool -FallbackGame $fallback
+~~~
+
+缺失缓存只从哈希完全相同的文件重建。若需保留跨分支入口，把 `Start-Trial.ps1` 和 `trial_runtime.py` 一起放在本机工具目录。运行 `python -B tests/Live/test_trial_runtime.py` 检查迁移、重复启动、文件锁、独立文件保护、缓存恢复和静态资源复用。
 
 ## RR 第五阶段的存档与联机
 

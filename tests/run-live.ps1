@@ -13,7 +13,8 @@ param(
     [switch] $KinReturn,
     [ValidateRange(30, 900)][int] $TimeoutSeconds = 360,
     [ValidateSet('eng', 'zhs', 'zht', 'jpn')][string] $SoloLanguage = 'zhs',
-    [switch] $Windowed
+    [switch] $Windowed,
+    [switch] $FullCopy
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,12 +30,12 @@ if ($ritsu) {
 $release = Get-Content -LiteralPath (Join-Path $install 'release_info.json') -Raw | ConvertFrom-Json
 $version = $release.version.TrimStart('v')
 
-# Always use a fresh copy and fresh player profiles, never the installed mods or saves.
-$work = (New-Item -Path $WorkDirectory -ItemType Directory).FullName
-$game = (New-Item -Path (Join-Path $work 'game') -ItemType Directory).FullName
-Get-ChildItem -LiteralPath $install -Force |
-    Where-Object { $_.Name -ne 'mods' } |
-    Copy-Item -Destination $game -Recurse -Force
+# Only immutable base game files are shared. Mods, profiles and markers are private.
+$runtime = & "$PSScriptRoot/Live/Stage-Game.ps1" -Install $install -WorkDirectory $WorkDirectory -FullCopy:$FullCopy
+$work = (Resolve-Path -LiteralPath $WorkDirectory).Path
+$game = Join-Path $work 'game'
+Write-Host ("Runtime {0}: linked {1:N1} MiB, new cache {2:N1} MiB, copied {3:N1} MiB" -f
+    $runtime.Mode, ($runtime.LinkedBytes / 1MB), ($runtime.CacheAddedBytes / 1MB), ($runtime.CopiedBytes / 1MB))
 $mod = (New-Item -Path (Join-Path $game 'mods/BBT_STR') -ItemType Directory).FullName
 $probe = (New-Item -Path (Join-Path $game 'mods/BBT_LiveCombatProbe') -ItemType Directory).FullName
 if ($ritsu) {
@@ -63,6 +64,7 @@ $metadata = [ordered]@{
     Source = git -C $repo rev-parse HEAD
     TrackedChanges = [bool](git -C $repo status --porcelain --untracked-files=no)
     Game = $release
+    Runtime = $runtime
     Scenario = $Scenario
     RitsuLib = if ($ritsu) { $library.version } else { $null }
     KinDelayMs = $KinDelayMs
