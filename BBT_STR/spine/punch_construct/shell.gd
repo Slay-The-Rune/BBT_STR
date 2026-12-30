@@ -25,6 +25,7 @@ var _core: ColorRect
 var _strip := GradientTexture1D.new()
 var heart := Vector2.ZERO
 var hip := Vector2.ZERO
+var aim := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -168,7 +169,12 @@ func _articulate(arm: Arm, reach: float, roll: float, yaw: float, size: float,
 	elbow += Vector2(-s * 58, 21) * recovery
 	if t > 0:
 		var prepared := Vector2(-s * 22.0, -145.0).rotated(roll * 0.25)
-		var direction := Vector2(s * 50, -396) - high
+		# Meet the exposed cheek on a lean. The other fist still goes into
+		# the old lane if the opponent has slipped out of it.
+		var target := Vector2(s * 50, -396)
+		if aim.x * s > 0.0:
+			target += Vector2(aim.x * 0.74, aim.y)
+		var direction := target - high
 		var reach_arc := smoothstep(0.44, 1.0, t)
 		var axis := prepared.lerp(direction, reach_arc).normalized()
 		var length := lerpf(prepared.length(), minf(direction.length(), 235.0), reach_arc)

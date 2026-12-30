@@ -80,13 +80,15 @@ static func _aim(bone, origin: Vector2, old: Vector2, direction: Vector2) -> voi
 	bone.set_d(y.y)
 
 
-static func legs(bones: Dictionary, sink: float, tuck: float) -> void:
-	if is_zero_approx(sink) and is_zero_approx(tuck):
+static func legs(bones: Dictionary, sink: float, tuck: float, lateral := 0.0) -> void:
+	if is_zero_approx(sink) and is_zero_approx(tuck) and is_zero_approx(lateral):
 		return
-	# Lower the chassis without squashing the helmet or sliding either foot.
+	# Shift weight through the hips without sliding either foot.
+	var shift := Vector2(lateral, sink)
 	for key: String in bones:
 		if key != "shadow" and not key.begins_with("leg_") and not key.begins_with("foot_"):
 			var bone = bones[key]
+			bone.set_world_x(bone.get_world_x() + lateral)
 			bone.set_world_y(bone.get_world_y() + sink)
 	for suffix in ["f","b"]:
 		var thigh = bones["leg_upper_" + suffix]
@@ -97,7 +99,7 @@ static func legs(bones: Dictionary, sink: float, tuck: float) -> void:
 		var ankle := _point(foot)
 		var a := hip.distance_to(knee)
 		var b := knee.distance_to(ankle)
-		var pivot := hip + Vector2.DOWN * sink
+		var pivot := hip + shift
 		var goal := ankle + Vector2(-50.0 if suffix == "f" else 50.0, -117.0) * tuck
 		var axis := (goal - pivot).normalized()
 		var length := maxf(0.001, pivot.distance_to(goal))

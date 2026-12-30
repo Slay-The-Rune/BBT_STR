@@ -82,11 +82,14 @@ public static partial class LiveCombatProbe
         // Drive relative to the actual beat, not the previous build's frame numbers.
         var remaining = (int)ReadKin(round, "ToBeat");
         var exchange = (int)ReadKin(round, "Exchange");
-        var key = (number,exchange,remaining) switch
+        bool left = (int)ReadKin(round, "Side") < 0;
+        bool sweep = (bool)ReadKin(round, "IsSweep");
+        bool counter = exchange == 0 || exchange == (number == 2 ? 2 : 1);
+        var key = (counter, remaining) switch
         {
-            (1, 0, <= 16 and > 12) or (2, 0, <= 19 and > 15) or (3, 0, <= -2 and > -6) => Key.Z,
-            (1, 1, <= 14 and > 10) or (2, 0, <= 7 and > 3) or (3, 0, <= -14 and > -18) => Key.X,
-            (3, 0, <= 8 and > 3) => Key.Down,
+            (true, <= 22 and > 18) => left ? Key.Z : Key.X,
+            (false, <= 9 and > 5) when number != 2 || exchange != 1 =>
+                sweep ? Key.Down : left ? Key.Right : Key.Left,
             _ => Key.None
         };
         BoxingKeyDown(pilot == LocalContext.NetId ? key : f is >= 20 and < 25 ? Key.X : Key.None);
@@ -115,7 +118,7 @@ public static partial class LiveCombatProbe
         if (round == 1) Check(enemy.Block == 10 * state.Players.Count, "Ready block uses vanilla solo / two-seat scaling");
         foreach (var p in state.Players)
         {
-            if (round == 2 && p == pilot) PilotHp[p.NetId] -= 5;
+            if (round == 2 && p == pilot) PilotHp[p.NetId] -= 3;
             Check(p.Creature.CurrentHp == PilotHp[p.NetId], "Only the pilot may lose HP");
             if (round == 2) Check(p.Creature.GetPower<FrailPower>() != null, "Fast punch lost its original Frail");
         }

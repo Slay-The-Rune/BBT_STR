@@ -25,6 +25,10 @@ var _glove_layer: Node2D
 var _stagger := 0.0
 var _drop := 0.0
 var open_side := 0.0
+var weave := 0.0
+var glint := 0.0
+var face_shift := Vector2.ZERO
+var _upper := []
 var sweep := 0.0
 var fatigue := 0.0
 var catch_side := 0.0
@@ -46,6 +50,8 @@ func _ready() -> void:
 	for bone in skeleton.get_bones():
 		var key: String = bone.get_data().get_bone_name()
 		_bones[key] = bone
+		if key != "shadow" and not key.begins_with("leg_") and not key.begins_with("foot_"):
+			_upper.append(bone)
 		if key.begins_with("neck_tubes_") and key != "neck_tubes_base":
 			_tubes.append(key)
 
@@ -146,6 +152,26 @@ func _forearm(key: String, hand: String, elbow: Vector2, center: Vector2,
 	_group([key], elbow, rad_to_deg(turn), lerpf(scale_factor, length, align))
 
 
+# Pivot the entire shoulder assembly, hoses and guards around the waist.
+# A windup recedes in depth. A defensive weave goes low and much farther out.
+func _lean() -> Transform2D:
+	var angle := deg_to_rad(14.0 * open_side + 19.0 * weave)
+	var size := 1.0 - 0.065 * absf(open_side)
+	var waist := Vector2(0,-328)
+	var tilt := Transform2D(angle, Vector2.ONE * size, 0.0, Vector2.ZERO)
+	tilt.origin = waist - tilt * waist
+	if not is_zero_approx(angle):
+		for bone in _upper:
+			_move(bone, tilt * _point(bone))
+			var x := tilt.basis_xform(Vector2(bone.get_a(),bone.get_c()))
+			var y := tilt.basis_xform(Vector2(bone.get_b(),bone.get_d()))
+			bone.set_a(x.x)
+			bone.set_c(x.y)
+			bone.set_b(y.x)
+			bone.set_d(y.y)
+	return tilt
+
+
 func _pose(_actor) -> void:
 	for slot in _hands:
 		slot.set_color(Color.TRANSPARENT)
@@ -156,13 +182,13 @@ func _pose(_actor) -> void:
 	var load_right := maxf(0.0, -_windup)
 	var reach := absf(_punch)
 	var load_amount := absf(_windup)
-	var drift := Vector2(50 * _punch - 23 * _windup, 10 * reach + 15 * load_amount) + _bob
+	var drift := Vector2(-42 * _punch - 15 * _windup, 10 * reach + 9 * load_amount) + _bob
 	var turn := _punch - 0.55 * _windup
 	drift += Vector2(48.0 * _stagger, -18.0 * absf(_stagger))
 
 	_move(_bones.head_twist, _point(_bones.head_twist) + Vector2(33 - 5 * turn, 0))
 	_group(["head", "head_twist", "head_orb"], Vector2(0, -707) + drift,
-		10 + 8 * turn + 0.12 * _bob.x + 23 * _stagger, 1.03 + 0.04 * reach)
+		10 + 8 * turn - 9 * open_side - 11 * weave + 0.12 * _bob.x + 23 * _stagger, 1.03 + 0.04 * reach)
 	_group(["neck", "neck_tubes_base"], Vector2(0, -530) + drift, 17)
 	_group(_tubes, Vector2(0, -600) + drift, 40)
 	_group(TORSO, Vector2(0, -330) + _bob * 0.3, -10 + 9 * turn + 0.12 * _bob.x)
@@ -183,8 +209,7 @@ func _pose(_actor) -> void:
 	var dip := _drop / 282.0
 	l_offset += Vector2(65, 18) * left * dip
 	r_offset += Vector2(-58, 17) * right * dip
-	# Carry both ends of the hose with the shoulder into the far half of a
-	# sweep. Moving only the lower arm leaves a hole by the elbow on return.
+	# Carry both ends of the hose with the shoulder through the hook.
 	l_offset.x += 0.27 * sweep * left
 	r_offset.x += 0.27 * sweep * right
 	_group(LEFT_ARM, Vector2(-155, -566) + l_offset, 11 + 4 * left, 1.16 - (0.32 - 0.17*dip)*left)
@@ -201,8 +226,8 @@ func _pose(_actor) -> void:
 	r_guard += Vector2(71, 45) * maxf(0, open_side)
 	l_guard += Vector2(-45,77) * fatigue + Vector2(36,-47)*maxf(0,-catch_side)
 	r_guard += Vector2(45,77) * fatigue + Vector2(-36,-47)*maxf(0,catch_side)
-	var l_center := l_guard.lerp(Vector2(-60 - 25*dip, -518 + _drop) + _bob, left)
-	var r_center := r_guard.lerp(Vector2(60 + 25*dip, -518 + _drop) + _bob, right)
+	var l_center := l_guard.lerp(Vector2(-60 - 79*dip, -518 + _drop) + _bob, left)
+	var r_center := r_guard.lerp(Vector2(60 + 79*dip, -518 + _drop) + _bob, right)
 	l_center.x += sweep * left
 	r_center.x += sweep * right
 	_forearm("arm_lower_b", "hand_b", l_elbow, l_center, 134 + (40 + dip*90) * left,
@@ -213,7 +238,16 @@ func _pose(_actor) -> void:
 		var shadow = _bones.shadow
 		shadow.set_world_y(shadow.get_world_y() + altitude / scale.y)
 		shadow.set_a(shadow.get_a() * (1.0 - 0.84 * minf(altitude / 760.0, 1.0)))
-	Leap.legs(_bones, sink, tuck)
-	var shift := Vector2.DOWN * sink
-	_fist(_left, l_center + shift, left, 320, -0.24 + 0.05 * left - 0.10 * load_left + 0.91*maxf(0,-sweeping))
-	_fist(_right, r_center + shift, right, 305, -0.19 - 0.10 * load_right + 0.91*maxf(0,sweeping))
+	var tilt := _lean()
+	var shift := Vector2(22 * open_side + 90 * weave, sink + 10 * load_amount + 56 * absf(weave))
+	Leap.legs(_bones, shift.y, tuck, shift.x)
+	var rest := Vector2(0, -707)
+	face_shift = scale * (tilt * (rest + Vector2(15 * open_side,9 * load_amount)) + shift - rest)
+	var depth := tilt.x.length()
+	var roll := tilt.get_rotation()
+	_fist(_left, tilt * l_center + shift, left, 320 * depth,
+		-0.24 + 0.05 * left - 0.10 * load_left + 0.91*maxf(0,-sweeping) + roll)
+	_fist(_right, tilt * r_center + shift, right, 305 * depth,
+		-0.19 - 0.10 * load_right + 0.91*maxf(0,sweeping) - roll)
+	_left.material.set_shader_parameter("warning", maxf(0, -glint))
+	_right.material.set_shader_parameter("warning", maxf(0, glint))

@@ -7,6 +7,7 @@ uniform float reach : hint_range(0.0, 1.0) = 0.0;
 uniform float roll = -0.18;
 uniform float side = 1.0;
 uniform bool rear = false;
+uniform float warning : hint_range(0.0, 1.0) = 0.0;
 
 mat2 rotation(float angle) {
 	float c = cos(angle), s = sin(angle);
@@ -156,5 +157,6 @@ void fragment() {
 	if (closest > feather) discard;
 	vec3 light = inv * normalize(vec3(-0.59 * side, 1.0, 0.48));
 	vec3 color = shade(p, -ray, light, y);
+	color = mix(color, vec3(1.0, 0.86, 0.51) + 0.33 * color, warning);
 	COLOR = vec4(color, 1.0 - smoothstep(0.0025, feather, closest));
 }

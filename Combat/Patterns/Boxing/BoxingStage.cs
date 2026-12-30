@@ -63,15 +63,14 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             touch ? TouchPadView.Label(action) : DanmakuKeycap.Caption(keys);
         var labels = new Godot.Collections.Dictionary<string,string>();
         foreach (var label in new[] { "ready", "fast", "heavy", "left", "right", "slipL", "slipR", "lean",
-                     "punch", "guard", "counter", "hurt", "dodge", "chain", "wait", "practice", "jab", "sweep" })
+                     "guard", "counter", "hurt", "dodge", "evaded", "chain", "wait", "practice", "jab", "sweep" })
             labels[label] = Ui(label);
         labels["z"] = Key(TouchAction.Shoot, settings.Shoot);
         labels["x"] = Key(TouchAction.Slow, settings.SlowMove);
         labels["l"] = touch ? "←" : DanmakuKeycap.Caption(settings.MoveLeft);
         labels["r"] = touch ? "→" : DanmakuKeycap.Caption(settings.MoveRight);
         labels["d"] = touch ? "↓" : DanmakuKeycap.Caption(settings.MoveDown);
-        _view.Call("setup", labels, (int)move, _control,
-            new Vector3(_round.Tell, _round.Opening, _round.Recovery)).Dispose();
+        _view.Call("setup", labels, (int)move, _control).Dispose();
     }
 
     // A separate clock keeps the landing out of the input tape. The bell
@@ -174,6 +173,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             }
             await _damage;
             MainFile.Logger.Info($"Boxing {(int)move} seat={pilot.NetId} punches={_round.Connected} taken={_round.Taken} " +
+                $"weaves={_round.EvadeAttempts} " +
                 $"opponent={startHp}->{enemy.Creature.CurrentHp} player={pilot.Creature.CurrentHp} frame={_round.Frame} " +
                 $"damageWait={_waitingForDamage} netWait={_waitingForInput}");
         }
@@ -215,10 +215,11 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
         int f = _round.Frame;
         if (f == _round.LeftStart || f == _round.RightStart) Fx("snd_smallswing", .45f, _round.Hand < 0 ? 1.15f : .94f);
         if (f == _round.DodgeStart) Fx("snd_swing", .39f);
-        if (move != BoxingMove.Ready && _round.ToBeat == _round.Opening + BoxingRound.Contact + 1)
-            Fx("cue_hit", .39f, move == BoxingMove.Heavy ? .74f : 1.23f);
-        if (move != BoxingMove.Ready && _round.ToBeat == 5 && !_round.Stopped)
-            Fx("snd_heavyswing", .47f, move == BoxingMove.Heavy ? .77f : 1.12f);
+        if (f == _round.EvadeStart) Fx("snd_swing", .35f, 1.28f);
+        if (_round.ToBeat == _round.Tell)
+            Fx("cue_hit", .39f, _round.IsSweep ? .74f : 1.23f);
+        if (_round.ToBeat == _round.Drive && !_round.Stopped)
+            Fx("snd_heavyswing", .47f, _round.IsSweep ? .77f : 1.12f);
     }
 
     private async Task Apply(BoxingImpact result)
@@ -229,6 +230,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
                 Fx("kin_leftblock", .44f, 1.14f);
                 break;
             case BoxingImpact.Dodge:
+            case BoxingImpact.Evaded:
                 Fx("snd_smallswing", .55f, .77f);
                 break;
             case BoxingImpact.Clean:
@@ -261,8 +263,9 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
         var timing = new Vector4(r.Cancelled, r.PlayerHit, r.Broken, r.ToBeat - fraction);
         var strike = new Vector4(r.Side, r.ImpactHand, (int)r.LastImpact, r.ContactAge + fraction);
         int flags = (r.Telegraph ? 1 : 0) | (r.Stopped ? 2 : 0) | (r.Slipped ? 4 : 0)
-            | (r.Practice ? 8 : 0) | (r.Vulnerable ? 16 : 0) | (r.CanCounter ? 32 : 0);
+            | (r.IsSweep ? 8 : 0) | (r.Vulnerable ? 16 : 0) | (r.CanCounter ? 32 : 0);
         _view.Call("show_frame", f, poses, timing, strike, flags, r.DurationTicks, r.Connected, _hints, r.ImpactSide,
-            new Vector4(pilot.Creature.CurrentHp, pilot.Creature.Block, enemy.Creature.CurrentHp, enemy.Creature.Block)).Dispose();
+            new Vector4(pilot.Creature.CurrentHp, pilot.Creature.Block, enemy.Creature.CurrentHp, enemy.Creature.Block),
+            new Vector3(r.Tell, r.Drive, r.Recovery), new Vector3(r.EvadeStart, r.EvadeSide, r.EvadeCaught)).Dispose();
     }
 }

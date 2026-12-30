@@ -8,6 +8,7 @@ var words: Dictionary
 var kind: int
 var active: bool
 var tell: float
+var weave := 0.0
 var _time: float
 var _end: float
 var _count: int
@@ -58,6 +59,28 @@ func _flag(bit: int) -> bool:
 	return (_flags & bit) != 0
 
 
+func _flash(at: Vector2, age: float) -> void:
+	if age < 0.0 or age >= 7.9:
+		return
+	var strength := 1.0 - smoothstep(1,8,age)
+	var center := at + Vector2(_cue.x * 32,-40)
+	var star := PackedVector2Array()
+	for i in 8:
+		var ray := Vector2.from_angle(i*PI*0.25 - 0.16)
+		star.append(center + ray * (67.0 if i%2 == 0 else 13.0) * strength)
+	draw_arc(center, 21.0 + age*10.0, 0,TAU,36,Color(GOLD,strength),5,true)
+	draw_colored_polygon(star, Color(1,1,0.86,strength))
+
+
+func _trail() -> void:
+	if absf(weave) < 0.05:
+		return
+	for i in 3:
+		var head := Vector2(640 + 124*weave, 160 + i*32 + 61*absf(weave))
+		var tail := head - Vector2((176-32*i)*weave, 37*absf(weave))
+		draw_line(tail,head,Color(ICE,0.74*absf(weave)),4-i,true)
+
+
 func _draw() -> void:
 	if words.is_empty():
 		return
@@ -74,35 +97,36 @@ func _draw() -> void:
 		enemy_health += "  +%d" % int(_hp.w)
 	_text(Vector2(188,110), enemy_health, Color("f4dfcd"), 28, 300)
 
-	var warning := _flag(1)
-	var lesson := kind == 181 and (_hints & 12) != 0
-	var intercept := (_hints & 3) != 0
-	if lesson or warning:
-		if warning:
-			var progress := clampf(_beat / tell,0.0,1.0)
-			draw_arc(_glove, 97.0 + progress*23.0, -PI*0.5, TAU*(1.0-progress)-PI*0.5, 44,RED,6,true)
-			var evade_key: String = words.d if kind == 183 else words.r if left else words.l
-			var dodge: String = words.lean if kind == 183 else words.slipR if left else words.slipL
-			var hot := (_hints & 16) != 0
-			var at := Vector2(1100 if left else 180, 338)
-			_text(at, dodge, ICE if hot else Color("afc2c6"), 38, 287)
-			if hot:
-				_text(at + Vector2(0,64), evade_key, ICE, 56, 245)
-		if lesson or intercept:
-			var color := ICE if lesson else GOLD
-			_text(side, key, color, 59, 283)
-			_text(side+Vector2(0,61), words.punch if lesson else words.counter, color, 36, 276)
-	if _flag(16) and (_hints & 12) != 0:
-		_text(Vector2(1096,156),words.chain,ICE,39,300)
+	_trail()
+	if _flag(1):
+		_flash(_glove, tell - _beat)
+		var progress := clampf(_beat / tell,0.0,1.0)
+		draw_arc(_glove, 97.0 + progress*23.0, -PI*0.5, TAU*(1.0-progress)-PI*0.5, 44,
+			GOLD if _flag(32) else RED,6,true)
+		var evade_key: String = words.d if _flag(8) else words.r if left else words.l
+		var dodge: String = words.lean if _flag(8) else words.slipR if left else words.slipL
+		var hot := (_hints & 16) != 0
+		var at := Vector2(1100 if left else 180, 338)
+		_text(at, dodge, ICE if hot else Color("afc2c6"), 38, 287)
+		if hot:
+			_text(at + Vector2(0,64), evade_key, ICE, 56, 245)
+		if (_hints & 3) != 0:
+			_text(side, key, GOLD, 59, 283)
+			_text(side+Vector2(0,61), words.counter, GOLD, 36, 276)
+	elif (_hints & 12) != 0 and (_flag(16) or absf(weave) > 0.0):
+		var follow: String = words.chain
+		if (_hints & 12) != 12:
+			follow += "  " + (words.z if (_hints & 4) != 0 else words.x)
+		_text(Vector2(1096,156),follow,ICE,39,300)
 	if age < 18 and event != 0:
-		if event != 4: _spark(_impact_at, age, event)
-		var text: String = ["",words.guard,"",words.counter,words.dodge,words.hurt][event]
+		if event not in [4,6]: _spark(_impact_at, age, event)
+		var text: String = ["",words.guard,"",words.counter,words.dodge,words.hurt,words.evaded][event]
 		var label := Vector2(640 + _cue.y*305,236-age)
 		if event == 5 or event == 4:
 			label = Vector2(640 + _struck_side*450,335-age)
 		if event in [2,3]:
 			text += "  −%d" % _loss if _loss > 0 else ""
-		_text(label, text, RED if event==5 else GOLD, 41, 282)
+		_text(label, text, RED if event==5 else ICE if event==6 else GOLD, 41, 282)
 	draw_rect(Rect2(0,715,1280,85),Color("040b13d9"))
 	var hint: String = words.practice if kind == 181 else words.jab if kind==182 else words.sweep
 	var controls: String = words.z + " " + words.left + "    " + words.x + " " + words.right

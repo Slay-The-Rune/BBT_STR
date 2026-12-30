@@ -6,12 +6,11 @@ const Opponent := preload("res://BBT_STR/spine/punch_construct/boxing.gd")
 const Shell := preload("res://BBT_STR/spine/punch_construct/shell.gd")
 const Paint := preload("res://BBT_STR/spine/punch_construct/paint.gd")
 const Ringside := preload("res://BBT_STR/spine/punch_construct/ringside.gd")
-const READY := 181
-const HEAVY := 183
 const GUARD := 1
 const CLEAN := 2
 const COUNTER := 3
 const HURT := 5
+const EVADED := 6
 
 var enemy := Opponent.new()
 var player := Shell.new()
@@ -19,14 +18,10 @@ var paint := Paint.new()
 var display := Ringside.new()
 var water := ColorRect.new()
 var gloves: Node2D
-var move: int
 var _guard := false
 var _impact_frame := -500
 var _impact_at := Vector2.ZERO
 var tick := -1.0
-var _tell: float
-var _opening: float
-var _recovery: float
 var _spray := Node2D.new()
 var _landing := 0.0
 
@@ -56,12 +51,7 @@ func _ready() -> void:
 	add_child(display)
 
 
-func setup(words: Dictionary, kind: int, active: bool, schedule: Vector3) -> void:
-	move = kind
-	_tell = schedule.x
-	_opening = schedule.y
-	_recovery = schedule.z
-	display.tell = _tell
+func setup(words: Dictionary, kind: int, active: bool) -> void:
 	display.words = words
 	display.kind = kind
 	display.active = active
@@ -131,8 +121,13 @@ func _reach(f: float, start: float, timing: Vector4, cue: Vector4) -> float:
 	return _punch(age)
 
 
+func _weave(age: float) -> float:
+	return smoothstep(0,4,age) * (1.0 - smoothstep(11.5,17.5,age))
+
+
 func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
-		flags: int, duration: float, count: int, hints: int, struck_side: int, health: Vector4) -> void:
+		flags: int, duration: float, count: int, hints: int, struck_side: int, health: Vector4,
+		schedule: Vector3, evade: Vector3) -> void:
 	display.visible = true
 	tick = f
 	var side := cue.x
@@ -145,6 +140,8 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	var flash := 1.0 - smoothstep(2,10,hurt_age)
 	var kick := Vector2(cos(age*1.3),sin(age*1.7)) * (1.0-smoothstep(0,10,age))
 	kick *= 7.0 if impact in [HURT, COUNTER] else 2.3
+	if impact == EVADED:
+		kick = Vector2.ZERO
 	var t := f/30.0
 	var dodge_age := 2.0*(f-starts.z)
 	var lean := smoothstep(0, 9, dodge_age) * (1.0 - smoothstep(22, 37, dodge_age))
@@ -160,28 +157,24 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	for i in 2:
 		if starts[i] != timing.x:
 			recovery[i] = sin(PI*clampf((2.0*(f-starts[i])-17.0)/14.0, 0.0, 1.0))
-	player.position = Vector2(640,572) + kick
-	player.sample(t, left, right, lean*starts.w, lean if starts.w==0 else 0.0,
-		-struck_side*dizzy, flash, starts.w*sin(PI*lean)*0.5, recovery)
-
-	var ready := move == READY
-	var heavy := move == HEAVY
+	var heavy := (flags & 8) != 0
 	var stopped := (flags & 2) != 0
 	var missed := (flags & 4) != 0
 	var opened := (flags & 16) != 0
-	# Longer reads hold the chambered hand. Actual travel, hits and dodges
-	# stay on the faster action clock shared with C#.
-	var draw_time := 24.0 if heavy else 13.0
-	var wind := smoothstep(-_tell, -_tell+draw_time, -beat)*(1.0-smoothstep(-9,0,-beat))
-	var blow := smoothstep(-8 if heavy else -6, 0, -beat)*(1.0-smoothstep(3,13,-beat))
-	if ready:
-		wind = smoothstep(-_opening-7,-_opening-2,-beat)*(1.0-smoothstep(_recovery,_recovery+5,-beat))
-		blow = 0
+	# The first flash, exposed cheek and incoming glove share a single lane.
+	# Freeze the actual chamber depth at an interruption, then recoil from it.
+	var tell_age := schedule.x - beat
+	var recover := f - timing.z
+	var draw_time := 9.0 if heavy else 7.0
+	var wind := smoothstep(0, draw_time, tell_age) * (1.0 - smoothstep(-schedule.y,0,-beat))
+	var blow := smoothstep(-schedule.y, 0, -beat)*(1.0-smoothstep(3,13,-beat))
 	if stopped:
-		wind *= 1.0-smoothstep(0,5,f-timing.z)
+		wind = smoothstep(0,draw_time,tell_age-recover)*(1.0-smoothstep(0,5,recover))
 		blow = 0
-	if ready and (flags & 8) == 0 and beat < _opening:
-		wind *= (1.0-smoothstep(0,5,cue.w)) if impact == CLEAN else 0.0
+	enemy.glint = side * (1.0 - smoothstep(1,7,tell_age)) if (flags & 1) != 0 else 0.0
+	enemy.weave = evade.y * _weave(f - evade.x)
+	if evade.z >= evade.x:
+		enemy.weave = evade.y * _weave(evade.z - evade.x) * (1.0 - smoothstep(0,6,f-evade.z))
 	var sway := Vector2(5*sin(t*2.4),4.5*sin(t*4.8))
 	var recoil := 0.0
 	if impact == CLEAN or impact == COUNTER:
@@ -189,9 +182,8 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	enemy.position = Vector2(640,658) + kick
 	enemy.scale = Vector2.ONE * 0.707
 	enemy.open_side = side * wind
-	var recover := f - timing.z
-	enemy.fatigue = smoothstep(0,4,recover) * (1.0 - smoothstep(_recovery-3,_recovery+2,recover))
-	if not opened and recover <= _recovery:
+	enemy.fatigue = smoothstep(0,4,recover) * (1.0 - smoothstep(schedule.z-3,schedule.z+2,recover))
+	if not opened and recover <= schedule.z:
 		# A blocked follow-up resets the spark, not the longer opening.
 		enemy.fatigue *= (1.0-smoothstep(0,9,age)) if impact == CLEAN else 0.0
 	enemy.catch_side = 0
@@ -200,23 +192,26 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	elif impact == GUARD:
 		enemy.catch_side = cue.y * (1.0 - smoothstep(0,8,age))
 
-	# Sweep across the cockpit at contact. The hand crosses center while
-	# the elbow is still outside, then retracts on a low arc.
+	# The hook turns inward, clips the cockpit and finishes on the promised
+	# side. Let the shoulder carry the elbow through the follow-through.
 	var drop := 248.0
 	if heavy and not stopped:
-		blow = smoothstep(-9,-2,-beat)*(1.0-smoothstep(4,14,-beat))
-		var arc := smoothstep(-6,6,-beat)
-		enemy.sweeping = side * smoothstep(-21,-6,-beat)*(1.0-smoothstep(4,13,-beat))
-		drop = 136 + 31 * sin(PI*arc)
-		var home := 60 + 25*drop/282.0
-		enemy.sweep = side * ((1.0-2.0*arc)*237.0-home) * (1.0-smoothstep(5,13,-beat))
+		blow = smoothstep(-schedule.y,-1,-beat)*(1.0-smoothstep(4,14,-beat))
+		var arc := smoothstep(-3,5,-beat)
+		enemy.sweeping = side * smoothstep(0,draw_time,tell_age)*(1.0-smoothstep(4,13,-beat))
+		drop = 146 + 26 * sin(PI*arc)
+		enemy.sweep = side * (-80.0 + 226.0*arc) * (1.0-smoothstep(5,13,-beat))
 	else:
 		enemy.sweep = 0
-		enemy.sweeping = 0
+		enemy.sweeping = side * wind if heavy else 0.0
 	enemy.sample(-side*blow, -side*wind, sway, recoil, drop)
+	player.aim = enemy.face_shift
+	player.position = Vector2(640,572) + kick
+	player.sample(t, left, right, lean*starts.w, lean if starts.w==0 else 0.0,
+		-struck_side*dizzy, flash, starts.w*sin(PI*lean)*0.5, recovery)
 	# Only the passing fist can cover the cockpit. It must already be behind
 	# the player when they rotate back into a same-side counter.
-	gloves.z_index = 20 if (missed or heavy) and blow > 0.76 and beat > -4.0 else 0
+	gloves.z_index = 20 if blow > 0.76 and beat > -4.0 and (missed or heavy or impact == HURT) else 0
 	water.material.set_shader_parameter("time_sec", t)
 	water.material.set_shader_parameter("hurt", flash)
 	water.material.set_shader_parameter("contact", (1.0-smoothstep(0,7,age)) if impact in [CLEAN,COUNTER] else 0.0)
@@ -224,9 +219,11 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	if event != _impact_frame:
 		_impact_frame = event
 		if impact == HURT:
-			_impact_at = Vector2(640 + struck_side*64, 468) if not heavy else Vector2(640,471)
+			_impact_at = Vector2(640 + struck_side*64, 468) if not heavy else Vector2(640 + struck_side*48,454)
 		elif impact in [GUARD,CLEAN,COUNTER]:
 			_impact_at = player.position + player._arms[0 if cue.y < 0 else 1].knuckles
 	var glove := enemy._left if side < 0 else enemy._right
 	var fist := gloves.transform * (glove.position + glove.size * 0.5)
+	display.tell = schedule.x
+	display.weave = enemy.weave
 	display.present(f, duration, count, flags, cue, beat, health, hints, struck_side, _impact_at, fist)
