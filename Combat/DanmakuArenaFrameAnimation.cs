@@ -63,7 +63,8 @@ internal sealed partial class DanmakuArena
         DanmakuPhase.ThrowIfWorkCancelled();
         if (!DanmakuArenaHost.IsCurrentArena(this))
             throw new OperationCanceledException();
-        return delta;
+        // Soul flight and its frame share a phase-local transition clock.
+        return delta * (DanmakuPhase.WorkOpenConfig?.TransitionSpeed ?? 1f);
     }
 
     internal async Task PlayFrameAppearAsync()

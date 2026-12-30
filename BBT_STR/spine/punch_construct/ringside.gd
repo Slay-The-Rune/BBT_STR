@@ -7,8 +7,9 @@ const FONT := preload("res://BBT_STR/fonts/VonwaonBitmap-16px/VonwaonBitmap-16px
 var words: Dictionary
 var kind: int
 var active: bool
+var tell: float
 var _time: float
-var _end: int
+var _end: float
 var _count: int
 var _flags: int
 var _cue: Vector4
@@ -22,7 +23,7 @@ var _glove := Vector2.ZERO
 var _event := -500
 
 
-func present(f: float, length: int, count: int, flags: int, cue: Vector4, beat: float, health: Vector4,
+func present(f: float, length: float, count: int, flags: int, cue: Vector4, beat: float, health: Vector4,
 		hints: int, struck_side: int, at: Vector2, glove: Vector2) -> void:
 	_glove = glove
 	_hints = hints
@@ -78,7 +79,7 @@ func _draw() -> void:
 	var intercept := (_hints & 3) != 0
 	if lesson or warning:
 		if warning:
-			var progress := clampf(_beat / (38.0 if kind==183 else 26.0),0.0,1.0)
+			var progress := clampf(_beat / tell,0.0,1.0)
 			draw_arc(_glove, 97.0 + progress*23.0, -PI*0.5, TAU*(1.0-progress)-PI*0.5, 44,RED,6,true)
 			var evade_key: String = words.d if kind == 183 else words.r if left else words.l
 			var dodge: String = words.lean if kind == 183 else words.slipR if left else words.slipL

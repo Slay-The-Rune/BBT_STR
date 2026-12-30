@@ -24,6 +24,11 @@ var _guard := false
 var _impact_frame := -500
 var _impact_at := Vector2.ZERO
 var tick := -1.0
+var _tell: float
+var _opening: float
+var _recovery: float
+var _spray := Node2D.new()
+var _landing := 0.0
 
 
 func _ready() -> void:
@@ -38,6 +43,10 @@ func _ready() -> void:
 		Color("08131ff0"), Color("08131ff0")])
 	shade.z_index = 2
 	add_child(shade)
+	_spray.z_index = 3
+	_spray.draw.connect(_draw_spray)
+	_spray.visible = false
+	add_child(_spray)
 	paint.z_index = 4
 	add_child(paint)
 	gloves = enemy.face_opponent(paint.figures)
@@ -47,11 +56,59 @@ func _ready() -> void:
 	add_child(display)
 
 
-func setup(words: Dictionary, kind: int, active: bool) -> void:
+func setup(words: Dictionary, kind: int, active: bool, schedule: Vector3) -> void:
 	move = kind
+	_tell = schedule.x
+	_opening = schedule.y
+	_recovery = schedule.z
+	display.tell = _tell
 	display.words = words
 	display.kind = kind
 	display.active = active
+
+
+# The room actor has cleared the top edge. Fall feet first in the new view.
+# Zero is contact; the legs flex under the chassis, then unfold into guard.
+func land(age: float) -> void:
+	display.visible = false
+	var fall := clampf(1.0 + age / 12.0, 0.0, 1.0)
+	var compression := smoothstep(0,2,age) * (1.0 - smoothstep(2,7,age))
+	var rebound := smoothstep(5,7,age) * (1.0 - smoothstep(7,11,age))
+	var kick := Vector2.DOWN * (10.0 * compression - 3.0 * rebound)
+	enemy.altitude = 780.0 * (1.0 - fall * (0.30 + 0.70 * fall))
+	enemy.tuck = 1.0 - smoothstep(0.36,0.98,fall)
+	enemy.sink = 94.0 * compression
+	enemy.position = Vector2(640,658 - enemy.altitude) + kick
+	enemy.scale = Vector2.ONE * 0.707
+	enemy.sample(0.0, 0.0, Vector2(0, 4.5 - 9.0 * rebound))
+	player.position = Vector2(640,572) + kick
+	player.sample(0.0)
+	water.material.set_shader_parameter("time_sec", age / 30.0)
+	water.material.set_shader_parameter("contact", compression * 0.8)
+	_landing = age
+	_spray.visible = age >= 0 and age < 11
+	_spray.queue_redraw()
+
+
+func _draw_spray() -> void:
+	var t := clampf(_landing / 11.0, 0.0, 1.0)
+	var fade := 1.0 - smoothstep(0.35,1.0,t)
+	# The rear foot meets the floor farther up the projected plane.
+	for foot: Vector2 in [Vector2(449,617),Vector2(784,675)]:
+		var side := signf(foot.x - 640.0)
+		_spray.draw_set_transform(foot, 0.0, Vector2(1.0,0.23))
+		for delay: float in [0.0, 0.18]:
+			if t < delay:
+				continue
+			var radius := 32.0 + 212.0 * (t-delay)
+			_spray.draw_arc(Vector2.ZERO,radius,0,TAU,48,Color(0.54,0.92,1.0,fade*0.8),6,true)
+		_spray.draw_set_transform(Vector2.ZERO)
+		for i in 12:
+			var height := 54.0 + 67.0 * absf(sin(i*8.31))
+			var speed := 105.0 + 17.0 * i
+			var tip := foot + Vector2(side * speed * t, -4.0 * height * t * (1.0-t))
+			var streak := Vector2(side * speed, 4.0 * height * (2.0*t-1.0))
+			_spray.draw_line(tip - streak * 0.052,tip,Color(0.64,0.93,1.0,fade),3.5,true)
 
 
 func _punch(age: float) -> float:
@@ -75,7 +132,8 @@ func _reach(f: float, start: float, timing: Vector4, cue: Vector4) -> float:
 
 
 func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
-		flags: int, duration: int, count: int, hints: int, struck_side: int, health: Vector4) -> void:
+		flags: int, duration: float, count: int, hints: int, struck_side: int, health: Vector4) -> void:
+	display.visible = true
 	tick = f
 	var side := cue.x
 	var beat := timing.w
@@ -111,16 +169,19 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	var stopped := (flags & 2) != 0
 	var missed := (flags & 4) != 0
 	var opened := (flags & 16) != 0
-	var wind := smoothstep(-36 if heavy else -25, -12, -beat)*(1.0-smoothstep(-9,0,-beat))
+	# Longer reads hold the chambered hand. Actual travel, hits and dodges
+	# stay on the faster action clock shared with C#.
+	var draw_time := 24.0 if heavy else 13.0
+	var wind := smoothstep(-_tell, -_tell+draw_time, -beat)*(1.0-smoothstep(-9,0,-beat))
 	var blow := smoothstep(-8 if heavy else -6, 0, -beat)*(1.0-smoothstep(3,13,-beat))
 	if ready:
-		wind = smoothstep(-24,-19,-beat)*(1.0-smoothstep(13,18,-beat))
+		wind = smoothstep(-_opening-7,-_opening-2,-beat)*(1.0-smoothstep(_recovery,_recovery+5,-beat))
 		blow = 0
 	if stopped:
 		wind *= 1.0-smoothstep(0,5,f-timing.z)
 		blow = 0
-	if ready and (flags & 8) == 0 and beat < 19:
-		wind *= 1.0-smoothstep(0,5,cue.w)
+	if ready and (flags & 8) == 0 and beat < _opening:
+		wind *= (1.0-smoothstep(0,5,cue.w)) if impact == CLEAN else 0.0
 	var sway := Vector2(5*sin(t*2.4),4.5*sin(t*4.8))
 	var recoil := 0.0
 	if impact == CLEAN or impact == COUNTER:
@@ -129,10 +190,10 @@ func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
 	enemy.scale = Vector2.ONE * 0.707
 	enemy.open_side = side * wind
 	var recover := f - timing.z
-	var window := 32 if heavy else 23
-	enemy.fatigue = smoothstep(0,4,recover) * (1.0 - smoothstep(window-3,window+2,recover))
-	if not opened and recover <= window:
-		enemy.fatigue *= 1.0-smoothstep(0,9,age)
+	enemy.fatigue = smoothstep(0,4,recover) * (1.0 - smoothstep(_recovery-3,_recovery+2,recover))
+	if not opened and recover <= _recovery:
+		# A blocked follow-up resets the spark, not the longer opening.
+		enemy.fatigue *= (1.0-smoothstep(0,9,age)) if impact == CLEAN else 0.0
 	enemy.catch_side = 0
 	if _guard:
 		enemy.catch_side = (-1.0 if starts.x > starts.y else 1.0) * smoothstep(2,6,f-last)

@@ -14,9 +14,11 @@ namespace BBT_STR.Combat;
 
 // Only input travels over the wire. The sender never chooses a damage value,
 // victim, hit result or power. One numbered edge (including idle) per tick.
-internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, byte Tick, BoxingKey Key)
+internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Tick, BoxingKey Key)
     : INetMessage, IPacketSerializable
 {
+    private const int KeyBits = 3;
+    private const int TickBits = 16 - KeyBits;
     public readonly bool ShouldBroadcast => false;
     public readonly bool ShouldBuffer => false;
     public readonly NetTransferMode Mode => NetTransferMode.Reliable;
@@ -25,12 +27,13 @@ internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, byte Tick
     public readonly void Serialize(PacketWriter writer)
     {
         writer.Write(Phase);
-        writer.WriteByte(Tick);
-        writer.WriteByte((byte)Key);
+        // The extended jab round needs more than 255 ticks. Keep the payload at two bytes.
+        writer.WriteUInt(Tick, TickBits);
+        writer.WriteUInt((byte)Key, KeyBits);
     }
 
     public void Deserialize(PacketReader reader) =>
-        this = new(reader.Read<DanmakuNetworkPhaseId>(), reader.ReadByte(), (BoxingKey)reader.ReadByte());
+        this = new(reader.Read<DanmakuNetworkPhaseId>(), (ushort)reader.ReadUInt(TickBits), (BoxingKey)reader.ReadUInt(KeyBits));
 }
 
 internal sealed class BoxingSync
@@ -121,7 +124,7 @@ internal sealed class BoxingSync
             // On disconnect the host fills the rest with idle input.
         }
         if (host || pilot == service.NetId)
-            service.SendMessage(new BoxingInputMessage(phase.Id, (byte)tick, key));
+            service.SendMessage(new BoxingInputMessage(phase.Id, (ushort)tick, key));
         _next++;
         return true;
     }

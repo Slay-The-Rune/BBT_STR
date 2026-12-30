@@ -79,11 +79,14 @@ public static partial class LiveCombatProbe
             Invoke(NRun.Instance!.GlobalUi.TopBar.Pause, "OnRelease");
         }
         if (CommandLineHelper.HasArg("bbt-duo")) return;
-        var key = (number,f) switch
+        // Drive relative to the actual beat, not the previous build's frame numbers.
+        var remaining = (int)ReadKin(round, "ToBeat");
+        var exchange = (int)ReadKin(round, "Exchange");
+        var key = (number,exchange,remaining) switch
         {
-            (1, >= 22 and < 26) or (2, >= 28 and < 32) or (3, >= 65 and < 69) => Key.Z,
-            (1, >= 76 and < 80) or (2, >= 40 and < 44) or (3, >= 77 and < 81) => Key.X,
-            (3, >= 55 and < 60) => Key.Down,
+            (1, 0, <= 16 and > 12) or (2, 0, <= 19 and > 15) or (3, 0, <= -2 and > -6) => Key.Z,
+            (1, 1, <= 14 and > 10) or (2, 0, <= 7 and > 3) or (3, 0, <= -14 and > -18) => Key.X,
+            (3, 0, <= 8 and > 3) => Key.Down,
             _ => Key.None
         };
         BoxingKeyDown(pilot == LocalContext.NetId ? key : f is >= 20 and < 25 ? Key.X : Key.None);

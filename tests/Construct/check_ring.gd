@@ -28,17 +28,17 @@ func _check() -> void:
 		return
 	var ring = load("res://BBT_STR/spine/punch_construct/ring.gd").new()
 	root.add_child(ring)
-	ring.setup({}, 182, true)
+	ring.setup({}, 182, true, Vector3(52,26,46))
 	for side in [-1, 1]:
 		var hand := 0 if side < 0 else 1
-		for dodge in [42, 45]:
-			var start := maxi(48, dodge + 5)
+		for dodge in [89, 92]:
+			var start := maxi(95, dodge + 5)
 			var contact := start + 7
 			var inputs := Vector4(-100,-100,dodge,side)
 			inputs[hand] = start
-			var times := Vector4(-100,-100,47,47-contact)
+			var times := Vector4(-100,-100,94,94-contact)
 			var feedback := Vector4(-side,side,2,0)
-			ring.show_frame(contact,inputs,times,feedback,20,144,1,0,-side,Vector4(80,0,51,0))
+			ring.show_frame(contact,inputs,times,feedback,20,287.28,1,0,-side,Vector4(80,0,51,0))
 			var fist: Vector2 = ring.player.position + ring.player._arms[hand].knuckles
 			# Both actors receive the same camera kick on contact.
 			var error := fist.distance_to(ring.enemy.position + Vector2(50*side,-482))
@@ -48,7 +48,8 @@ func _check() -> void:
 			var point: Vector2 = ring._impact_at
 			inputs[1-hand] = contact+2
 			feedback.w = 3
-			ring.show_frame(contact+3,inputs,times,feedback,20,144,1,0,-side,Vector4(80,0,51,0))
+			times.w -= 3
+			ring.show_frame(contact+3,inputs,times,feedback,20,287.28,1,0,-side,Vector4(80,0,51,0))
 			check(ring._impact_at == point,"contact migrated to the second hand")
 	print("Boxing ring checks ", "failed" if failed else "passed")
 	quit(1 if failed else 0)

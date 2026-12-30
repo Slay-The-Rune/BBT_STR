@@ -4,6 +4,7 @@ extends Node2D
 
 const SKELETON := "res://animations/monsters/punch_construct/punch_construct_skel_data.tres"
 const FIST := preload("res://BBT_STR/spine/punch_construct/brass_fist.gdshader")
+const Leap := preload("res://BBT_STR/spine/punch_construct/leap.gd")
 const MANUAL := 2 # SpineConstant.UpdateMode
 const TORSO := ["cog", "body", "tummy bend", "gut_base", "gut_top",
 	"torso_bulge_1", "torso_bulge_2", "torso_bulge_3", "tummy_bulge_1"]
@@ -28,6 +29,9 @@ var sweep := 0.0
 var fatigue := 0.0
 var catch_side := 0.0
 var sweeping := 0.0
+var altitude := 0.0
+var tuck := 0.0
+var sink := 0.0
 
 
 func _ready() -> void:
@@ -168,6 +172,8 @@ func _pose(_actor) -> void:
 
 	var l_offset := Vector2(-6, -24) * left + Vector2(-46, 8) * right + _bob
 	var r_offset := Vector2(6, -24) * right + Vector2(46, 8) * left + _bob
+	l_offset += Vector2(-54, -48) * tuck + Vector2(-0.24, 0.16) * sink
+	r_offset += Vector2(54, -48) * tuck + Vector2(0.24, 0.16) * sink
 	l_offset += Vector2(-32, 22) * load_left + Vector2(-18, 5) * load_right
 	r_offset += Vector2(32, 22) * load_right + Vector2(18, 5) * load_left
 	l_offset += Vector2(-48, 37) * absf(_stagger)
@@ -203,5 +209,11 @@ func _pose(_actor) -> void:
 		1.23 + (0.46*dip - 0.18) * left, maxf(0,-sweeping))
 	_forearm("arm_lower_f", "hand_f", r_elbow, r_center, 34 - (45 + dip*89) * right,
 		1.09 + (0.35*dip - 0.16) * right, maxf(0,sweeping))
-	_fist(_left, l_center, left, 320, -0.24 + 0.05 * left - 0.10 * load_left + 0.91*maxf(0,-sweeping))
-	_fist(_right, r_center, right, 305, -0.19 - 0.10 * load_right + 0.91*maxf(0,sweeping))
+	if altitude > 0:
+		var shadow = _bones.shadow
+		shadow.set_world_y(shadow.get_world_y() + altitude / scale.y)
+		shadow.set_a(shadow.get_a() * (1.0 - 0.84 * minf(altitude / 760.0, 1.0)))
+	Leap.legs(_bones, sink, tuck)
+	var shift := Vector2.DOWN * sink
+	_fist(_left, l_center + shift, left, 320, -0.24 + 0.05 * left - 0.10 * load_left + 0.91*maxf(0,-sweeping))
+	_fist(_right, r_center + shift, right, 305, -0.19 - 0.10 * load_right + 0.91*maxf(0,sweeping))

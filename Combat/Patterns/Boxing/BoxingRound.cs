@@ -4,18 +4,26 @@ internal enum BoxingKey : byte { None, Left, Right, SlipLeft, SlipRight, Lean }
 internal enum BoxingMove { Ready = 181, Fast, Heavy }
 internal enum BoxingImpact { None, Guard, Clean, Counter, Dodge, Hurt }
 
-/// One combat step is 1/30 second. Only accepted input edges enter this simulation.
+/// Both fighters use the same 30-frame action clips played at ActionSpeed.
+/// The round schedule is independent of the clip rate.
 /// Left and right always refer to the player's screen, including the opponent's openings.
 internal struct BoxingRound
 {
     internal const int BaseDamage = 4;
-    internal const int MaxFrames = 180;
+    internal const float ActionSpeed = 1.33f;
+    internal const float ActionHz = 30f * ActionSpeed;
+    private const float RoundScale = 1.5f;
+    private const float ScheduleScale = RoundScale * ActionSpeed;
+    internal const int MaxFrames = 288; // ceil(144 * 1.50 * 1.33)
     internal const int Contact = 7;
     internal readonly BoxingMove Move;
     internal readonly int Length;
+    internal readonly float DurationTicks;
     internal readonly int[] Beats;
+    internal readonly int Tell;
+    internal readonly int Opening;
+    internal readonly int Recovery;
     private readonly int _first;
-    private readonly int _tighten;
     private int _exchange = -1;
     private int _hits;
     private bool _stopped;
@@ -52,32 +60,44 @@ internal struct BoxingRound
     internal bool Stopped => _stopped;
     internal bool Slipped => _slipped;
     internal bool Finished => Frame + 1 >= Length;
+    // Do not charge a full action tick for the fractional tail of a round.
+    internal float NextCost => Frame + 2 == Length ? DurationTicks - (Length - 1) : 1f;
     internal BoxingImpact Impact { get; private set; }
     internal BoxingImpact LastImpact { get; private set; }
     internal int PauseFrames { get; private set; }
     internal int Connected { get; private set; }
     internal int Taken { get; private set; }
 
+    // Place the old beats at the same fractions of the new round. Scale
+    // deadlines and openings, never the windup/contact/recoil clip lengths.
+    private static int At(int tick) => (int)MathF.Round(tick * ScheduleScale);
+
     internal BoxingRound(BoxingMove move, int cycle)
     {
         Move = move;
         _first = (cycle & 1) == 0 ? -1 : 1;
-        _tighten = Math.Min(3, Math.Max(0, cycle));
-        Beats = move switch
+        int tighten = Math.Clamp(cycle, 0, 3);
+        int last = move switch
         {
-            BoxingMove.Ready => [38, 90],
-            BoxingMove.Fast => [47, 103 - 3 * _tighten],
-            _ => [63]
+            BoxingMove.Ready => 90,
+            BoxingMove.Fast => 103 - 3 * tighten,
+            _ => 63
         };
-        Length = Beats[^1] + (move == BoxingMove.Ready ? 28 : move == BoxingMove.Fast ? 41 : 51);
+        Beats = move == BoxingMove.Heavy ? [At(last)] : [At(move == BoxingMove.Ready ? 38 : 47), At(last)];
+        int tail = move == BoxingMove.Ready ? 28 : move == BoxingMove.Fast ? 41 : 51;
+        DurationTicks = (last + tail) * ScheduleScale;
+        Length = (int)MathF.Ceiling(DurationTicks);
+        Tell = At((move == BoxingMove.Heavy ? 38 : 26) - tighten);
+        Opening = At(move == BoxingMove.Ready ? 19 : (move == BoxingMove.Heavy ? 10 : 13) - tighten);
+        Recovery = At(move == BoxingMove.Ready ? 13 : move == BoxingMove.Heavy ? 32 : 23);
     }
 
     internal bool Telegraph => _exchange >= 0 && Move != BoxingMove.Ready && !_stopped
-        && ToBeat > 0 && ToBeat <= (Move == BoxingMove.Heavy ? 38 : 26) - _tighten;
-    internal bool Practice => Move == BoxingMove.Ready && ToBeat is <= 19 and >= -13 && _hits == 0;
-    internal bool CanCounter => Telegraph && ToBeat >= 2 && ToBeat <= (Move == BoxingMove.Heavy ? 10 : 13) - _tighten;
+        && ToBeat > 0 && ToBeat <= Tell;
+    internal bool Practice => Move == BoxingMove.Ready && ToBeat <= Opening && ToBeat >= -Recovery && _hits == 0;
+    internal bool CanCounter => Telegraph && ToBeat >= 2 && ToBeat <= Opening;
     internal bool Vulnerable => (_slipped || _stopped) && _hits < (Move == BoxingMove.Heavy ? 3 : 2)
-        && Frame - _broken <= (Move == BoxingMove.Heavy ? 32 : 23);
+        && Frame - _broken <= Recovery;
     // The HUD is sampled after Step. Predict an input on the next step,
     // including recovery, the four-step buffer and outstanding punches.
     // The value copy shares only the immutable beat schedule.
@@ -132,7 +152,7 @@ internal struct BoxingRound
         if (Finished) return Impact;
         Frame++;
         if (_exchange < 0 || (_exchange + 1 < Beats.Length &&
-            Frame >= Beats[_exchange+1] - (Move == BoxingMove.Ready ? 22 : 27) + _tighten))
+            Frame >= Beats[_exchange+1] - Tell - 1))
         {
             _exchange++;
             _stopped = _slipped = false;

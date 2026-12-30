@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace BBT_STR.Patches;
@@ -47,19 +48,31 @@ internal static class PunchConstructPatch
     private static async Task Run(PunchConstruct enemy, BoxingMove move, int damage, IReadOnlyList<Creature> targets)
     {
         var combat = enemy.CombatState!;
-        await DanmakuPhase.RunAsync(() =>
+        using (var leap = new BoxingLeap(enemy))
         {
-            if (DanmakuDebugOverride.TryPeekConsumed(out var id, out _) && id == (int)move)
-                DanmakuDebugOverride.TryTakeConsumed(out _, out _);
-            return DanmakuPatternResolver.RunBoundAsync(enemy, (int)move, damage);
-        }, BoxingStage.Opening(enemy));
+            await leap.TakeOff();
+            if (!DanmakuPhase.IsCurrentCombat(combat) || !enemy.Creature.IsAlive) return;
+            await DanmakuPhase.RunAsync(() =>
+            {
+                if (DanmakuDebugOverride.TryPeekConsumed(out var id, out _) && id == (int)move)
+                    DanmakuDebugOverride.TryTakeConsumed(out _, out _);
+                return DanmakuPatternResolver.RunBoundAsync(enemy, (int)move, damage);
+            }, BoxingStage.Opening(enemy) with { FrameExitProgress = leap.Return });
+        }
         if (!DanmakuPhase.IsCurrentCombat(combat) || !enemy.Creature.IsAlive ||
             !combat.Players.Any(p => p.Creature.IsAlive)) return;
 
         if (move == BoxingMove.Ready)
         {
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/punch_construct/punch_construct_buff");
-            await CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.8f);
+            var cast = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.8f / BoxingRound.ActionSpeed);
+            if (NCombatRoom.Instance?.GetCreatureNode(enemy.Creature) is { } actor)
+            {
+                using var track = actor.SpineAnimation.GetCurrentTrack();
+                if (track?.GetAnimationName() == "block")
+                    track.SetTimeScale(BoxingRound.ActionSpeed);
+            }
+            await cast;
             if (DanmakuPhase.IsCurrentCombat(combat) && enemy.Creature.IsAlive)
                 await CreatureCmd.GainBlock(enemy.Creature, 10m, ValueProp.Move, null);
         }
