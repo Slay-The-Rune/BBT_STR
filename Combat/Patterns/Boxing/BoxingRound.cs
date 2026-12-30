@@ -3,12 +3,14 @@ namespace BBT_STR.Combat.Patterns;
 internal enum BoxingMove { Ready = 181, Fast, Heavy }
 internal enum BoxingImpact { None, Guard, Clean, Counter, Dodge, Hurt, Evaded }
 internal enum ConstructHand { Left = -1, Right = 1 }
-internal enum BoxerState { Attack, Weave, Block, Stagger, Combo, Knockback, Exit }
+internal enum BoxerState { Attack, Weave, Block, Stagger, Combo, Knockback, Exit, Feint }
 
 // The two controllers advance once per 30 Hz tick. Only the selected pilot's
 // input is replicated. Predictions run on a value copy, with no live side effects.
-internal struct BoxingRound(BoxingMove move, int handMask)
+internal struct BoxingRound(BoxingMove move, BoxingPlan plan)
 {
+    internal BoxingRound(BoxingMove move, int handMask) : this(move, new BoxingPlan(handMask)) { }
+
     internal const int BaseDamage = 4;
     internal const float EntrySpeed = 1.33f * 1.20f;
     internal const int ActionHz = 30;
@@ -18,6 +20,10 @@ internal struct BoxingRound(BoxingMove move, int handMask)
     internal readonly BoxingMove Move = move;
     private int _start, _until, _impactAt = -100, _endRecovery;
     private bool _hitResolved, _weaved;
+    private bool _strikePending, _readSpent;
+    private int _chainGuard;
+    internal BoxingReport Report;
+    internal BoxingStyle Style => plan.Style;
     private BoxingKey _held;
     internal BoxingPilot Pilot = new();
     internal int Frame { get; private set; } = -1;
@@ -39,14 +45,24 @@ internal struct BoxingRound(BoxingMove move, int handMask)
     private bool Last => Exchange == HitCount(Move) - 1;
     internal bool Finished => State == BoxerState.Exit && Pilot.Action == PilotAction.Idle || Frame + 1 >= MaxFrames;
     internal bool IsSweep => Move == BoxingMove.Heavy && Last;
-    internal ConstructHand OpponentHand => (handMask & (1 << Math.Max(0, Exchange))) != 0
+    internal ConstructHand OpponentHand => plan.Side(Exchange) > 0
         ? ConstructHand.Left : ConstructHand.Right;
     internal int Side => -(int)OpponentHand;
+    internal int GuardSide => State switch
+    {
+        BoxerState.Feint => plan.CoverSide,
+        BoxerState.Combo when ContactAge >= 3 => _chainGuard,
+        BoxerState.Weave when Frame - EvadeStart >= 15 => -EvadeSide,
+        BoxerState.Block => ImpactHand,
+        _ => 0
+    };
 
     // One-based animation markers. The launch tick is also the first of
     // four forward steps. The last step activates a short-lived hit volume.
-    internal int Flash => IsSweep ? 15 : Move == BoxingMove.Fast ? 9 : 18;
-    internal int Launch => IsSweep ? 23 : Move != BoxingMove.Fast ? 20 : Exchange == 0 ? 15 : 12;
+    private bool Quick => Move == BoxingMove.Fast || (Style == BoxingStyle.Pressure && Exchange == 0);
+    private int Delay => Exchange == plan.DelayedPunch && Exchange >= 0 ? 11 : 0;
+    internal int Flash => (IsSweep ? 15 : Quick ? 9 : 18) + Delay;
+    internal int Launch => (IsSweep ? 23 : !Quick ? 20 : Exchange == 0 ? 15 : 12) + Delay;
     internal int AttackAge => Frame - _start;
     internal int ToBeat => Launch + 2 - AttackAge;
     private int ActiveTicks => IsSweep ? 2 : 3;
@@ -68,12 +84,22 @@ internal struct BoxingRound(BoxingMove move, int handMask)
     private void BeginAttack()
     {
         State = BoxerState.Attack;
-        Exchange++;
+        bool afterFeint = _strikePending;
+        if (!afterFeint) Exchange++;
+        _strikePending = false;
         _start = Frame;
         _hitResolved = _weaved = false;
         Combo = 0;
-        // Straight punches take two additional steps to rise back into stance.
-        _endRecovery = _start + Launch + 2 + (IsSweep ? 23 : Launch + 2);
+        _chainGuard = 0;
+        // The extra windup affects neither the impact nor recovery duration.
+        _endRecovery = _start + Launch + 2 + (IsSweep ? 23 : Launch - Delay + 2);
+        if (!afterFeint && Exchange == plan.FeintPunch)
+        {
+            // A bait is not a damaging attack. Outcome or timeout both lead
+            // into the reserved punch, preserving its network ordinal.
+            _strikePending = true;
+            Change(BoxerState.Feint, 14);
+        }
     }
 
     private void Change(BoxerState state, int ticks)
@@ -86,17 +112,18 @@ internal struct BoxingRound(BoxingMove move, int handMask)
     {
         if (Exchange < 0) { BeginAttack(); return; }
         if (State == BoxerState.Exit || Frame < (State == BoxerState.Attack ? _endRecovery : _until)) return;
+        if (_strikePending) { BeginAttack(); return; }
         // Only the long gaps contain a defensive movement. A block or a
         // caught slip spends that movement and invites the next attack.
-        if (!_weaved && (Exchange == 0 || Exchange == HitCount(Move) - 2))
+        if (!_weaved && plan.WeaveAfter(Move, Exchange))
         {
             _weaved = true;
             Combo = 0;
             EvadeAttempts++;
             EvadeStart = Frame;
-            bool incoming = Pilot.Action == PilotAction.Punch && Pilot.Age < BoxingPilot.Contact;
-            EvadeSide = incoming ? -Pilot.Hand : -Side;
-            Change(BoxerState.Weave, Move == BoxingMove.Fast ? 20 : 30);
+            EvadeSide = plan.CoverSide != 0 && (EvadeAttempts == 1 || Style == BoxingStyle.Cover)
+                ? -plan.CoverSide : -Side;
+            Change(BoxerState.Weave, Style == BoxingStyle.Pressure ? 18 : Move == BoxingMove.Fast ? 20 : 30);
         }
         else if (Last || (Frame >= RoundTicks && Exchange >= 2)) State = BoxerState.Exit;
         else BeginAttack();
@@ -140,6 +167,17 @@ internal struct BoxingRound(BoxingMove move, int handMask)
 
     private BoxingImpact ResolvePunch()
     {
+        if (State == BoxerState.Feint)
+        {
+            if (Pilot.Hand == GuardSide)
+            {
+                Change(BoxerState.Block, 6);
+                return BoxingImpact.Guard;
+            }
+            Connected++;
+            Change(BoxerState.Stagger, 9);
+            return BoxingImpact.Clean;
+        }
         if (CanCounter && Pilot.Hand == Side)
         {
             // Construct-specific intercept. It stops one windup; a full
@@ -151,8 +189,22 @@ internal struct BoxingRound(BoxingMove move, int handMask)
         }
         if (Vulnerable)
         {
+            if (Pilot.Hand == GuardSide)
+            {
+                Combo = 0;
+                Change(BoxerState.Block, 8);
+                return BoxingImpact.Guard;
+            }
             Connected++;
             Combo++;
+            _chainGuard = 0;
+            if (Combo == 1 && !_readSpent && plan.FollowPattern != 0)
+            {
+                // The first hit is already public. Commit to repeat or
+                // switch now, before the next punch can possibly start.
+                _chainGuard = Pilot.Hand * plan.FollowPattern;
+                _readSpent = true;
+            }
             if (Combo == 3) Change(BoxerState.Knockback, 17);
             else
             {
@@ -187,6 +239,7 @@ internal struct BoxingRound(BoxingMove move, int handMask)
 
     private BoxingImpact Land(BoxingImpact result)
     {
+        Report.Observe(result, Pilot.Hand, Side, Combo, Pilot.Direction, Pilot.Age, Exchange);
         LastImpact = result;
         _impactAt = Frame;
         ImpactHand = Pilot.Hand;

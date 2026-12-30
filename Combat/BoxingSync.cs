@@ -14,7 +14,7 @@ namespace BBT_STR.Combat;
 
 // Only input travels over the wire. The sender never chooses a damage value,
 // victim, hit result or power. One numbered edge/hold sample per tick.
-internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Tick, BoxingKey Key)
+internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Tick, BoxingKey Key, bool Substituted)
     : INetMessage, IPacketSerializable
 {
     private const int KeyBits = 8;
@@ -31,18 +31,21 @@ internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Ti
         // changes dodge travel, so spectators also need the held directions.
         writer.WriteUInt(Tick, TickBits);
         writer.WriteUInt((byte)Key, KeyBits);
+        writer.WriteBool(Substituted);
     }
 
     public void Deserialize(PacketReader reader) =>
-        this = new(reader.Read<DanmakuNetworkPhaseId>(), (ushort)reader.ReadUInt(TickBits), (BoxingKey)reader.ReadUInt(KeyBits));
+        this = new(reader.Read<DanmakuNetworkPhaseId>(), (ushort)reader.ReadUInt(TickBits),
+            (BoxingKey)reader.ReadUInt(KeyBits), reader.ReadBool());
 }
 
 internal sealed class BoxingSync
 {
     private static INetGameService? _service;
     private static readonly Dictionary<DanmakuNetworkPhaseId, BoxingSync> Pending = [];
-    private readonly Dictionary<ulong, BoxingKey?[]> _received = [];
+    private readonly Dictionary<ulong, (BoxingKey Key, bool Substituted)?[]> _received = [];
     private int _next;
+    internal bool Substituted { get; private set; }
 
     internal static void Bind()
     {
@@ -92,8 +95,9 @@ internal sealed class BoxingSync
         var sync = For(data.Phase);
         if (data.Tick < sync._next) return;
         if (!sync._received.TryGetValue(sender, out var tape))
-            sync._received[sender] = tape = new BoxingKey?[BoxingRound.MaxFrames];
-        tape[data.Tick] ??= data.Key;
+            sync._received[sender] = tape = new (BoxingKey, bool)?[BoxingRound.MaxFrames];
+        // The pilot cannot mark their own punches as substituted.
+        tape[data.Tick] ??= (data.Key, service.Type != NetGameType.Host && data.Substituted);
     }
 
     internal static bool Connected(ulong id) =>
@@ -105,6 +109,7 @@ internal sealed class BoxingSync
         if (tick != _next || tick >= BoxingRound.MaxFrames) return false;
         if (_service is not { IsConnected: true } service || DanmakuNetworkPhase.Current is not { } phase)
         {
+            Substituted |= _service != null;
             key = local;
             _next++;
             return true;
@@ -120,12 +125,16 @@ internal sealed class BoxingSync
                 if (service is not INetClientGameService { NetClient: { } client }) return false;
                 source = client.HostNetId;
             }
-            if (_received.TryGetValue(source, out var tape) && tape[tick] is { } input) key = input;
+            if (_received.TryGetValue(source, out var tape) && tape[tick] is { } input)
+            {
+                key = input.Key;
+                Substituted |= input.Substituted;
+            }
             else if (!host || Connected(pilot)) return false;
-            // On disconnect the host fills the rest with idle input.
+            else Substituted = true; // don't learn from idle ticks filled by the host
         }
         if (host || pilot == service.NetId)
-            service.SendMessage(new BoxingInputMessage(phase.Id, (ushort)tick, key));
+            service.SendMessage(new BoxingInputMessage(phase.Id, (ushort)tick, key, host && Substituted));
         _next++;
         return true;
     }

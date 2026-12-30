@@ -117,9 +117,11 @@ func _weave(age: float) -> float:
 	return smoothstep(0,4,age) * (1.0 - smoothstep(11.5,17.5,age))
 
 
-func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vector3, kick: Vector2) -> void:
-	var side := cue.x
-	var hook := (flags & 8) != 0
+func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vector3, kick: Vector2,
+		guard: float) -> void:
+	var feint := (flags & 64) != 0
+	var side := guard if feint else cue.x
+	var hook := (flags & 8) != 0 and not feint
 	var attacking := (flags & 2) != 0
 	var finishing := (flags & 32) != 0
 	var interrupted := f - attack.w
@@ -134,6 +136,10 @@ func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vecto
 		var flash_age := attack.x + 1.0 - attack.z
 		var light := 1.0 - smoothstep(1,4,flash_age) if flash_age >= 0 else 0.0
 		enemy.glint = side * maxf(0.32*(1.0-smoothstep(0,3,attack.x)),light)
+	elif feint:
+		# Show the loaded shoulder, then close the glove. There is no
+		# attacking flash or active hit volume on this movement.
+		wind = 0.53*smoothstep(0,4,attack.x)*(1.0-smoothstep(6,13,attack.x))
 	elif interrupted < 5.0:
 		wind = clampf((attack.x - interrupted + 0.5)/4.0,0.0,1.0) * (1.0-smoothstep(0,5,interrupted))
 	elif int(cue.z) == CLEAN and (flags & 16) != 0 and contact - cue.w >= 0 and contact - cue.w < 7.0:
@@ -154,11 +160,15 @@ func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vecto
 	if int(cue.z) in [CLEAN,COUNTER]:
 		var force := 1.65 if finishing else 1.0
 		recoil = -cue.y * force * smoothstep(0,1.6,cue.w) * (1.0-smoothstep(3,12 if finishing else 8,cue.w))
-	enemy.catch_side = 0
-	if (flags & 4) != 0:
-		enemy.catch_side = cue.y * (1.0 - smoothstep(11,16,cue.w))
-	elif not attacking and f-evade.x >= 14 and evade.z < evade.x and not finishing:
-		enemy.catch_side = -evade.y * smoothstep(14,18,f-evade.x)
+	enemy.catch_side = guard
+	if feint:
+		enemy.catch_side *= smoothstep(-1,3,attack.x)
+	elif (flags & 4) != 0:
+		enemy.catch_side *= 1.0 - smoothstep(11,16,cue.w)
+	elif (flags & 16) != 0:
+		enemy.catch_side *= smoothstep(2,6,cue.w)
+	else:
+		enemy.catch_side *= smoothstep(14,18,f-evade.x)
 	var depth := 248.0
 	enemy.sweeping = 0.0
 	enemy.sweep = 0.0
@@ -178,7 +188,7 @@ func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vecto
 
 func show_frame(f: float, pose: Vector4, motion: Vector4, cue: Vector4,
 		flags: int, series: Vector4, hints: int, struck_side: int, health: Vector4,
-		attack: Vector4, evade: Vector3) -> void:
+		attack: Vector4, evade: Vector3, tactics := Vector2.ZERO) -> void:
 	display.visible = true
 	tick = f
 	var impact := int(cue.z)
@@ -187,7 +197,7 @@ func show_frame(f: float, pose: Vector4, motion: Vector4, cue: Vector4,
 	if impact == EVADED or impact == 4:
 		force = 0.0
 	var kick := Vector2(cos(age*1.3),sin(age*1.7)) * (1.0-smoothstep(0,8,age)) * force
-	_opponent(f,cue,flags,attack,evade,kick)
+	_opponent(f,cue,flags,attack,evade,kick,tactics.y)
 
 	# Pose is sampled from exactly the same motion as the collision check.
 	# Hold a blocked fist on the plate with a small, decaying vibration.
@@ -217,7 +227,9 @@ func show_frame(f: float, pose: Vector4, motion: Vector4, cue: Vector4,
 			_impact_at = player.position + player.heart + Vector2(struck_side*49,-68)
 		elif impact in [GUARD,CLEAN,COUNTER]:
 			_impact_at = player.position + player._arms[0 if cue.y < 0 else 1].knuckles
-	var glove := enemy._left if cue.x < 0 else enemy._right
+	var focus := tactics.y if tactics.y != 0 else cue.x
+	var glove := enemy._left if focus < 0 else enemy._right
 	var fist := gloves.transform * (glove.position + glove.size * 0.5)
 	display.weave = enemy.weave
+	display.tactics = tactics
 	display.present(f, series, flags, cue, attack.x + 1.0 - attack.z, health, hints, struck_side, _impact_at, fist)

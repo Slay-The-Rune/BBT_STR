@@ -92,6 +92,54 @@ internal static class BoxingScenarios
         }
         check(chase.Connected == 3 && chase.State == BoxerState.Knockback, "clean third blow ends the chain");
 
+        // Learning is separate from simulation. The same cast seed should
+        // produce different plans after a passive pilot vs a strong counter.
+        var opponent = new BoxingMemory();
+        var untouched = opponent.Prepare(1, BoxingMove.Fast, 0);
+        check(untouched.Style == BoxingStyle.Study, "new opponent starts neutral");
+        var passive = Until(start, BoxingRound.MaxFrames);
+        opponent.Learn(1, 1, passive.Report);
+        var press = opponent.Prepare(1, BoxingMove.Fast, 0);
+        check(press.Style == BoxingStyle.Pressure && !press.WeaveAfter(BoxingMove.Fast,0)
+            && press.WeaveAfter(BoxingMove.Fast,1), "press a passive pilot with a double jab");
+        var intercepted = new BoxingReport();
+        intercepted.Observe(BoxingImpact.Counter,1,1,0,0,0,1);
+        intercepted.Observe(BoxingImpact.Counter,1,1,0,0,0,2);
+        opponent.Learn(2, 1, intercepted);
+        opponent.Learn(2, 1, passive.Report);
+        var cover = opponent.Prepare(1, BoxingMove.Fast, 0);
+        check(cover.Style == BoxingStyle.Cover && cover.CoverSide == 1 && cover.FeintPunch == 1
+            && cover.Side(1) == -1, "remember the intercepted slot and answer from the other side");
+        var bait = new BoxingRound(BoxingMove.Fast,cover);
+        while (!bait.Finished && bait.State != BoxerState.Feint) bait.Step(None);
+        check(bait.Exchange == 1 && !bait.Telegraph && bait.Predict(Right) == BoxingImpact.Guard
+            && bait.Predict(Left) == BoxingImpact.Clean, "bait is readable and punishable");
+        check(Until(bait,BoxingRound.MaxFrames).Taken == 4, "feint spends no actual attack");
+
+        var reader = new BoxingMemory();
+        reader.Learn(1, 1, Until(chase,BoxingRound.MaxFrames).Report);
+        var read = reader.Prepare(1, BoxingMove.Ready, 1);
+        check(read.FollowPattern == -1 && reader.Prepare(2, BoxingMove.Ready, 1).FollowPattern == 0,
+            "another pilot does not inherit the first pilot's switch habit");
+        var guarded = Until(new(BoxingMove.Ready,new BoxingPlan(1,FollowPattern:read.FollowPattern)),16);
+        guarded.Step(SlipLeft);
+        guarded = Until(guarded,32);
+        guarded.Step(Left);
+        guarded = Until(guarded,43);
+        check(guarded.GuardSide == 1 && guarded.Predict(Right) == BoxingImpact.Guard
+            && guarded.Predict(Left) == BoxingImpact.Clean, "guard locks before the second input");
+        guarded.Step(Left);
+        guarded = Until(guarded,54);
+        check(guarded.Combo == 2 && guarded.GuardSide == 0, "changing the habit preserves the third punch");
+        var early = new BoxingReport();
+        early.Observe(BoxingImpact.Dodge,0,1,0,-1,10,0);
+        early.Observe(BoxingImpact.Dodge,0,1,0,-1,10,1);
+        opponent.Learn(3,1,early);
+        check(opponent.Prepare(1,BoxingMove.Heavy,1).DelayedPunch == 1, "early dodges invite a delayed second punch");
+        opponent.Learn(4,1,passive.Report);
+        check(opponent.Prepare(1,BoxingMove.Fast,0).Style == BoxingStyle.Pressure,
+            "new results can reverse the plan");
+
         for (int mask = 0; mask < 16; mask++)
         {
             var a = new BoxingRound(BoxingMove.Fast,mask);
@@ -101,7 +149,8 @@ internal static class BoxingScenarios
             {
                 var key = (BoxingKey)random.Next(256);
                 a.Hints();
-                if (a.Step(key) != b.Step(key) || a.State != b.State || a.Pilot.Travel != b.Pilot.Travel)
+                if (a.Step(key) != b.Step(key) || a.State != b.State || a.Pilot.Travel != b.Pilot.Travel ||
+                    !a.Report.Equals(b.Report))
                     throw new Exception("hint prediction changed the input replay");
             }
             check(a.Connected == b.Connected && a.Taken == b.Taken && a.Taken <= 4 &&

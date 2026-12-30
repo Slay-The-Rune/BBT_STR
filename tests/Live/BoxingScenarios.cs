@@ -79,6 +79,11 @@ public static partial class LiveCombatProbe
             Invoke(NRun.Instance!.GlobalUi.TopBar.Pause, "OnRelease");
         }
         if (CommandLineHelper.HasArg("bbt-duo")) return;
+        if (!(bool)ReadKin(round, "Telegraph"))
+        {
+            BoxingKeyDown(Key.None);
+            return;
+        }
         // Drive relative to the actual beat, not the previous build's frame numbers.
         var remaining = (int)ReadKin(round, "ToBeat");
         var exchange = (int)ReadKin(round, "Exchange");

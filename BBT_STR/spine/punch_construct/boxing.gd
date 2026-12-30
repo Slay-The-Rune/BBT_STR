@@ -206,8 +206,13 @@ func _pose(_actor) -> void:
 	r_offset += Vector2(32, 22) * load_right + Vector2(18, 5) * load_left
 	l_offset += Vector2(-48, 37) * absf(_stagger)
 	r_offset += Vector2(48, 37) * absf(_stagger)
-	l_offset += Vector2(-28, 44) * fatigue + Vector2(-35, 0) * maxf(0,-sweeping)
-	r_offset += Vector2(28, 44) * fatigue + Vector2(35, 0) * maxf(0,sweeping)
+	# Only the committed guard rises. The opposite cheek stays exposed.
+	var brace_l := maxf(0,-catch_side)
+	var brace_r := maxf(0,catch_side)
+	l_offset += Vector2(-28, 44) * fatigue * (1.0-brace_l) + Vector2(-35, 0) * maxf(0,-sweeping)
+	r_offset += Vector2(28, 44) * fatigue * (1.0-brace_r) + Vector2(35, 0) * maxf(0,sweeping)
+	l_offset += Vector2(18,-29) * brace_l
+	r_offset += Vector2(-18,-29) * brace_r
 	var dip := _drop / 282.0
 	l_offset += Vector2(65, 18) * left * dip
 	r_offset += Vector2(-58, 17) * right * dip
@@ -224,18 +229,18 @@ func _pose(_actor) -> void:
 	# Keep the idle hand at the cheek while the other approaches the centerline.
 	var l_guard := Vector2(-146, -597) + l_offset + Vector2(18, -6) * right
 	var r_guard := Vector2(147, -607) + r_offset + Vector2(-18, -6) * left
-	l_guard += Vector2(-71, 45) * maxf(0, -open_side)
-	r_guard += Vector2(71, 45) * maxf(0, open_side)
-	l_guard += Vector2(-45,77) * fatigue + Vector2(36,-47)*maxf(0,-catch_side)
-	r_guard += Vector2(45,77) * fatigue + Vector2(-36,-47)*maxf(0,catch_side)
+	l_guard += (Vector2(-71,45)*maxf(0,-open_side) + Vector2(-45,77)*fatigue) * (1.0-brace_l)
+	r_guard += (Vector2(71,45)*maxf(0,open_side) + Vector2(45,77)*fatigue) * (1.0-brace_r)
+	l_guard += Vector2(40,-42) * brace_l
+	r_guard += Vector2(-40,-42) * brace_r
 	var l_center := l_guard.lerp(Vector2(-60 - 79*dip, -518 + _drop) + _bob, left)
 	var r_center := r_guard.lerp(Vector2(60 + 79*dip, -518 + _drop) + _bob, right)
 	l_center.x += sweep * left
 	r_center.x += sweep * right
 	_forearm("arm_lower_b", "hand_b", l_elbow, l_center, 134 + (40 + dip*90) * left,
-		1.23 + (0.46*dip - 0.18) * left, maxf(0,-sweeping))
+		1.23 + (0.46*dip - 0.18) * left, maxf(brace_l,-sweeping))
 	_forearm("arm_lower_f", "hand_f", r_elbow, r_center, 34 - (45 + dip*89) * right,
-		1.09 + (0.35*dip - 0.16) * right, maxf(0,sweeping))
+		1.09 + (0.35*dip - 0.16) * right, maxf(brace_r,sweeping))
 	if altitude > 0:
 		var shadow = _bones.shadow
 		shadow.set_world_y(shadow.get_world_y() + altitude / scale.y)

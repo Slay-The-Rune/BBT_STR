@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using BBT_STR.Patches;
 using Godot;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models.Monsters;
@@ -11,6 +13,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
 {
     private const string Script = "res://BBT_STR/spine/punch_construct/ring.gd";
     private static readonly Vector2 FrameSize = new(1048, 664);
+    private static readonly ConditionalWeakTable<ICombatState, ConditionalWeakTable<PunchConstruct, BoxingMemory>> Memories = new();
     private static readonly string Sounds = Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");
     private BoxingRound _round;
     private readonly BoxingSync _sync = BoxingSync.Begin();
@@ -63,7 +66,8 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             touch ? TouchPadView.Label(action) : DanmakuKeycap.Caption(keys);
         var labels = new Godot.Collections.Dictionary<string,string>();
         foreach (var label in new[] { "ready", "fast", "heavy", "left", "right", "slipL", "slipR", "lean",
-                     "guard", "counter", "hurt", "dodge", "evaded", "chain", "wait", "practice", "jab", "sweep" })
+                     "guard", "counter", "hurt", "dodge", "evaded", "chain", "wait", "practice", "jab", "sweep",
+                     "study", "pressure", "cover", "switchHand" })
             labels[label] = Ui(label);
         labels["z"] = Key(TouchAction.Shoot, settings.Shoot);
         labels["x"] = Key(TouchAction.Slow, settings.SlowMove);
@@ -121,8 +125,12 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             // cast context must not fall through to local randomness on a peer.
             int hands = DanmakuBulletResolveAction.UsesActionQueue && DanmakuBulletNetworkState.PatternEmission == null
                 ? 0b0101 : DanmakuPatternRandom.Create("boxing.hands").Next(1 << BoxingRound.HitCount(move));
-            if (move == BoxingMove.Ready && enemy.CombatState!.RoundNumber == 1) hands |= 1;
-            _round = new BoxingRound(move, hands);
+            var combat = enemy.CombatState!;
+            int turn = combat.RoundNumber;
+            var memory = Memories.GetValue(combat, static _ => new()).GetValue(enemy, static _ => new());
+            if (move == BoxingMove.Ready && turn == 1) hands |= 1;
+            var plan = memory.Prepare(pilot.NetId, move, hands);
+            _round = new BoxingRound(move, plan);
             ReadInput(true);
             Fx("snd_bell", .44f);
             while (Live && !_round.Finished)
@@ -171,8 +179,12 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
                 if (Live && _round.Frame >= 0) Draw(Math.Min(_bank, 1));
             }
             await _damage;
+            if (Live && generation == field.SimulationGeneration && !_sync.Substituted &&
+                _round.State == BoxerState.Exit && _round.Pilot.Action == PilotAction.Idle)
+                memory.Learn(turn, pilot.NetId, _round.Report);
             MainFile.Logger.Info($"Boxing {(int)move} seat={pilot.NetId} punches={_round.Connected} taken={_round.Taken} " +
-                $"weaves={_round.EvadeAttempts} " +
+                $"weaves={_round.EvadeAttempts} style={plan.Style} guard={plan.CoverSide} follow={plan.FollowPattern} " +
+                $"delayed={plan.DelayedPunch} feint={plan.FeintPunch} hands={plan.Hands} advantage={_round.Report.Advantage} " +
                 $"opponent={startHp}->{enemy.Creature.CurrentHp} player={pilot.Creature.CurrentHp} frame={_round.Frame} " +
                 $"damageWait={_waitingForDamage} netWait={_waitingForInput}");
         }
@@ -270,9 +282,10 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
         var series = new Vector4(r.Exchange, BoxingRound.HitCount(move), r.Connected, r.Combo);
         int flags = (r.Telegraph ? 1 : 0) | (r.State == BoxerState.Attack ? 2 : 0) |
             (r.State == BoxerState.Block ? 4 : 0) | (r.IsSweep ? 8 : 0) | (r.Vulnerable ? 16 : 0) |
-            (r.State == BoxerState.Knockback ? 32 : 0);
+            (r.State == BoxerState.Knockback ? 32 : 0) | (r.State == BoxerState.Feint ? 64 : 0);
         _view.Call("show_frame", r.Frame + fraction, pose, motion, cue, flags, series, _hints, r.ImpactSide,
             new Vector4(pilot.Creature.CurrentHp, pilot.Creature.Block, enemy.Creature.CurrentHp, enemy.Creature.Block),
-            attack, new Vector3(r.EvadeStart, r.EvadeSide, r.EvadeCaught)).Dispose();
+            attack, new Vector3(r.EvadeStart, r.EvadeSide, r.EvadeCaught),
+            new Vector2((int)r.Style, r.GuardSide)).Dispose();
     }
 }

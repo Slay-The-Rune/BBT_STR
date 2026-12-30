@@ -8,6 +8,7 @@ var words: Dictionary
 var kind: int
 var active: bool
 var weave := 0.0
+var tactics := Vector2.ZERO
 var _series: Vector4
 var _flags: int
 var _cue: Vector4
@@ -90,13 +91,19 @@ func _draw() -> void:
 	# The next exchange starts on recovery. Show the actual number of
 	# attacks instead of promising a fixed time for the opponent's turn.
 	for i in int(_series.y):
-		var ink := GOLD if i == int(_series.x) and _flag(1) else Color("4e636c") if i <= _series.x else ICE
+		var ink := GOLD if i == int(_series.x) and (_flag(1) or _flag(64)) else Color("4e636c") if i <= _series.x else ICE
 		var marker := Vector2(188 + (i-(_series.y-1)*0.5)*41,146)
 		draw_rect(Rect2(marker-Vector2(16,3),Vector2(32,6)),ink)
 	var enemy_health := "HP %d" % int(_hp.z)
 	if _hp.w > 0:
 		enemy_health += "  +%d" % int(_hp.w)
 	_text(Vector2(188,110), enemy_health, Color("f4dfcd"), 28, 300)
+	var style: String = [words.study,words.pressure,words.cover][int(tactics.x)]
+	_text(Vector2(188,179),style,[Color("bed0d5"),RED,ICE][int(tactics.x)],25,280)
+	if tactics.y != 0:
+		var angle := PI if tactics.y < 0 else 0.0
+		draw_arc(_glove,79,angle-1.24,angle+1.24,28,Color("0b2739"),10,true)
+		draw_arc(_glove,79,angle-1.24,angle+1.24,28,ICE,5,true)
 
 	_trail()
 	if _flag(1):
@@ -111,7 +118,7 @@ func _draw() -> void:
 		if (_hints & 3) != 0:
 			_text(side, key, GOLD, 47, 283)
 			_text(side+Vector2(0,50), words.counter, GOLD, 31, 276)
-	elif (_hints & 12) != 0 and (_flag(16) or absf(weave) > 0.0):
+	elif (_hints & 12) != 0 and (_flag(16) or absf(weave) > 0.0 or _flag(64)):
 		var follow: String = words.chain
 		if (_hints & 12) != 12:
 			follow += "  " + (words.z if (_hints & 4) != 0 else words.x)
@@ -129,6 +136,8 @@ func _draw() -> void:
 		_text(label, text, RED if event==5 else ICE if event==6 else GOLD, 41, 282)
 	draw_rect(Rect2(0,715,1280,85),Color("040b13d9"))
 	var hint: String = words.practice if kind == 181 else words.jab if kind==182 else words.sweep
+	if tactics.y != 0 and not _flag(4):
+		hint = words.switchHand
 	var controls: String = words.z + " " + words.left + "    " + words.x + " " + words.right
 	_text(Vector2(285,752), controls if active else words.wait, ICE,32,523)
 	_text(Vector2(895,752), hint,Color("fff0d2"),32,717)
