@@ -13,12 +13,12 @@ using MegaCrit.Sts2.Core.Runs;
 namespace BBT_STR.Combat;
 
 // Only input travels over the wire. The sender never chooses a damage value,
-// victim, hit result or power. One numbered edge (including idle) per tick.
+// victim, hit result or power. One numbered edge/hold sample per tick.
 internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Tick, BoxingKey Key)
     : INetMessage, IPacketSerializable
 {
-    private const int KeyBits = 3;
-    private const int TickBits = 16 - KeyBits;
+    private const int KeyBits = 8;
+    private const int TickBits = 9;
     public readonly bool ShouldBroadcast => false;
     public readonly bool ShouldBuffer => false;
     public readonly NetTransferMode Mode => NetTransferMode.Reliable;
@@ -27,7 +27,8 @@ internal record struct BoxingInputMessage(DanmakuNetworkPhaseId Phase, ushort Ti
     public readonly void Serialize(PacketWriter writer)
     {
         writer.Write(Phase);
-        // The extended jab round needs more than 255 ticks. Keep the payload at two bytes.
+        // Five independent presses plus three directional holds. A release
+        // changes dodge travel, so spectators also need the held directions.
         writer.WriteUInt(Tick, TickBits);
         writer.WriteUInt((byte)Key, KeyBits);
     }
@@ -79,7 +80,7 @@ internal sealed class BoxingSync
 
     private static void Receive(BoxingInputMessage data, ulong sender)
     {
-        if (data.Tick >= BoxingRound.MaxFrames || data.Key > BoxingKey.Lean ||
+        if (data.Tick >= BoxingRound.MaxFrames ||
             sender == LocalContext.NetId || _service is not { IsConnected: true } service ||
             CombatManager.Instance?.DebugOnlyGetState() is not { } combat ||
             combat.Encounter is not (PunchConstructNormal or PunchOffEventEncounter) ||

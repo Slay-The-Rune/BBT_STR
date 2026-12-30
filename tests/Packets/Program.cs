@@ -63,7 +63,9 @@ CheckPacket("turn settlement release", Construct("DanmakuTurnSettlementMessage",
 CheckPacket("Kin shield decision", Construct("DanmakuKinCue", phase, (byte)32, (byte)3));
 CheckPacket("Kin withdrawn impact", Construct("DanmakuKinCue", nextPhase, (byte)40, (byte)4));
 foreach (var key in Enum.GetValues(Find("Patterns.BoxingKey")))
-    CheckPacket("boxing " + key, Construct("BoxingInputMessage", phase, (ushort)344, key));
+    CheckPacket("boxing " + key, Construct("BoxingInputMessage", phase, (ushort)511, key));
+CheckPacket("boxing simultaneous edge and direction hold", Construct("BoxingInputMessage", phase, (ushort)269,
+    Enum.Parse(Find("Patterns.BoxingKey"), "Left, SlipRight, HoldRight")));
 foreach (var kind in Enum.GetValues(Find("StoneUpdate")))
     CheckPacket("17x17 sculpture " + kind, Construct("StoneMessage", phase,
         Construct("Patterns.StoneCuts", ulong.MaxValue, 1UL << 63, 23UL, 0xFEED_FACE_F00D_0BADUL, (1UL << 33) - 1), kind));

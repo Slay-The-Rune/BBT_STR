@@ -26,6 +26,7 @@ var _strip := GradientTexture1D.new()
 var heart := Vector2.ZERO
 var hip := Vector2.ZERO
 var aim := Vector2.ZERO
+var advance := -1.0
 
 
 func _ready() -> void:
@@ -116,8 +117,12 @@ func sample(time: float, left := 0.0, right := 0.0, slip := 0.0, back := 0.0,
 	var pitch := -0.1 + 0.78*back - 0.17*reach + 0.21*impact
 	var yaw := 0.64*twist + 0.31*slip - 0.65*recoil
 	var size := 1.0 + 0.18*back - 0.08*reach + 0.08*impact
-	heart = breathing + Vector2(247*slip + 111*twist + 109*recoil,
-		26*absf(slip) + 48*back - 96*reach + 19*impact)
+	# The chest surges with the punch from the very first tick. The arm
+	# can stay extended during the impact without freezing the chassis.
+	var rise := 96*reach if advance < 0 else 111*advance
+	var across := 111*twist if advance < 0 else 45*twist + 24*(reach-advance)*signf(twist)
+	heart = breathing + Vector2(247*slip + across + 109*recoil,
+		26*absf(slip) + 48*back - rise + 19*impact)
 	_core.size = Vector2.ONE * 335 * size
 	_core.position = heart - _core.size * 0.5
 	_core.material.set_shader_parameter("turn", Vector3(pitch, yaw, roll))
@@ -162,7 +167,7 @@ func _articulate(arm: Arm, reach: float, roll: float, yaw: float, size: float,
 	# elbow, so the forearm follows a rotation instead of stretching to aim.
 	var lift := smoothstep(0.0, 0.88, t)
 	var outside := Vector2(s, 0).rotated(roll)
-	var high := mount + outside * 173.0
+	var high := mount + outside * (173.0 if advance < 0 else 136.0)
 	var glove := hand - elbow
 	# Tuck the elbow on recovery. The wrist comes home on a shorter path.
 	elbow = elbow.lerp(high, lift) + outside * (55.0 * sin(PI * lift))

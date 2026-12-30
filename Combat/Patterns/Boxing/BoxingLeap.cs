@@ -37,7 +37,7 @@ internal sealed class BoxingLeap(PunchConstruct enemy) : IDisposable
                     !GodotObject.IsInstanceValid(body) || !body.IsInsideTree() ||
                     !GodotObject.IsInstanceValid(rig) || !rig.IsInsideTree()) return;
                 if (BoxingStage.Paused) continue;
-                float next = Math.Min(exit, elapsed + BoxingRound.ActionHz * dt);
+                float next = Math.Min(exit, elapsed + BoxingRound.EntryHz * dt);
                 if (elapsed < spring && next >= spring) BoxingStage.Fx("snd_heavyswing", .48f, 1.19f);
                 elapsed = next;
                 rig.Call("rise", elapsed / spring, (elapsed - spring) / (exit - spring)).Dispose();

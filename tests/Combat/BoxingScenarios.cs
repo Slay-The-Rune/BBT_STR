@@ -5,101 +5,107 @@ internal static class BoxingScenarios
 {
     internal static void Run(Action<bool,string> check)
     {
-        static BoxingRound Play(BoxingMove move, params (int,BoxingKey)[] route)
+        static BoxingRound Until(BoxingRound round, int frame)
         {
-            var round = new BoxingRound(move, 0);
-            while (!round.Finished)
-                round.Step(route.FirstOrDefault(cmd => cmd.Item1 == round.Frame+1).Item2);
+            while (!round.Finished && round.Frame < frame) round.Step(None);
             return round;
         }
 
         foreach (var move in Enum.GetValues<BoxingMove>())
         {
-            var round = Play(move);
-            check(round.Taken == (move == BoxingMove.Fast ? 4 : 3) && round.EvadeAttempts == 2,
-                "idle pilot sees full combination and two weaves " + move);
-            check(round.Taken == BoxingRound.HitCount(move), "intent count " + move);
-            for (int cycle = 0; cycle <= 3; cycle++)
+            var idle = Until(new(move, 0b0101), BoxingRound.MaxFrames);
+            check(idle.Finished && idle.Taken == BoxingRound.HitCount(move) && idle.EvadeAttempts == 2,
+                "full set of attacks and defensive steps " + move);
+            check(idle.Frame < BoxingRound.RoundTicks, "deck ends without waiting for timeout");
+            var counters = new BoxingRound(move, 0b0110);
+            while (!counters.Finished)
             {
-                var stopped = new BoxingRound(move, cycle);
-                int flashes = 0;
-                while (!stopped.Finished)
-                {
-                    bool start = stopped.ToBeat == stopped.Tell;
-                    if (start) flashes++;
-                    stopped.Step(!start ? None : stopped.Side < 0 ? Left : Right);
-                }
-                check(flashes == round.Taken && stopped.Connected == flashes && stopped.Taken == 0 &&
-                    stopped.EvadeAttempts == 2, "each interruption cancels only one attack " + move);
+                var key = counters.Telegraph && counters.AttackAge == 3
+                    ? (counters.Side < 0 ? Left : Right) : None;
+                counters.Step(key);
             }
+            check(counters.Taken == 0 && counters.Connected == idle.Taken && counters.EvadeAttempts == 2,
+                "intercept cancels only the current strike " + move);
         }
 
-        var opener = new BoxingRound(BoxingMove.Ready, 0);
-        check(opener.OpponentHand == ConstructHand.Left && opener.Side == 1 &&
-            new BoxingRound(BoxingMove.Ready, 1).Side == -1, "construct's left appears on screen right");
-        int first = opener.Beats[0];
-        check(Play(BoxingMove.Ready,(first-18,Left)).Connected == 0, "covered side blocks");
-        check(Play(BoxingMove.Ready,(first-opener.Tell-7,Right)).Connected == 1, "first frame of lean");
-        check(Play(BoxingMove.Ready,(first-opener.Drive-8,Right)).Connected == 1, "last frame of hold");
-        check(Play(BoxingMove.Ready,(first-opener.Drive-7,Right)).Taken == 3, "drive closes the counter");
+        var start = new BoxingRound(BoxingMove.Ready, 1);
+        check(start.OpponentHand == ConstructHand.Left && start.Side == 1, "construct left is screen right");
+        var first = Until(start, 6);
+        check(first.Predict(Right) == BoxingImpact.Counter && first.Predict(Left) == BoxingImpact.Evaded,
+            "counter exposed cheek, miss vacated side");
+        first.Step(Right);
+        first.Step(None);
+        first.Step(None);
+        check(first.Connected == 0 && first.Pilot.ContactNext, "three approach poses");
+        check(first.Step(None) == BoxingImpact.Counter && first.Connected == 1, "fourth pose hits");
+        var flash = Until(start,17);
+        check(flash.IsFlash && flash.Predict(Right) != BoxingImpact.Counter, "flash leaves time to dodge");
+        check(Until(start,19).IsDrive && Until(start,22).Taken == 1, "jab hits on the fourth forward step");
+        var quick = new BoxingRound(BoxingMove.Fast,0);
+        check(Until(quick,8).IsFlash && Until(quick,14).IsDrive, "first rapid punch has longer tell");
+        while (quick.Exchange < 1 && !quick.Finished) quick.Step(None);
+        check(quick.Launch == 12, "later rapid punches launch on twelve");
 
-        var fast = new BoxingRound(BoxingMove.Fast, 0);
-        int jab = fast.Beats[0], follow = fast.Beats[1];
-        check(Play(BoxingMove.Fast,(jab-5,SlipRight),(follow-4,SlipLeft),
-            (fast.Beats[2]-5,SlipLeft),(fast.Beats[3]-4,SlipRight)).Taken == 0, "slip the double jab");
-        check(Play(BoxingMove.Fast,(jab-5,SlipLeft),(follow-4,Lean)).Taken == 4, "wrong direction");
-        check(Play(BoxingMove.Fast,(jab-21,SlipRight),(follow-1,SlipLeft)).Taken == 4, "early and late dodges");
-        var early = Play(BoxingMove.Fast,(jab-17,Left),(jab-8,Right),(follow-16,Right),(follow-7,Left));
-        check(early.Connected == 4 && early.Taken == 2, "counter and opposite follow-up");
-        var late = Play(BoxingMove.Fast,(jab-5,Left),(follow-3,Right));
-        check(late.Taken == 4 && late.Connected == 0, "hurt cancels in-flight glove");
-        check(Play(BoxingMove.Fast,(jab-BoxingRound.Contact,Left)).Taken == 4, "enemy wins simultaneous contact");
-
-        for (int f = 0; f <= jab+25; f++)
-            fast.Step(f == jab-5 ? SlipRight : f == jab+18 ? Left : None);
-        check(fast.EvadeStart == jab+18 && fast.EvadeSide == 1 && fast.Impact == BoxingImpact.Evaded &&
-            fast.Connected == 0 && fast.PauseFrames == 0, "weave vacates the original lane without a hitstop");
-        var caught = Play(BoxingMove.Fast,(jab-5,SlipRight),(jab+25,Right));
-        var miss = Play(BoxingMove.Fast,(jab-5,SlipRight),(jab+25,Left));
-        check(caught.Connected == 1 && miss.Connected == 0, "committed weave can be caught on destination side");
-
-        int sweep = new BoxingRound(BoxingMove.Heavy, 0).Beats[^1];
-        var counter = Play(BoxingMove.Heavy,(sweep-19,Right),(sweep-13,Left),(sweep-2,Right));
-        check(counter.Connected == 3 && counter.Taken == 2, "heavy counter, buffered second hand, third strike");
-        var dodge = Play(BoxingMove.Heavy,(sweep-5,Lean),(sweep+2,Right),(sweep+11,Left),(sweep+20,Right));
-        check(dodge.Taken == 2 && dodge.Connected == 3, "lean under sweep and strike during recovery");
-        check(Play(BoxingMove.Heavy,(sweep-5,SlipLeft)).Taken == 3, "a side slip cannot escape the sweep");
-        var prediction = new BoxingRound(BoxingMove.Heavy, 2);
-        var gold = new List<int>();
-        var lean = new List<int>();
-        while (!prediction.Finished)
+        var tap = new BoxingPilot();
+        var hold = new BoxingPilot();
+        for (int f = 0; f <= 4; f++)
         {
-            if (prediction.IsSweep && prediction.Predict(Right) == BoxingImpact.Counter) gold.Add(prediction.Frame+1);
-            if (prediction.Predict(Lean) == BoxingImpact.Dodge) lean.Add(prediction.Frame+1);
-            prediction.Step(None);
+            tap.Step(f,f == 0 ? SlipLeft : None,true);
+            hold.Step(f,(f == 0 ? SlipLeft : None) | HoldLeft,true);
         }
-        check(gold.SequenceEqual(Enumerable.Range(sweep-36,20)), "gold prompt accounts for seven ticks of travel");
-        check(lean.SequenceEqual(Enumerable.Range(sweep-11,10)), "lean prompts describe input time");
-        var effects = new BoxingRound(BoxingMove.Fast, 0);
-        for (int f = 0; f <= jab-8; f++) effects.Step(f == jab-17 ? Left : f == jab-8 ? Right : None);
-        check(effects.Hand == 1 && effects.ImpactHand == -1 && effects.LastImpact == BoxingImpact.Counter,
-            "previous hit stays on the struck cheek during the next punch");
-        check(Play(BoxingMove.Heavy,(sweep-19,Right),(sweep-13,Left),(sweep-11,Right)).Connected == 2,
-            "a same-hand mash does not discard a legal buffered switch");
-        for (int cycle = 0; cycle < 6; cycle++)
+        check(!tap.Avoiding && hold.Avoiding, "holding extends the protected part of the slip");
+        check(!hold.Clears(1,true,5), "side slip cannot duck a hook");
+        var duck = new BoxingPilot();
+        duck.Step(0,Lean,true);
+        check(duck.Clears(1,true,0) && duck.Clears(1,false,0), "duck passes under either attack");
+        duck.Hurt(1,1);
+        for (int f = 2; f < 12; f++) duck.Step(f,None,true);
+        check(duck.Action == PilotAction.Hurt, "eleven ticks of hurt");
+        duck.Step(12,Left,true);
+        check(duck.Action == PilotAction.Punch && duck.Clears(1,true,18) && !duck.Clears(1,true,19),
+            "hurt recovery precedes end of protection");
+
+        static int ReturnTick(BoxingImpact result, BoxingKey next)
         {
-            var a = new BoxingRound(BoxingMove.Fast, cycle);
-            var b = new BoxingRound(BoxingMove.Fast, cycle);
-            var random = new Random(806+cycle);
+            var pilot = new BoxingPilot();
+            for (int i = 0; i < 50; i++)
+            {
+                pilot.Step(i,i == 0 ? Left : i > 3 ? next : None,true);
+                if (i > 0 && pilot.Action == PilotAction.Punch && pilot.Age == 0) return i;
+                if (pilot.AtContact) pilot.Resolve(result);
+            }
+            return -1;
+        }
+        check(ReturnTick(BoxingImpact.Clean,Left) == ReturnTick(BoxingImpact.Clean,Right),
+            "return to stance unlocks either hand");
+        check(ReturnTick(BoxingImpact.Guard,Right) - ReturnTick(BoxingImpact.Clean,Right) == 6,
+            "blocked punch stays on the guard six ticks longer");
+
+        var chase = Until(start,16);
+        chase.Step(SlipLeft);
+        chase = Until(chase,32);
+        check(chase.LastImpact == BoxingImpact.Dodge && chase.Taken == 0, "clear the entire contact");
+        for (int hit = 0; hit < 3; hit++)
+        {
+            chase.Step(hit == 1 ? Right : Left);
+            chase = Until(chase,chase.Frame+10);
+        }
+        check(chase.Connected == 3 && chase.State == BoxerState.Knockback, "clean third blow ends the chain");
+
+        for (int mask = 0; mask < 16; mask++)
+        {
+            var a = new BoxingRound(BoxingMove.Fast,mask);
+            var b = a;
+            var random = new Random(806+mask);
             while (!a.Finished)
             {
-                var key = (BoxingKey)random.Next(6);
-                if (a.Step(key) != b.Step(key) || a.PauseFrames != b.PauseFrames)
-                    throw new Exception("boxing tape diverged");
+                var key = (BoxingKey)random.Next(256);
+                a.Hints();
+                if (a.Step(key) != b.Step(key) || a.State != b.State || a.Pilot.Travel != b.Pilot.Travel)
+                    throw new Exception("hint prediction changed the input replay");
             }
             check(a.Connected == b.Connected && a.Taken == b.Taken && a.Taken <= 4 &&
-                  a.EvadeAttempts == 2 && a.Connected <= 10 && a.Length <= BoxingRound.MaxFrames,
-                  "repeatable boxing exchange " + cycle);
+                  a.EvadeAttempts == 2 && a.Frame + 1 < BoxingRound.MaxFrames, "repeatable exchange " + mask);
         }
     }
 }

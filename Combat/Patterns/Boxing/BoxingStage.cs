@@ -12,15 +12,15 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
     private const string Script = "res://BBT_STR/spine/punch_construct/ring.gd";
     private static readonly Vector2 FrameSize = new(1048, 664);
     private static readonly string Sounds = Path.Combine(Path.GetDirectoryName(typeof(MainFile).Assembly.Location) ?? "", "audios", "sounds");
-    private BoxingRound _round = new(move, Math.Max(0, (enemy.CombatState!.RoundNumber - 1) / 3));
+    private BoxingRound _round;
     private readonly BoxingSync _sync = BoxingSync.Begin();
     private readonly bool _control = !DanmakuBulletResolveAction.UsesActionQueue || LocalContext.IsMe(pilot);
     private readonly Control _clip = new() { Name = "BoxingRing", ClipContents = true, ZIndex = 7, MouseFilter = Control.MouseFilterEnum.Ignore };
     private Node2D _view = null!;
-    private int _held;
-    private BoxingKey _edge;
-    private int _pause, _hints, _waitingForDamage, _waitingForInput;
+    private BoxingKey _held, _edge, _directions;
+    private int _hints, _waitingForDamage, _waitingForInput;
     private float _bank;
+    private Vector4 _interrupted;
     private Task _damage = Task.CompletedTask;
     internal static bool Paused => DanmakuArenaHost.IsOverlayBlocking() || RunManager.Instance?.IsPaused == true ||
         StrControlsPanel.IsOpen || DanmakuDeathPresentationGate.IsBlocking;
@@ -45,7 +45,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
         DanmakuArenaOpenConfig.Custom(FrameSize, layoutOffset: new Vector2(0, 28)) with
         {
             SoulColor = DanmakuSoulColor.Red, Boxing = true,
-            TransitionSpeed = BoxingRound.ActionSpeed,
+            TransitionSpeed = BoxingRound.EntrySpeed,
             SoulArrivals = enemy.CombatState!.Players.ToDictionary(p => p.NetId, _ => new Vector2(0, 137))
         };
 
@@ -85,7 +85,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             float dt = await DanmakuFrameWait.NextClampedDeltaAsync();
             if (!Live) return;
             if (Paused) continue;
-            float next = Math.Min(end, elapsed + BoxingRound.ActionHz * dt);
+            float next = Math.Min(end, elapsed + BoxingRound.EntryHz * dt);
             if (elapsed < contact && next >= contact)
             {
                 Fx("heavier_impact", .58f, .86f);
@@ -117,6 +117,12 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
             began = true;
             generation = field.SimulationGeneration;
             field.BlockSimulation = () => Paused;
+            // Draw the combination once, never in a hint prediction. A missing
+            // cast context must not fall through to local randomness on a peer.
+            int hands = DanmakuBulletResolveAction.UsesActionQueue && DanmakuBulletNetworkState.PatternEmission == null
+                ? 0b0101 : DanmakuPatternRandom.Create("boxing.hands").Next(1 << BoxingRound.HitCount(move));
+            if (move == BoxingMove.Ready && enemy.CombatState!.RoundNumber == 1) hands |= 1;
+            _round = new BoxingRound(move, hands);
             ReadInput(true);
             Fx("snd_bell", .44f);
             while (Live && !_round.Finished)
@@ -133,35 +139,28 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
                 _bank += BoxingRound.ActionHz * dt;
                 while (!_round.Finished && Live)
                 {
-                    if (_pause > 0)
-                    {
-                        if (_bank < 1f) break;
-                        _pause--;
-                        _bank--;
-                        continue;
-                    }
-                    float cost = _round.NextCost;
-                    if (_bank < cost) break;
+                    if (_bank < 1f) break;
                     // Only one native damage transaction at a time, even for
                     // rapid alternating punches or a counter into retaliation.
-                    if (!_damage.IsCompleted && (_round.MayHitNext || _round.ContactAge >= 8))
+                    if (!_damage.IsCompleted && _round.MayHitNext)
                     {
                         _waitingForDamage++;
                         _bank = 1;
                         break;
                     }
-                    if (!_sync.Take(pilot.NetId, _round.Frame + 1, _edge, out var command))
+                    if (!_sync.Take(pilot.NetId, _round.Frame + 1, _edge | _directions, out var command))
                     {
                         _waitingForInput++;
                         _bank = 1;
                         break;
                     }
                     if (_damage.IsCompleted) await _damage;
-                    _bank -= cost;
+                    _bank--;
                     _edge = BoxingKey.None;
+                    var before = Pose(_round.Pilot);
                     var impact = _round.Step(command);
+                    if (impact == BoxingImpact.Hurt) _interrupted = before;
                     _hints = _round.Hints();
-                    _pause = _round.PauseFrames;
                     PlayBeat();
                     if (impact != BoxingImpact.None)
                     {
@@ -169,7 +168,7 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
                         _damage = Apply(impact);
                     }
                 }
-                if (Live) Draw(_pause == 0 ? Math.Min(_bank, 1) : 0);
+                if (Live && _round.Frame >= 0) Draw(Math.Min(_bank, 1));
             }
             await _damage;
             MainFile.Logger.Info($"Boxing {(int)move} seat={pilot.NetId} punches={_round.Connected} taken={_round.Taken} " +
@@ -197,14 +196,13 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
     {
         if (!_control) return;
         var (left, right, _, down) = DanmakuInput.ReadMoveKeys();
-        int held = (left ? 1 : 0) | (right ? 2 : 0) | (down ? 4 : 0) |
-            (DanmakuInput.IsShootHeld() ? 8 : 0) | (DanmakuInput.IsSlowMoveHeld() ? 16 : 0);
-        int pressed = held & ~_held;
+        var held = (left ? BoxingKey.SlipLeft : 0) | (right ? BoxingKey.SlipRight : 0) |
+            (down ? BoxingKey.Lean : 0) | (DanmakuInput.IsShootHeld() ? BoxingKey.Left : 0) |
+            (DanmakuInput.IsSlowMoveHeld() ? BoxingKey.Right : 0);
+        _edge = reset ? BoxingKey.None : _edge | (held & ~_held);
         _held = held;
-        if (reset) _edge = BoxingKey.None;
-        else if (pressed != 0)
-            _edge = _round.Prefer(_edge, (pressed & 4) != 0 ? BoxingKey.Lean : (pressed & 1) != 0 ? BoxingKey.SlipLeft :
-                (pressed & 2) != 0 ? BoxingKey.SlipRight : (pressed & 8) != 0 ? BoxingKey.Left : BoxingKey.Right);
+        _directions = (left ? BoxingKey.HoldLeft : 0) | (right ? BoxingKey.HoldRight : 0) |
+            (down ? BoxingKey.HoldDown : 0);
     }
 
     internal static void Fx(string name, float volume, float pitch = 1) =>
@@ -213,12 +211,13 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
     private void PlayBeat()
     {
         int f = _round.Frame;
-        if (f == _round.LeftStart || f == _round.RightStart) Fx("snd_smallswing", .45f, _round.Hand < 0 ? 1.15f : .94f);
-        if (f == _round.DodgeStart) Fx("snd_swing", .39f);
+        var p = _round.Pilot;
+        if (p.Age == 0 && p.Action == PilotAction.Punch) Fx("snd_smallswing", .45f, p.Hand < 0 ? 1.15f : .94f);
+        if (p.Age == 0 && p.Action is PilotAction.Slip or PilotAction.Duck) Fx("snd_swing", .39f);
         if (f == _round.EvadeStart) Fx("snd_swing", .35f, 1.28f);
-        if (_round.ToBeat == _round.Tell)
+        if (_round.IsFlash)
             Fx("cue_hit", .39f, _round.IsSweep ? .74f : 1.23f);
-        if (_round.ToBeat == _round.Drive && !_round.Stopped)
+        if (_round.IsDrive)
             Fx("snd_heavyswing", .47f, _round.IsSweep ? .77f : 1.12f);
     }
 
@@ -235,7 +234,8 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
                 break;
             case BoxingImpact.Clean:
             case BoxingImpact.Counter:
-                Fx(result == BoxingImpact.Counter ? "snd_punchheavythunder" : "snd_punchmed", .62f);
+                Fx(result == BoxingImpact.Counter || _round.Combo == 3 ? "snd_punchheavythunder" : "snd_punchmed",
+                    .62f, 1f + .3f * Math.Max(0, _round.Combo - 1));
                 await BoxingDamage.Punch(pilot.Creature, enemy.Creature);
                 break;
             case BoxingImpact.Hurt:
@@ -255,17 +255,24 @@ internal sealed class BoxingStage(PunchConstruct enemy, DanmakuArena arena, Play
         }
     }
 
+    private static Vector4 Pose(BoxingPilot p) => new(p.Hand * p.Reach, p.Lift, p.Slip, p.Duck);
+
     private void Draw(float fraction)
     {
         var r = _round;
-        var f = r.Frame + fraction;
-        var poses = new Vector4(r.LeftStart, r.RightStart, r.DodgeStart, r.DodgeSide);
-        var timing = new Vector4(r.Cancelled, r.PlayerHit, r.Broken, r.ToBeat - fraction);
-        var strike = new Vector4(r.Side, r.ImpactHand, (int)r.LastImpact, r.ContactAge + fraction);
-        int flags = (r.Telegraph ? 1 : 0) | (r.Stopped ? 2 : 0) | (r.Slipped ? 4 : 0)
-            | (r.IsSweep ? 8 : 0) | (r.Vulnerable ? 16 : 0) | (r.CanCounter ? 32 : 0);
-        _view.Call("show_frame", f, poses, timing, strike, flags, r.DurationTicks, r.Connected, _hints, r.ImpactSide,
+        var p = r.Pilot;
+        var pose = Pose(p).Lerp(Pose(r.NextPose()), fraction);
+        if (p.Action == PilotAction.Hurt)
+            pose = _interrupted * (1f - Mathf.SmoothStep(0, 4, p.Age + fraction));
+        var motion = new Vector4((int)p.Action, p.Age + fraction, (int)p.Result, p.DamageSide);
+        var cue = new Vector4(r.Side, r.ImpactHand, (int)r.LastImpact, r.ContactAge + fraction);
+        var attack = new Vector4(r.AttackAge + fraction, r.Launch, r.Flash, r.StoppedAt);
+        var series = new Vector4(r.Exchange, BoxingRound.HitCount(move), r.Connected, r.Combo);
+        int flags = (r.Telegraph ? 1 : 0) | (r.State == BoxerState.Attack ? 2 : 0) |
+            (r.State == BoxerState.Block ? 4 : 0) | (r.IsSweep ? 8 : 0) | (r.Vulnerable ? 16 : 0) |
+            (r.State == BoxerState.Knockback ? 32 : 0);
+        _view.Call("show_frame", r.Frame + fraction, pose, motion, cue, flags, series, _hints, r.ImpactSide,
             new Vector4(pilot.Creature.CurrentHp, pilot.Creature.Block, enemy.Creature.CurrentHp, enemy.Creature.Block),
-            new Vector3(r.Tell, r.Drive, r.Recovery), new Vector3(r.EvadeStart, r.EvadeSide, r.EvadeCaught)).Dispose();
+            attack, new Vector3(r.EvadeStart, r.EvadeSide, r.EvadeCaught)).Dispose();
     }
 }

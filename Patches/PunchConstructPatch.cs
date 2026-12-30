@@ -78,12 +78,12 @@ internal static class PunchConstructPatch
         if (move == BoxingMove.Ready)
         {
             SfxCmd.Play("event:/sfx/enemy/enemy_attacks/punch_construct/punch_construct_buff");
-            var cast = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.8f / BoxingRound.ActionSpeed);
+            var cast = CreatureCmd.TriggerAnim(enemy.Creature, "Cast", 0.8f / BoxingRound.EntrySpeed);
             if (NCombatRoom.Instance?.GetCreatureNode(enemy.Creature) is { } actor)
             {
                 using var track = actor.SpineAnimation.GetCurrentTrack();
                 if (track?.GetAnimationName() == "block")
-                    track.SetTimeScale(BoxingRound.ActionSpeed);
+                    track.SetTimeScale(BoxingRound.EntrySpeed);
             }
             await cast;
             if (DanmakuPhase.IsCurrentCombat(combat) && enemy.Creature.IsAlive)

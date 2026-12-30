@@ -182,7 +182,7 @@ func _pose(_actor) -> void:
 	var load_right := maxf(0.0, -_windup)
 	var reach := absf(_punch)
 	var load_amount := absf(_windup)
-	var drift := Vector2(-42 * _punch - 15 * _windup, 10 * reach + 9 * load_amount) + _bob
+	var drift := Vector2(-42 * _punch - 15 * _windup, 28 * reach - 45 * load_amount) + _bob
 	var turn := _punch - 0.55 * _windup
 	drift += Vector2(48.0 * _stagger, -18.0 * absf(_stagger))
 
@@ -198,6 +198,8 @@ func _pose(_actor) -> void:
 
 	var l_offset := Vector2(-6, -24) * left + Vector2(-46, 8) * right + _bob
 	var r_offset := Vector2(6, -24) * right + Vector2(46, 8) * left + _bob
+	l_offset.y -= 39 * load_amount
+	r_offset.y -= 39 * load_amount
 	l_offset += Vector2(-54, -48) * tuck + Vector2(-0.24, 0.16) * sink
 	r_offset += Vector2(54, -48) * tuck + Vector2(0.24, 0.16) * sink
 	l_offset += Vector2(-32, 22) * load_left + Vector2(-18, 5) * load_right
@@ -239,10 +241,10 @@ func _pose(_actor) -> void:
 		shadow.set_world_y(shadow.get_world_y() + altitude / scale.y)
 		shadow.set_a(shadow.get_a() * (1.0 - 0.84 * minf(altitude / 760.0, 1.0)))
 	var tilt := _lean()
-	var shift := Vector2(22 * open_side + 90 * weave, sink + 10 * load_amount + 56 * absf(weave))
+	var shift := Vector2(22 * open_side + 90 * weave, sink - 12 * load_amount + 56 * absf(weave))
 	Leap.legs(_bones, shift.y, tuck, shift.x)
 	var rest := Vector2(0, -707)
-	face_shift = scale * (tilt * (rest + Vector2(15 * open_side,9 * load_amount)) + shift - rest)
+	face_shift = scale * (tilt * (rest + Vector2(15 * open_side,-45 * load_amount)) + shift - rest)
 	var depth := tilt.x.length()
 	var roll := tilt.get_rotation()
 	_fist(_left, tilt * l_center + shift, left, 320 * depth,

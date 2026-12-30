@@ -87,8 +87,8 @@ public static partial class LiveCombatProbe
         bool counter = exchange == 0 || exchange == (number == 2 ? 2 : 1);
         var key = (counter, remaining) switch
         {
-            (true, <= 22 and > 18) => left ? Key.Z : Key.X,
-            (false, <= 9 and > 5) when number != 2 || exchange != 1 =>
+            (true, <= 13 and > 10) => left ? Key.Z : Key.X,
+            (false, <= 6 and > 3) when number != 2 || exchange != 1 =>
                 sweep ? Key.Down : left ? Key.Right : Key.Left,
             _ => Key.None
         };

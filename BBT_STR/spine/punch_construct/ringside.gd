@@ -7,14 +7,11 @@ const FONT := preload("res://BBT_STR/fonts/VonwaonBitmap-16px/VonwaonBitmap-16px
 var words: Dictionary
 var kind: int
 var active: bool
-var tell: float
 var weave := 0.0
-var _time: float
-var _end: float
-var _count: int
+var _series: Vector4
 var _flags: int
 var _cue: Vector4
-var _beat: float
+var _flash_age: float
 var _hp: Vector4
 var _loss := 0
 var _hints := 0
@@ -24,7 +21,7 @@ var _glove := Vector2.ZERO
 var _event := -500
 
 
-func present(f: float, length: float, count: int, flags: int, cue: Vector4, beat: float, health: Vector4,
+func present(f: float, series: Vector4, flags: int, cue: Vector4, flash_age: float, health: Vector4,
 		hints: int, struck_side: int, at: Vector2, glove: Vector2) -> void:
 	_glove = glove
 	_hints = hints
@@ -36,12 +33,10 @@ func present(f: float, length: float, count: int, flags: int, cue: Vector4, beat
 		_loss = 0
 	if cue.w < 9 and health.z + health.w < _hp.z + _hp.w:
 		_loss = int(_hp.z+_hp.w-health.z-health.w)
-	_time = f
-	_end = length
-	_count = count
+	_series = series
 	_flags = flags
 	_cue = cue
-	_beat = beat
+	_flash_age = flash_age
 	_hp = health
 	queue_redraw()
 
@@ -60,9 +55,9 @@ func _flag(bit: int) -> bool:
 
 
 func _flash(at: Vector2, age: float) -> void:
-	if age < 0.0 or age >= 7.9:
+	if age < 0.0 or age >= 3.9:
 		return
-	var strength := 1.0 - smoothstep(1,8,age)
+	var strength := 1.0 - smoothstep(1,4,age)
 	var center := at + Vector2(_cue.x * 32,-40)
 	var star := PackedVector2Array()
 	for i in 8:
@@ -91,7 +86,13 @@ func _draw() -> void:
 	var age := _cue.w * 2.0
 	var title: String = words.ready if kind == 181 else words.fast if kind == 182 else words.heavy
 	_text(Vector2(188,62), title, GOLD, 38, 335)
-	_text(Vector2(1096,62), "× %d" % _count, ICE, 42)
+	_text(Vector2(1096,62), "× %d" % int(_series.z), ICE, 42)
+	# The next exchange starts on recovery. Show the actual number of
+	# attacks instead of promising a fixed time for the opponent's turn.
+	for i in int(_series.y):
+		var ink := GOLD if i == int(_series.x) and _flag(1) else Color("4e636c") if i <= _series.x else ICE
+		var marker := Vector2(188 + (i-(_series.y-1)*0.5)*41,146)
+		draw_rect(Rect2(marker-Vector2(16,3),Vector2(32,6)),ink)
 	var enemy_health := "HP %d" % int(_hp.z)
 	if _hp.w > 0:
 		enemy_health += "  +%d" % int(_hp.w)
@@ -99,20 +100,17 @@ func _draw() -> void:
 
 	_trail()
 	if _flag(1):
-		_flash(_glove, tell - _beat)
-		var progress := clampf(_beat / tell,0.0,1.0)
-		draw_arc(_glove, 97.0 + progress*23.0, -PI*0.5, TAU*(1.0-progress)-PI*0.5, 44,
-			GOLD if _flag(32) else RED,6,true)
+		_flash(_glove, _flash_age)
 		var evade_key: String = words.d if _flag(8) else words.r if left else words.l
 		var dodge: String = words.lean if _flag(8) else words.slipR if left else words.slipL
 		var hot := (_hints & 16) != 0
 		var at := Vector2(1100 if left else 180, 338)
-		_text(at, dodge, ICE if hot else Color("afc2c6"), 38, 287)
+		_text(at, dodge, ICE if hot else Color("afc2c6"), 33, 287)
 		if hot:
 			_text(at + Vector2(0,64), evade_key, ICE, 56, 245)
 		if (_hints & 3) != 0:
-			_text(side, key, GOLD, 59, 283)
-			_text(side+Vector2(0,61), words.counter, GOLD, 36, 276)
+			_text(side, key, GOLD, 47, 283)
+			_text(side+Vector2(0,50), words.counter, GOLD, 31, 276)
 	elif (_hints & 12) != 0 and (_flag(16) or absf(weave) > 0.0):
 		var follow: String = words.chain
 		if (_hints & 12) != 12:
@@ -126,23 +124,28 @@ func _draw() -> void:
 			label = Vector2(640 + _struck_side*450,335-age)
 		if event in [2,3]:
 			text += "  −%d" % _loss if _loss > 0 else ""
+			if event == 2 and _series.w > 1:
+				_text(Vector2(1096,108), "%d / 3" % int(_series.w), GOLD, 31, 270)
 		_text(label, text, RED if event==5 else ICE if event==6 else GOLD, 41, 282)
 	draw_rect(Rect2(0,715,1280,85),Color("040b13d9"))
 	var hint: String = words.practice if kind == 181 else words.jab if kind==182 else words.sweep
 	var controls: String = words.z + " " + words.left + "    " + words.x + " " + words.right
 	_text(Vector2(285,752), controls if active else words.wait, ICE,32,523)
 	_text(Vector2(895,752), hint,Color("fff0d2"),32,717)
-	draw_rect(Rect2(0,792,1280*clampf(1.0-_time/float(_end),0,1),8),ICE)
+	draw_rect(Rect2(0,794,1280,6),Color(ICE,0.45))
 
 
 func _spark(at: Vector2, age: float, result: int) -> void:
 	var u := age/19.0
-	var size := 21 + 118*ease(u,0.53)
+	var size := 21 + (158 if _flag(32) else 118)*ease(u,0.53)
 	var tint := Color(RED if result==5 else ICE if result==1 else GOLD,1.0-u)
 	if age<5:
 		draw_circle(at,22-age*2,Color(1,0.95,0.73,0.9-age*0.13))
-	for i in 13:
-		var dir := Vector2.from_angle(i*TAU/13.0+0.25*sin(i*17.1))
+	var rays := 4 if result == 1 else 13
+	if result == 1:
+		draw_arc(at,25 + 75*u,0,TAU,32,tint,6-4*u,true)
+	for i in rays:
+		var dir := Vector2.from_angle(i*TAU/rays+0.25*sin(i*17.1))
 		var tip := at + dir*size*(0.65+0.38*absf(sin(i*49.3))) + Vector2(0,61*u*u)
 		var tail := tip-dir*(10+38*(1.0-u))
 		draw_line(tail,tip,tint,6-4*u,true)

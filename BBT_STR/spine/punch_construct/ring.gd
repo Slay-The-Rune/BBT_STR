@@ -11,6 +11,8 @@ const CLEAN := 2
 const COUNTER := 3
 const HURT := 5
 const EVADED := 6
+const JAB_STEPS := [Vector2.ZERO,Vector2(16,25),Vector2(28,40),Vector2(36,50),Vector2(40,55)]
+const HOOK_STEPS := [Vector2.ZERO,Vector2(20,15),Vector2(32,25),Vector2(40,30),Vector2(44,32)]
 
 var enemy := Opponent.new()
 var player := Shell.new()
@@ -18,7 +20,6 @@ var paint := Paint.new()
 var display := Ringside.new()
 var water := ColorRect.new()
 var gloves: Node2D
-var _guard := false
 var _impact_frame := -500
 var _impact_at := Vector2.ZERO
 var tick := -1.0
@@ -72,6 +73,7 @@ func land(age: float) -> void:
 	enemy.scale = Vector2.ONE * 0.707
 	enemy.sample(0.0, 0.0, Vector2(0, 4.5 - 9.0 * rebound))
 	player.position = Vector2(640,572) + kick
+	player.advance = -1.0
 	player.sample(0.0)
 	water.material.set_shader_parameter("time_sec", age / 30.0)
 	water.material.set_shader_parameter("contact", compression * 0.8)
@@ -101,129 +103,121 @@ func _draw_spray() -> void:
 			_spray.draw_line(tip - streak * 0.052,tip,Color(0.64,0.93,1.0,fade),3.5,true)
 
 
-func _punch(age: float) -> float:
-	var chamber := smoothstep(0, 3, age) * (1.0 - smoothstep(3, 5, age))
-	var extend := clampf((age-5.0)/9.0, 0.0, 1.0)
-	var release := clampf((age-17.0)/14.0, 0.0, 1.0)
-	var settle := smoothstep(30, 33, age) * (1.0 - smoothstep(33,38,age))
-	return extend * (1.0-release) - 0.41*chamber - 0.10*settle
-
-
-func _reach(f: float, start: float, timing: Vector4, cue: Vector4) -> float:
-	var age := 2.0*(f-start)
-	if start == timing.x and start >= 0:
-		var stuck := _punch(2.0*(timing.y-start))
-		return stuck * (1.0 - smoothstep(3, 11, 2.0*(f-timing.y)))
-	if _guard and age < 14.0:
-		return minf(_punch(age), 0.73)
-	if int(cue.z) == GUARD and absf(start + 7 + cue.w - f) < 0.01 and age >= 14:
-		return 0.73 * (1.0 - smoothstep(14,24,age))
-	return _punch(age)
+# Attack displacement is sampled from four forward poses. The last pose
+# coincides with the first active contact tick, even at low frame rates.
+func _drive(phase: float, hook: bool) -> Vector2:
+	var steps: Array = HOOK_STEPS if hook else JAB_STEPS
+	var u := clampf(phase,0.0,4.0)
+	var i := mini(3,floori(u))
+	var point: Vector2 = steps[i]
+	return point.lerp(steps[i+1],u-i) / steps[4]
 
 
 func _weave(age: float) -> float:
 	return smoothstep(0,4,age) * (1.0 - smoothstep(11.5,17.5,age))
 
 
-func show_frame(f: float, starts: Vector4, timing: Vector4, cue: Vector4,
-		flags: int, duration: float, count: int, hints: int, struck_side: int, health: Vector4,
-		schedule: Vector3, evade: Vector3) -> void:
-	display.visible = true
-	tick = f
+func _opponent(f: float, cue: Vector4, flags: int, attack: Vector4, evade: Vector3, kick: Vector2) -> void:
 	var side := cue.x
-	var beat := timing.w
-	var impact := int(cue.z)
-	var age := cue.w * 2.0
-	var hurt_age := (f - timing.y) * 2.0
-	var dizzy := smoothstep(3,11,hurt_age)*(1.0-smoothstep(15,39,hurt_age))
-	dizzy -= 0.105*smoothstep(31,40,hurt_age)*(1.0-smoothstep(40,53,hurt_age))
-	var flash := 1.0 - smoothstep(2,10,hurt_age)
-	var kick := Vector2(cos(age*1.3),sin(age*1.7)) * (1.0-smoothstep(0,10,age))
-	kick *= 7.0 if impact in [HURT, COUNTER] else 2.3
-	if impact == EVADED:
-		kick = Vector2.ZERO
-	var t := f/30.0
-	var dodge_age := 2.0*(f-starts.z)
-	var lean := smoothstep(0, 9, dodge_age) * (1.0 - smoothstep(22, 37, dodge_age))
-	# Return to center during a buffered follow-up. Contact must be in
-	# range even when the striking hand is on the same side as the slip.
-	var last := maxf(starts.x, starts.y)
-	if last > starts.z:
-		lean *= 1.0 - smoothstep(0.0, 12.0, 2.0*(f-last))
-	_guard = (hints & 32) != 0
-	var left := _reach(f, starts.x, timing, cue)
-	var right := _reach(f, starts.y, timing, cue)
-	var recovery := Vector2.ZERO
-	for i in 2:
-		if starts[i] != timing.x:
-			recovery[i] = sin(PI*clampf((2.0*(f-starts[i])-17.0)/14.0, 0.0, 1.0))
-	var heavy := (flags & 8) != 0
-	var stopped := (flags & 2) != 0
-	var missed := (flags & 4) != 0
-	var opened := (flags & 16) != 0
-	# The first flash, exposed cheek and incoming glove share a single lane.
-	# Freeze the actual chamber depth at an interruption, then recoil from it.
-	var tell_age := schedule.x - beat
-	var recover := f - timing.z
-	var draw_time := 9.0 if heavy else 7.0
-	var wind := smoothstep(0, draw_time, tell_age) * (1.0 - smoothstep(-schedule.y,0,-beat))
-	var blow := smoothstep(-schedule.y, 0, -beat)*(1.0-smoothstep(3,13,-beat))
-	if stopped:
-		wind = smoothstep(0,draw_time,tell_age-recover)*(1.0-smoothstep(0,5,recover))
-		blow = 0
-	enemy.glint = side * (1.0 - smoothstep(1,7,tell_age)) if (flags & 1) != 0 else 0.0
+	var hook := (flags & 8) != 0
+	var attacking := (flags & 2) != 0
+	var finishing := (flags & 32) != 0
+	var interrupted := f - attack.w
+	var contact := attack.x - attack.y - 2.0
+	var wind := 0.0
+	var blow := 0.0
+	var arrival := _drive(contact + 4.0, hook)
+	enemy.glint = 0.0
+	if attacking:
+		wind = clampf((attack.x + 0.5)/4.0,0.0,1.0) * (1.0-arrival.x)
+		blow = arrival.y * (1.0 - smoothstep(2 if hook else 1, 8 if hook else 6, contact))
+		var flash_age := attack.x + 1.0 - attack.z
+		var light := 1.0 - smoothstep(1,4,flash_age) if flash_age >= 0 else 0.0
+		enemy.glint = side * maxf(0.32*(1.0-smoothstep(0,3,attack.x)),light)
+	elif interrupted < 5.0:
+		wind = clampf((attack.x - interrupted + 0.5)/4.0,0.0,1.0) * (1.0-smoothstep(0,5,interrupted))
+	elif int(cue.z) == CLEAN and (flags & 16) != 0 and contact - cue.w >= 0 and contact - cue.w < 7.0:
+		# A punish can connect while the incoming glove is still extended.
+		var struck := contact - cue.w
+		blow = (1.0-smoothstep(2 if hook else 1,8 if hook else 6,struck))*(1.0-smoothstep(0,4,cue.w))
+
 	enemy.weave = evade.y * _weave(f - evade.x)
 	if evade.z >= evade.x:
-		enemy.weave = evade.y * _weave(evade.z - evade.x) * (1.0 - smoothstep(0,6,f-evade.z))
-	var sway := Vector2(5*sin(t*2.4),4.5*sin(t*4.8))
+		enemy.weave = evade.y * _weave(evade.z - evade.x) * (1.0 - smoothstep(0,5,f-evade.z))
+	enemy.open_side = side * wind
+	enemy.fatigue = 0.0
+	if (flags & 16) != 0:
+		enemy.fatigue = smoothstep(0,4,contact) if attacking else 1.0
+	if finishing:
+		enemy.fatigue = 1.0 - smoothstep(10,17,cue.w)
 	var recoil := 0.0
-	if impact == CLEAN or impact == COUNTER:
-		recoil = -cue.y*smoothstep(0,4,age)*(1.0-smoothstep(5,20,age))
+	if int(cue.z) in [CLEAN,COUNTER]:
+		var force := 1.65 if finishing else 1.0
+		recoil = -cue.y * force * smoothstep(0,1.6,cue.w) * (1.0-smoothstep(3,12 if finishing else 8,cue.w))
+	enemy.catch_side = 0
+	if (flags & 4) != 0:
+		enemy.catch_side = cue.y * (1.0 - smoothstep(11,16,cue.w))
+	elif not attacking and f-evade.x >= 14 and evade.z < evade.x and not finishing:
+		enemy.catch_side = -evade.y * smoothstep(14,18,f-evade.x)
+	var depth := 248.0
+	enemy.sweeping = 0.0
+	enemy.sweep = 0.0
+	if hook:
+		var arc := smoothstep(-3,4,contact)
+		enemy.sweeping = side * maxf(wind,blow)
+		depth = 146 + 26 * sin(PI*arc)
+		enemy.sweep = side * (-80.0 + 226.0*arc) * (1.0-smoothstep(4,8,contact))
+	var sway := Vector2(5*sin(f*0.08),4.5*sin(f*0.16))
+	if finishing:
+		sway.y -= 46.0*smoothstep(0,3,cue.w)*(1.0-smoothstep(5,15,cue.w))
 	enemy.position = Vector2(640,658) + kick
 	enemy.scale = Vector2.ONE * 0.707
-	enemy.open_side = side * wind
-	enemy.fatigue = smoothstep(0,4,recover) * (1.0 - smoothstep(schedule.z-3,schedule.z+2,recover))
-	if not opened and recover <= schedule.z:
-		# A blocked follow-up resets the spark, not the longer opening.
-		enemy.fatigue *= (1.0-smoothstep(0,9,age)) if impact == CLEAN else 0.0
-	enemy.catch_side = 0
-	if _guard:
-		enemy.catch_side = (-1.0 if starts.x > starts.y else 1.0) * smoothstep(2,6,f-last)
-	elif impact == GUARD:
-		enemy.catch_side = cue.y * (1.0 - smoothstep(0,8,age))
+	enemy.sample(-side*blow, -side*wind, sway, recoil, depth)
+	gloves.z_index = 20 if attacking and blow > 0.83 and contact < 2.5 else 0
 
-	# The hook turns inward, clips the cockpit and finishes on the promised
-	# side. Let the shoulder carry the elbow through the follow-through.
-	var drop := 248.0
-	if heavy and not stopped:
-		blow = smoothstep(-schedule.y,-1,-beat)*(1.0-smoothstep(4,14,-beat))
-		var arc := smoothstep(-3,5,-beat)
-		enemy.sweeping = side * smoothstep(0,draw_time,tell_age)*(1.0-smoothstep(4,13,-beat))
-		drop = 146 + 26 * sin(PI*arc)
-		enemy.sweep = side * (-80.0 + 226.0*arc) * (1.0-smoothstep(5,13,-beat))
-	else:
-		enemy.sweep = 0
-		enemy.sweeping = side * wind if heavy else 0.0
-	enemy.sample(-side*blow, -side*wind, sway, recoil, drop)
+
+func show_frame(f: float, pose: Vector4, motion: Vector4, cue: Vector4,
+		flags: int, series: Vector4, hints: int, struck_side: int, health: Vector4,
+		attack: Vector4, evade: Vector3) -> void:
+	display.visible = true
+	tick = f
+	var impact := int(cue.z)
+	var age := cue.w * 2.0
+	var force := 7.0 if impact in [HURT,COUNTER] or (flags & 32) != 0 else 2.3
+	if impact == EVADED or impact == 4:
+		force = 0.0
+	var kick := Vector2(cos(age*1.3),sin(age*1.7)) * (1.0-smoothstep(0,8,age)) * force
+	_opponent(f,cue,flags,attack,evade,kick)
+
+	# Pose is sampled from exactly the same motion as the collision check.
+	# Hold a blocked fist on the plate with a small, decaying vibration.
+	var blocked := int(motion.z) == GUARD
+	var reach := absf(pose.x)
+	if blocked or (hints & 32) != 0:
+		reach = minf(reach,0.72)
+	var shake := sin(cue.w*PI*0.8) * (1.0-smoothstep(0,10,cue.w)) if blocked else 0.0
+	var hurt := motion.y if int(motion.x) == 4 else 100.0
+	var dizzy := smoothstep(0,2,hurt)*(1.0-smoothstep(4,11,hurt))
+	var flash := 1.0 - smoothstep(1,5,hurt)
+	var returning := Vector2.ZERO
+	if int(motion.x) == 1 and motion.y >= 4:
+		returning[0 if pose.x < 0 else 1] = sin(PI*reach) if not blocked else 0.0
+	player.position = Vector2(640 + 6*shake,572) + kick
 	player.aim = enemy.face_shift
-	player.position = Vector2(640,572) + kick
-	player.sample(t, left, right, lean*starts.w, lean if starts.w==0 else 0.0,
-		-struck_side*dizzy, flash, starts.w*sin(PI*lean)*0.5, recovery)
-	# Only the passing fist can cover the cockpit. It must already be behind
-	# the player when they rotate back into a same-side counter.
-	gloves.z_index = 20 if blow > 0.76 and beat > -4.0 and (missed or heavy or impact == HURT) else 0
-	water.material.set_shader_parameter("time_sec", t)
+	player.advance = minf(pose.y,1.35)
+	player.sample(f/30.0, reach if pose.x < 0 else 0.0, reach if pose.x > 0 else 0.0,
+		pose.z, pose.w, -motion.w*dizzy, flash, pose.z*(1.0-absf(pose.z)), returning)
+	water.material.set_shader_parameter("time_sec", f/30.0)
 	water.material.set_shader_parameter("hurt", flash)
 	water.material.set_shader_parameter("contact", (1.0-smoothstep(0,7,age)) if impact in [CLEAN,COUNTER] else 0.0)
 	var event := roundi(f - cue.w)
 	if event != _impact_frame:
 		_impact_frame = event
 		if impact == HURT:
-			_impact_at = Vector2(640 + struck_side*64, 468) if not heavy else Vector2(640 + struck_side*48,454)
+			_impact_at = player.position + player.heart + Vector2(struck_side*49,-68)
 		elif impact in [GUARD,CLEAN,COUNTER]:
 			_impact_at = player.position + player._arms[0 if cue.y < 0 else 1].knuckles
-	var glove := enemy._left if side < 0 else enemy._right
+	var glove := enemy._left if cue.x < 0 else enemy._right
 	var fist := gloves.transform * (glove.position + glove.size * 0.5)
-	display.tell = schedule.x
 	display.weave = enemy.weave
-	display.present(f, duration, count, flags, cue, beat, health, hints, struck_side, _impact_at, fist)
+	display.present(f, series, flags, cue, attack.x + 1.0 - attack.z, health, hints, struck_side, _impact_at, fist)
